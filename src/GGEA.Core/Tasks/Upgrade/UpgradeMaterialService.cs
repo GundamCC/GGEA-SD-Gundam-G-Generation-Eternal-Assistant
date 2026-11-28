@@ -59,31 +59,39 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             return false;
         }
 
-        // 先移除游戏额外预选的材料，再逐份补足。每次操作后核对三栏的库存和数量。
-        foreach (var remove in new[] { true, false })
+        // 减号随预选状态出现或消失，逐次确认。增加份数只改变本地预览，同档可连续点选。
         for (var tier = 0; tier < plan.Length; tier++)
         {
-            while (remove ? stacks[tier].Selected > plan[tier] : stacks[tier].Selected < plan[tier])
+            while (stacks[tier].Selected > plan[tier])
             {
-                var x = Center(tier);
-                if (remove)
-                    await TapControlAsync(_minus, new(x + 20, 260, 74, 60), .93);
-                else
-                {
-                    if (!stacks[tier].Available) throw Unknown();
-                    await automation.TapAsync(serial, x, 345, ct);
-                }
-                var expected = stacks.ToArray();
-                expected[tier] = expected[tier] with { Selected = expected[tier].Selected + (remove ? -1 : 1) };
-                stacks = await WaitStacksAsync(serial, expected, ct);
+                await TapControlAsync(_minus, new(Center(tier) + 20, 260, 74, 60), .93);
+                stacks[tier] = stacks[tier] with { Selected = stacks[tier].Selected - 1 };
+                stacks = await WaitStacksAsync(serial, stacks, ct);
             }
         }
 
-        // 提交授权必须来自同时包含正确三栏数量和蓝色提升按钮的新帧。
+        var pending = false;
+        for (var tier = 0; tier < plan.Length; tier++)
+        {
+            var missing = plan[tier] - stacks[tier].Selected;
+            if (missing == 0) continue;
+            // 切换材料前重新确认上一档数量和当前可用状态，达到等级上限时会置灰。
+            if (pending) stacks = await WaitStacksAsync(serial, stacks, ct);
+            if (!stacks[tier].Available) throw Unknown();
+            for (var n = 0; n < missing; n++)
+            {
+                ct.ThrowIfCancellationRequested();
+                await automation.TapAsync(serial, Center(tier), 345, ct);
+            }
+            stacks[tier] = stacks[tier] with { Selected = plan[tier] };
+            pending = true;
+        }
+
+        // 最后一组点选的核对与提交前核对共用画面，即使漏点也不会消耗材料。
         var submit = await StableObservation.WaitAsync(async () =>
         {
             var frame = await automation.CaptureScreenAsync(serial, ct);
-            if (ReadStacks(frame, ct) is not { } seen || !seen.SequenceEqual(stacks)) return null;
+            if (ReadStacks(frame, ct) is not { } seen || !SameAmounts(seen, stacks)) return null;
             return _confirm.Match(_matcher, frame, .92, new Roi(1030, 930, 240, 120), ct);
         }, (a,b) => a.Region == b.Region, GameTiming.RecognitionTimeoutMs, ct) ?? throw Unknown();
         await automation.TapAsync(serial, submit.CenterX, submit.CenterY, ct);
@@ -108,7 +116,10 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
     private async Task WaitAfterSubmitAsync(string serial, CancellationToken ct)
     {
         var page = await StableObservation.WaitAsync(async () => ReadSubmissionPage(
-            await automation.CaptureScreenAsync(serial, ct), ct), (a,b) => a == b,
+            await automation.CaptureScreenAsync(serial, ct), ct), (a, b) => a.LevelUp && b.LevelUp
+                // TAP TO NEXT 有呼吸动效，OCR 边框会轻微抖动。每帧仍须同时命中结算标题与提示。
+                ? Math.Abs(a.Control.CenterX - b.Control.CenterX) <= 3 && Math.Abs(a.Control.CenterY - b.Control.CenterY) <= 3
+                : a == b,
             GameTiming.RecognitionTimeoutMs, ct) ?? throw Unknown();
         if (!page.LevelUp) return;
 
@@ -137,8 +148,11 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             var seen = ReadStacks(await automation.CaptureScreenAsync(serial, ct), ct);
             if (expected is null || seen is null) return seen;
             // 预览达到等级上限时按钮状态可能变化，库存与本次加减仍须完全一致。
-            return seen.Select(s => (s.Stock, s.Selected)).SequenceEqual(expected.Select(s => (s.Stock, s.Selected))) ? seen : null;
+            return SameAmounts(seen, expected) ? seen : null;
         }, (a,b) => a.SequenceEqual(b), GameTiming.RecognitionTimeoutMs, ct) ?? throw Unknown();
+
+    private static bool SameAmounts(MaterialStack[] seen, MaterialStack[] expected) =>
+        seen.Select(s => (s.Stock, s.Selected)).SequenceEqual(expected.Select(s => (s.Stock, s.Selected)));
 
     internal MaterialStack[]? ReadStacks(ScreenImage frame, CancellationToken ct)
     {
