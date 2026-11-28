@@ -9,6 +9,24 @@ namespace GGEA.Tests;
 
 public class EventStagesDailyTests
 {
+    // 雷电第一行 9/10，第二行 1/1。遮掉第一行的标题或进度条后，第二行满格不能授权完成。
+    [Theory]
+    [InlineData(false, false, 9)]
+    [InlineData(true, false, null)]
+    [InlineData(false, true, null)]
+    public async Task TenMissionAtTopReadsOnlyItsOwnProgress(bool hideTitle, bool hideBar, int? expected)
+    {
+        var crop = ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath(
+            "Fixtures/Navigation/limited-ld-ten-first-9.png")));
+        var frame = new ScreenImage { Width = 1920, Height = 1080, Bgra = TestImageFactory.CreateBgra(1920, 1080, 0) };
+        for (int y = 0; y < crop.Height; y++)
+            Buffer.BlockCopy(crop.Bgra, y * crop.Width * 4, frame.Bgra, ((94 + y) * frame.Width + 850) * 4, crop.Width * 4);
+        if (hideTitle) TestImageFactory.PasteColoredBlock(frame.Bgra, frame.Width, 142, 43, 885, 208, 0, 0, 0);
+        if (hideBar) TestImageFactory.PasteColoredBlock(frame.Bgra, frame.Width, 232, 12, 1048, 343, 0, 0, 0);
+        using var automation = new AutomationService(new FakeAdbService([]), new TemplateMatcher(), new TestLog());
+        Assert.Equal(expected, await new EventStagesService(automation, "test").ReadDailyTenCountAsync(frame, default));
+    }
+
     // 原始 1080p 采集只保留识别区域；每一步均验证点击落点，错误输入不能推进回放。
     [Theory]
 
@@ -197,6 +215,7 @@ public class EventStagesDailyTests
             new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json")), navigation, default, false);
         if (finalCount < 10) Assert.Contains($"{finalCount}/10", message);
         Assert.Equal(steps.Count,index);
+        Assert.Equal(initialCount == 0 ? 1 : 0, device.Swipes.Count(s => s == (180, 540, 420, 540, 650)));
     }
 
     [Theory]

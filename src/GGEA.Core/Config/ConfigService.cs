@@ -96,6 +96,7 @@ public sealed class ConfigService
             const string oldBulk = "resources/templates/develop/button_develop_all.png";
             var bulk = config.DevelopAllTemplate?.Replace('\\', '/');
             if (string.Equals(bulk, oldBulk, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(bulk, Path.Combine(AppContext.BaseDirectory, "resources/common/templates/develop/button_develop_all.png").Replace('\\', '/'), StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(bulk, Path.Combine(AppContext.BaseDirectory, oldBulk).Replace('\\', '/'), StringComparison.OrdinalIgnoreCase))
                 config.DevelopAllTemplate = new AppConfig().DevelopAllTemplate;
             // 仅迁移随包素材的精确旧路径，两字段独立处理，保留同名自定义文件。
@@ -119,6 +120,12 @@ public sealed class ConfigService
             // 删除旧素材后逐项迁移，保留用户自定义路径。
             config.StageTemplateDirectory = MigrateBundledTemplate(config.StageTemplateDirectory,
                 "stage/main_stage", "logo");
+            config.BattleshipTemplate = MigrateBundledTemplate(config.BattleshipTemplate,
+                "base/battleship.png", "base/battleship_cruise/battleship.png");
+            config.RecycleAllTemplate = MigrateBundledTemplate(config.RecycleAllTemplate,
+                "base/button_recycle_all.png", "base/battleship_cruise/button_recycle_all.png");
+            config.RecycleAllDisabledTemplate = MigrateBundledTemplate(config.RecycleAllDisabledTemplate,
+                "base/button_recycle_all_disabled.png", "base/battleship_cruise/button_recycle_all_disabled.png");
             config.HarvestOkTemplate = MigrateOkTemplate(config.HarvestOkTemplate);
             config.ShopResultCloseTemplate = MigrateBundledTemplate(config.ShopResultCloseTemplate,
                 "shop/button_result_close.png", "common/close.png");
@@ -167,14 +174,8 @@ public sealed class ConfigService
     /// <summary>只迁移官方旧按钮路径，不改动用户自定义同名素材。</summary>
     private static string MigrateDevelopButtonPath(string path)
     {
-        if (string.IsNullOrWhiteSpace(path)) return path;
         foreach (var name in new[] { "button_execute.png", "button_execute_develop.png" })
-        {
-            var old = "resources/templates/develop/" + name;
-            if (string.Equals(path.Replace('\\', '/'), old, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(path.Replace('\\', '/'), Path.Combine(AppContext.BaseDirectory, old).Replace('\\', '/'), StringComparison.OrdinalIgnoreCase))
-                return "resources/templates/develop/button/" + name;
-        }
+            path = MigrateBundledTemplate(path, "develop/" + name, "develop/button/" + name);
         return path;
     }
 

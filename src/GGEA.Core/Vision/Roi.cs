@@ -11,6 +11,9 @@ public readonly record struct Roi(int X, int Y, int Width, int Height)
     /// <summary>区域中心 Y。</summary>
     public int CenterY => Y + Height / 2;
 
+    /// <summary>点击位置须位于识别框内，右边与下边采用半开区间。</summary>
+    public bool Contains(int x, int y) => x >= X && x < X + Width && y >= Y && y < Y + Height;
+
     /// <summary>由两个鼠标点构造规范化矩形。</summary>
     public static Roi FromPoints(double x1, double y1, double x2, double y2)
     {

@@ -1,0 +1,640 @@
+using GGEA.App.Automation;
+using GGEA.App.Localization;
+using GGEA.App.Logging;
+using GGEA.App.Vision;
+
+namespace GGEA.App.Tasks;
+
+public sealed record CharacterRequestResult(int Accepted, int Reported, IReadOnlyList<string> FailedRoles);
+
+/// <summary>按本轮解锁栏位逐人承接。按委托类型核对交付、强化或开发条件，结算后再处理下一栏。</summary>
+public sealed class CharacterRequestService(AutomationService automation, IGgeaLog log, OnnxTextRecognizer? ocr = null, DeliveryProtection? protection = null, DevelopRequest? development = null) : IDisposable
+{
+    internal Func<string, DevelopmentTarget, Func<bool>, CancellationToken, Task<bool>>? RestockFromList { get; init; }
+    internal Func<string, DeliveryOffer, Func<bool>, CancellationToken, Task<ObtainResult>>? RestockFromMethods { get; init; }
+    // 以整轮开始时的刷新期约束消费和报告；回放可重现跨点时刻。
+    internal Func<long> ReadRefreshPeriod { get; init; } = () => RequestProductionAttempt.RefreshPeriod;
+    internal SortieRequestService? Sortie { get; init; }
+    private const string Root = "resources/templates/base/character_requests/";
+    private static readonly Roi ActionLabelArea = new(1540, 800, 170, 110);
+    private readonly CharacterRequestPage _page = new(ocr);
+    public void Dispose() => _page.Dispose();
+    private readonly TemplateMatcher _matcher = new();
+    private readonly CharacterRequestCatalog? _catalog = ocr is null ? null : new(ocr);
+    private readonly UnitUpgradeService? _upgrade = ocr is null ? null : new(automation, ocr);
+    private readonly ScreenImage _acceptLabel = LoadAcceptLabel();
+    private readonly TemplateImages _challenge = new(Root + "button_challenge.png");
+    private readonly TemplateImages _report = new(Root + "button_report.png");
+    private readonly TemplateImages _complete = new(Root + "title_report_complete.png");
+    private readonly TemplateImages _deliveryComplete = new(Root + "title_delivery_complete.png");
+    private readonly TemplateImages _reward = new(Root + "title_claim_result.png");
+    private readonly TemplateImages _unlockTitle = new(Root + "title_character_unlock.png");
+    private static readonly Roi DialogOkArea = new(744, 908, 440, 152);
+    private readonly TemplateImages _ok = new("resources/templates/dialog/button_ok.png");
+    private readonly TemplateImages _next = new(Root + "button_next_character.png");
+    private readonly TemplateImages _info = new(Root + "button_request_info.png");
+    private readonly TemplateImages _deliver = new(Root + "button_deliver.png");
+    private readonly TemplateImages _obtain = new(Root + "button_obtain.png");
+    private readonly TemplateImages _developmentTitle = new(Root + "title_development.png");
+    private readonly TemplateImages _specialLabel = new(Root + "label_special_request.png");
+    private readonly TemplateImages _specialTitle = new(Root + "title_special_request.png");
+    private readonly TemplateImages _captureTitle = new(Root + "title_capture_unit.png");
+    private readonly TemplateImages _sortieTitle = new(Root + "title_sortie_request.png");
+    private readonly TemplateImages _strengthTitle = new(Root + "title_strengthen_troops.png");
+    private readonly TemplateImages _unitTitle = new(Root + "title_deliver_unit.png");
+    private readonly TemplateImages _fundingTitle = new(Root + "title_funding.png");
+    private readonly TemplateImages _weeklyReward = new(Root + "title_weekly_reward.png");
+    private static readonly Roi WeeklyContinueArea = new(806, 916, 307, 82);
+    private readonly TemplateImages _weeklyNext = new(Root + "weekly_tap_to_next.png");
+    private readonly FundingRequest _funding = new();
+    private readonly TemplateImages _back = new("resources/templates/common/back.png");
+
+    private enum Control { None, Accept, Challenge, Report, Deliver, Obtain }
+    private enum ArrivalKind { List, Advance, Detail, Reward, WeeklyReward }
+    private enum RequestKind { Unknown, DeferredSpecial, Funding, Strength, UnitDelivery, Development, Sortie, Capture }
+    private readonly record struct Title(RequestKind Kind, Roi Region, DeliveryOffer? SpecialDelivery = null, string? SkipReason = null);
+    private sealed record Detail(Control Action, Roi Back, Roi Button, Title Title);
+    private sealed record UnlockOrPage<T>(Roi? Ok, T? Page) where T : class;
+    private sealed record Arrival(ArrivalKind Kind, Detail? Detail = null, Roi Button = default, bool Settled = false);
+    private sealed record OfferScreen(Detail Detail, StrengthRequest? Request);
+    private sealed record DevelopmentScreen(Detail Detail, DevelopmentOrder? Order);
+    private sealed record SortieScreen(Detail Detail, SortieOrder? Order);
+    private sealed record UnitOfferScreen(Detail Detail, DeliveryOffer? Offer);
+
+    private static ScreenImage LoadAcceptLabel()
+    {
+        var source = new TemplateImages(Root + "button_accept.png").Primary;
+        const int width = 78, height = 41;
+        var pixels = new byte[width * height * 4];
+        for (var y = 0; y < height; y++)
+            Buffer.BlockCopy(source.Bgra, ((39 + y) * source.Width + 142) * 4, pixels, y * width * 4, width * 4);
+        return new ScreenImage { Width = width, Height = height, Bgra = pixels };
+    }
+
+    public async Task<int> AcceptFromListAsync(string serial, CancellationToken ct = default) =>
+        (await RunFromListAsync(serial, ct)).Accepted;
+
+    public Task<CharacterRequestResult> RunFromListAsync(string serial, CancellationToken ct = default) =>
+        Task.Run(async () =>
+        {
+            var accepted = 0;
+            var reported = 0;
+            var failures = new List<string>();
+            long period = ReadRefreshPeriod();
+            bool IsCurrent() => period == ReadRefreshPeriod();
+            void RequireCurrent()
+            {
+                if (!IsCurrent()) throw new InvalidOperationException(L.Text("委托已刷新。"));
+            }
+
+            while (true)
+            {
+                var state = await WaitForListAsync(serial, ct);
+                var limit = state.Count;
+                log.Info(L.Format($"角色要求列表已确认，本刷新期有 {limit} 个可用栏位。"));
+                for (var slot = 0; slot < limit && IsCurrent(); slot++)
+                {
+                    try
+                    {
+                        if (slot > 0) state = await WaitForListAsync(serial, ct);
+                        limit = Math.Min(limit, state.Count);
+                        if (slot >= limit) break;
+                        if ((state.ActiveMask & (1 << slot)) == 0)
+                        {
+                            log.Info(L.Format($"第 {slot + 1} 栏正在等待刷新。"));
+                            continue;
+                        }
+                        RequireCurrent();
+                        log.Info(L.Format($"开始核对第 {slot + 1} 栏角色要求。"));
+                        await ProcessSlotAsync(slot);
+                    }
+                    catch (InvalidOperationException) when (!IsCurrent())
+                    {
+                        // 旧委托可能已经被新的详情或列表替换；只从实际确认的角色页恢复。
+                        break;
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        log.Warn(L.Format($"第 {slot + 1} 栏未完成：{ex.Message}"));
+                        throw;
+                    }
+                }
+                if (IsCurrent())
+                {
+                    await WaitForListAsync(serial, ct);
+                    if (IsCurrent()) return new CharacterRequestResult(accepted, reported, failures);
+                }
+                await ReturnToRequestListAsync(serial, ct);
+                period = ReadRefreshPeriod();
+                log.Info(L.Format($"三栏委托已刷新，从第一栏重新检查。此前已完成 {reported} 项。"));
+            }
+
+            async Task CollectAsync(int slot, bool delivering = false)
+            {
+                if (await FinishReportAsync(serial, slot, IsCurrent, ct, delivering))
+                {
+                    reported++;
+                    log.Info(L.Format($"第 {slot + 1} 栏已领取委托奖励，本轮累计 {reported} 项。"));
+                }
+            }
+
+            async Task ProcessSlotAsync(int slot)
+            {
+                await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
+                var detail = await WaitAsync(serial, f => ReadDetail(f, ct), ct) ?? throw Unknown();
+                RequireCurrent();
+                if (detail.Title.Kind == RequestKind.Unknown)
+                {
+                    Fail(detail.Title.SkipReason ?? L.Text("未识别到已支持的委托标题"));
+                    await TapAsync(serial, detail.Back, ct);
+                    return;
+                }
+                if (detail.Title.Kind == RequestKind.DeferredSpecial)
+                {
+                    log.Info(L.Format($"第 {slot + 1} 栏跳过特殊委托：{detail.Title.SkipReason}"));
+                    await TapAsync(serial, detail.Back, ct);
+                    return;
+                }
+                if (detail.Title.SpecialDelivery is {} special)
+                    log.Info(L.Format($"第 {slot + 1} 栏特殊委托 {special.Number}：交付{special.Unit}（机体 ID {special.UnitId}，最低 LV{special.MinimumLevel}）。"));
+                if (detail.Action == Control.Accept)
+                {
+                    await TapAsync(serial, detail.Button, ct);
+                    var arrival = await FollowDialogueAsync(serial, reporting: false, ct, isCurrent: IsCurrent);
+                    RequireCurrent();
+                    accepted++;
+                    var initialKind = detail.Title.Kind;
+                    var initialSpecial = detail.Title.SpecialDelivery;
+                    if (arrival.Kind == ArrivalKind.List)
+                    {
+                        if (_catalog is null) return;
+                        var list = await WaitForListAsync(serial, ct);
+                        if ((list.ActiveMask & (1 << slot)) == 0)
+                        {
+                            log.Info(L.Format($"第 {slot + 1} 栏承接后已进入刷新状态。"));
+                            return;
+                        }
+                        await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
+                        detail = await WaitAsync(serial, f => ReadDetail(f, ct), ct) ?? throw Unknown();
+                    }
+                    else detail = arrival.Detail!;
+                    if (initialSpecial != detail.Title.SpecialDelivery) throw Unknown();
+                    if (initialKind is (RequestKind.Development or RequestKind.UnitDelivery or RequestKind.Sortie or RequestKind.Capture or RequestKind.Strength) && detail.Title.Kind != initialKind) throw Unknown();
+                    if (initialKind == RequestKind.Funding &&
+                        (detail.Title.Kind != initialKind || detail.Action != Control.Deliver)) throw Unknown();
+                }
+
+                if (_catalog is null)
+                {
+                    await TapAsync(serial, detail.Back, ct);
+                    return;
+                }
+                RequireCurrent();
+                if (detail.Title.Kind == RequestKind.Funding && detail.Action == Control.Deliver)
+                {
+                    await TapAsync(serial, detail.Button, ct);
+                    var confirmation = await WaitAsync(serial, frame => _funding.ReadConfirmation(frame, ct), ct)
+                        ?? throw new InvalidOperationException(L.Text("未能确认调度资金交付窗口或可用的交付按钮，已停止本轮。"));
+                    if (!IsCurrent())
+                    {
+                        await _funding.CancelAsync(automation, serial, ct);
+                        RequireCurrent();
+                    }
+                    await TapAsync(serial, confirmation.Button, ct);
+                    await CollectAsync(slot, delivering: true);
+                    return;
+                }
+                if (detail.Title.Kind == RequestKind.UnitDelivery && detail.Action is Control.Deliver or Control.Obtain)
+                {
+                    var evidence = await WaitAsync(serial, frame =>
+                    {
+                        if (ReadDetail(frame, ct) is not { Action: Control.Deliver or Control.Obtain, Title.Kind: RequestKind.UnitDelivery } current ||
+                            current.Title.SpecialDelivery != detail.Title.SpecialDelivery)
+                            return null;
+                        return new UnitOfferScreen(current, current.Title.SpecialDelivery ?? _catalog!.ReadDelivery(frame, current.Title.Region, ct));
+                    }, ct) ?? throw Unknown();
+                    detail = evidence.Detail;
+                    if (evidence.Offer is { } delivery)
+                    {
+                        var (remaining, firstDevelopmentRequired) = await DeliverOrRestockAsync(serial, slot, detail, delivery, period, IsCurrent, ct);
+                        if (firstDevelopmentRequired)
+                        {
+                            var reason = L.Format($"目标机体「{delivery.Unit}」尚未完成首次开发，继续下一栏。");
+                            Fail(reason);
+                            await TapAsync(serial, remaining!.Back, ct);
+                            return;
+                        }
+                        if (remaining is null)
+                        {
+                            await CollectAsync(slot, delivering: true);
+                            return;
+                        }
+                        detail = remaining;
+                        Fail(L.Format($"没有可安全交付的{delivery.Unit}，本轮未能补齐库存"));
+                    }
+                    else
+                        Fail(_catalog!.FailureReason ?? L.Text("交付委托未能与表格核对"));
+                }
+                else if (detail.Title.Kind == RequestKind.Development && development is not null)
+                {
+                    var screen = await WaitForDevelopmentAsync(serial, ct);
+                    detail = screen.Detail;
+                    if (screen.Order is not { } order)
+                        Fail(_catalog!.FailureReason ?? L.Text("开发委托未能与表格核对"));
+                    else
+                    {
+                        if (detail.Action == Control.Challenge && order.Progress < order.Offer.Amount)
+                        {
+                            await TapAsync(serial, detail.Button, ct);
+                            var made = await new DevelopService(automation, log, fixedUnitScales: true)
+                                .DevelopForCharacterAsync(serial, order, development with { IsRequestCurrent = IsCurrent }, ct);
+                            RequireCurrent();
+                            if (!made)
+                            {
+                                Fail(L.Text("执行开发按钮未亮起，未执行本批开发。"));
+                                await ReturnToRequestListAsync(serial, ct);
+                                return;
+                            }
+                            screen = await WaitForDevelopmentAsync(serial, ct);
+                            if (screen.Order?.Offer != order.Offer) throw Unknown();
+                            detail = screen.Detail;
+                            order = screen.Order;
+                        }
+                        if (detail.Action != Control.Report || order.Progress != order.Offer.Amount) throw Unknown();
+                        RequireCurrent();
+                        await TapAsync(serial, detail.Button, ct);
+                        await CollectAsync(slot);
+                        return;
+                    }
+                }
+                else if (detail.Title.Kind is RequestKind.Sortie or RequestKind.Capture && Sortie is not null)
+                {
+                    var kind = detail.Title.Kind;
+                    var capture = kind == RequestKind.Capture;
+                    var screen = await WaitSortieAsync(serial, kind, ct);
+                    detail = screen.Detail;
+                    if (screen.Order is {} order)
+                    {
+                        var completed = order.Progress;
+                        if (detail.Action == Control.Challenge && completed < order.Offer.Amount)
+                        {
+                            await TapAsync(serial, detail.Button, ct);
+                            var gained = capture
+                                ? await Sortie.CaptureAsync(serial, order, period, ct, IsCurrent)
+                                : await Sortie.RunAsync(serial, order, ct, isRequestCurrent: IsCurrent);
+                            RequireCurrent();
+                            completed = capture ? Math.Min(order.Offer.Amount, completed + gained) : completed + gained;
+                            screen = await WaitSortieAsync(serial, kind, ct);
+                            if (screen.Order?.Offer != order.Offer || screen.Order.Progress != completed) throw Unknown();
+                            detail = screen.Detail;
+                        }
+                        if (detail.Action == Control.Report && completed == order.Offer.Amount)
+                        {
+                            RequireCurrent();
+                            await TapAsync(serial, detail.Button, ct);
+                            await CollectAsync(slot);
+                            return;
+                        }
+                    }
+                    Fail(screen.Order is null ? _catalog!.FailureReason ?? L.Text("委托未能与表格核对") :
+                        L.Format($"委托进度 {screen.Order.Progress}/{screen.Order.Offer.Amount}，未能报告"));
+                }
+                else if (detail.Title.Kind == RequestKind.Strength)
+                {
+                    var (offer, failure) = await RunStrengthAsync(serial, slot, period, IsCurrent, ct);
+                    detail = offer.Detail;
+                    if (failure is not null)
+                    {
+                        Fail(failure);
+                    }
+                    else
+                    {
+                        RequireCurrent();
+                        await TapAsync(serial, detail.Button, ct);
+                        await CollectAsync(slot);
+                        return;
+                    }
+                }
+                else Fail(L.Text("当前委托动作没有可执行的流程"));
+                await TapAsync(serial, detail.Back, ct);
+                return;
+
+                void Fail(string reason)
+                {
+                    var message = L.Format($"第 {slot + 1} 栏未完成：{reason}");
+                    failures.Add(message);
+                    log.Warn(message);
+                }
+            }
+        }, ct);
+
+    private async Task<(OfferScreen Screen, string? Failure)> RunStrengthAsync(string serial, int slot, long refresh, Func<bool> isCurrent, CancellationToken ct)
+    {
+        var screen = await WaitOfferAsync(serial, ct);
+        if (screen.Request is not { } original)
+            return (screen, _catalog!.FailureReason ?? L.Text("强化委托未能与表格核对"));
+        var restocked = false;
+        while (screen.Detail.Action == Control.Challenge && screen.Request!.Progress < original.Offer.Amount)
+        {
+            if (!isCurrent()) throw Unknown();
+            await TapAsync(serial, screen.Detail.Button, ct);
+            var remaining = original.Offer.Amount - screen.Request.Progress;
+            var result = await _upgrade!.ApplyFromFilteredListAsync(serial, remaining, ct, isCurrent);
+            if (!isCurrent()) throw Unknown();
+            screen = await SameOfferAsync();
+            if (result == UpgradeOutcome.Applied) break;
+            if (result == UpgradeOutcome.NoMaterials) return (screen, L.Format($"{original.Name}：可用强化材料不足"));
+            if (screen.Detail.Action != Control.Challenge || screen.Request != original) throw Unknown();
+            if (restocked || RestockFromList is null || DevelopmentRequestIndex.ForStrength(original) is not { } target)
+                return (screen, L.Format($"{original.Name}：首台已满级，无法继续强化"));
+
+            // 从原栏位进入开发；回到列表后重新识别同一委托，才允许再次点击挑战。
+            await TapAsync(serial, screen.Detail.Back, ct);
+            await RequireActiveSlotAsync(serial, slot, ct);
+            log.Info(L.Format($"升序首台已满级，准备补开发作品 {target.Route.SeriesId} 的基准机体 {target.UnitId}。"));
+            var attempt = RequestProductionAttempt.ForStrength(serial, slot, original, refresh);
+            var made = await RestockFromList(serial, target, attempt.Reserve, ct);
+            await RequireActiveSlotAsync(serial, slot, ct);
+            await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
+            screen = await SameOfferAsync();
+            if (screen.Detail.Action != Control.Challenge || screen.Request != original) throw Unknown();
+            if (!made) return (screen, L.Format($"{original.Name}：未能补开发系列基准机体"));
+            restocked = true;
+        }
+        if (screen.Detail.Action != Control.Report || screen.Request!.Progress != original.Offer.Amount) throw Unknown();
+        return (screen, null);
+
+        async Task<OfferScreen> SameOfferAsync()
+        {
+            var current = await WaitOfferAsync(serial, ct);
+            if (!isCurrent() || current.Request?.RoleId != original.RoleId ||
+                current.Request.Offer != original.Offer) throw Unknown();
+            return current;
+        }
+    }
+
+    // 返回详情表示本栏仍未完成。只有确认交付已发送才进入领奖，补开发本身不计为完成。
+    private async Task<(Detail? Remaining, bool FirstDevelopmentRequired)> DeliverOrRestockAsync(string serial, int slot, Detail detail, DeliveryOffer offer, long period, Func<bool> isCurrent, CancellationToken ct)
+    {
+        var attempt = RequestProductionAttempt.Start(serial, slot, offer, period);
+        var guards = protection ?? new DeliveryProtection();
+        var inventory = new UnitDeliveryService(automation, ocr!, guards, offer.MinimumLevel);
+        // 库存筛选返回详情后按钮可能变化，以下分支使用最新核对的状态。
+        if (detail.Action == Control.Deliver)
+        {
+            await TapAsync(serial, detail.Button, ct);
+            if (await inventory.SubmitAsync(serial, ReopenInventoryAsync, ct, isCurrent)) return (null, false);
+            if (!isCurrent()) throw Unknown();
+            detail = await WaitSameDeliveryAsync(serial, offer, ct);
+        }
+        bool made;
+        if (detail.Action == Control.Obtain)
+        {
+            if (RestockFromMethods is null) return (detail, false);
+            await TapAsync(serial, detail.Button, ct);
+            var result = await RestockFromMethods(serial, offer, attempt.Reserve, ct);
+            if (!isCurrent()) throw Unknown();
+            detail = await WaitSameDeliveryAsync(serial, offer, ct);
+            if (result == ObtainResult.FirstDevelopmentRequired) return (detail, true);
+            made = result == ObtainResult.Produced;
+        }
+        else
+        {
+            var target = DevelopmentRequestIndex.ForDelivery(offer, guards);
+            if (target is null || RestockFromList is null) return (detail, false);
+            await TapAsync(serial, detail.Back, ct);
+            await RequireActiveSlotAsync(serial, slot, ct);
+            made = await RestockFromList(serial, target, attempt.Reserve, ct);
+            if (!isCurrent()) throw Unknown();
+            await RequireActiveSlotAsync(serial, slot, ct);
+            if (!isCurrent()) throw Unknown();
+            await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
+            detail = await WaitSameDeliveryAsync(serial, offer, ct);
+        }
+        if (!made || detail.Action != Control.Deliver) return (detail, false);
+
+        // 重开库存，只重选一次，仍然执行全部等级与突破保护。
+        await TapAsync(serial, detail.Button, ct);
+        return (await inventory.SubmitAsync(serial, ReopenInventoryAsync, ct, isCurrent) ? null : await WaitSameDeliveryAsync(serial, offer, ct), false);
+
+        async Task ReopenInventoryAsync()
+        {
+            var same = await WaitSameDeliveryAsync(serial, offer, ct);
+            if (same.Action != Control.Deliver) throw Unknown();
+            await TapAsync(serial, same.Button, ct);
+        }
+
+    }
+
+    private async Task RequireActiveSlotAsync(string serial, int slot, CancellationToken ct)
+    {
+        var list = await WaitForListAsync(serial, ct);
+        if ((list.ActiveMask & (1 << slot)) == 0) throw Unknown();
+    }
+
+    private async Task<Detail> WaitSameDeliveryAsync(string serial, DeliveryOffer expected, CancellationToken ct) =>
+        await WaitAsync(serial, frame =>
+        {
+            var detail = ReadDetail(frame, ct);
+            return detail is { Action: Control.Deliver or Control.Obtain, Title.Kind: RequestKind.UnitDelivery } &&
+                (detail.Title.SpecialDelivery ?? _catalog!.ReadDelivery(frame, detail.Title.Region, ct)) == expected ? detail : null;
+        }, ct) ?? throw Unknown();
+
+    private async Task<SortieScreen> WaitSortieAsync(string serial, RequestKind kind, CancellationToken ct) =>
+        await WaitAsync(serial, f => ReadDetail(f, ct) is { Action: Control.Challenge or Control.Report } detail && detail.Title.Kind == kind
+            ? new SortieScreen(detail, _catalog!.ReadSortie(f, detail.Title.Region, ct, kind == RequestKind.Capture)) : null, ct) ?? throw Unknown();
+
+    private async Task<DevelopmentScreen> WaitForDevelopmentAsync(string serial, CancellationToken ct) =>
+        await WaitAsync(serial, frame =>
+        {
+            var detail = ReadDetail(frame, ct);
+            if (detail is not { Title.Kind: RequestKind.Development, Action: Control.Challenge or Control.Report }) return null;
+            return new DevelopmentScreen(detail, _catalog!.ReadDevelopment(frame, detail.Title.Region, ct));
+        }, ct) ?? throw Unknown();
+
+    private async Task<OfferScreen> WaitOfferAsync(string serial, CancellationToken ct) =>
+        await WaitAsync(serial, frame =>
+        {
+            var detail = ReadDetail(frame, ct);
+            if (detail is not { Title.Kind: RequestKind.Strength, Action: Control.Challenge or Control.Report }) return null;
+            return new OfferScreen(detail, _catalog!.Read(frame, detail.Title.Region, ct));
+        }, ct) ?? throw Unknown();
+
+    private async Task ReturnToRequestListAsync(string serial, CancellationToken ct)
+    {
+        var arrival = await WaitThroughUnlockAsync(serial, frame =>
+        {
+            if (_page.ReadList(frame, ct) is not null) return new Arrival(ArrivalKind.List);
+            return ReadDetail(frame, ct) is { } detail ? new Arrival(ArrivalKind.Detail, detail) : null;
+        }, ct) ?? throw Unknown();
+        if (arrival.Detail is { } detail) await TapAsync(serial, detail.Back, ct);
+    }
+
+    private async Task<bool> FinishReportAsync(string serial, int slot, Func<bool> isCurrent, CancellationToken ct, bool delivering = false)
+    {
+        var arrival = await FollowDialogueAsync(serial, reporting: true, ct, delivering, isCurrent);
+        // 跨点后新卡可能已经可承接，旧委托只凭已看到的结算计数。
+        if (!isCurrent()) return arrival.Settled;
+        var list = await WaitThroughUnlockAsync(serial, frame =>
+            _page.ReadList(frame, ct) is { } state && (!isCurrent() || slot < state.Count && (state.ActiveMask & (1 << slot)) == 0)
+                ? state : null, ct) ?? throw Unknown();
+        return (slot < list.Count && (list.ActiveMask & (1 << slot)) == 0 && isCurrent()) || arrival.Settled;
+    }
+
+    // 只在已确认的承接、报告或交付之后推进。角色页优先停止，奖励按钮优先于背景台词。
+    private async Task<Arrival> FollowDialogueAsync(string serial, bool reporting, CancellationToken ct, bool delivering = false, Func<bool>? isCurrent = null)
+    {
+        bool settled = false;
+        var deadline = Environment.TickCount64 + 2 * GameTiming.RecognitionTimeoutMs;
+        var closedReward = false;
+        var closedWeekly = false;
+        while (Environment.TickCount64 < deadline)
+        {
+            var budget = (int)Math.Min(GameTiming.RecognitionTimeoutMs, deadline - Environment.TickCount64);
+            var state = await WaitThroughUnlockAsync(serial, frame =>
+            {
+                if (reporting)
+                {
+                    if (_weeklyReward.Match(_matcher, frame, .94, new(801, 329, 314, 103), ct) is not null)
+                    {
+                        // 标题先于继续文字出现；闪烁或尚未出现时留在周奖励阶段。
+                        if (closedWeekly) return null;
+                        var next = _weeklyNext.Match(_matcher, frame, .94, WeeklyContinueArea, ct)
+                            ?? automation.TapToNext.Recognize(frame, ct);
+                        return next is not null && WeeklyContinueArea.Contains(next.CenterX, next.CenterY)
+                            ? new Arrival(ArrivalKind.WeeklyReward, Button: next.Region) : null;
+                    }
+                    if (_reward.Match(_matcher, frame, .93, new Roi(823, 29, 275, 122), ct) is not null)
+                    {
+                        var ok = _ok.Match(_matcher, frame, .87, DialogOkArea, ct);
+                        return !closedReward && ok is not null ? new Arrival(ArrivalKind.Reward, Button: ok.Region) : null;
+                    }
+                    // 完成横幅可能遮在角色页标题之上，先推进结算再等待返回。
+                    if ((delivering ? _deliveryComplete : _complete).Match(_matcher, frame, .93, new(765, 287, 390, 168), ct) is not null)
+                        return new Arrival(ArrivalKind.Advance, Settled: true);
+                }
+                if (_page.HasTitle(frame, ct))
+                {
+                    if (_page.ReadList(frame, ct) is not null)
+                        return new Arrival(ArrivalKind.List);
+                    var detail = ReadDetail(frame, ct);
+                    if (detail is null) return null;
+                    if (isCurrent?.Invoke() == false || (!reporting && detail.Action != Control.Accept))
+                        return new Arrival(ArrivalKind.Detail, detail);
+                    return null;
+                }
+                // 已进入台词或预告阶段；领奖转场时中央可能已出现可点击的道具。
+                return new Arrival(ArrivalKind.Advance);
+            }, ct, budget, isTapToNext: arrival => arrival.Kind == ArrivalKind.WeeklyReward);
+            if (state is null || Environment.TickCount64 >= deadline) break;
+            settled |= state.Settled || state.Kind is ArrivalKind.Reward or ArrivalKind.WeeklyReward;
+            if (state.Kind is ArrivalKind.List or ArrivalKind.Detail) return state with { Settled = settled };
+            if (state.Kind == ArrivalKind.Reward)
+            {
+                await TapAsync(serial, state.Button, ct);
+                closedReward = true;
+            }
+            else if (state.Kind == ArrivalKind.WeeklyReward)
+            {
+                await TapAsync(serial, state.Button, ct);
+                closedWeekly = true;
+            }
+            else
+            {
+                // 1920×1080 下周奖励道具占据中央，卡底约为 y=625。
+                await automation.TapAsync(serial, 960, 675, ct);
+            }
+        }
+        throw Unknown();
+    }
+
+    private Detail? ReadDetail(ScreenImage frame, CancellationToken ct)
+    {
+        if (!_page.HasTitle(frame, ct)) return null;
+        var next = _next.Match(_matcher, frame, .93, new(1830, 463, 90, 157), ct);
+        if (next is null && _info.Match(_matcher, frame, .93, new(1610, 10, 310, 113), ct) is null) return null;
+        var back = _back.Match(_matcher, frame, .90, new Roi(0, 0, 220, 130), ct);
+        if (back is null) return null;
+        var report = _report.Match(_matcher, frame, .93, ActionLabelArea, ct);
+        var challenge = _challenge.Match(_matcher, frame, .93, ActionLabelArea, ct);
+        var deliver = _deliver.Match(_matcher, frame, .95, ActionLabelArea, ct);
+        var accept = _matcher.Match(frame.Bgra, frame.Width, frame.Height, _acceptLabel.Bgra,
+            _acceptLabel.Width, _acceptLabel.Height, .93, ActionLabelArea, ct: ct);
+        var obtain = _obtain.Match(_matcher, frame, .95, ActionLabelArea, ct);
+        var title = ReadTitle(frame, ct);
+        // 活动与未核对的特殊条目只允许返回，不依赖它们是否具有普通委托的动作按钮。
+        var actionCount = (obtain is null ? 0 : 1) + (accept is null ? 0 : 1) + (report is null ? 0 : 1) +
+            (challenge is null ? 0 : 1) + (deliver is null ? 0 : 1);
+        if (title.Kind is RequestKind.Unknown or RequestKind.DeferredSpecial && (next is not null || actionCount == 1))
+            return new(Control.None, back.Region, default, title);
+        if (actionCount != 1) return null;
+        if (obtain is not null)
+            return title.Kind is RequestKind.UnitDelivery or RequestKind.Unknown ? new(Control.Obtain, back.Region, obtain.Region, title) : null;
+        if (deliver is not null) return new(Control.Deliver, back.Region, deliver.Region, title);
+        if (report is not null) return new(Control.Report, back.Region, report.Region, title);
+        return challenge is not null ? new(Control.Challenge, back.Region, challenge.Region, title) :
+            new(Control.Accept, back.Region, accept!.Region, title);
+    }
+
+    // 同帧标题决定后续流程。调度资金跳过立绘；强化、交付机体和开发按角色查表。
+    private Title ReadTitle(ScreenImage frame, CancellationToken ct)
+    {
+        var badge = _specialLabel.Match(_matcher, frame, .93, new(1290, 150, 385, 75), ct);
+        var special = _specialTitle.Match(_matcher, frame, .93, new(1150, 230, 670, 76), ct);
+        if (badge is not null || special is not null)
+        {
+            if (badge is null || special is null)
+                return new(RequestKind.Unknown, default, SkipReason: L.Text("特殊要求标签与特殊委托标题未同时确认"));
+            var unnumbered = false;
+            if (_catalog?.ReadSpecialDelivery(frame, special.Region, ct, out unnumbered) is {} delivery)
+                return new(RequestKind.UnitDelivery, special.Region, delivery);
+            return new(unnumbered ? RequestKind.DeferredSpecial : RequestKind.Unknown, special.Region,
+                SkipReason: _catalog?.FailureReason ?? L.Text("未能核对带编号的特殊机体交付"));
+        }
+        var area = new Roi(1340, 225, 300, 80);
+        if (_fundingTitle.Match(_matcher, frame, .96, area, ct) is { } funds) return new(RequestKind.Funding, funds.Region);
+        if (_unitTitle.Match(_matcher, frame, .96, area, ct) is { } unit) return new(RequestKind.UnitDelivery, unit.Region);
+        if (_captureTitle.Match(_matcher, frame, .96, area, ct) is { } capture) return new(RequestKind.Capture, capture.Region);
+        if (_sortieTitle.Match(_matcher, frame, .96, area, ct) is { } sortie) return new(RequestKind.Sortie, sortie.Region);
+        if (_developmentTitle.Match(_matcher, frame, .96, area, ct) is { } dev) return new(RequestKind.Development, dev.Region);
+        if (_strengthTitle.Match(_matcher, frame, .93, area, ct) is { } strength) return new(RequestKind.Strength, strength.Region);
+        return default;
+    }
+
+    private Task TapAsync(string serial, Roi button, CancellationToken ct) =>
+        automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
+    private async Task<CharacterRequestPage.ListState> WaitForListAsync(string serial, CancellationToken ct) =>
+        await WaitThroughUnlockAsync(serial, frame => _page.ReadList(frame, ct), ct) ?? throw Unknown();
+
+    // 首次进入列表或返回时，解放提示可能覆盖角色卡。在同帧核对弹窗标题与 OK，关闭后用新截图恢复原来的等待。
+    private async Task<T?> WaitThroughUnlockAsync<T>(string serial, Func<ScreenImage, T?> observe, CancellationToken ct,
+        int timeoutMs = GameTiming.RecognitionTimeoutMs, Func<T, bool>? isTapToNext = null) where T : class
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        var dismissed = false;
+        while (true)
+        {
+            var remaining = (int)(deadline - Environment.TickCount64);
+            if (remaining <= 0) return null;
+            var state = await WaitAsync<UnlockOrPage<T>>(serial, frame =>
+            {
+                if (_unlockTitle.Match(_matcher, frame, .95, new Roi(820, 50, 280, 90), ct) is not null)
+                {
+                    if (dismissed) return null;
+                    var ok = _ok.Match(_matcher, frame, .87, DialogOkArea, ct);
+                    return ok is null ? null : new(ok.Region, null);
+                }
+                return observe(frame) is { } page ? new(null, page) : null;
+            }, ct, remaining, state => state.Page is { } page && isTapToNext?.Invoke(page) == true);
+            if (state?.Ok is not { } button) return state?.Page;
+            await TapAsync(serial, button, ct);
+            log.Info(L.Text("已点击新角色解放提示的 OK，继续检查角色要求。"));
+            dismissed = true;
+        }
+    }
+    private Task<T?> WaitAsync<T>(string serial, Func<ScreenImage, T?> observe, CancellationToken ct,
+        int timeoutMs = GameTiming.RecognitionTimeoutMs, Func<T, bool>? isTapToNext = null) where T : class =>
+        StableObservation.WaitAsync(async () => observe(await automation.CaptureScreenAsync(serial, ct)),
+            (first, second) => first.Equals(second), timeoutMs, ct, isTapToNext: isTapToNext);
+    private static InvalidOperationException Unknown() => new(L.Text("未能核对角色要求或报告后的页面，已停止本轮。"));
+}

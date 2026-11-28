@@ -376,9 +376,9 @@ public class EmulatorServiceTests
         Assert.False(launcherCalled);
     }
 
-    /// <summary>刷新只保留明确目标；首次发现或目标离线时不得替用户选择账号。</summary>
+    /// <summary>单台在线设备自动选中；多台设备只恢复原目标，空列表和不可用设备不选。</summary>
     [Fact]
-    public void EmulatorDeviceSelector_PreservesOnlyExplicitOnlineSelection()
+    public void EmulatorDeviceSelector_SelectsSoleOnlineDeviceOrRestoresPrevious()
     {
         var devices = new[]
         {
@@ -391,18 +391,23 @@ public class EmulatorServiceTests
             EmulatorDeviceSelector.SelectForRefresh(devices, "127.0.0.1:5555")?.Serial);
         Assert.Null(EmulatorDeviceSelector.SelectForRefresh(devices, "offline-device"));
         Assert.Null(EmulatorDeviceSelector.SelectForRefresh(new[] { new AdbDevice("offline", "offline", "") }, null));
-        Assert.Null(EmulatorDeviceSelector.SelectForRefresh(devices[..1], null));
+        Assert.Same(devices[0], EmulatorDeviceSelector.SelectForRefresh(devices[..1], null));
+        Assert.Null(EmulatorDeviceSelector.SelectForRefresh([], null));
+        Assert.Null(EmulatorDeviceSelector.SelectForRefresh([devices[0] with { State = "unauthorized" }], null));
+        Assert.Null(EmulatorDeviceSelector.SelectForRefresh([devices[0], devices[1] with { State = "offline" }], null));
     }
 
-    /// <summary>同一启动的 TCP/别名可恢复选择；串口被新实例复用或身份含糊时必须停下。</summary>
+    /// <summary>多实例仅恢复身份一致的目标。列表缩减为单台时，选择当前枚举的实例。</summary>
     [Fact]
     public void EmulatorDeviceSelector_RequiresIdentityForAliasAndRejectsSerialReuse()
     {
         var id = Guid.NewGuid();
         var device = new AdbDevice("emulator-5554", "device", "") { BootId = id };
-        Assert.Equal(device, EmulatorDeviceSelector.SelectForRefresh([device], "127.0.0.1:16384", id));
-        Assert.Null(EmulatorDeviceSelector.SelectForRefresh([device], device.Serial, Guid.NewGuid()));
-        Assert.Null(EmulatorDeviceSelector.SelectForRefresh([device], "127.0.0.1:16384"));
+        var multiple = new[] { device, new AdbDevice("other", "device", "") };
+        Assert.Equal(device, EmulatorDeviceSelector.SelectForRefresh(multiple, "127.0.0.1:16384", id));
+        Assert.Null(EmulatorDeviceSelector.SelectForRefresh(multiple, device.Serial, Guid.NewGuid()));
+        Assert.Same(device, EmulatorDeviceSelector.SelectForRefresh([device], device.Serial, Guid.NewGuid()));
+        Assert.Null(EmulatorDeviceSelector.SelectForRefresh(multiple, "127.0.0.1:16384"));
         Assert.Null(EmulatorDeviceSelector.SelectForRefresh([device, device with { Serial = "other" }], "missing", id));
     }
 

@@ -27,7 +27,7 @@ public static class DevelopConfirmationWait
             }
             if (retryAllowed)
             {
-                var first = await DevelopExecutionButton.ObserveAsync(automation, png, firstTemplate, ct);
+                var first = await DevelopExecutionButton.ObserveAsync(automation, png, firstTemplate, ct, classifyShortage: false);
                 if (first.State != DevelopButtonState.Ready || first.Match is null) retryAllowed = false;
                 else
                 {

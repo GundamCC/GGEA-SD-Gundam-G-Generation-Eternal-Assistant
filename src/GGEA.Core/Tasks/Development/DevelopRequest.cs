@@ -6,6 +6,9 @@ namespace GGEA.App.Tasks;
 /// <summary>单次开发的布局、目标素材及有界等待参数；调用方可替换目标机体，不依赖每日任务或窗口。</summary>
 public sealed record DevelopRequest
 {
+    // 仅角色委托提供有效期；两层确认之间也可能跨过刷新点。
+    internal Func<bool>? IsRequestCurrent { get; init; }
+
     /// <summary>主界面布局。</summary>
     public required UiLayout MainLayout { get; init; }
 

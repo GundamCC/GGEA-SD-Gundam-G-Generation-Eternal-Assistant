@@ -12,7 +12,18 @@ public sealed class DevelopmentResourceRecovery(AutomationService automation,
     public async Task<bool> RecoverAsync(string serial, Action<string> report,
         CancellationToken ct = default, int timeoutMs = GameTiming.RecognitionTimeoutMs, int settleMs = GameTiming.RecognitionIntervalMs, string reason = "持有单位已达上限")
     {
-        for (var layer = 1; layer <= 2; layer++)
+        if (!await CancelLayersAsync(automation, serial, 2, report, ct, timeoutMs, settleMs, reason)) return false;
+        ct.ThrowIfCancellationRequested();
+        report("两次取消已完成，正在识别并返回主界面…");
+        return await ensureMainScreen(serial, ct);
+    }
+
+    // 委托需要返回原角色；这里仅关闭调用方已确认的预览层，不导航至主界面。
+    internal static async Task<bool> CancelLayersAsync(AutomationService automation, string serial, int layers,
+        Action<string> report, CancellationToken ct, int timeoutMs = GameTiming.RecognitionTimeoutMs,
+        int settleMs = GameTiming.RecognitionIntervalMs, string reason = "退出开发预览")
+    {
+        for (var layer = 1; layer <= layers; layer++)
         {
             ct.ThrowIfCancellationRequested();
             report($"{reason}，正在识别第 {layer} 次取消按钮…");
@@ -22,15 +33,13 @@ public sealed class DevelopmentResourceRecovery(AutomationService automation,
                     TimeoutMs = timeoutMs, PollIntervalMs = GameTiming.RecognitionIntervalMs, AllowGlobalContinuation = false }, ct);
             if (match is null)
             {
-                report($"第 {layer} 次取消按钮未识别，已停止恢复主界面。");
+                report($"第 {layer} 次取消按钮未识别，已停止退出开发预览。");
                 return false;
             }
             await automation.TapAsync(serial, match.CenterX, match.CenterY, ct);
             // 留出本地页面切换时间，下一层必须重新识别，不能立即连点旧截图。
             await Task.Delay(settleMs, ct);
         }
-        ct.ThrowIfCancellationRequested();
-        report("两次取消已完成，正在识别并返回主界面…");
-        return await ensureMainScreen(serial, ct);
+        return true;
     }
 }

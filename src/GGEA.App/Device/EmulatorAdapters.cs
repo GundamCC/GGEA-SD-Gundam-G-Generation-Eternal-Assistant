@@ -67,23 +67,25 @@ internal static class EmulatorDeviceSelector
         var devices = await adb.ListDevicesAsync(ct);
         var current = devices.FirstOrDefault(device => device.Serial == selected.Serial);
         if (current is null)
-            return L.Format($"设备 {selected.Serial} 已从 ADB 列表消失，可能已关闭或地址已变化。请确认模拟器已启动，再选择在线设备。");
+            return L.Format($"设备 {selected.Serial} 已从 ADB 列表消失，可能已关闭或地址已变化。请确认模拟器已启动及当前目标后再开始。");
         if (!current.IsAvailable)
-            return L.Format($"设备 {selected.Serial} 当前不可用（{current.State}）。请恢复连接，再选择在线设备。");
+            return L.Format($"设备 {selected.Serial} 当前不可用（{current.State}）。请恢复连接并确认当前目标后再开始。");
         if (!selected.IsAvailable)
-            return L.Format($"设备 {selected.Serial} 已恢复在线，请重新选择该设备后开始。");
+            return L.Format($"设备 {selected.Serial} 已恢复在线，请确认当前目标后再开始。");
         if (selected.BootId != Guid.Empty &&
             (!Guid.TryParse(await adb.GetBootIdAsync(selected.Serial, ct), out var bootId) || bootId != selected.BootId))
-            return L.Format($"设备 {selected.Serial} 的启动身份已变化或无法确认，请重新选择目标设备。");
+            return L.Format($"设备 {selected.Serial} 的启动身份已变化或无法确认，请确认当前目标后再开始。");
         return null;
     }
 
-    /// <summary>没有明确选择或原目标离线时保持未选择，不切换到其他在线账号。</summary>
+    /// <summary>按去重后的列表选择唯一在线实例；有多个实例时只恢复身份一致的原目标。</summary>
     internal static AdbDevice? SelectForRefresh(
         IReadOnlyList<AdbDevice> devices,
         string? previousSerial,
         Guid previousBootId = default)
     {
+        if (devices is [var only]) return only.IsAvailable ? only : null;
+
         var previous = devices.FirstOrDefault(device =>
             device.IsAvailable &&
             string.Equals(device.Serial, previousSerial, StringComparison.OrdinalIgnoreCase) &&

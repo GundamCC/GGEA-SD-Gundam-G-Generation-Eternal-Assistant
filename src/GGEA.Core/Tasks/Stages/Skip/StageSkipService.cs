@@ -48,6 +48,11 @@ public sealed partial class StageSkipService
         UiLayout stageLayout,
         CancellationToken ct = default)
     {
+        return await IsSkipEnabledAsync(serial, stageLayout, null, ct);
+    }
+
+    private async Task<bool> IsSkipEnabledAsync(string serial, UiLayout stageLayout, ScreenImage? stage, CancellationToken ct)
+    {
         if (string.IsNullOrWhiteSpace(_options.SkipCountLimitTemplatePath))
         {
             return true;
@@ -59,11 +64,9 @@ public sealed partial class StageSkipService
             Threshold = _options.SkipCountLimitThreshold,
             Roi = countLimit.Roi,
         };
-        var match = await _automation.FindImageAsync(
-            serial,
-            _options.SkipCountLimitTemplatePath,
-            wait,
-            ct);
+        var match = stage is null
+            ? await _automation.FindImageAsync(serial, _options.SkipCountLimitTemplatePath, wait, ct)
+            : await _automation.MatchImageAsync(stage, _options.SkipCountLimitTemplatePath, wait, ct);
         if (match is not null)
         {
             _log.Warn("略过不可用：识别到次数上限暗态");
@@ -74,14 +77,19 @@ public sealed partial class StageSkipService
     }
 
     /// <summary>对当前选中的 HARD 关卡执行一次完整略过。</summary>
-    public async Task<StageSkipResult> SkipCurrentAsync(
+    public Task<StageSkipResult> SkipCurrentAsync(
         string serial,
         UiLayout stageLayout,
         CancellationToken ct = default, Func<CancellationToken, Task>? configureQuantity = null,
         Func<CancellationToken, Task<bool>>? checkAvailability = null)
+        => SkipCurrentCoreAsync(serial, stageLayout, ct, configureQuantity, checkAvailability);
+
+    private async Task<StageSkipResult> SkipCurrentCoreAsync(string serial, UiLayout stageLayout, CancellationToken ct,
+        Func<CancellationToken, Task>? configureQuantity = null, Func<CancellationToken, Task<bool>>? checkAvailability = null,
+        ScreenImage? dailyStage = null)
     {
         // 先报告当前关卡的不可用状态；素材校验仍在所有消费动作之前完成。
-        if (!(checkAvailability is null ? await IsSkipEnabledAsync(serial, stageLayout, ct) : await checkAvailability(ct)))
+        if (!(checkAvailability is null ? await IsSkipEnabledAsync(serial, stageLayout, dailyStage, ct) : await checkAvailability(ct)))
         {
             return StageSkipResult.Fail("略过不可用（次数上限）", isUnavailable: true);
         }
@@ -119,12 +127,34 @@ public sealed partial class StageSkipService
             if (originalDialog is null)
                 return StageSkipResult.Fail(L.Text("未连续确认略过执行弹窗及 AP/次数，未发送执行，请检查当前画面。"));
         }
+        if (dailyStage is not null && originalDialog is not null)
+        {
+            var budget = new StageSkipBudget(_automation.GlobalScreens.TextOcr, _automation.Resources);
+            var preview = budget.ProjectedAp(originalDialog.Screen, ct);
+            // 这里只比较游戏显示的结余和关卡单价。普通批次沿用预选，不识别次数或推算余额。
+            if (preview is not > 0 || budget.Cost(dailyStage, ct) is int cost && preview < cost)
+            {
+                var before = budget.ReadStage(dailyStage, true, ct);
+                if (before is not null && (preview is not null ||
+                    budget.Selected(originalDialog.Screen, ct) is int preset && before.Ap < (long)preset * before.Cost))
+                    return await ExecuteBudgetedDialogAsync(serial, stageLayout, budget, before, before.Ap / before.Cost,
+                        true, ct, null, originalDialog, daily: true);
+            }
+        }
         var executeX = originalDialog?.Execute.CenterX ?? execute.CenterX;
         var executeY = originalDialog?.Execute.CenterY ?? execute.CenterY;
         _log.Info($"点击执行: ({executeX},{executeY})");
         await _automation.TapAsync(serial, executeX, executeY, ct);
 
-        return await CompleteExecutedSkipCoreAsync(serial, stageLayout, originalDialog, ct);
+        var result = await CompleteExecutedSkipCoreAsync(serial, stageLayout, originalDialog, ct,
+            keepDialogOnShortage: dailyStage is not null);
+        if (!result.IsApInsufficient || dailyStage is null) return result;
+
+        // 预览不可读时，游戏的回复 AP 弹窗仍可作为不足证据。其下方就是原略过窗口。
+        var fallback = new StageSkipBudget(_automation.GlobalScreens.TextOcr, _automation.Resources);
+        var stage = fallback.ReadStage(dailyStage, true, ct);
+        if (stage is null) return StageSkipResult.Fail(L.Text("无法确认关卡体力、单次消耗或可用次数。"));
+        return await ExecuteBudgetedDialogAsync(serial, stageLayout, fallback, stage, stage.Ap / stage.Cost, true, ct, null, daily: true, rejected: true);
     }
 
     /// <summary>动作前使用两张新帧复核原选择；取消令牌与公共截图失败原样传播，不复用超时截图点击。</summary>

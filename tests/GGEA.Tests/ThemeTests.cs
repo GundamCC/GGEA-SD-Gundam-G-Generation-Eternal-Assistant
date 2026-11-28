@@ -23,6 +23,20 @@ public sealed class ThemeTests
                 app.InitializeComponent();
                 VerifyControlGeometry(app);
                 var window = new MainWindow();
+                // 离屏窗口不触发 Loaded，显式应用真实启动时的游戏语言与列表过滤。
+                const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                var profile = (GGEA.App.Config.AppConfig)typeof(MainWindow).GetField("_config", flags)!.GetValue(window)!;
+                GGEA.App.Config.GameProfiles.Normalize(profile);
+                typeof(MainWindow).GetMethod("UpdateFooterText", flags)!.Invoke(window, null);
+                var request = Assert.Single(window.DailyView.DailyTaskList.Items.OfType<GGEA.App.Tasks.DailyTaskItem>(),
+                    item => item.Kind == GGEA.App.Tasks.DailyTaskKind.CharacterRequests);
+                Assert.True(request.IsChecked);
+                Assert.True(window.DailyView.DailySelectAllCheckBox.IsChecked);
+                RenderLocalizationPreview(window, 1064, 660, "character-request-daily");
+                request.IsChecked = false;
+                Assert.False(window.DailyView.DailySelectAllCheckBox.IsChecked);
+                Assert.Empty(GGEA.App.Tasks.DailyTaskPlanner.BuildExecutionPlan(new[] { request }));
+                request.IsChecked = true;
                 window.LimitedEventTab.IsSelected = true;
                 Assert.Equal("EXPERT", ((ComboBoxItem)window.LimitedDifficulty.SelectedItem).Content);
                 RenderLocalizationPreview(window, 1064, 660, "limited-event-offscreen");
@@ -32,6 +46,8 @@ public sealed class ThemeTests
                 window.UpdateLayout();
                 VerifyHeaderHoverDelay(window);
                 var eventWindow = new MainWindow();
+                // 此窗口同样没有 Loaded 事件，先载入活动目录后才能添加每日项。
+                typeof(MainWindow).GetMethod("RestoreLimitedDaily", flags)!.Invoke(eventWindow, null);
                 eventWindow.IncludeBoss.IsChecked = false;
                 eventWindow.AddLimitedDaily.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 eventWindow.IncludeMedals.IsChecked = false;
@@ -44,6 +60,7 @@ public sealed class ThemeTests
                 VerifyBallFactoryTab(window);
                 VerifyMasterLeagueTab(window);
                 VerifyHardColumnAlignment(window);
+                VerifyRefreshSelectsSingleInstance();
                 VerifyDeviceSelectionState(window);
                 VerifyOfflineDeviceRecovery(window);
                 VerifyJapanFierceEnemyVisibility();
@@ -677,7 +694,11 @@ public sealed class ThemeTests
         var progress = (TabItem)window.FindName("AutoProgressTab");
         Assert.Equal(tabs.Items.IndexOf(scout) + 1, tabs.Items.IndexOf(progress));
         var fierce = (TabItem)window.FindName("FierceEnemyAssaultTab");
-        Assert.Equal(tabs.Items.IndexOf(progress) + 1, tabs.Items.IndexOf(fierce));
+        var requests = window.CharacterRequestsTab;
+        Assert.Equal(tabs.Items.IndexOf(progress) + 1, tabs.Items.IndexOf(requests));
+        Assert.Equal(tabs.Items.IndexOf(requests) + 1, tabs.Items.IndexOf(fierce));
+        Assert.True(window.ProtectLimitBreak.IsChecked);
+        Assert.True(window.ProtectHighLevel.IsChecked);
         var league = (TabItem)window.FindName("MasterLeagueTab");
         Assert.Equal(tabs.Items.IndexOf(fierce) + 1, tabs.Items.IndexOf(window.LimitedEventTab));
         Assert.Equal(tabs.Items.IndexOf(window.LimitedEventTab) + 1, tabs.Items.IndexOf(league));
@@ -691,6 +712,10 @@ public sealed class ThemeTests
             content.Measure(new Size(width, 780));
             content.Arrange(new Rect(0, 0, width, 780));
             content.UpdateLayout();
+            var progressPosition = progress.TranslatePoint(new Point(), tabs);
+            var requestsPosition = requests.TranslatePoint(new Point(), tabs);
+            Assert.Equal(progressPosition.Y, requestsPosition.Y);
+            Assert.True(requestsPosition.X > progressPosition.X);
             Assert.Same(factory.Content, tabs.SelectedContent);
             var panel = (StackPanel)factory.Content;
             Assert.Equal("开始制造", Assert.Single(Descendants(panel).OfType<Button>()).Content);
@@ -1063,6 +1088,30 @@ public sealed class ThemeTests
             action();
         }
         public void Dispose() => _queue.Dispose();
+    }
+
+    // 模拟 MuMu 的两个 ADB 地址，验证窗口刷新后直接选中去重结果并显示连接状态。
+    private static void VerifyRefreshSelectsSingleInstance()
+    {
+        var window = new MainWindow();
+        var adb = new FakeAdbService([], ["emulator-5556", "127.0.0.1:16416"]);
+        var id = Guid.NewGuid().ToString();
+        adb.BootIds["emulator-5556"] = adb.BootIds["127.0.0.1:16416"] = id;
+        var adapter = new GGEA.App.Device.GenericEmulatorAdapter(
+            GGEA.App.Device.EmulatorTypes.GetProfile("custom"), adb, new TestLog(), (_, _) => { });
+        adapter.ReadShadowedAdbPorts = _ => [];
+        adapter.ReadMuMuListeningPorts = () => [];
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        typeof(MainWindow).GetField("_adb", flags)!.SetValue(window, CreateOfflineDevice());
+        typeof(MainWindow).GetField("_emulatorAdapter", flags)!.SetValue(window, adapter);
+        var refresh = (Task<bool>)typeof(MainWindow).GetMethod("RefreshDevicesAsync", flags)!
+            .Invoke(window, [CancellationToken.None, true])!;
+        Assert.True(refresh.GetAwaiter().GetResult());
+        var selected = Assert.IsType<GGEA.App.Device.AdbDevice>(window.DeviceCombo.SelectedItem);
+        Assert.Single(window.DeviceCombo.Items);
+        Assert.Equal("emulator-5556", selected.Serial);
+        Assert.Equal("已连接", window.ConnectionStateText.Text);
+        Assert.Empty(adb.LaunchedApps);
     }
 
     /// <summary>实际下拉切换须同步任务兼容性与简短状态，并保留默认和手动勾选意愿。</summary>

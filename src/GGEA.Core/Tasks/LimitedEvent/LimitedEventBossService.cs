@@ -72,7 +72,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
                     return new Observation("result", ok);
                 if (!warningClosed && await Find(frame, Event + "rare_warning_title", new(740, 40, 480, 150), ct, .90) is not null &&
                     automation.TapToNext.Recognize(frame, ct) is { } next)
-                    return new Observation("warning", new TemplateMatchResult(new Roi(next.CenterX-2, next.CenterY-2, 5, 5), 1));
+                    return new Observation("warning", next);
                 return await Find(frame, Event + "boss", Title, ct, BossTitleThreshold) is { } boss ? new Observation("boss", boss) : null;
             }, ct, 90000) ?? throw Unknown();
             if (state.Kind == "boss") return;
@@ -141,13 +141,13 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
 
     private sealed record Observation(string Kind, TemplateMatchResult Button);
 
-    // 动画中控件可能短暂出现或移动。只读轮询，每次操作前须在相邻两帧确认同一状态和位置。
+    // 动画中控件可能短暂出现或移动。只读轮询，按钮连续两帧确认，稀有警报的继续提示命中即返回。
     private async Task<Observation?> WaitStable(Func<ScreenImage, Task<Observation?>> recognize,
         CancellationToken ct, int timeoutMs = GameTiming.ShortRecognitionTimeoutMs)
     {
         return await StableObservation.WaitAsync(async () => await recognize(await Capture(ct)),
             (a,b) => a.Kind == b.Kind && Math.Abs(a.Button.CenterX-b.Button.CenterX) <= 3 &&
-                Math.Abs(a.Button.CenterY-b.Button.CenterY) <= 3, timeoutMs, ct);
+                Math.Abs(a.Button.CenterY-b.Button.CenterY) <= 3, timeoutMs, ct, isTapToNext: state => state.Kind == "warning");
     }
 
     private async Task WaitBoss(CancellationToken ct, int seconds = 20)

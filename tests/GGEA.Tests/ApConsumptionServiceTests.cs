@@ -87,7 +87,7 @@ public class ApConsumptionServiceTests
                 SettleAfterOkMs = 0,
                 SkipResultTimeoutMs = 0,
             });
-        var service = new ApConsumptionService(stageService, skipService, log);
+        var service = WithFixtureSettlement(stageService, skipService, log);
 
         var plan = new[]
         {
@@ -120,6 +120,30 @@ public class ApConsumptionServiceTests
         Assert.Equal(5, titleRecognizer.CallCount);
     }
 
+    [Fact]
+    public async Task PartialBatchWithThreeApLeftStopsBeforeNextStage()
+    {
+        var adb = new FakeAdbService(CreateStageMenuPng());
+        var log = new TestLog();
+        var work = new FakeStageWorkRecognizer();
+        work.EnqueueFindResults(null, null, new StageWorkMatch("mobile_suit_gundam", .92, 734, 445, true));
+        var titles = new FakeStageTitleRecognizer();
+        titles.EnqueueResults(CreateTitle(3), CreateTitle(3), CreateTitle(3));
+        var stage = CreateStageService(adb, work, titles, log);
+        var calls = 0;
+        var service = new ApConsumptionService(stage, (_, _, _) =>
+        {
+            Assert.Equal(1, ++calls);
+            return Task.FromResult(StageSkipResult.Ok("OK") with { ExecutedCount = 2, RemainingAp = 3, IsApInsufficient = true });
+        }, log);
+        var plan = new ApConsumptionWorkItem[] { new() { WorkId = 7, Work = "F91", HardCount = 3, Hard1 = true, Hard3 = true } };
+        var result = await service.ExecuteAsync("serial", plan, CreateMainLayout(), CreateStageLayout(),
+            CreatePositions((7, 1000, 400)), CreateWorks((7, "F91", 5, 3, "f91.png")));
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(1, calls);
+        Assert.DoesNotContain((415, 780), adb.Taps);
+    }
+
     /// <summary>当前 HARD1 时，只执行 HARD1，计划中的 HARD2/HARD3 不应执行。</summary>
     [Fact]
     public async Task ExecuteAsync_FiltersUnlockedTargets()
@@ -148,7 +172,7 @@ public class ApConsumptionServiceTests
             new AutomationService(adb, new TemplateMatcher(), log),
             log,
             new StageSkipOptions { SkipDialogWaitMs = 0, SettleAfterOkMs = 0, SkipResultTemplatePath = resultPath });
-        var service = new ApConsumptionService(stageService, skipService, log);
+        var service = WithFixtureSettlement(stageService, skipService, log);
 
         var plan = new[]
         {
@@ -220,7 +244,7 @@ public class ApConsumptionServiceTests
                 SettleAfterOkMs = 0,
                 SkipResultTimeoutMs = 0,
             });
-        var service = new ApConsumptionService(stageService, skipService, log);
+        var service = WithFixtureSettlement(stageService, skipService, log);
         var chain = new ApConsumptionTaskChain(
             "serial",
             new[]
@@ -289,7 +313,7 @@ public class ApConsumptionServiceTests
                 SkipCountLimitTemplatePath = countLimitPath,
                 SkipCountLimitThreshold = 0.9,
             });
-        var service = new ApConsumptionService(stageService, skipService, log);
+        var service = WithFixtureSettlement(stageService, skipService, log);
         var plan = new[]
         {
             new ApConsumptionWorkItem
@@ -359,7 +383,7 @@ public class ApConsumptionServiceTests
             new AutomationService(adb, new TemplateMatcher(), log),
             log,
             new StageSkipOptions { SkipDialogWaitMs = 0, SettleAfterOkMs = 0, SkipResultTimeoutMs = 0 });
-        var service = new ApConsumptionService(stageService, skipService, log);
+        var service = WithFixtureSettlement(stageService, skipService, log);
 
         var result = await service.ExecuteAsync(
             "serial",
@@ -411,7 +435,7 @@ public class ApConsumptionServiceTests
             new AutomationService(adb, new TemplateMatcher(), log),
             log,
             new StageSkipOptions { SkipDialogWaitMs = 0, SettleAfterOkMs = 0, SkipResultTimeoutMs = 0 });
-        var service = new ApConsumptionService(stageService, skipService, log);
+        var service = WithFixtureSettlement(stageService, skipService, log);
 
         var result = await service.ExecuteAsync(
             "serial",
@@ -454,7 +478,7 @@ public class ApConsumptionServiceTests
                 SettleAfterOkMs = 0,
                 SkipResultTimeoutMs = 0,
             });
-        var service = new ApConsumptionService(stageService, skipService, log);
+        var service = WithFixtureSettlement(stageService, skipService, log);
         var plan = new[]
         {
             new ApConsumptionWorkItem
@@ -520,7 +544,7 @@ public class ApConsumptionServiceTests
                 ApRecoveryPromptTemplatePath = promptPath,
                 ApRecoveryCloseTemplatePath = recoveryPath,
             });
-        var service = new ApConsumptionService(stageService, skipService, log);
+        var service = WithFixtureSettlement(stageService, skipService, log);
         var plan = new[]
         {
             new ApConsumptionWorkItem
@@ -550,6 +574,10 @@ public class ApConsumptionServiceTests
         Assert.DoesNotContain((415, 780), adb.Taps);
         Assert.Equal(2, titleRecognizer.CallCount);
     }
+
+    // 这些导航夹具只画关卡和结算按钮。逐帧数字预算由 StageSkipBudgetTests 使用实际游戏字形验证。
+    private static ApConsumptionService WithFixtureSettlement(StageService stages, StageSkipService skip, TestLog log) =>
+        new(stages, (serial, layout, ct) => skip.SkipCurrentAsync(serial, layout, ct), log);
 
     private static StageService CreateStageService(
         FakeAdbService adb,

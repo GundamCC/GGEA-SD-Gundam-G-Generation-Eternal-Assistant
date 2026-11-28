@@ -361,13 +361,15 @@
         <!-- 对勾在固定 18px 坐标系内绘制，路径边界围绕 (9,9) 居中，不受描边和布局舍入挤动。 -->
         <Style x:Key="TaskCheckBox" TargetType="CheckBox">
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
                         <!-- 偶数尺寸使标记与外框同心；标记独立于边框内边距，焦点变化不挤动内容。 -->
-                        <StackPanel Orientation="Horizontal" Background="Transparent" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}">
-                            <Grid Width="18" Height="18" Background="Transparent"
+                        <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                        <DockPanel HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}">
+                            <Grid x:Name="Indicator" Width="18" Height="18" Background="Transparent"
                                   HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="True">
                                 <Border x:Name="BoxBorder" CornerRadius="3"
                                         Background="{DynamicResource Brush.CardAlt}"
@@ -378,8 +380,14 @@
                                       Visibility="Collapsed"/>
                             </Grid>
                             <ContentPresenter x:Name="OptionLabel" Margin="7,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
-                        </StackPanel>
+                        </DockPanel>
+                        </Border>
                         <ControlTemplate.Triggers>
+                            <!-- 拉伸的设置行将勾选标记靠右，其余使用同一标记和原有对齐。 -->
+                            <Trigger Property="HorizontalContentAlignment" Value="Stretch">
+                                <Setter TargetName="Indicator" Property="DockPanel.Dock" Value="Right"/>
+                                <Setter TargetName="OptionLabel" Property="Margin" Value="0,0,12,0"/>
+                            </Trigger>
                             <Trigger Property="Content" Value="{x:Null}">
                                 <Setter TargetName="OptionLabel" Property="Visibility" Value="Collapsed"/>
                             </Trigger>
@@ -407,6 +415,34 @@
             </Setter>
         </Style>
 
+        <Style x:Key="TaskOptionsPanel" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Brush.Background}"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="8,10"/>
+        </Style>
+        <Style x:Key="TaskOptionCheckSurface" TargetType="Border" BasedOn="{StaticResource TaskOptionSurface}">
+            <Setter Property="Padding" Value="0"/>
+            <Style.Triggers>
+                <Trigger Property="ui:HoverFeedback.IsActive" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Brush.Hover}"/>
+                </Trigger>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="TaskOptionCheckRow" TargetType="CheckBox" BasedOn="{StaticResource TaskCheckBox}">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="12,10"/>
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- 档案页签：底部细线贯穿导航，选中项使用墨色下划线。 -->
         <Style TargetType="TabControl">
             <Setter Property="Background" Value="Transparent"/>
@@ -426,9 +462,7 @@
                                     BorderThickness="0,0,0,1"
                                     CornerRadius="0"
                                     Padding="0">
-                                <TabPanel IsItemsHost="True"
-                                          KeyboardNavigation.TabIndex="1"
-                                          Background="Transparent"/>
+                                <ItemsPresenter KeyboardNavigation.TabIndex="1"/>
                             </Border>
                             <ContentPresenter x:Name="PART_SelectedContentHost"
                                               Grid.Row="1"

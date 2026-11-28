@@ -1,0 +1,468 @@
+using GGEA.App.Config;
+using GGEA.App.Automation;
+using GGEA.App.Tasks;
+using GGEA.App.UI;
+using GGEA.App.Vision;
+using System.IO;
+
+namespace GGEA.Tests;
+
+public partial class CharacterRequestPageTests
+{
+    // 第三栏锁块来自 MuMu 的原始列表截图，独立于生产代码放大的历史 BOSS 模板。
+    [Theory]
+    [InlineData(true, false, true, 2)]
+    [InlineData(false, true, true, 3)]
+    [InlineData(false, false, true, null)]
+    [InlineData(true, true, true, null)]
+    [InlineData(true, false, false, null)]
+    public void SlotCount_RequiresPageAndUnambiguousCards(bool locked, bool thirdRank, bool hasTitle, int? expected)
+    {
+        var screen = CreateList(locked, thirdRank, hasTitle);
+        using var page = new CharacterRequestPage(null);
+        Assert.Equal(expected, page.ReadSlotCount(screen, default));
+    }
+
+    [Fact]
+    public void RankOcr_RequiresAllFourLettersAndFollowsTheirPositionWithinTheCard()
+    {
+        var frame = CreateList(false, true, true);
+        for (int y = 625; y < 650; y++)
+            Array.Clear(frame.Bgra, (y * frame.Width + 254 + 535) * 4, 68 * 4);
+        Paste(frame, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/rank_ld720.png"), 348 + 535, 639);
+        using var page = new CharacterRequestPage(null);
+        Assert.Equal(new CharacterRequestPage.ListState(3, 7), page.ReadList(frame, default));
+        // 擦掉第二栏最后的 K，另外两栏的完整 RANK 不能替它确认状态。
+        for (int y = 639; y < 664; y++)
+            Array.Clear(frame.Bgra, (y * frame.Width + 348 + 535 + 52) * 4, 16 * 4);
+        Assert.Null(page.ReadList(frame, default));
+        // 填回同一行的 R 形成 RANR，四个形状齐全仍须通过完整单词核对。
+        for (int y = 639; y < 664; y++)
+        {
+            var start = (y * frame.Width + 348 + 535) * 4;
+            Buffer.BlockCopy(frame.Bgra, start, frame.Bgra, start + 53 * 4, 13 * 4);
+        }
+        Assert.Null(page.ReadList(frame, default));
+    }
+
+    // 初次锁定后即使后续回放显示第三张角色卡，也不扩大已确定的本轮上限。
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 3)]
+    public async Task AcceptFromListAsync_OnlyTapsRolesWithinInitialLimit(bool locked, int expected)
+    {
+        var list = Encode(CreateList(locked, !locked, true));
+        var three = Encode(CreateList(false, true, true));
+        var detail = Empty();
+        PasteTemplate(detail, "title_character_requests.png", 216, 17);
+        PasteTemplate(detail, "button_next_character.png", 1869, 502);
+        PasteTemplate(detail, "title_strengthen_troops.png", 1403, 246);
+        PasteTemplate(detail, "button_accept.png", 1442, 798);
+        Paste(detail, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
+        var detailPng = Encode(detail);
+        var adb = new FakeAdbService(list);
+        adb.ScreenshotProvider = () => adb.Taps.Count == 0 ? list :
+            adb.Taps.Count % 2 == 1 ? detailPng : three;
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        using var service = new CharacterRequestService(automation, log);
+        Assert.Equal(expected, await service.AcceptFromListAsync("serial"));
+        var taps = Enumerable.Range(0, expected)
+            .SelectMany(i => new[] { (427 + i * 535, 410), (1623, 857) });
+        Assert.Equal(taps, adb.Taps);
+    }
+
+    [Fact]
+    public async Task AcceptFromListAsync_AdvancesWithoutDialogueMarkersAndStopsOnChallenge()
+    {
+        var list = Encode(CreateList(true, false, true));
+        var detail = Empty();
+        PasteTemplate(detail, "title_character_requests.png", 216, 17);
+        PasteTemplate(detail, "button_next_character.png", 1869, 502);
+        Paste(detail, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
+        PasteTemplate(detail, "title_strengthen_troops.png", 1403, 246);
+        PasteTemplate(detail, "button_accept.png", 1442, 798);
+        var accept = Encode(detail);
+        PasteTemplate(detail, "button_challenge.png", 1584, 837);
+        var challenge = Encode(detail);
+        var transition = Encode(Empty());
+        var adb = new FakeAdbService(list);
+        adb.ScreenshotProvider = () => adb.Taps.Count switch
+        {
+            1 => accept,
+            2 or 3 => transition,
+            4 or 6 => challenge,
+            _ => list
+        };
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        using var service = new CharacterRequestService(automation, log);
+        Assert.Equal(1, await service.AcceptFromListAsync("serial"));
+        var back = ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath("resources/templates/common/back.png")));
+        var backPoint = (40 + back.Width / 2, 14 + back.Height / 2);
+        Assert.Equal(new[] { (427, 410), (1623, 857), (960, 675), (960, 675), backPoint,
+            (962, 410), backPoint }, adb.Taps);
+    }
+
+    [Fact]
+    public async Task RunFromList_DismissesUnlockOnceAfterBothTitleAndOkAppear()
+    {
+        var dialog = Empty();
+        var okPath = ConfigService.ResolvePath("resources/templates/dialog/button_ok.png");
+        Paste(dialog, okPath, 777, 933);
+        var onlyOk = Encode(dialog);
+        dialog = Empty();
+        PasteTemplate(dialog, "title_character_unlock.png", 870, 69);
+        var onlyTitle = Encode(dialog);
+        Paste(dialog, okPath, 777, 933);
+        var unlock = Encode(dialog);
+        var finished = CreateList(true, false, true);
+        for (var slot = 0; slot < 2; slot++)
+        {
+            for (var y = 604; y < 678; y++)
+                Array.Clear(finished.Bgra, (y * 1920 + 191 + slot * 535) * 4, 166 * 4);
+            PasteTemplate(finished, "card_refresh.png", 272 + slot * 535, 644);
+        }
+        var list = Encode(finished);
+        var adb = new FakeAdbService(list);
+        var read = 0;
+        var afterTap = 0;
+        adb.ScreenshotProvider = () =>
+        {
+            if (adb.Taps.Count > 0) return ++afterTap <= 3 ? unlock : list;
+            return ++read switch { <= 2 => onlyOk, <= 4 => onlyTitle, _ => unlock };
+        };
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        using var service = new CharacterRequestService(automation, log);
+        var result = await service.RunFromListAsync("serial");
+        Assert.True(read >= 6);
+        Assert.Equal(new[] { (960, 995) }, adb.Taps);
+        Assert.Equal(0, result.Accepted);
+        Assert.Equal(0, result.Reported);
+    }
+
+    [Fact]
+    public void ReportedSlot_RemainsUnlockedAndOnlyNextRoleIsActive()
+    {
+        var frame = CreateList(true, false, true);
+        for (var y = 604; y < 678; y++)
+            Array.Clear(frame.Bgra, (y * 1920 + 191) * 4, 166 * 4);
+        PasteTemplate(frame, "card_refresh.png", 272, 644);
+        using var page = new CharacterRequestPage(null);
+        Assert.Equal(new CharacterRequestPage.ListState(2, 2), page.ReadList(frame, default));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task Funding_CompletesWithoutPortrait(bool alreadyAccepted, bool weekly)
+    {
+        // 新委托保留游戏的金额显示，已承接委托留空金额和币种，两者都按按钮亮态交付。
+        var before = CreateList(true, false, true);
+        void CompleteSlot(int slot)
+        {
+            int dx = 535 * slot;
+            for (int y = 604; y < 678; y++) Array.Clear(before.Bgra, (y * 1920 + 191 + dx) * 4, 166 * 4);
+            PasteTemplate(before, "card_refresh.png", 272 + dx, 644);
+        }
+        CompleteSlot(1);
+        var list = Encode(before);
+        CompleteSlot(0);
+        var finished = Encode(before);
+
+        var detail = Empty();
+        PasteTemplate(detail, "title_character_requests.png", 216, 17);
+        PasteTemplate(detail, "button_next_character.png", 1869, 502);
+        PasteTemplate(detail, "title_funding.png", 1403, 246);
+        Paste(detail, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
+        PasteTemplate(detail, "button_accept.png", 1442, 798);
+        var accept = Encode(detail);
+        PasteTemplate(detail, "button_deliver.png", 1584, 837);
+        if (!alreadyAccepted) Paste(detail, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/funding_progress.png"), 1680, 404);
+        var deliver = Encode(detail);
+
+        var dialog = Empty();
+        PasteTemplate(dialog, "button_submit_delivery.png", 1103, 822);
+        var funding = new FundingRequest();
+        Assert.Null(funding.ReadConfirmation(dialog, default));
+        PasteTemplate(dialog, "title_confirm_delivery.png", 874, 216);
+        if (!alreadyAccepted) Paste(dialog, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/funding_cost.png"), 503, 541);
+        var confirm = Encode(dialog);
+
+        // 保留交付文字和亮度，只将按钮去色，模拟禁用态。
+        var button = Assert.IsType<FundingRequest.Confirmation>(funding.ReadConfirmation(dialog, default)).Button;
+        for (var y = button.Y; y < button.Y + button.Height; y++)
+        for (var x = button.X; x < button.X + button.Width; x++)
+        {
+            var i = (y * dialog.Width + x) * 4;
+            var gray = (byte)((114 * dialog.Bgra[i] + 587 * dialog.Bgra[i + 1] + 299 * dialog.Bgra[i + 2]) / 1000);
+            dialog.Bgra[i] = dialog.Bgra[i + 1] = dialog.Bgra[i + 2] = gray;
+        }
+        Assert.Null(funding.ReadConfirmation(dialog, default));
+        using var ocr = new OnnxTextRecognizer();
+
+        var complete = Empty();
+        PasteTemplate(complete, "title_delivery_complete.png", 817, 337);
+        var reward = Empty();
+        PasteTemplate(reward, "title_claim_result.png", 868, 60);
+        var ok = ConfigService.ResolvePath("resources/templates/dialog/button_ok.png");
+        var okImage = ImageCodec.DecodePng(File.ReadAllBytes(ok));
+        Paste(reward, ok, 960 - okImage.Width / 2, 995 - okImage.Height / 2);
+        var milestone = Empty();
+        PasteTemplate(milestone, "title_weekly_reward.png", 821, 349);
+        var pendingMilestone = Encode(milestone);
+        Paste(milestone, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/weekly_continue_mumu.png"), 806, 916);
+
+        var steps = new List<(byte[] Screen, (int, int) Tap)> { (list, (427, 410)) };
+        if (!alreadyAccepted)
+        {
+            steps.Add((accept, (1623, 857)));
+            steps.Add((list, (427, 410))); // 承接后回到列表时，重新打开同一栏并核对标题。
+        }
+        steps.Add((deliver, (1623, 857)));
+        steps.Add((confirm, (1151, 848)));
+        // 报告过场可能已叠上居中的奖励道具，推进点击始终落在下方。
+        var interlude = Encode(Empty());
+        steps.Add((interlude, (960, 675)));
+        steps.Add((Encode(complete), (960, 675)));
+        steps.Add((Encode(reward), (960, 995)));
+        var milestoneStep = steps.Count;
+        if (weekly) steps.Add((Encode(milestone), (960, 950)));
+        steps.Add((interlude, (960, 675)));
+        var adb = new FakeAdbService(list);
+        var pendingFrames = 0;
+        var promptFrames = 0;
+        adb.ScreenshotProvider = () =>
+        {
+            if (weekly && adb.Taps.Count == milestoneStep && pendingFrames < 4)
+            {
+                pendingFrames++;
+                return pendingMilestone;
+            }
+            if (weekly && adb.Taps.Count == milestoneStep && ++promptFrames > 1) return pendingMilestone;
+            return adb.Taps.Count < steps.Count ? steps[adb.Taps.Count].Screen : finished;
+        };
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        using var service = new CharacterRequestService(automation, log, ocr);
+        var result = await service.RunFromListAsync("serial");
+        Assert.Equal(alreadyAccepted ? 0 : 1, result.Accepted);
+        Assert.Equal(1, result.Reported);
+        Assert.Empty(result.FailedRoles);
+        Assert.Equal(weekly ? 4 : 0, pendingFrames);
+        Assert.Equal(weekly ? 1 : 0, promptFrames);
+        Assert.Equal(steps.Count, adb.Taps.Count);
+        for (var i = 0; i < steps.Count; i++)
+        {
+            if (weekly && i == milestoneStep)
+            {
+                Assert.InRange(adb.Taps[i].X, 940, 980);
+                Assert.InRange(adb.Taps[i].Y, 935, 975);
+            }
+            else Assert.Equal(steps[i].Tap, adb.Taps[i]);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RefreshAfterTwoReports_ProcessesAllThreeNewRequests(bool expireAtOldDelivery)
+    {
+        var detail = Empty();
+        PasteTemplate(detail, "title_character_requests.png", 216, 17);
+        PasteTemplate(detail, "button_next_character.png", 1869, 502);
+        PasteTemplate(detail, "title_funding.png", 1403, 246);
+        Paste(detail, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
+        PasteTemplate(detail, "button_accept.png", 1442, 798);
+        var accept = Encode(detail);
+        PasteTemplate(detail, "button_deliver.png", 1584, 837);
+        var deliver = Encode(detail);
+        var popup = Empty();
+        PasteTemplate(popup, "title_confirm_delivery.png", 874, 216);
+        PasteTemplate(popup, "button_submit_delivery.png", 1103, 822);
+        var confirm = Encode(popup);
+        var reward = Empty();
+        PasteTemplate(reward, "title_claim_result.png", 868, 60);
+        Paste(reward, ConfigService.ResolvePath("resources/templates/dialog/button_ok.png"), 777, 933);
+        var claim = Encode(reward);
+        var frames = new List<byte[]>();
+        void AddPeriod(int slots)
+        {
+            var list = CreateList(false, true, true);
+            for (var slot = 0; slot < slots; slot++)
+            {
+                frames.AddRange([Encode(list), accept, deliver, confirm, claim]);
+                for (var y = 604; y < 678; y++)
+                    Array.Clear(list.Bgra, (y * 1920 + 191 + 535 * slot) * 4, 166 * 4);
+                PasteTemplate(list, "card_refresh.png", 272 + 535 * slot, 644);
+            }
+            if (slots == 3) frames.Add(Encode(list));
+            else if (expireAtOldDelivery)
+            {
+                frames.AddRange([Encode(list), accept, deliver]);
+                PasteTemplate(popup, "button_cancel_delivery.png", 729, 822);
+                frames.Add(Encode(popup));
+            }
+        }
+        AddPeriod(2);
+        var refreshTap = frames.Count - (expireAtOldDelivery ? 1 : 0);
+        AddPeriod(3);
+        var adb = new FakeAdbService(frames[0]);
+        adb.ScreenshotProvider = () => frames[Math.Min(adb.Taps.Count, frames.Count - 1)];
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        using var service = new CharacterRequestService(automation, log, ocr)
+        {
+            ReadRefreshPeriod = () => adb.Taps.Count < refreshTap ? 1 : 2
+        };
+        var result = await service.RunFromListAsync("test");
+        Assert.Equal(expireAtOldDelivery ? 6 : 5, result.Accepted);
+        Assert.Equal(5, result.Reported);
+        Assert.Empty(result.FailedRoles);
+        if (expireAtOldDelivery) Assert.InRange(adb.Taps[refreshTap].X, 700, 850); // 旧交付只点击取消。
+        Assert.Equal(expireAtOldDelivery ? new[] { 427, 962, 1497, 427, 962, 1497 } : new[] { 427, 962, 427, 962, 1497 }, adb.Taps.Where(t => t.Y == 410).Select(t => t.X));
+    }
+
+    [Fact]
+    public async Task CompletedCaptureReportsFromOriginalSlotWithoutSpendingAp()
+    {
+        var list = CreateList(true, false, true);
+        void MarkCompleted(int slot)
+        {
+            int dx = 535 * slot;
+            for (int y = 604; y < 678; y++) Array.Clear(list.Bgra, (y * 1920 + 191 + dx) * 4, 166 * 4);
+            PasteTemplate(list, "card_refresh.png", 272 + dx, 644);
+        }
+        MarkCompleted(1);
+        var initial = Encode(list);
+        MarkCompleted(0);
+        var done = Encode(list);
+        var detail = Empty();
+        Paste(detail, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/capture_report.png"), 0, 0);
+        var reward = Empty();
+        PasteTemplate(reward, "title_claim_result.png", 868, 60);
+        var ok = ConfigService.ResolvePath("resources/templates/dialog/button_ok.png");
+        var image = ImageCodec.DecodePng(File.ReadAllBytes(ok));
+        Paste(reward, ok, 960 - image.Width / 2, 995 - image.Height / 2);
+        var frames = new[] { initial, Encode(detail), Encode(reward), done };
+        var adb = new FakeAdbService(initial);
+        adb.ScreenshotProvider = () => frames[Math.Min(adb.Taps.Count, frames.Length - 1)];
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
+        var layout = new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json"));
+        using var service = new CharacterRequestService(automation, log, ocr)
+        {
+            Sortie = new(automation, new StageService(automation, new FakeStageWorkRecognizer(), log),
+                new StageSkipService(automation, log), layout, [], ocr, log)
+        };
+        var result = await service.RunFromListAsync("replay");
+        Assert.Equal(1, result.Reported);
+        Assert.Empty(result.FailedRoles);
+        Assert.Equal(3, adb.Taps.Count);
+        Assert.Equal((427, 410), adb.Taps[0]);
+        Assert.InRange(adb.Taps[1].X, 1600, 1640);
+        Assert.InRange(adb.Taps[1].Y, 840, 875);
+        Assert.Equal((960, 995), adb.Taps[2]);
+    }
+
+    [Fact]
+    public void MuMuCharDetail_MatchesCounterattackCharAtTheProjectedPosition()
+    {
+        var file = Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/mumu_char_development.png");
+        var frame = ImageCodec.DecodePng(File.ReadAllBytes(file));
+        var label = new TemplateImages(Root + "title_development.png");
+        var hit = label.Match(new TemplateMatcher(), frame, .96, new(1340, 225, 300, 80), default);
+        Assert.NotNull(hit);
+        using var ocr = new OnnxTextRecognizer();
+        var catalog = new CharacterRequestCatalog(ocr);
+        var order = Assert.IsType<DevelopmentOrder>(catalog.ReadDevelopment(frame, hit.Region, default));
+        Assert.Equal(("1111000020101", "1100", 1, 0),
+            (order.Offer.Id, order.Offer.SeriesId, order.Offer.Amount, order.Progress));
+
+        // 身份特征移出委托卡挂点时，编号和进度仍正确也不能接受。
+        for (var y = 205; y < 604; y++)
+        {
+            var row = y * frame.Width * 4;
+            Array.Copy(frame.Bgra, row + 420 * 4, frame.Bgra, row + 160 * 4, 397 * 4);
+            Array.Clear(frame.Bgra, row + 557 * 4, 260 * 4);
+        }
+        Assert.Null(catalog.ReadDevelopment(frame, hit.Region, default));
+    }
+
+    [Fact]
+    public void DetailPortraits_ResolveFaDeliveryAndSeedLacusDevelopment()
+    {
+        var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures/Base");
+        var title = new Roi(1403, 246, 135, 35);
+        var screen = Empty();
+        Paste(screen, Path.Combine(fixtures, "development_number6.png"), 1538, 243);
+        using var ocr = new OnnxTextRecognizer();
+        var catalog = new CharacterRequestCatalog(ocr);
+        Assert.Null(catalog.ReadDelivery(screen, title, default));
+        Assert.False(string.IsNullOrWhiteSpace(catalog.FailureReason));
+        Paste(screen, Path.Combine(fixtures, "ld_fa_request_portrait.png"), 446, 328);
+        var delivery = Assert.IsType<DeliveryOffer>(catalog.ReadDelivery(screen, title, default));
+        Assert.Equal(("1080000701", 6, "1080003600"), (delivery.RoleId, delivery.Number, delivery.UnitId));
+        Assert.Null(catalog.FailureReason);
+
+        screen = Empty();
+        Paste(screen, Path.Combine(fixtures, "ld_lacus_seed_request_portrait.png"), 515, 256);
+        Paste(screen, Path.Combine(fixtures, "development_number6.png"), 1538, 243);
+        Paste(screen, Path.Combine(fixtures, "development_zero.png"), 1703, 458);
+        var order = Assert.IsType<DevelopmentOrder>(catalog.ReadDevelopment(screen, title, default));
+        Assert.Equal(("1130000320015", "3000", 3, 0),
+            (order.Offer.Id, order.Offer.SeriesId, order.Offer.Amount, order.Progress));
+    }
+
+    [Theory]
+    [InlineData("development_zero.png", 0)]
+    [InlineData("development_three.png", 3)]
+    public void Development_UsesRoleAndOfferNumberAndVerifiesProgress(string counter, int progress)
+    {
+        var screen = Empty();
+        var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures/Base");
+        var title = new Roi(1403, 246, 135, 35);
+        Paste(screen, Path.Combine(fixtures, "development_number6.png"), 1538, 243);
+        Paste(screen, Path.Combine(fixtures, counter), 1703, 410);
+        using var ocr = new OnnxTextRecognizer();
+        var catalog = new CharacterRequestCatalog(ocr);
+        Assert.Null(catalog.ReadDevelopment(screen, title, default));
+        Paste(screen, Path.Combine(fixtures, "develop_shakti_detail.png"), 473, 304);
+        var order = Assert.IsType<DevelopmentOrder>(catalog.ReadDevelopment(screen, title, default));
+        Assert.Equal(("1750", "1175000400", 4000, 3, progress),
+            (order.Offer.SeriesId, order.Offer.UnitId, order.Offer.Capital, order.Offer.Amount, order.Progress));
+        Assert.Equal("1001003800", DevelopmentRequestIndex.Find("1001001801", 6)?.UnitId);
+        Assert.Null(DevelopmentRequestIndex.Find("1001001801", 9));
+        Paste(screen, Path.Combine(fixtures, counter), 1703, 458);
+        Assert.Null(catalog.ReadDevelopment(screen, title, default));
+    }
+
+    private const string Root = "resources/templates/base/character_requests/";
+    private static byte[] Encode(ScreenImage image) => ImageCodec.EncodePng(image.Bgra, image.Width, image.Height);
+    private static ScreenImage Empty() => new()
+        { Width = 1920, Height = 1080, Bgra = TestImageFactory.CreateBgra(1920, 1080, 30) };
+
+    private static ScreenImage CreateList(bool locked, bool thirdRank, bool hasTitle)
+    {
+        var screen = Empty();
+        if (hasTitle) PasteTemplate(screen, "title_character_requests.png", 216, 17);
+        for (var slot = 0; slot < (thirdRank ? 3 : 2); slot++)
+            Paste(screen, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/rank_ld720.png"), 254 + slot * 535, 625);
+        if (locked) Paste(screen, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/character_third_slot_lock.png"), 1452, 284);
+        return screen;
+    }
+
+    private static void PasteTemplate(ScreenImage screen, string name, int x, int y) =>
+        Paste(screen, ConfigService.ResolvePath(Root + name), x, y);
+
+    private static void Paste(ScreenImage screen, string path, int x, int y)
+    {
+        var image = ImageCodec.DecodePng(File.ReadAllBytes(path));
+        for (var row = 0; row < image.Height; row++)
+            Buffer.BlockCopy(image.Bgra, row * image.Width * 4, screen.Bgra,
+                ((y + row) * screen.Width + x) * 4, image.Width * 4);
+    }
+}

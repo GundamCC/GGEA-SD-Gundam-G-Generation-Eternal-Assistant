@@ -33,6 +33,12 @@ public partial class MainWindow
         });
         _dailyTasks.Add(new DailyTaskItem
         {
+            Kind = DailyTaskKind.CharacterRequests,
+            Name = L.Text("角色要求（个人基地）"),
+            IsChecked = true,
+        });
+        _dailyTasks.Add(new DailyTaskItem
+        {
             Kind = DailyTaskKind.ShopFreeGift,
             Name = L.Text("商店购买免费礼包"),
             IsChecked = true,
@@ -106,6 +112,11 @@ public partial class MainWindow
     {
         switch (task.Kind)
         {
+            case DailyTaskKind.CharacterRequests:
+                CharacterRequestsTab.IsSelected = true;
+                _logger?.Info(L.Text("已打开 角色要求 设置页"));
+                break;
+
             case DailyTaskKind.ClaimRewards:
                 RewardTab.IsSelected = true;
                 _logger?.Info(L.Text("已打开 奖励 设置页"));

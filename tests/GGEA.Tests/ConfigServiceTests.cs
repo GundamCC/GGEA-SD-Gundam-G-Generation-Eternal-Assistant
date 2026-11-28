@@ -8,6 +8,23 @@ namespace GGEA.Tests;
 /// </summary>
 public class ConfigServiceTests
 {
+    [Theory]
+    [InlineData("{}", 90)]
+    [InlineData("{\"captureApLimit\":45}", 90)]
+    [InlineData("{\"captureApLimit\":1020}", 90)]
+    [InlineData("{\"captureApLimit\":30}", 30)]
+    [InlineData("{\"captureApLimit\":990}", 990)]
+    public void CaptureApLimitLoadsAndPersistsSupportedSteps(string json, int expected)
+    {
+        using var temp = new TempDirectory();
+        var path = Path.Combine(temp.Path, "settings.json");
+        File.WriteAllText(path, json);
+        var service = new ConfigService(new TestLog());
+        Assert.Equal(expected, service.Load(path).CaptureApLimit);
+        service.Update(path, options => options.CaptureApLimit = 120);
+        Assert.Equal(120, service.Load(path).CaptureApLimit);
+    }
+
     [Fact]
     public void ConcurrentWindows_ReadOnlyCompleteSavedSettings()
     {
@@ -154,6 +171,28 @@ public class ConfigServiceTests
         Assert.Equal(expected, config.HarvestOkTemplate);
         Assert.Equal(expected, config.GiftOkTemplate);
         Assert.Equal(expected, config.MissionClaimResultOkTemplate);
+    }
+
+    [Fact]
+    public void Load_BattleshipCruise_MigratesShippedPathsAndPreservesCustomPaths()
+    {
+        using var temp = new TempDirectory();
+        var path = Path.Combine(temp.Path, "config.json");
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new
+        {
+            battleshipTemplate = @"resources\templates\base\battleship.png",
+            recycleAllTemplate = Path.Combine(AppContext.BaseDirectory, "resources/ja/templates/base/button_recycle_all.png"),
+            recycleAllDisabledTemplate = "resources/common/templates/base/button_recycle_all_disabled.png",
+        }));
+        var service = new ConfigService(new TestLog());
+        var config = service.Load(path);
+        var defaults = new AppConfig();
+        Assert.Equal(defaults.BattleshipTemplate, config.BattleshipTemplate);
+        Assert.Equal(defaults.RecycleAllTemplate, config.RecycleAllTemplate);
+        Assert.Equal(defaults.RecycleAllDisabledTemplate, config.RecycleAllDisabledTemplate);
+        config.RecycleAllTemplate = "custom/base/button_recycle_all.png";
+        service.Save(config, path);
+        Assert.Equal(config.RecycleAllTemplate, service.Load(path).RecycleAllTemplate);
     }
 
     /// <summary>短动画设置原样保留；只迁移识别预算，保存重载不改变用户等待。</summary>

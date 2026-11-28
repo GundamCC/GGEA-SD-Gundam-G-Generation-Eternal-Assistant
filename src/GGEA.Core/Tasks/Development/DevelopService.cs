@@ -1,5 +1,6 @@
 using GGEA.App.Automation;
 using GGEA.App.Logging;
+using GGEA.App.Localization;
 using GGEA.App.UI;
 using GGEA.App.Vision;
 
@@ -241,7 +242,11 @@ public sealed partial class DevelopService : IDevelopService
     }
 
     /// <summary>从已选定数量的开发详情页继续两层确认与立绘跳过；停在路线图，不返回主界面。</summary>
-    public async Task<DevelopResult> ConfirmAsync(string serial, DevelopRequest request, CancellationToken ct = default)
+    public Task<DevelopResult> ConfirmAsync(string serial, DevelopRequest request, CancellationToken ct = default) =>
+        ConfirmAsync(serial, request, null, ct);
+
+    internal async Task<DevelopResult> ConfirmAsync(string serial, DevelopRequest request, Func<bool>? reserve,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
@@ -258,12 +263,13 @@ public sealed partial class DevelopService : IDevelopService
         // 3. 确认弹窗中点击“执行开发”
         // 数量调整已结束，重新截图；两种任务共用暗态判定，不能沿用调整前的亮态证据。
         var button = await DevelopExecutionButton.WaitAsync(_automation, serial,
-            executeDevelopTemplatePath, developWaitTimeoutMs, ct);
+            executeDevelopTemplatePath, developWaitTimeoutMs, ct, classifyShortage: request.IsRequestCurrent is null);
+        if (button.State == DevelopButtonState.Disabled) return DevelopResult.Unavailable;
         if (button.State is DevelopButtonState.UnitLimitReached or DevelopButtonState.InsufficientCoins)
         {
             var shortage = button.State == DevelopButtonState.InsufficientCoins
                 ? DevelopResult.InsufficientCoins : DevelopResult.UnitLimitReached;
-            _log.Warn($"{shortage.GetBlockedReason()}，已停止本次开发，未点击执行开发");
+            _log.Warn(L.Text("执行开发按钮未亮起，未执行本批开发。"));
             return shortage;
         }
         var executeMatch = button.Match;
@@ -274,6 +280,7 @@ public sealed partial class DevelopService : IDevelopService
             return DevelopResult.Failed;
         }
 
+        if (request.IsRequestCurrent?.Invoke() == false || (reserve is not null && !reserve())) return DevelopResult.Unavailable;
         await _automation.TapAsync(serial, executeMatch.CenterX, executeMatch.CenterY, ct);
         _log.Info($"已点击执行开发: ({executeMatch.CenterX},{executeMatch.CenterY})");
         if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
@@ -288,6 +295,12 @@ public sealed partial class DevelopService : IDevelopService
             return DevelopResult.Failed;
         }
 
+        if (request.IsRequestCurrent?.Invoke() == false)
+        {
+            // 第二层仍未扣费。退回批量预览，由委托调用方沿原路退出。
+            return await DevelopmentResourceRecovery.CancelLayersAsync(_automation, serial, 1, _log.Info, ct)
+                ? DevelopResult.Unavailable : DevelopResult.Failed;
+        }
         await _automation.TapAsync(serial, executeConfirmMatch.CenterX, executeConfirmMatch.CenterY, ct);
         _log.Info($"已点击第二层确认执行: ({executeConfirmMatch.CenterX},{executeConfirmMatch.CenterY})");
         if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
@@ -297,7 +310,7 @@ public sealed partial class DevelopService : IDevelopService
         {
             TimeoutMs = developWaitTimeoutMs,
             PollIntervalMs = GameTiming.RecognitionIntervalMs,
-            // 与全局共用完整文字 OCR；本阶段保留独立点击与完成真值。
+            // 共用全局继续提示识别；开发流程持有点击和返回确认。
             Threshold = GlobalScreenHandler.TapToNextThreshold,
             Region = RecognitionRegion.BottomButtons,
             AllowGlobalContinuation = false,

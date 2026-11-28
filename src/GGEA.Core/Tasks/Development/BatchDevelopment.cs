@@ -1,0 +1,31 @@
+using GGEA.App.Automation;
+using GGEA.App.Localization;
+
+namespace GGEA.App.Tasks;
+
+/// <summary>从已选机体详情进入全部开发，设置本批台数并执行；结算后的导航由各任务负责。</summary>
+internal static class BatchDevelopment
+{
+    internal static async Task<DevelopResult> ExecuteAsync(AutomationService automation, IDevelopService develop,
+        string serial, int quantity, DevelopRequest request, Action<string> report, CancellationToken ct)
+    {
+        var bulk = await BallFactoryService.WaitForBulkDevelopmentAsync(automation, serial, request.DevelopAllTemplatePath, ct);
+        if (bulk is null)
+        {
+            report(L.Text("未找到批量开发入口。"));
+            return DevelopResult.Failed;
+        }
+        await automation.TapAsync(serial, bulk.CenterX, bulk.CenterY, ct);
+        var button = await DevelopExecutionButton.WaitAsync(automation, serial, request.ExecuteDevelopTemplatePath, GameTiming.RecognitionTimeoutMs, ct, classifyShortage: false);
+        if (button.Match is null)
+        {
+            report(L.Text("未找到批量开发预览的执行按钮。"));
+            return DevelopResult.Failed;
+        }
+        await new DevelopmentQuantityService(automation).SetAsync(serial, quantity, request.ExecuteDevelopTemplatePath,
+            report, ct, current: null);
+        // 数量调整后交给共用确认入口重新判断按钮亮态。
+        report(L.Text("正在执行开发并等待 TAP TO NEXT…"));
+        return await develop.ConfirmAsync(serial, request, ct);
+    }
+}

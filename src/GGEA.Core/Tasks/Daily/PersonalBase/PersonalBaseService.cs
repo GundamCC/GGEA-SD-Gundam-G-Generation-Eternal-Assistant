@@ -1,5 +1,6 @@
 using GGEA.App.Automation;
 using GGEA.App.Logging;
+using GGEA.App.Localization;
 using GGEA.App.UI;
 using GGEA.App.Vision;
 
@@ -42,7 +43,7 @@ public sealed record BattleshipHarvestResult(BattleshipHarvestStatus Status, str
 }
 
 /// <summary>
-/// 个人基地服务：目前实现“收获战舰”。
+/// 个人基地服务：从主界面进入基地并执行战舰回收或角色要求。
 /// 流程：进入个人基地 → 查找“蓝色亮边六边形”战舰区域（找不到则拖动画面）→
 /// 点击战舰 → 等待右下角固定位置的“全部回收” → 点击 → 关闭结果弹窗（OK）。
 /// 若“全部回收”为暗灰色（战舰出航中），则视为暂不可回收，安全跳过不做点击。
@@ -61,6 +62,90 @@ public sealed class PersonalBaseService
         _automation = automation;
         _battleshipLocator = battleshipLocator;
         _log = log;
+    }
+
+    /// <summary>从已确认的主界面进入个人基地，复核地图入口后交给本轮的角色栏位流程。</summary>
+    public async Task<int> AcceptCharacterRequestsAsync(string serial, UiLayout mainLayout, CancellationToken ct = default) =>
+        (await RunCharacterRequestsAsync(serial, mainLayout, null, ct)).Accepted;
+
+    public Task<CharacterRequestResult> RunCharacterRequestsAsync(string serial, UiLayout mainLayout, OnnxTextRecognizer? ocr, CancellationToken ct = default, DeliveryProtection? protection = null, DevelopRequest? development = null, SortieRequestService? sortie = null, bool fromHarvest = false) =>
+        Task.Run(async () =>
+        {
+            using var service = new CharacterRequestService(_automation, _log, ocr, protection, development)
+            {
+                Sortie = sortie,
+                RestockFromMethods = development is null || ocr is null ? null : (device, offer, reserve, token) =>
+                    new DeliveryDevelopmentService(_automation, _log, ocr)
+                        .FromMethodsAsync(device, offer, protection ?? new(), development, reserve, token),
+                RestockFromList = development is null || ocr is null ? null : async (device, target, reserve, token) =>
+                {
+                    var production = new DeliveryDevelopmentService(_automation, _log, ocr);
+                    var made = await production.TryProduceAsync(device, target, development, reserve, token);
+                    await OpenRequestsAsync(device, mainLayout, token);
+                    return made;
+                }
+            };
+            await OpenRequestsAsync(serial, mainLayout, ct, fromHarvest);
+            return await service.RunFromListAsync(serial, ct);
+        }, ct);
+
+    // 开发作品列表和主界面都带底部导航，从已核对的页面重新进入个人基地。
+    internal async Task OpenRequestsAsync(string serial, UiLayout mainLayout, CancellationToken ct, bool fromHarvest = false)
+    {
+        if (fromHarvest) await ReturnFromCruiseAsync(serial, ct);
+        else
+        {
+            var navBase = mainLayout.Require("navBase", "主界面布局缺少 navBase 锚点");
+            await _automation.TapAsync(serial, navBase.CenterX, navBase.CenterY, ct);
+            await Task.Delay(GameTiming.RecognitionIntervalMs, ct);
+        }
+        var entry = await _battleshipLocator.FindCharacterRequestsWithPanAsync(serial,
+            maxDrags: fromHarvest ? 1 : 16, ct: ct, fromHarvest: fromHarvest);
+        if (entry is not null)
+        {
+            // 定位器已经在当前视野连续三帧确认入口。
+            await _automation.TapAsync(serial, entry.CenterX, entry.CenterY, ct);
+            return;
+        }
+        throw new InvalidOperationException(L.Text("未能确认个人基地的角色要求入口。"));
+    }
+
+    private sealed record BaseView(Roi? Back);
+
+    // 回收按钮变灰及领取奖励都会结束回收步骤，但巡航详情仍可能留在前台。
+    // 必须在确认地图标题后才把手势交给地图；禁止重复点击仍在转场中的返回按钮。
+    private async Task ReturnFromCruiseAsync(string serial, CancellationToken ct)
+    {
+        const string mapPath = "resources/templates/base/title_personal_base.png";
+        const string cruisePath = "resources/templates/base/battleship_cruise/title_cruise.png";
+        if (!System.IO.File.Exists(GGEA.App.Config.ConfigService.ResolvePath(mapPath)) ||
+            !System.IO.File.Exists(GGEA.App.Config.ConfigService.ResolvePath(cruisePath)))
+            throw new InvalidOperationException(L.Text("未能确认个人基地的角色要求入口。"));
+        var map = new TemplateImages(mapPath);
+        var cruise = new TemplateImages(cruisePath);
+        var back = new TemplateImages("resources/templates/stage/history_back.png");
+        var matcher = new TemplateMatcher();
+        async Task<BaseView?> Observe(bool allowCruise)
+        {
+            var frame = await _automation.CaptureScreenAsync(serial, ct);
+            var mapTitle = map.Match(matcher, frame, .94, new(28, 4, 289, 89), ct);
+            if (mapTitle is not null) return new BaseView(null);
+            if (!allowCruise || cruise.Match(matcher, frame, .94, new(199, 4, 309, 91), ct) is null)
+                return null;
+            var button = back.Match(matcher, frame, .90, new(0, 0, 205, 110), ct);
+            return button is null ? null : new BaseView(button.Region);
+        }
+        Task<BaseView?> Wait(bool allowCruise) => StableObservation.WaitAsync(
+            () => Observe(allowCruise), (a, b) => a == b, GameTiming.RecognitionTimeoutMs, ct);
+        var initial = await Wait(true);
+        if (initial is not null)
+        {
+            if (initial.Back is not { } button) return;
+            _log.Info("已确认战舰巡航详情，点击返回并等待个人基地地图");
+            await _automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
+            if (await Wait(false) is not null) return;
+        }
+        throw new InvalidOperationException(L.Text("未能确认战舰巡航已返回个人基地。"));
     }
 
     /// <summary>

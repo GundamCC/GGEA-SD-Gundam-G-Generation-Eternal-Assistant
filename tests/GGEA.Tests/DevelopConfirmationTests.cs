@@ -34,6 +34,30 @@ public sealed class DevelopConfirmationTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RequestRefreshBeforeEitherConfirmationDoesNotConsume(bool reachedSecond)
+    {
+        var request = Request();
+        var first = Frame(ImageCodec.DecodePng(File.ReadAllBytes(request.ExecuteDevelopTemplatePath)), 968, 934);
+        var second = TestImageFactory.CreateBgra(1920, 1080, 20);
+        Paste(second, request.ExecuteConfirmTemplatePath, 1060, 934);
+        Paste(second, ConfigService.ResolvePath("resources/templates/common/button_cancel.png"), 559, 934);
+        var confirm = ImageCodec.EncodePng(second, 1920, 1080);
+        var adb = new FakeAdbService(first);
+        adb.ScreenshotProvider = () => adb.Taps.Count == 0 ? first : confirm;
+        request = request with { IsRequestCurrent = () => reachedSecond && adb.Taps.Count == 0 };
+        using var auto = new AutomationService(adb, new TemplateMatcher(), new TestLog(), textOcr: TapToNextOcrSamples.SharedOcr);
+        Assert.Equal(DevelopResult.Unavailable, await new DevelopService(auto, new TestLog()).ConfirmAsync("test", request));
+        if (reachedSecond)
+        {
+            Assert.Equal(2, adb.Taps.Count);
+            Assert.True(adb.Taps[1].X < 960);
+        }
+        else Assert.Empty(adb.Taps);
+    }
+
     /// <summary>数量增减只截图一次；最终确认必须读取调整后的新画面，暗态时工厂不开发也不搜索机体。</summary>
     [Theory]
     [InlineData(false)]
@@ -57,6 +81,39 @@ public sealed class DevelopConfirmationTests
         Assert.Equal(2, adb.ScreenshotCount);
         Assert.Single(adb.Taps); // 仅一次增加，不允许执行开发。
         Assert.Equal((1625, 837), adb.Taps[0]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(false, true)]
+    public async Task SharedBatchSetsThreeAndUsesExecutionButton(bool enabled, bool isRequest = false)
+    {
+        var request = Request() with { DevelopAllTemplatePath = ConfigService.ResolvePath("resources/templates/develop/button/button_bulk_development.png") };
+        if (isRequest) request = request with { IsRequestCurrent = () => true };
+        var entry = Frame(ImageCodec.DecodePng(File.ReadAllBytes(request.DevelopAllTemplatePath)), 1598, 935);
+        var preview = TestImageFactory.CreateBgra(1920, 1080, 190);
+        Paste(preview, request.ExecuteDevelopTemplatePath, 968, 934);
+        Paste(preview, ConfigService.ResolvePath("resources/templates/develop/button/set_min_button.png"), 1090, 801);
+        Paste(preview, ConfigService.ResolvePath("resources/templates/develop/button/increment_button.png"), 1566, 801);
+        var prepared = ImageCodec.EncodePng(preview, 1920, 1080);
+        var disabled = Frame(ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath(DevelopExecutionButton.DisabledTemplate))), 968, 934);
+        var confirm = Frame(ImageCodec.DecodePng(File.ReadAllBytes(request.ExecuteConfirmTemplatePath)), 580, 900);
+        var showcase = Frame(ImageCodec.DecodePng(File.ReadAllBytes(request.ShowcaseTapToNextTemplatePath)), 1080, 900);
+        var adb = new FakeAdbService(entry);
+        adb.ScreenshotProvider = () => adb.Taps.Count switch
+        {
+            0 => entry, < 4 => prepared, 4 => enabled ? prepared : disabled, 5 => confirm, _ => showcase
+        };
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log,
+            tapToNextTemplatePaths: [request.ShowcaseTapToNextTemplatePath], tapToNextCheckDelayMs: 0, textOcr: TapToNextOcrSamples.SharedOcr);
+        var result = await BatchDevelopment.ExecuteAsync(auto, new DevelopService(auto, log), "device", 3, request, log.Info, default);
+        var disabledResult = isRequest ? DevelopResult.Unavailable : DevelopResult.UnitLimitReached;
+        Assert.Equal(enabled ? DevelopResult.Completed : disabledResult, result);
+        Assert.Equal(enabled ? 7 : 4, adb.Taps.Count);
+        Assert.Equal((1625, 837), adb.Taps[2]);
+        Assert.Equal(adb.Taps[2], adb.Taps[3]);
     }
 
     /// <summary>仅拷贝原始模板像素，构造按钮位置与前后状态。</summary>
