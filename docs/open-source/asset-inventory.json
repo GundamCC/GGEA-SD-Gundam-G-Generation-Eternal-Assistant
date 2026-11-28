@@ -12231,6 +12231,26 @@
       "source": "MuMu zh-CN 1920x1080 UI crop",
       "redistribution": "pending-owner-confirmation",
       "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "resources/zh-CN/templates/base/character_requests/label_special_request.png",
+      "sha256": "d7c1d4e4c21bc924799633dc41603929e9c3562d017bd1ed664f7fb6486fccf7",
+      "width": 121,
+      "height": 33,
+      "category": "recognition-resource",
+      "source": "LDPlayer zh-CN 1920x1080 UI crop",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "resources/zh-CN/templates/base/character_requests/title_special_request.png",
+      "sha256": "8988ad1fdd8cfbff3d6bc574142b4f625c56a7e4b5fd3155c39a030c7a4f266e",
+      "width": 132,
+      "height": 35,
+      "category": "recognition-resource",
+      "source": "LDPlayer zh-CN 1920x1080 UI crop",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
     }
   ]
 }
