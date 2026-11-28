@@ -103,6 +103,44 @@ public partial class CharacterRequestPageTests
     }
 
     [Fact]
+    public async Task RunFromList_DismissesUnlockOnceAfterBothTitleAndOkAppear()
+    {
+        var dialog = Empty();
+        var okPath = ConfigService.ResolvePath("resources/templates/dialog/button_ok.png");
+        Paste(dialog, okPath, 777, 933);
+        var onlyOk = Encode(dialog);
+        dialog = Empty();
+        PasteTemplate(dialog, "title_character_unlock.png", 870, 69);
+        var onlyTitle = Encode(dialog);
+        Paste(dialog, okPath, 777, 933);
+        var unlock = Encode(dialog);
+        var finished = CreateList(true, false, true);
+        for (var slot = 0; slot < 2; slot++)
+        {
+            for (var y = 604; y < 678; y++)
+                Array.Clear(finished.Bgra, (y * 1920 + 191 + slot * 535) * 4, 166 * 4);
+            PasteTemplate(finished, "card_refresh.png", 272 + slot * 535, 644);
+        }
+        var list = Encode(finished);
+        var adb = new FakeAdbService(list);
+        var read = 0;
+        var afterTap = 0;
+        adb.ScreenshotProvider = () =>
+        {
+            if (adb.Taps.Count > 0) return ++afterTap <= 3 ? unlock : list;
+            return ++read switch { <= 2 => onlyOk, <= 4 => onlyTitle, _ => unlock };
+        };
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        using var service = new CharacterRequestService(automation, log);
+        var result = await service.RunFromListAsync("serial");
+        Assert.True(read >= 6);
+        Assert.Equal(new[] { (960, 995) }, adb.Taps);
+        Assert.Equal(0, result.Accepted);
+        Assert.Equal(0, result.Reported);
+    }
+
+    [Fact]
     public void ReportedSlot_RemainsUnlockedAndOnlyNextRoleIsActive()
     {
         var frame = CreateList(true, false, true);

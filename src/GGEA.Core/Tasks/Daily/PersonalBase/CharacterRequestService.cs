@@ -26,6 +26,8 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     private readonly TemplateImages _complete = new(Root + "title_report_complete.png");
     private readonly TemplateImages _deliveryComplete = new(Root + "title_delivery_complete.png");
     private readonly TemplateImages _reward = new(Root + "title_claim_result.png");
+    private readonly TemplateImages _unlockTitle = new(Root + "title_character_unlock.png");
+    private static readonly Roi DialogOkArea = new(744, 908, 440, 152);
     private readonly TemplateImages _ok = new("resources/templates/dialog/button_ok.png");
     private readonly TemplateImages _next = new(Root + "button_next_character.png");
     private readonly TemplateImages _info = new(Root + "button_request_info.png");
@@ -50,6 +52,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     private enum RequestKind { Unknown, DeferredSpecial, Funding, Strength, UnitDelivery, Development, Sortie, Capture }
     private readonly record struct Title(RequestKind Kind, Roi Region, DeliveryOffer? SpecialDelivery = null, string? SkipReason = null);
     private sealed record Detail(Control Action, Roi Back, Roi Button, Title Title);
+    private sealed record UnlockOrPage<T>(Roi? Ok, T? Page) where T : class;
     private sealed record Arrival(ArrivalKind Kind, Detail? Detail = null, Roi Button = default);
     private sealed record OfferScreen(Detail Detail, StrengthRequest? Request);
     private sealed record DevelopmentScreen(Detail Detail, DevelopmentOrder? Order);
@@ -418,7 +421,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     {
         await FollowDialogueAsync(serial, reporting: true, ct, delivering);
         // 已返回列表后只观察栏位刷新，不能再点击中央的第二栏。
-        if (await WaitAsync(serial, frame =>
+        if (await WaitThroughUnlockAsync(serial, frame =>
             _page.ReadList(frame, ct) is { } list && slot < list.Count && (list.ActiveMask & (1 << slot)) == 0
                 ? list : null, ct) is null) throw Unknown();
         log.Info(L.Format($"第 {slot + 1} 栏已领取委托奖励并确认刷新。"));
@@ -433,7 +436,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         while (Environment.TickCount64 < deadline)
         {
             var budget = (int)Math.Min(GameTiming.RecognitionTimeoutMs, deadline - Environment.TickCount64);
-            var state = await WaitAsync(serial, frame =>
+            var state = await WaitThroughUnlockAsync(serial, frame =>
             {
                 if (reporting)
                 {
@@ -448,7 +451,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     }
                     if (_reward.Match(_matcher, frame, .93, new Roi(823, 29, 275, 122), ct) is not null)
                     {
-                        var ok = _ok.Match(_matcher, frame, .87, new Roi(744, 908, 440, 152), ct);
+                        var ok = _ok.Match(_matcher, frame, .87, DialogOkArea, ct);
                         return !closedReward && ok is not null ? new Arrival(ArrivalKind.Reward, Button: ok.Region) : null;
                     }
                     // 完成横幅可能遮在角色页标题之上，先推进结算再等待返回。
@@ -542,7 +545,34 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     private Task TapAsync(string serial, Roi button, CancellationToken ct) =>
         automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
     private async Task<CharacterRequestPage.ListState> WaitForListAsync(string serial, CancellationToken ct) =>
-        await WaitAsync(serial, frame => _page.ReadList(frame, ct), ct) ?? throw Unknown();
+        await WaitThroughUnlockAsync(serial, frame => _page.ReadList(frame, ct), ct) ?? throw Unknown();
+
+    // 首次进入列表或返回时，解放提示可能覆盖角色卡。在同帧核对弹窗标题与 OK，关闭后用新截图恢复原来的等待。
+    private async Task<T?> WaitThroughUnlockAsync<T>(string serial, Func<ScreenImage, T?> observe, CancellationToken ct,
+        int timeoutMs = GameTiming.RecognitionTimeoutMs, Func<T, bool>? isTapToNext = null) where T : class
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        var dismissed = false;
+        while (true)
+        {
+            var remaining = (int)(deadline - Environment.TickCount64);
+            if (remaining <= 0) return null;
+            var state = await WaitAsync<UnlockOrPage<T>>(serial, frame =>
+            {
+                if (_unlockTitle.Match(_matcher, frame, .95, new Roi(820, 50, 280, 90), ct) is not null)
+                {
+                    if (dismissed) return null;
+                    var ok = _ok.Match(_matcher, frame, .87, DialogOkArea, ct);
+                    return ok is null ? null : new(ok.Region, null);
+                }
+                return observe(frame) is { } page ? new(null, page) : null;
+            }, ct, remaining, state => state.Page is { } page && isTapToNext?.Invoke(page) == true);
+            if (state?.Ok is not { } button) return state?.Page;
+            await TapAsync(serial, button, ct);
+            log.Info(L.Text("已点击新角色解放提示的 OK，继续检查角色要求。"));
+            dismissed = true;
+        }
+    }
     private Task<T?> WaitAsync<T>(string serial, Func<ScreenImage, T?> observe, CancellationToken ct,
         int timeoutMs = GameTiming.RecognitionTimeoutMs, Func<T, bool>? isTapToNext = null) where T : class =>
         StableObservation.WaitAsync(async () => observe(await automation.CaptureScreenAsync(serial, ct)),
