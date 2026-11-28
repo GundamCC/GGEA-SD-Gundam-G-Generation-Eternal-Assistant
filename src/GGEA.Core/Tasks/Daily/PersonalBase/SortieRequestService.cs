@@ -101,12 +101,12 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
     private async Task<int> CaptureStagesAsync(string serial, HardStageEntry work, int needed,
         CaptureRequestBudget capture, CancellationToken ct)
     {
-        var node = await stages.ReadRequestNodeAsync(serial, work, ct);
+        var node = await ConfirmCaptureNodeAsync(serial, work, null, ct);
         using var numbers = new OnnxStageNumberRecognizer(ocr);
         int units = 0;
         while (units < needed && capture.RemainingAp > 0)
         {
-            if (node?.Position is null) throw UnconfirmedNeighbor();
+            int currentIndex = node.Position!.OverallIndex;
             if (node.HasPassed)
             {
                 var reward = await StableObservation.WaitAsync(async () =>
@@ -125,13 +125,13 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
                         log.Info(L.Format($"本批略过 {batch.ExecutedCount} 次，奖励页确认夺取 {gained} 台。"));
                         if (units >= needed || capture.RemainingAp == 0 || batch.RemainingAp == 0) break;
                         // 结算转场后须确认仍选中同一个节点，才能继续消费或向左换关。
-                        node = await ConfirmNodeAsync(serial, work, node.Position.OverallIndex, ct);
+                        node = await ConfirmCaptureNodeAsync(serial, work, currentIndex, ct);
                         continue;
                     }
                     if (!batch.IsUnavailable) throw new InvalidOperationException(batch.Message);
                 }
             }
-            if (node.Position.OverallIndex == 1) break;
+            if (currentIndex == 1) break;
             node = await SelectPreviousAsync(serial, work, node, numbers, ct);
         }
         return units;
@@ -142,12 +142,13 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
     {
         int target = current.Position!.OverallIndex - 1;
         // 轨道可以偏移。以双帧确认的光圈为锚点，只有实际读到左邻编号才点击。
-        if (current.CenterX < 220)
+        const int nodeSpacing = 190;
+        if (current.CenterX - nodeSpacing < StageService.StagePedestalMargin)
         {
-            await automation.SwipeAsync(serial, 180, 540, 585, 540, 400, ct);
-            current = await ConfirmNodeAsync(serial, work, target + 1, ct, minCenterX: 210);
+            current = await ConfirmCaptureNodeAsync(serial, work, target + 1, ct,
+                minCenterX: nodeSpacing + StageService.StagePedestalMargin);
         }
-        int x = current.CenterX - 190;
+        int x = current.CenterX - nodeSpacing;
         int left = Math.Max(0, x - 65);
         int expected = target <= work.NormalCount ? target : target <= work.NormalCount + work.SideStories
             ? target - work.NormalCount : target - work.NormalCount - work.SideStories;
@@ -161,16 +162,37 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
             Math.Abs(a.Region.Value.CenterY - b.Region.Value.CenterY) <= 12, GameTiming.RecognitionTimeoutMs, ct)
             ?? throw UnconfirmedNeighbor();
         await automation.TapAsync(serial, digits.Region!.Value.CenterX, digits.Region.Value.CenterY, ct);
-        return await ConfirmNodeAsync(serial, work, target, ct);
+        return await ConfirmCaptureNodeAsync(serial, work, target, ct);
     }
 
-    private async Task<StageNodeRecognition> ConfirmNodeAsync(string serial, HardStageEntry work, int expected, CancellationToken ct, int minCenterX = 0)
+    // 入口尚不知道选中序号。只在已核对作品的选关页移动视口一次，移动后仍由原识别器双帧确认。
+    // 已知序号（含结算返回和换关）始终绑定原目标；拖动本身不能授权点击或消耗 AP。
+    private async Task<StageNodeRecognition> ConfirmCaptureNodeAsync(string serial, HardStageEntry work, int? expected,
+        CancellationToken ct, int minCenterX = StageService.StagePedestalMargin)
     {
         var end = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
+        bool revealed = false;
         do
         {
             var selected = await stages.ReadRequestNodeAsync(serial, work, ct);
-            if (selected?.Position?.OverallIndex == expected && selected.CenterX >= minCenterX) return selected;
+            int? observed = selected?.Position?.OverallIndex;
+            expected ??= observed;
+            if (observed.HasValue && observed == expected && selected!.CenterX >= minCenterX &&
+                (!revealed || StageService.IsPedestalVisible(selected.CenterX)) &&
+                selected.State != WorkStageNodeState.Unknown)
+            {
+                if (revealed) stages.LogRevealedStage(selected);
+                return selected;
+            }
+
+            if (!revealed && (observed is null || (observed == expected && selected!.CenterX < minCenterX)) &&
+                _budget.OnStage(await automation.CaptureScreenAsync(serial, ct), ct))
+            {
+                await stages.RevealLeftStageAsync(serial, ct);
+                revealed = true;
+                end = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
+                continue;
+            }
             await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
         } while (Environment.TickCount64 < end);
         throw UnconfirmedNeighbor();

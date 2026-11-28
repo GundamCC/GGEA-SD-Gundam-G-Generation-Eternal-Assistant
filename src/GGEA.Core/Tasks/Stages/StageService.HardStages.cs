@@ -1,5 +1,6 @@
 using GGEA.App.Automation;
 using GGEA.App.Config;
+using GGEA.App.Localization;
 using GGEA.App.UI;
 using GGEA.App.Vision;
 
@@ -268,6 +269,21 @@ public sealed partial class StageService
     internal Task<StageNodeRecognition?> ReadRequestNodeAsync(string serial, HardStageEntry work, CancellationToken ct) =>
         (_progressReader ?? throw new InvalidOperationException("请求出击需要关卡识别。")).ReadSelectedNodeAsync(serial, work, ct);
 
+    // 现有识别器的台座外圈最大宽度为 260px。槽位可能可点，但其两边未必都在轨道内。
+    internal const int StagePedestalMargin = 130;
+    internal static bool IsPedestalVisible(int centerX) =>
+        centerX >= StagePedestalMargin && centerX <= StageNodeRecognizer.StageNodesRoi.Width - StagePedestalMargin;
+
+    internal async Task RevealLeftStageAsync(string serial, CancellationToken ct)
+    {
+        _log.Info(L.Text("向右短拖关卡轨道，等待停稳后复核选中关卡。"));
+        await _automation.SwipeAsync(serial, 180, 540, 420, 540, 650, ct);
+        await GameTiming.DelayIfPositiveAsync(_options.PageSettleMs, ct);
+    }
+
+    internal void LogRevealedStage(StageNodeRecognition node) =>
+        _log.Info(L.Format($"右拖后确认选中序号 {node.Position!.OverallIndex}，轨道中心 X={node.CenterX}。"));
+
     internal async Task SelectBeforeHardAsync(string serial, UiLayout layout, HardStageEntry work, CancellationToken ct)
     {
         var start = StageSlotPlanner.GetViewportStart(work.NormalCount, work.HardCount, work.HardCount, work.SideStories);
@@ -278,18 +294,24 @@ public sealed partial class StageService
         await ClearStageContinuationsAsync(serial, ct);
         await _automation.TapAsync(serial, slot.CenterX, slot.CenterY, ct);
         await GameTiming.DelayIfPositiveAsync(_options.PageSettleMs, ct);
-        await _automation.SwipeAsync(serial, 180, 540, 585, 540, 400, ct);
-        await GameTiming.DelayIfPositiveAsync(_options.PageSettleMs, ct);
-        await ConfirmBeforeHardAsync(serial, work, ct);
+        bool atLeftEdge = slot.CenterX < StagePedestalMargin;
+        if (atLeftEdge) await RevealLeftStageAsync(serial, ct);
+        await ConfirmBeforeHardAsync(serial, work, ct, requireVisiblePedestal: atLeftEdge);
     }
 
-    internal async Task ConfirmBeforeHardAsync(string serial, HardStageEntry work, CancellationToken ct)
+    internal async Task ConfirmBeforeHardAsync(string serial, HardStageEntry work, CancellationToken ct,
+        bool requireVisiblePedestal = false)
     {
         int previous = StageSlotPlanner.GetOverallIndex(work.NormalCount, 1, work.SideStories) - 1;
         for (int attempt = 0; attempt < 4; attempt++)
         {
             var node = await _progressReader!.ReadSelectedNodeAsync(serial, work, ct);
-            if (node is { HasPassed: true } && node.Position?.OverallIndex == previous) return;
+            if (node is { HasPassed: true } && node.Position?.OverallIndex == previous &&
+                (!requireVisiblePedestal || IsPedestalVisible(node.CenterX)))
+            {
+                if (requireVisiblePedestal) LogRevealedStage(node);
+                return;
+            }
             await GameTiming.DelayIfPositiveAsync(GameTiming.ConfirmationIntervalMs, ct);
         }
         throw new InvalidOperationException("未确认 HARD 1 前一关的选中编号与通关状态。");

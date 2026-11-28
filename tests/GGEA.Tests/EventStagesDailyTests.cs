@@ -197,6 +197,7 @@ public class EventStagesDailyTests
             new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json")), navigation, default, false);
         if (finalCount < 10) Assert.Contains($"{finalCount}/10", message);
         Assert.Equal(steps.Count,index);
+        Assert.Equal(initialCount == 0 ? 1 : 0, device.Swipes.Count(s => s == (180, 540, 420, 540, 650)));
     }
 
     [Theory]

@@ -63,8 +63,11 @@ public sealed class StageSkipBudgetTests
         }
     }
 
-    [Fact]
-    public async Task CaptureHardThree_ReturnsTwoUnitsForThreeSkips()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task CaptureHardThree_RequiresConfirmedNodeBeforeSpending(bool startsAtEdge, bool dragHasNoEffect)
     {
         byte[] Frame(string sample)
         {
@@ -73,8 +76,18 @@ public sealed class StageSkipBudgetTests
             return ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height);
         }
         var frames = new[] { "hard3", "preview", "reward_two", "returned" }.Select(Frame).ToArray();
+        // 仅平移关卡轨道，将实机 HARD 3 台座裁到左边缘；作品、标题和奖励保持原帧。
+        var edge = ImageCodec.DecodePng(frames[0]);
+        for (int y = 510; y < 976; y++)
+        {
+            int row = y * edge.Width * 4;
+            Buffer.BlockCopy(edge.Bgra, row + 760 * 4, edge.Bgra, row, 255 * 4);
+            Array.Clear(edge.Bgra, row + 255 * 4, 760 * 4);
+        }
+        var clipped = ImageCodec.EncodePng(edge.Bgra, edge.Width, edge.Height);
         var adb = new FakeAdbService(frames[0]);
-        adb.ScreenshotProvider = () => frames[Math.Min(adb.Taps.Count, frames.Length - 1)];
+        adb.ScreenshotProvider = () => startsAtEdge && (adb.Swipes.Count == 0 || dragHasNoEffect)
+            ? clipped : frames[Math.Min(adb.Taps.Count, frames.Length - 1)];
         using var ocr = new OnnxTextRecognizer();
         var matcher = new TemplateMatcher();
         var log = new TestLog();
@@ -82,7 +95,8 @@ public sealed class StageSkipBudgetTests
         using var numbers = new OnnxStageNumberRecognizer(ocr);
         using var nodes = new StageNodeRecognizer(adb, matcher, log,
             ConfigService.ResolvePath("resources/templates/stage/node_states"), numberRecognizer: numbers);
-        var nav = new StageService(auto, new FakeStageWorkRecognizer(), log, nodeRecognizer: nodes);
+        var nav = new StageService(auto, new FakeStageWorkRecognizer(), log,
+            new StageNavigationOptions { PageSettleMs = 0 }, nodeRecognizer: nodes);
         var skip = new StageSkipService(auto, log, new()
         {
             SkipResultTemplatePath = ConfigService.ResolvePath("resources/templates/stage/skip/skip_result.png"),
@@ -95,13 +109,25 @@ public sealed class StageSkipBudgetTests
         var budget = new CaptureRequestBudget(RequestProductionAttempt.RefreshPeriod);
         budget.Reserve(60);
         var order = new SortieOrder(new("1110000701", "夺取单位3", "1100", 3), 0);
+        if (dragHasNoEffect)
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => task.RunAsync("replay", order, default, budget));
+            Assert.Equal(30, budget.RemainingAp);
+            Assert.Empty(adb.Taps);
+            Assert.Equal((180, 540, 420, 540, 650), Assert.Single(adb.Swipes));
+            return;
+        }
         Assert.Equal(2, await task.RunAsync("replay", order, default, budget));
         Assert.Equal(0, budget.RemainingAp);
         Assert.Equal(4, adb.Taps.Count); // 略过、执行、结果 OK、返回委托。
+        if (startsAtEdge) Assert.Equal((180, 540, 420, 540, 650), Assert.Single(adb.Swipes));
+        else Assert.Empty(adb.Swipes);
     }
 
-    [Fact]
-    public async Task ExhaustedHardContinuesLeftAcrossNormalStagesWithOneBudget()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExhaustedHardContinuesLeftAcrossNormalStagesWithOneBudget(bool neighborAtEdge)
     {
         byte[] Frame(string sample, string? rail = null)
         {
@@ -121,6 +147,7 @@ public sealed class StageSkipBudgetTests
         var nodes = new FakeStageNodeRecognizer();
         StageNodeRecognition At(int x, WorkStageKind kind, int n, int index) =>
             new(x, 840, kind, n, WorkStageNodeState.Completed, new(kind, n, index), "");
+        if (neighborAtEdge) nodes.EnqueueResults(At(220, WorkStageKind.Hard, 1, 11), At(220, WorkStageKind.Hard, 1, 11));
         nodes.EnqueueResults(At(450, WorkStageKind.Hard, 1, 11), At(553, WorkStageKind.Boss, 10, 10),
             At(360, WorkStageKind.Normal, 9, 9));
         var nav = new StageService(auto, new FakeStageWorkRecognizer(), log, nodeRecognizer: nodes);
@@ -138,6 +165,8 @@ public sealed class StageSkipBudgetTests
         Assert.Equal(2, await task.RunAsync("replay", new(new("1110000701", "夺取单位3", "1100", 3), 0), default, budget));
         Assert.Equal(0, budget.RemainingAp);
         Assert.Equal(6, adb.Taps.Count);
+        if (neighborAtEdge) Assert.Equal((180, 540, 420, 540, 650), Assert.Single(adb.Swipes));
+        else Assert.Empty(adb.Swipes);
         Assert.InRange(adb.Taps[0].X, 244, 278);
         Assert.InRange(adb.Taps[1].X, 340, 382);
         Assert.Equal((1674, 710), adb.Taps[2]);
