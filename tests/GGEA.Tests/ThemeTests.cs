@@ -60,6 +60,7 @@ public sealed class ThemeTests
                 VerifyBallFactoryTab(window);
                 VerifyMasterLeagueTab(window);
                 VerifyHardColumnAlignment(window);
+                VerifyRefreshSelectsSingleInstance();
                 VerifyDeviceSelectionState(window);
                 VerifyOfflineDeviceRecovery(window);
                 VerifyJapanFierceEnemyVisibility();
@@ -1087,6 +1088,30 @@ public sealed class ThemeTests
             action();
         }
         public void Dispose() => _queue.Dispose();
+    }
+
+    // 模拟 MuMu 的两个 ADB 地址，验证窗口刷新后直接选中去重结果并显示连接状态。
+    private static void VerifyRefreshSelectsSingleInstance()
+    {
+        var window = new MainWindow();
+        var adb = new FakeAdbService([], ["emulator-5556", "127.0.0.1:16416"]);
+        var id = Guid.NewGuid().ToString();
+        adb.BootIds["emulator-5556"] = adb.BootIds["127.0.0.1:16416"] = id;
+        var adapter = new GGEA.App.Device.GenericEmulatorAdapter(
+            GGEA.App.Device.EmulatorTypes.GetProfile("custom"), adb, new TestLog(), (_, _) => { });
+        adapter.ReadShadowedAdbPorts = _ => [];
+        adapter.ReadMuMuListeningPorts = () => [];
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        typeof(MainWindow).GetField("_adb", flags)!.SetValue(window, CreateOfflineDevice());
+        typeof(MainWindow).GetField("_emulatorAdapter", flags)!.SetValue(window, adapter);
+        var refresh = (Task<bool>)typeof(MainWindow).GetMethod("RefreshDevicesAsync", flags)!
+            .Invoke(window, [CancellationToken.None, true])!;
+        Assert.True(refresh.GetAwaiter().GetResult());
+        var selected = Assert.IsType<GGEA.App.Device.AdbDevice>(window.DeviceCombo.SelectedItem);
+        Assert.Single(window.DeviceCombo.Items);
+        Assert.Equal("emulator-5556", selected.Serial);
+        Assert.Equal("已连接", window.ConnectionStateText.Text);
+        Assert.Empty(adb.LaunchedApps);
     }
 
     /// <summary>实际下拉切换须同步任务兼容性与简短状态，并保留默认和手动勾选意愿。</summary>

@@ -36,7 +36,7 @@ public partial class MainWindow
     private async void ReconnectButton_Click(object sender, RoutedEventArgs e)
         => await RunWindowTaskAsync(() => ReconnectButton_ClickCoreAsync(sender, e));
 
-    /// <summary>恢复通道后刷新身份并要求重新选择，避免端口复用时自动操作其他账号。</summary>
+    /// <summary>恢复通道后重新检测设备，再按当前列表选择目标。</summary>
     private async Task ReconnectButton_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
         using var execution = TryBeginExecution();
@@ -45,7 +45,7 @@ public partial class MainWindow
         ConnectionStateText.Text = L.Text("正在重连…");
         try
         {
-            // 重连不继承旧的启动身份，也不允许刷新后自动绑定重用该端口的新实例。
+            // 重连只恢复通道，重新枚举后再确定当前目标。
             _refreshingDeviceSelection = true;
             try { DeviceCombo.SelectedItem = null; }
             finally { _refreshingDeviceSelection = false; }
@@ -53,7 +53,7 @@ public partial class MainWindow
             _preferredDeviceBootId = selected.BootId;
             await SyncDeviceServicesAsync(null, ct: _windowTasks.Token);
             await _adb.Transport.ReconnectDeviceAsync(selected, _windowTasks.Token);
-            if (await RefreshDevicesAsync(_windowTasks.Token, preserveSelection: false))
+            if (await RefreshDevicesAsync(_windowTasks.Token, preserveSelection: false) && DeviceCombo.SelectedItem is null)
                 ConnectionStateText.Text = L.Text("重连成功，请重新选择设备");
         }
         catch (OperationCanceledException)
@@ -149,9 +149,8 @@ public partial class MainWindow
             try
             {
                 DeviceCombo.ItemsSource = devices;
-                selected = preserveSelection
-                    ? EmulatorDeviceSelector.SelectForRefresh(devices, previousSerial, _preferredDeviceBootId)
-                    : null;
+                selected = EmulatorDeviceSelector.SelectForRefresh(devices,
+                    preserveSelection ? previousSerial : null, preserveSelection ? _preferredDeviceBootId : Guid.Empty);
                 DeviceCombo.SelectedItem = selected;
             }
             finally
@@ -159,7 +158,7 @@ public partial class MainWindow
                 _refreshingDeviceSelection = false;
             }
 
-            // 目标离线时保留意图，重复刷新不能把丢失目标转换成一次新的默认启动。
+            // 列表有多个候选时保留原选择意图，之后刷新可恢复同一实例。
             if (selected is not null)
             {
                 _preferredDeviceSerial = selected.Serial;
@@ -237,7 +236,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>开始时核对用户选择的实例，失效后刷新列表，交由用户重新选择。</summary>
+    /// <summary>开始时核对选中实例；失效时刷新列表，并终止本次启动。</summary>
     private async Task<string?> GetOnlineTaskSerialAsync(DeviceExecutionGate.Lease execution, TextBlock taskStatus, CancellationToken ct)
     {
         void Report(string message)
