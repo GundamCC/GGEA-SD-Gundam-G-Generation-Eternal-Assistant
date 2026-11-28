@@ -16,7 +16,7 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
     private readonly TemplateImages _cancel = new(Root + "button_cancel_delivery.png");
 
     private readonly TemplateImages _lock = new(Root + "delivery_card_lock.png");
-    internal sealed record Card(int X, int Top, int Level, int LimitBreaks)
+    internal sealed record Card(int X, int Top, int Level, int? LimitBreaks)
     {
         public int CenterY => Top + 78;
     }
@@ -110,16 +110,10 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
 
     private Card? ReadCard(ScreenImage frame, int x, int top, CancellationToken ct, out bool uncertain)
     {
-        // 只有实际卡框的上边缘才能作为星级读数的基准；偏低数像素就可能把星下方的空白误读成零星。
-        uncertain = true;
-        for (var dx = -30; dx <= 30; dx += 30)
-        {
-            var i = (top * frame.Width + x + dx) * 4 + 1;
-            if (frame.Bgra[i - 4 * frame.Width * 4] - frame.Bgra[i] < 18) return null;
-        }
         uncertain = false;
         if (_lock.Match(_matcher, frame, .94, new(x + 23, top + 76, 62, 52), ct) is not null) return null;
-        var label = UpgradeNumbers.Read(ocr, frame, new(x - 39, top + 115, 78, 37), false, ct, out var contrast);
+        var levelArea = new Roi(x - 39, top + 115, 78, 37);
+        var label = UpgradeNumbers.Read(ocr, frame, levelArea, false, ct, out var contrast);
         if (label is null || !label.StartsWith("LV", StringComparison.Ordinal) ||
             !int.TryParse(label.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out var level) ||
             level is < 1 or > 100 || contrast < 90)
@@ -128,13 +122,40 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
             return null;
         }
         if (level < minimumLevel || (protection.ProtectHighLevel && level >= 60)) return null;
-        var stars = ReadLimitBreaks(frame, x, top + 163);
+        if (!protection.ProtectLimitBreak) return new(x, top, level, null);
+        var stars = ReadStarsBelowLevel(frame, x, levelArea);
         if (stars is null)
         {
             uncertain = true;
             return null;
         }
-        return protection.ProtectLimitBreak && stars > 0 ? null : new(x, top, level, stars.Value);
+        return stars > 0 ? null : new(x, top, level, stars.Value);
+    }
+
+    // 星级采样带在 LV 白字底部下方 18 像素。按已识别的字行定位，避免卡面颜色或卡框偏移影响突破保护。
+    private static int? ReadStarsBelowLevel(ScreenImage frame, int x, Roi levelArea)
+    {
+        int textBottom = -1;
+        for (int y = levelArea.Y + levelArea.Height - 1; y >= levelArea.Y; y--)
+        {
+            int bright = 0;
+            for (int dx = 0; dx < levelArea.Width; dx++)
+            {
+                int i = (y * frame.Width + levelArea.X + dx) * 4;
+                if (Math.Min(frame.Bgra[i], Math.Min(frame.Bgra[i + 1], frame.Bgra[i + 2])) >= 180)
+                    bright++;
+            }
+            if (bright < 8)
+            {
+                textBottom = -1;
+                continue;
+            }
+            if (textBottom < 0) textBottom = y;
+            // 字形连续覆盖多行，忽略等级下方偶尔出现的高光。
+            if (textBottom - y >= 15)
+                return textBottom == levelArea.Y + levelArea.Height - 1 ? null : ReadLimitBreaks(frame, x, textBottom + 18);
+        }
+        return null;
     }
 
     // 星级在卡底居中，金星和彩星共用同一间距。以两端的当行底色去掉边框阴影，

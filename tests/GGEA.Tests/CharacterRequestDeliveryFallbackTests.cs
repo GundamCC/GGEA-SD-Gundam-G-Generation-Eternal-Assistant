@@ -194,7 +194,8 @@ public partial class CharacterRequestPageTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Delivery_ShortFilteredListChecksOnlyNumericCountAfterChoosingCard(bool preselected)
+    [InlineData(false, true)]
+    public async Task Delivery_ShortFilteredListChecksOnlyNumericCountAfterChoosingCard(bool preselected, bool zolo = false)
     {
         var frame = Empty();
         void Fix(string name, int x, int y) => Paste(frame,
@@ -203,11 +204,11 @@ public partial class CharacterRequestPageTests
         PasteTemplate(frame, "button_cancel_delivery.png", 729, 967);
         Fix("empty_count", 1337, 799);
         Fix("amount_one", 1000, 343);
-        Fix("short_row", 490, 501);
+        Fix(zolo ? "zolo" : "short_row", 490, 501);
         using var ocr = new OnnxTextRecognizer();
         var page = new DeliveryPage(ocr, new(), 35);
         var card = Assert.IsType<DeliveryPage.Card>(page.Read(frame, default)?.Candidate);
-        Assert.Equal((580, 35, 0), (card.X, card.Level, card.LimitBreaks));
+        Assert.Equal((580, zolo ? 50 : 35, (int?)0), (card.X, card.Level, card.LimitBreaks));
         var available = Encode(frame);
         Fix("selected_count", 1337, 799);
         PasteTemplate(frame, "button_submit_delivery.png", 1103, 967);
@@ -229,6 +230,8 @@ public partial class CharacterRequestPageTests
         Assert.Equal(preselected ? 3 : 2, adb.Taps.Count);
         Assert.InRange(adb.Taps[^1].X, 1103, 1199);
         Assert.Empty(adb.Swipes);
+
+        if (zolo) return; // 单卡实机样本没有第二张锁定卡。
 
         // 仅剩带锁卡时，即使关闭等级和突破保护，也不能选中该卡。
         frame = ImageCodec.DecodePng(available);
