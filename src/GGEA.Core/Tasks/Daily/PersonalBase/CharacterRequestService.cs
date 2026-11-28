@@ -32,6 +32,8 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     private readonly TemplateImages _deliver = new(Root + "button_deliver.png");
     private readonly TemplateImages _obtain = new(Root + "button_obtain.png");
     private readonly TemplateImages _developmentTitle = new(Root + "title_development.png");
+    private readonly TemplateImages _specialLabel = new(Root + "label_special_request.png");
+    private readonly TemplateImages _specialTitle = new(Root + "title_special_request.png");
     private readonly TemplateImages _captureTitle = new(Root + "title_capture_unit.png");
     private readonly TemplateImages _sortieTitle = new(Root + "title_sortie_request.png");
     private readonly TemplateImages _strengthTitle = new(Root + "title_strengthen_troops.png");
@@ -43,10 +45,10 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     private readonly FundingRequest _funding = new();
     private readonly TemplateImages _back = new("resources/templates/common/back.png");
 
-    private enum Control { Accept, Challenge, Report, Deliver, Obtain }
+    private enum Control { None, Accept, Challenge, Report, Deliver, Obtain }
     private enum ArrivalKind { List, Advance, Detail, Reward, WeeklyReward }
-    private enum RequestKind { Unknown, Funding, Strength, UnitDelivery, Development, Sortie, Capture }
-    private readonly record struct Title(RequestKind Kind, Roi Region);
+    private enum RequestKind { Unknown, DeferredSpecial, Funding, Strength, UnitDelivery, Development, Sortie, Capture }
+    private readonly record struct Title(RequestKind Kind, Roi Region, DeliveryOffer? SpecialDelivery = null, string? SkipReason = null);
     private sealed record Detail(Control Action, Roi Back, Roi Button, Title Title);
     private sealed record Arrival(ArrivalKind Kind, Detail? Detail = null, Roi Button = default);
     private sealed record OfferScreen(Detail Detail, StrengthRequest? Request);
@@ -104,12 +106,21 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             {
                 await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
                 var detail = await WaitAsync(serial, f => ReadDetail(f, ct), ct) ?? throw Unknown();
+                if (detail.Title.Kind == RequestKind.DeferredSpecial)
+                {
+                    log.Info(L.Format($"第 {slot + 1} 栏跳过特殊委托：{detail.Title.SkipReason}"));
+                    await TapAsync(serial, detail.Back, ct);
+                    return true;
+                }
+                if (detail.Title.SpecialDelivery is {} special)
+                    log.Info(L.Format($"第 {slot + 1} 栏特殊委托 {special.Number}：交付{special.Unit}（机体 ID {special.UnitId}，最低 LV{special.MinimumLevel}）。"));
                 if (detail.Action == Control.Accept)
                 {
                     await TapAsync(serial, detail.Button, ct);
                     var arrival = await FollowDialogueAsync(serial, reporting: false, ct);
                     accepted++;
                     var initialKind = detail.Title.Kind;
+                    var initialSpecial = detail.Title.SpecialDelivery;
                     if (arrival.Kind == ArrivalKind.List)
                     {
                         if (initialKind == RequestKind.Unknown)
@@ -127,6 +138,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                         detail = await WaitAsync(serial, f => ReadDetail(f, ct), ct) ?? throw Unknown();
                     }
                     else detail = arrival.Detail!;
+                    if (initialSpecial != detail.Title.SpecialDelivery) throw Unknown();
                     if (initialKind is (RequestKind.Development or RequestKind.UnitDelivery or RequestKind.Sortie or RequestKind.Capture or RequestKind.Strength) && detail.Title.Kind != initialKind) throw Unknown();
                     if (initialKind == RequestKind.Funding &&
                         (detail.Title.Kind != initialKind || detail.Action != Control.Deliver)) throw Unknown();
@@ -146,9 +158,10 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 {
                     var evidence = await WaitAsync(serial, frame =>
                     {
-                        if (ReadDetail(frame, ct) is not { Action: Control.Deliver or Control.Obtain, Title.Kind: RequestKind.UnitDelivery } current)
+                        if (ReadDetail(frame, ct) is not { Action: Control.Deliver or Control.Obtain, Title.Kind: RequestKind.UnitDelivery } current ||
+                            current.Title.SpecialDelivery != detail.Title.SpecialDelivery)
                             return null;
-                        return new UnitOfferScreen(current, _catalog!.ReadDelivery(frame, current.Title.Region, ct));
+                        return new UnitOfferScreen(current, current.Title.SpecialDelivery ?? _catalog!.ReadDelivery(frame, current.Title.Region, ct));
                     }, ct) ?? throw Unknown();
                     detail = evidence.Detail;
                     if (evidence.Offer is { } delivery)
@@ -378,7 +391,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         {
             var detail = ReadDetail(frame, ct);
             return detail is { Action: Control.Deliver or Control.Obtain, Title.Kind: RequestKind.UnitDelivery } &&
-                _catalog!.ReadDelivery(frame, detail.Title.Region, ct) == expected ? detail : null;
+                (detail.Title.SpecialDelivery ?? _catalog!.ReadDelivery(frame, detail.Title.Region, ct)) == expected ? detail : null;
         }, ct) ?? throw Unknown();
 
     private async Task<SortieScreen> WaitSortieAsync(string serial, RequestKind kind, CancellationToken ct) =>
@@ -475,9 +488,9 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
 
     private Detail? ReadDetail(ScreenImage frame, CancellationToken ct)
     {
-        if (!_page.HasTitle(frame, ct) ||
-            (_next.Match(_matcher, frame, .93, new(1830, 463, 90, 157), ct) is null &&
-             _info.Match(_matcher, frame, .93, new(1610, 10, 310, 113), ct) is null)) return null;
+        if (!_page.HasTitle(frame, ct)) return null;
+        var next = _next.Match(_matcher, frame, .93, new(1830, 463, 90, 157), ct);
+        if (next is null && _info.Match(_matcher, frame, .93, new(1610, 10, 310, 113), ct) is null) return null;
         var back = _back.Match(_matcher, frame, .90, new Roi(0, 0, 220, 130), ct);
         if (back is null) return null;
         var report = _report.Match(_matcher, frame, .93, ActionLabelArea, ct);
@@ -486,10 +499,14 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         var accept = _matcher.Match(frame.Bgra, frame.Width, frame.Height, _acceptLabel.Bgra,
             _acceptLabel.Width, _acceptLabel.Height, .93, ActionLabelArea, ct: ct);
         var obtain = _obtain.Match(_matcher, frame, .95, ActionLabelArea, ct);
-        if ((obtain is null ? 0 : 1) + (accept is null ? 0 : 1) + (report is null ? 0 : 1) + (challenge is null ? 0 : 1) + (deliver is null ? 0 : 1) != 1) return null;
-        var title = _catalog is null ? default : ReadTitle(frame, ct);
+        var title = ReadTitle(frame, ct);
+        // 活动与未核对的特殊条目只允许返回，不依赖它们是否具有普通委托的动作按钮。
+        var actionCount = (obtain is null ? 0 : 1) + (accept is null ? 0 : 1) + (report is null ? 0 : 1) +
+            (challenge is null ? 0 : 1) + (deliver is null ? 0 : 1);
+        if (title.Kind == RequestKind.DeferredSpecial && (next is not null || actionCount == 1))
+            return new(Control.None, back.Region, default, title);
+        if (actionCount != 1) return null;
         if (obtain is not null)
-            // 特殊委托也会显示「获取途径」。确认详情后允许返回列表，只有普通交付标题能进入补开发流程。
             return title.Kind is RequestKind.UnitDelivery or RequestKind.Unknown ? new(Control.Obtain, back.Region, obtain.Region, title) : null;
         if (deliver is not null) return new(Control.Deliver, back.Region, deliver.Region, title);
         if (report is not null) return new(Control.Report, back.Region, report.Region, title);
@@ -500,6 +517,18 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     // 同帧标题决定后续流程。调度资金跳过立绘；强化、交付机体和开发按角色查表。
     private Title ReadTitle(ScreenImage frame, CancellationToken ct)
     {
+        var badge = _specialLabel.Match(_matcher, frame, .93, new(1290, 150, 385, 75), ct);
+        var special = _specialTitle.Match(_matcher, frame, .93, new(1150, 230, 670, 76), ct);
+        if (badge is not null || special is not null)
+        {
+            if (badge is null || special is null)
+                return new(RequestKind.DeferredSpecial, default, SkipReason: L.Text("特殊要求标签与特殊委托标题未同时确认"));
+            if (_catalog?.ReadSpecialDelivery(frame, special.Region, ct) is {} delivery)
+                return new(RequestKind.UnitDelivery, special.Region, delivery);
+            return new(RequestKind.DeferredSpecial, special.Region,
+                SkipReason: _catalog?.FailureReason ?? L.Text("未能核对带编号的特殊机体交付"));
+        }
+        if (_catalog is null) return default;
         var area = new Roi(1340, 225, 300, 80);
         if (_fundingTitle.Match(_matcher, frame, .96, area, ct) is { } funds) return new(RequestKind.Funding, funds.Region);
         if (_unitTitle.Match(_matcher, frame, .96, area, ct) is { } unit) return new(RequestKind.UnitDelivery, unit.Region);

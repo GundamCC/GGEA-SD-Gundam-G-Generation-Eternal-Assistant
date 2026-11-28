@@ -12251,6 +12251,26 @@
       "source": "LDPlayer zh-CN 1920x1080 UI crop",
       "redistribution": "pending-owner-confirmation",
       "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "tests/GGEA.Tests/Fixtures/Base/delivery_rey_special_portrait.png",
+      "sha256": "6b0cf6adcdac81ee42d5604a9f80607f6d097860fe1e59d706727fbd0b2ff553",
+      "width": 92,
+      "height": 92,
+      "category": "test-fixture",
+      "source": "LDPlayer zh-CN 1920x1080 special delivery detail crop",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "tests/GGEA.Tests/Fixtures/Base/delivery_rey_special_title.png",
+      "sha256": "14754e3d3e51a0dabfa8c41b31bb1c8ae37a81992d1e95c626ed0899af351544",
+      "width": 330,
+      "height": 120,
+      "category": "test-fixture",
+      "source": "LDPlayer zh-CN 1920x1080 special delivery detail crop",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
     }
   ]
 }

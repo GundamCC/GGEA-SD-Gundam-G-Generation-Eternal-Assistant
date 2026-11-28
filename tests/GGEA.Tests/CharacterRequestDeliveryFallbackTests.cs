@@ -9,13 +9,54 @@ namespace GGEA.Tests;
 public partial class CharacterRequestPageTests
 {
     [Fact]
-    public async Task UnknownTitleWithObtain_ReturnsToListAndChecksNextSlot()
+    public void SpecialDelivery_SourceProgressDoesNotExcludeBanagherOrHisDevelopmentRoute()
+    {
+        // 2.8.1 表中此条目标进度为零。单机交付依据类型与机体 ID，数量在游戏中确认。
+        var offer = Assert.IsType<DeliveryOffer>(DevelopmentRequestIndex.FindSpecialDelivery("1125000101", 1));
+        Assert.Equal("1125002100", offer.UnitId);
+        Assert.NotEmpty(DevelopmentRequestIndex.DeliveryTargets(offer, new()));
+        var flit = new DeliveryOffer("1400004200", "暴徒", 1) { RoleId = "1400000101", Number = 1 };
+        Assert.NotEmpty(DevelopmentRequestIndex.DeliveryTargets(flit, new()));
+    }
+
+    [Fact]
+    public void SpecialDelivery_KeepsOrdinaryAndSpecialRestockReservations()
+    {
+        var temp = Directory.CreateTempSubdirectory("ggea-special-reserve-");
+        try
+        {
+            var special = Assert.IsType<DeliveryOffer>(DevelopmentRequestIndex.FindSpecialDelivery("1330000502", 1));
+            Assert.Equal(("2133000050201", "1330003300", 1), (special.SpecialOfferId, special.UnitId, special.MinimumLevel));
+            Assert.Null(DevelopmentRequestIndex.ForDelivery(special with { Number = 2 }, new()));
+            Assert.Null(DevelopmentRequestIndex.FindSpecialDelivery("2850000600", 1));
+            var ordinary = special with { SpecialOfferId = null };
+            var refresh = RequestProductionAttempt.RefreshPeriod;
+            var first = new RequestProductionAttempt("test", 0, ordinary, refresh, temp.FullName);
+            var second = new RequestProductionAttempt("test", 0, special, refresh, temp.FullName);
+            Assert.True(first.Reserve());
+            Assert.True(second.Reserve());
+            Assert.False(first.Reserve());
+            Assert.False(second.Reserve());
+        }
+        finally { temp.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnknownTitleWithObtain_ReturnsToListAndChecksNextSlot(bool eventRequest)
     {
         var list = Encode(CreateList(true, false, true));
         var frame = Empty();
         PasteTemplate(frame, "title_character_requests.png", 216, 17);
         PasteTemplate(frame, "button_next_character.png", 1869, 502);
-        PasteTemplate(frame, "button_obtain.png", 1554, 839);
+        if (eventRequest)
+        {
+            PasteTemplate(frame, "label_special_request.png", 1423, 172);
+            PasteTemplate(frame, "title_special_request.png", 1472, 247);
+            PasteTemplate(frame, "button_accept.png", 1440, 800);
+        }
+        else PasteTemplate(frame, "button_obtain.png", 1554, 839);
         Paste(frame, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
         var detail = Encode(frame);
         var adb = new FakeAdbService(list);
@@ -38,7 +79,10 @@ public partial class CharacterRequestPageTests
     [InlineData(true, true, true)]
     [InlineData(true, false, true)]
     [InlineData(false, false, true, true)]
-    public async Task Delivery_ReopensOriginalRoleAndOnlyRetriesInventoryOnce(bool made, bool eligible, bool obtain = false, bool firstDevelopmentRequired = false)
+    [InlineData(true, true, true, false, true)]
+    [InlineData(true, true, false, false, true)]
+    [InlineData(true, true, true, false, true, true)]
+    public async Task Delivery_ReopensOriginalRoleAndOnlyRetriesInventoryOnce(bool made, bool eligible, bool obtain = false, bool firstDevelopmentRequired = false, bool special = false, bool needsAccept = false)
     {
         void Fix(ScreenImage f, string name, int x, int y) =>
             Paste(f, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/delivery_" + name + ".png"), x, y);
@@ -56,15 +100,30 @@ public partial class CharacterRequestPageTests
         var frame = Empty();
         PasteTemplate(frame, "title_character_requests.png", 216, 17);
         PasteTemplate(frame, "button_next_character.png", 1869, 502);
-        PasteTemplate(frame, "title_deliver_unit.png", 1403, 246);
         PasteTemplate(frame, "button_deliver.png", 1584, 837);
         Paste(frame, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
-        Fix(frame, "number1", 1538, 243);
-        Fix(frame, "scirocco_portrait", 544, 467);
+        if (special)
+        {
+            Fix(frame, "rey_special_title", 1310, 167);
+            Fix(frame, "rey_special_portrait", 485, 296);
+        }
+        else
+        {
+            PasteTemplate(frame, "title_deliver_unit.png", 1403, 246);
+            Fix(frame, "number1", 1538, 243);
+            Fix(frame, "scirocco_portrait", 544, 467);
+        }
         var detail = Encode(frame);
         for (int y = 800; y < 910; y++) Array.Clear(frame.Bgra, (y * 1920 + 1540) * 4, 170 * 4);
         PasteTemplate(frame, "button_obtain.png", 1554, 839);
         var unavailable = Encode(frame);
+        byte[]? accept = null;
+        if (needsAccept)
+        {
+            for (int y = 800; y < 910; y++) Array.Clear(frame.Bgra, (y * 1920 + 1540) * 4, 170 * 4);
+            PasteTemplate(frame, "button_accept.png", 1440, 800);
+            accept = Encode(frame);
+        }
         frame = Empty();
         PasteTemplate(frame, "title_confirm_delivery.png", 874, 71);
         PasteTemplate(frame, "button_cancel_delivery.png", 729, 967);
@@ -89,6 +148,7 @@ public partial class CharacterRequestPageTests
         var steps = obtain
             ? new List<byte[]> { list, unavailable, made && eligible ? detail : unavailable }
             : new List<byte[]> { list, detail, empty, detail, list, detail };
+        if (accept is not null) steps.Insert(1, accept);
         if (made && (!obtain || eligible))
         {
             steps.Add(eligible ? available : empty);
@@ -106,7 +166,8 @@ public partial class CharacterRequestPageTests
             RestockFromMethods = (_, offer, _, _) =>
             {
                 Assert.True(obtain);
-                Assert.Equal("1080001600", offer.UnitId);
+                Assert.Equal(special ? "1330003300" : "1080001600", offer.UnitId);
+                Assert.Equal(special ? "2133000050201" : null, offer.SpecialOfferId);
                 calls++;
                 return Task.FromResult(firstDevelopmentRequired ? ObtainResult.FirstDevelopmentRequired :
                     made ? ObtainResult.Produced : ObtainResult.Unavailable);
@@ -115,13 +176,14 @@ public partial class CharacterRequestPageTests
             {
                 Assert.False(obtain);
                 calls++;
-                Assert.Equal(("1080001600", "810", 2, 2000), (target.UnitId, target.Route.SeriesId, target.Route.Tab, target.Route.Capital));
+                Assert.Equal(special ? ("1330003300", "3300", 1, 8500) : ("1080001600", "810", 2, 2000), (target.UnitId, target.Route.SeriesId, target.Route.Tab, target.Route.Capital));
                 return Task.FromResult(made);
             }
         };
         var result = await service.RunFromListAsync("test", default);
         if (obtain)
-            Assert.InRange(adb.Taps[1].X, 1554, 1691);
+            Assert.InRange(adb.Taps[needsAccept ? 2 : 1].X, 1554, 1691);
+        Assert.Equal(needsAccept ? 1 : 0, result.Accepted);
         if (firstDevelopmentRequired) Assert.Contains("首次开发", Assert.Single(result.FailedRoles));
         Assert.Equal(1, calls);
         Assert.Equal(eligible ? 1 : 0, result.Reported);

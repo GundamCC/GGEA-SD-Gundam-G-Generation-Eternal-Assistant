@@ -9,7 +9,8 @@ internal sealed class RequestProductionAttempt(string serial, int slot, string k
     string directory)
 {
     internal RequestProductionAttempt(string serial, int slot, DeliveryOffer offer, long refresh, string directory)
-        : this(serial, slot, FormattableString.Invariant($"{offer.RoleId}/{offer.Number}/{offer.UnitId}"), refresh, directory) { }
+        : this(serial, slot, offer.SpecialOfferId is {} id ? $"special/{id}/{offer.UnitId}" :
+            FormattableString.Invariant($"{offer.RoleId}/{offer.Number}/{offer.UnitId}"), refresh, directory) { }
 
     internal static RequestProductionAttempt ForStrength(string serial, int slot, StrengthRequest request, long refresh) =>
         new(serial, slot, $"strength/{request.RoleId}/{request.Offer.Id}", refresh,
@@ -28,10 +29,17 @@ internal sealed class RequestProductionAttempt(string serial, int slot, string k
         var entry = FormattableString.Invariant($"{refresh}/{key}");
         using var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         using var reader = new StreamReader(file, Encoding.UTF8, leaveOpen: true);
-        if (reader.ReadToEnd() == entry) return false;
-        file.Position = 0;
-        file.SetLength(0);
-        file.Write(Encoding.UTF8.GetBytes(entry));
+        // 同一栏可能先后呈现普通与特殊委托；新条目不能覆盖同一刷新期已消费的委托。
+        var previous = reader.ReadToEnd();
+        if (previous.Split('\n').Contains(entry, StringComparer.Ordinal)) return false;
+        if (previous.StartsWith(FormattableString.Invariant($"{refresh}/"), StringComparison.Ordinal))
+            file.Seek(0, SeekOrigin.End);
+        else
+        {
+            file.SetLength(0);
+            file.Position = 0;
+        }
+        file.Write(Encoding.UTF8.GetBytes(file.Length == 0 ? entry : "\n" + entry));
         file.Flush(flushToDisk: true);
         return true;
     }

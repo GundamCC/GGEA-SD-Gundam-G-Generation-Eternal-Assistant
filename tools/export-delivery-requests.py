@@ -16,7 +16,8 @@ def main():
     roles = {}
     for row in book["角色委托"].iter_rows(min_row=5, values_only=True):
         match = re.fullmatch(r"交付机体([0-9]+)", str(row[2]))
-        if not match or row[4] != "交付机体" or row[5] != 1 or not str(row[7]).isdigit():
+        # 目标进度是原始业务数值；单机交付按条件类型和机体 ID 导出。
+        if not match or row[4] != "交付机体" or not str(row[7]).isdigit():
             continue
         requests = roles.setdefault(str(row[12]), {})
         if match[1] in requests:

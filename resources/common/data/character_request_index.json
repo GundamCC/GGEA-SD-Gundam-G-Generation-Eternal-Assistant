@@ -965,14 +965,34 @@
       "SeriesIds": [
         "10"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0010u00200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0010u00200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "10",
+          "DiagramId": "100101",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 1,
+          "Capital": 6500
+        }
+      ]
     },
     "1001000300": {
       "Name": "钢坦克",
       "SeriesIds": [
         "10"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0010u00300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0010u00300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "10",
+          "DiagramId": "100101",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 1,
+          "Capital": 4500
+        }
+      ]
     },
     "1001000400": {
       "Name": "核心战机",
@@ -996,7 +1016,17 @@
       "SeriesIds": [
         "10"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0010u00500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0010u00500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "10",
+          "DiagramId": "100101",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 1,
+          "Capital": 4500
+        }
+      ]
     },
     "1001000600": {
       "Name": "吉姆",
@@ -1122,21 +1152,51 @@
       "SeriesIds": [
         "10"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0010u01800.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0010u01800.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "10",
+          "DiagramId": "100102",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 1,
+          "Capital": 6500
+        }
+      ]
     },
     "1001002200": {
       "Name": "索克",
       "SeriesIds": [
         "10"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0010u02200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0010u02200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "10",
+          "DiagramId": "100102",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 1,
+          "Capital": 8500
+        }
+      ]
     },
     "1001002300": {
       "Name": "阿萨姆",
       "SeriesIds": [
         "10"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0010u02300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0010u02300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "10",
+          "DiagramId": "100102",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 1,
+          "Capital": 6500
+        }
+      ]
     },
     "1001002600": {
       "Name": "比格罗",
@@ -1177,14 +1237,34 @@
       "SeriesIds": [
         "10"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0010u02900.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0010u02900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "10",
+          "DiagramId": "100102",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 1,
+          "Capital": 13500
+        }
+      ]
     },
     "1001003000": {
       "Name": "吉翁号",
       "SeriesIds": [
         "10"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0010u03050.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0010u03050.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "10",
+          "DiagramId": "100102",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 1,
+          "Capital": 16500
+        }
+      ]
     },
     "1001003800": {
       "Name": "61式战车",
@@ -1227,7 +1307,17 @@
         "70",
         "10"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0070u00200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0070u00200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "10",
+          "DiagramId": "100101",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 1,
+          "Capital": 10000
+        }
+      ]
     },
     "1013001500": {
       "Name": "量产型钢坦克",
@@ -1293,7 +1383,17 @@
         "810",
         "950"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u00150.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u00150.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "810",
+          "DiagramId": "108101",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 15000
+        }
+      ]
     },
     "1080000400": {
       "Name": "麦塔斯",
@@ -1302,7 +1402,17 @@
         "810",
         "950"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u00400.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u00400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "810",
+          "DiagramId": "108101",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 7500
+        }
+      ]
     },
     "1080000600": {
       "Name": "高达Mk-Ⅱ (奥古式样)",
@@ -1329,7 +1439,17 @@
         "800",
         "810"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u00800.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u00800.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "810",
+          "DiagramId": "108101",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 11000
+        }
+      ]
     },
     "1080000900": {
       "Name": "G防御机",
@@ -1337,7 +1457,17 @@
         "800",
         "810"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u00900.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u00900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "810",
+          "DiagramId": "108101",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 7500
+        }
+      ]
     },
     "1080001000": {
       "Name": "里克·迪亚斯 (红)",
@@ -1381,7 +1511,17 @@
         "800",
         "810"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u01200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u01200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "810",
+          "DiagramId": "108101",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 11000
+        }
+      ]
     },
     "1080001300": {
       "Name": "尼摩",
@@ -1479,7 +1619,17 @@
         "800",
         "810"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u02500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u02500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "810",
+          "DiagramId": "108102",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 11000
+        }
+      ]
     },
     "1080002600": {
       "Name": "猎犬",
@@ -1487,7 +1637,17 @@
         "800",
         "810"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u02600.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u02600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "810",
+          "DiagramId": "108102",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 14500
+        }
+      ]
     },
     "1080002800": {
       "Name": "梅萨拉",
@@ -1513,7 +1673,17 @@
         "800",
         "810"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u03000.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u03000.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "810",
+          "DiagramId": "108102",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 10500
+        }
+      ]
     },
     "1080003100": {
       "Name": "帕拉斯雅典娜",
@@ -1521,7 +1691,17 @@
         "800",
         "810"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u03100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u03100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "810",
+          "DiagramId": "108102",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 13500
+        }
+      ]
     },
     "1080003200": {
       "Name": "The·Ｏ",
@@ -1529,7 +1709,17 @@
         "800",
         "810"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u03250.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u03250.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "810",
+          "DiagramId": "108102",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 21000
+        }
+      ]
     },
     "1080003400": {
       "Name": "亚斯曼",
@@ -1537,7 +1727,17 @@
         "800",
         "810"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u03400.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u03400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "810",
+          "DiagramId": "108102",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 7500
+        }
+      ]
     },
     "1080003600": {
       "Name": "加布兰",
@@ -1563,7 +1763,17 @@
         "800",
         "810"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u04200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u04200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "810",
+          "DiagramId": "108102",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 15000
+        }
+      ]
     },
     "1080004300": {
       "Name": "高达Mk-Ⅱ＆飞行装甲",
@@ -1571,7 +1781,17 @@
         "800",
         "810"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u04300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0800u04300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "810",
+          "DiagramId": "108101",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 11000
+        }
+      ]
     },
     "1083000100": {
       "Name": "ZⅡ",
@@ -1581,7 +1801,17 @@
         "810",
         "950"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0830u00100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0830u00100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "950",
+          "DiagramId": "109501",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 30,
+          "Capital": 10500
+        }
+      ]
     },
     "1083000400": {
       "Name": "百式改",
@@ -1591,7 +1821,17 @@
         "810",
         "950"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0830u00400.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0830u00400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "950",
+          "DiagramId": "109501",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 30,
+          "Capital": 15000
+        }
+      ]
     },
     "1083000600": {
       "Name": "尼摩Ⅲ",
@@ -1618,14 +1858,34 @@
       "SeriesIds": [
         "950"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u00100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u00100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "950",
+          "DiagramId": "109501",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 30,
+          "Capital": 15000
+        }
+      ]
     },
     "1095000300": {
       "Name": "全装甲ZZ高达",
       "SeriesIds": [
         "950"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u00350.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u00350.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "950",
+          "DiagramId": "109501",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 30,
+          "Capital": 20000
+        }
+      ]
     },
     "1095000400": {
       "Name": "吉姆Ⅲ",
@@ -1666,7 +1926,17 @@
       "SeriesIds": [
         "950"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u01100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u01100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "950",
+          "DiagramId": "109502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 30,
+          "Capital": 9500
+        }
+      ]
     },
     "1095001200": {
       "Name": "R·查查",
@@ -1690,7 +1960,17 @@
       "SeriesIds": [
         "950"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u01300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u01300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "950",
+          "DiagramId": "109502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 30,
+          "Capital": 18000
+        }
+      ]
     },
     "1095001700": {
       "Name": "疾风迪亚斯",
@@ -1714,7 +1994,17 @@
       "SeriesIds": [
         "950"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u01900.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u01900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "950",
+          "DiagramId": "109502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 30,
+          "Capital": 13500
+        }
+      ]
     },
     "1095002000": {
       "Name": "加姆路·芬",
@@ -1738,35 +2028,85 @@
       "SeriesIds": [
         "950"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u02200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u02200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "950",
+          "DiagramId": "109502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 30,
+          "Capital": 9500
+        }
+      ]
     },
     "1095002300": {
       "Name": "卡斯L",
       "SeriesIds": [
         "950"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u02300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u02300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "950",
+          "DiagramId": "109502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 30,
+          "Capital": 9500
+        }
+      ]
     },
     "1095002500": {
       "Name": "卡碧尼 (ZZ版)",
       "SeriesIds": [
         "950"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u02550.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u02550.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "950",
+          "DiagramId": "109502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 30,
+          "Capital": 23000
+        }
+      ]
     },
     "1095002600": {
       "Name": "卡碧尼Mk-Ⅱ (艾露比·璞露专用)",
       "SeriesIds": [
         "950"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u02600.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u02600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "950",
+          "DiagramId": "109502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 30,
+          "Capital": 18000
+        }
+      ]
     },
     "1095002700": {
       "Name": "卡碧尼Mk-Ⅱ (璞露兹专用)",
       "SeriesIds": [
         "950"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u02700.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u02700.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "950",
+          "DiagramId": "109502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 30,
+          "Capital": 18000
+        }
+      ]
     },
     "1095002800": {
       "Name": "量产型卡碧尼",
@@ -1807,7 +2147,17 @@
       "SeriesIds": [
         "950"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u03400.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u03400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "950",
+          "DiagramId": "109502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 30,
+          "Capital": 27500
+        }
+      ]
     },
     "1095003500": {
       "Name": "多瓦吉",
@@ -1831,7 +2181,17 @@
       "SeriesIds": [
         "950"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u03600.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0950u03600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "950",
+          "DiagramId": "109502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 30,
+          "Capital": 9500
+        }
+      ]
     },
     "1095003700": {
       "Name": "德莱森",
@@ -1907,7 +2267,17 @@
         "980",
         "10"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0980u00400.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0980u00400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "10",
+          "DiagramId": "100102",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 1,
+          "Capital": 4500
+        }
+      ]
     },
     "1098000700": {
       "Name": "强人·厄俄斯",
@@ -1915,14 +2285,34 @@
         "980",
         "10"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0980u00700.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g0980u00700.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "10",
+          "DiagramId": "100102",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 1,
+          "Capital": 12000
+        }
+      ]
     },
     "1110000100": {
       "Name": "ν高达",
       "SeriesIds": [
         "1100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1100u00150.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1100u00150.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1100",
+          "DiagramId": "111001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 23500
+        }
+      ]
     },
     "1110000200": {
       "Name": "灵格斯",
@@ -1981,14 +2371,34 @@
       "SeriesIds": [
         "1100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1100u00550.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1100u00550.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1100",
+          "DiagramId": "111001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 23500
+        }
+      ]
     },
     "1110000600": {
       "Name": "α．阿吉尔",
       "SeriesIds": [
         "1100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1100u00600.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1100u00600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1100",
+          "DiagramId": "111001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 22500
+        }
+      ]
     },
     "1110000700": {
       "Name": "基拉·德卡",
@@ -2029,7 +2439,17 @@
       "SeriesIds": [
         "1100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1100u01000.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1100u01000.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1100",
+          "DiagramId": "111001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 16000
+        }
+      ]
     },
     "1114000300": {
       "Name": "精神感应德卡",
@@ -2126,14 +2546,34 @@
       "SeriesIds": [
         "1250"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u00100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u00100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1250",
+          "DiagramId": "112501",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 55,
+          "Capital": 38500
+        }
+      ]
     },
     "1125000200": {
       "Name": "独角兽高达 (毁灭模式)",
       "SeriesIds": [
         "1250"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u00250.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u00250.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1250",
+          "DiagramId": "112501",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 65,
+          "Capital": 46000
+        }
+      ]
     },
     "1125000300": {
       "Name": "里歇尔",
@@ -2157,14 +2597,34 @@
       "SeriesIds": [
         "1250"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u00700.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u00700.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1250",
+          "DiagramId": "112502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 50,
+          "Capital": 13500
+        }
+      ]
     },
     "1125001200": {
       "Name": "新安州",
       "SeriesIds": [
         "1250"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u01250.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u01250.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1250",
+          "DiagramId": "112502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 65,
+          "Capital": 34000
+        }
+      ]
     },
     "1125001600": {
       "Name": "德尔塔普拉斯",
@@ -2205,7 +2665,17 @@
       "SeriesIds": [
         "1250"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u02100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u02100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1250",
+          "DiagramId": "112501",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 50,
+          "Capital": 13500
+        }
+      ]
     },
     "1125002200": {
       "Name": "强袭杰刚",
@@ -2229,7 +2699,17 @@
       "SeriesIds": [
         "1250"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u02300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u02300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1250",
+          "DiagramId": "112501",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 55,
+          "Capital": 25500
+        }
+      ]
     },
     "1125002500": {
       "Name": "安克夏",
@@ -2287,14 +2767,34 @@
       "SeriesIds": [
         "1250"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u03400.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u03400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1250",
+          "DiagramId": "112502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 55,
+          "Capital": 21500
+        }
+      ]
     },
     "1125003500": {
       "Name": "刹帝利",
       "SeriesIds": [
         "1250"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u03500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u03500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1250",
+          "DiagramId": "112502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 55,
+          "Capital": 26500
+        }
+      ]
     },
     "1125003600": {
       "Name": "卡尔斯K",
@@ -2318,14 +2818,34 @@
       "SeriesIds": [
         "1250"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u04100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u04100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1250",
+          "DiagramId": "112502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 55,
+          "Capital": 20000
+        }
+      ]
     },
     "1125004400": {
       "Name": "玖阿格（吉翁残党军）",
       "SeriesIds": [
         "1250"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u04400.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u04400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1250",
+          "DiagramId": "112502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 50,
+          "Capital": 15000
+        }
+      ]
     },
     "1125004500": {
       "Name": "佐寇克（吉翁残党军）",
@@ -2383,7 +2903,17 @@
       "SeriesIds": [
         "1250"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u05500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1250u05500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1250",
+          "DiagramId": "112502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 65,
+          "Capital": 34000
+        }
+      ]
     },
     "1125006000": {
       "Name": "暴风卡尔斯",
@@ -2408,7 +2938,17 @@
         "1330",
         "1250"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1330u00100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1330u00100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1250",
+          "DiagramId": "112501",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 55,
+          "Capital": 37500
+        }
+      ]
     },
     "1133001100": {
       "Name": "里龙飞",
@@ -2416,7 +2956,17 @@
         "1330",
         "1250"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1330u01100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1330u01100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1250",
+          "DiagramId": "112502",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 55,
+          "Capital": 26500
+        }
+      ]
     },
     "1133001500": {
       "Name": "KRAKE·祖鲁",
@@ -2442,7 +2992,17 @@
         "1440",
         "1250"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1440u00100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1440u00100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1440",
+          "DiagramId": "114401",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 60,
+          "Capital": 26500
+        }
+      ]
     },
     "1144000200": {
       "Name": "NT高达B装备",
@@ -2450,7 +3010,17 @@
         "1440",
         "1250"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1440u00200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1440u00200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1440",
+          "DiagramId": "114401",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 60,
+          "Capital": 26500
+        }
+      ]
     },
     "1144000300": {
       "Name": "NT高达C装备",
@@ -2476,7 +3046,17 @@
         "1440",
         "1250"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1440u00700.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1440u00700.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1440",
+          "DiagramId": "114401",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 60,
+          "Capital": 26500
+        }
+      ]
     },
     "1144000800": {
       "Name": "杰斯塔 (杰札尔队规格)",
@@ -2628,7 +3208,17 @@
         "1440",
         "1250"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1440u01900.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1440u01900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1440",
+          "DiagramId": "114401",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 8500
+        }
+      ]
     },
     "1150000100": {
       "Name": "Ξ高达",
@@ -2636,7 +3226,17 @@
         "1500",
         "1100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1500u00150.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1500u00150.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1500",
+          "DiagramId": "150001",
+          "Tab": 1,
+          "TabCount": 1,
+          "Level": 65,
+          "Capital": 65000
+        }
+      ]
     },
     "1150000500": {
       "Name": "梅萨F型裸装",
@@ -2644,7 +3244,17 @@
         "1500",
         "1100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1500u00500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1500u00500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1500",
+          "DiagramId": "150001",
+          "Tab": 1,
+          "TabCount": 1,
+          "Level": 45,
+          "Capital": 4000
+        }
+      ]
     },
     "1150000600": {
       "Name": "梅萨F01型",
@@ -2670,7 +3280,17 @@
         "1500",
         "1100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1500u00700.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1500u00700.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1500",
+          "DiagramId": "150001",
+          "Tab": 1,
+          "TabCount": 1,
+          "Level": 50,
+          "Capital": 11500
+        }
+      ]
     },
     "1150001000": {
       "Name": "古斯塔夫·卡尔00型",
@@ -2678,7 +3298,17 @@
         "1500",
         "1100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1500u01000.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1500u01000.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1500",
+          "DiagramId": "150001",
+          "Tab": 1,
+          "TabCount": 1,
+          "Level": 50,
+          "Capital": 15000
+        }
+      ]
     },
     "1155000100": {
       "Name": "高达F90",
@@ -2704,7 +3334,17 @@
         "1550",
         "1620"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1550u00200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1550u00200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1620",
+          "DiagramId": "116201",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 60,
+          "Capital": 22500
+        }
+      ]
     },
     "1155000300": {
       "Name": "高达F90Ⅱ",
@@ -2730,7 +3370,17 @@
         "1590",
         "1620"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1590u00200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1590u00200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1620",
+          "DiagramId": "116201",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 4000
+        }
+      ]
     },
     "1159000300": {
       "Name": "RF大魔",
@@ -2738,7 +3388,17 @@
         "1590",
         "1620"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1590u00300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1590u00300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1620",
+          "DiagramId": "116201",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 8500
+        }
+      ]
     },
     "1159000700": {
       "Name": "RF格鲁古古",
@@ -2746,14 +3406,34 @@
         "1590",
         "1620"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1590u00700.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1590u00700.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1620",
+          "DiagramId": "116201",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 55,
+          "Capital": 14500
+        }
+      ]
     },
     "1162000100": {
       "Name": "高达F91",
       "SeriesIds": [
         "1620"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1620u00100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1620u00100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1620",
+          "DiagramId": "116201",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 60,
+          "Capital": 22500
+        }
+      ]
     },
     "1162000300": {
       "Name": "比基娜·基纳",
@@ -2931,7 +3611,17 @@
         "1630",
         "1620"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1630u00200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1630u00200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1620",
+          "DiagramId": "116201",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 60,
+          "Capital": 33500
+        }
+      ]
     },
     "1175000100": {
       "Name": "V高达",
@@ -3023,7 +3713,17 @@
       "SeriesIds": [
         "1750"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1750u00800.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1750u00800.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1750",
+          "DiagramId": "175002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 55,
+          "Capital": 16000
+        }
+      ]
     },
     "1175000900": {
       "Name": "葛德拉夫",
@@ -3047,7 +3747,17 @@
       "SeriesIds": [
         "1750"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1750u01100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1750u01100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1750",
+          "DiagramId": "175002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 65,
+          "Capital": 34000
+        }
+      ]
     },
     "1175001500": {
       "Name": "V高达冲击型",
@@ -3071,7 +3781,17 @@
       "SeriesIds": [
         "1750"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1750u01900.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1750u01900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1750",
+          "DiagramId": "175001",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 60,
+          "Capital": 34500
+        }
+      ]
     },
     "1175002300": {
       "Name": "钢普拉斯达",
@@ -3095,14 +3815,34 @@
       "SeriesIds": [
         "1750"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1750u03300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1750u03300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1750",
+          "DiagramId": "175002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 50,
+          "Capital": 20000
+        }
+      ]
     },
     "1175003500": {
       "Name": "战斗摩托车 (乙型)",
       "SeriesIds": [
         "1750"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1750u03500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1750u03500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1750",
+          "DiagramId": "175002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 50,
+          "Capital": 4000
+        }
+      ]
     },
     "1175004400": {
       "Name": "佐利迪亚",
@@ -3126,7 +3866,17 @@
       "SeriesIds": [
         "1750"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1750u04700.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1750u04700.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1750",
+          "DiagramId": "175002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 50,
+          "Capital": 19500
+        }
+      ]
     },
     "1175004800": {
       "Name": "里格·夏柯",
@@ -3167,7 +3917,17 @@
       "SeriesIds": [
         "1750"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1750u05200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1750u05200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1750",
+          "DiagramId": "175002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 50,
+          "Capital": 20000
+        }
+      ]
     },
     "1175005300": {
       "Name": "贾巴克＆双轮",
@@ -3191,35 +3951,85 @@
       "SeriesIds": [
         "1750"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1750u05400.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g1750u05400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "1750",
+          "DiagramId": "175002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 60,
+          "Capital": 34000
+        }
+      ]
     },
     "1200000100": {
       "Name": "闪光高达",
       "SeriesIds": [
         "2000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u00100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u00100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2000",
+          "DiagramId": "120001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 19500
+        }
+      ]
     },
     "1200000300": {
       "Name": "美国巨星高达",
       "SeriesIds": [
         "2000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u00300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u00300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2000",
+          "DiagramId": "120001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 14500
+        }
+      ]
     },
     "1200000500": {
       "Name": "玫瑰高达",
       "SeriesIds": [
         "2000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u00500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u00500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2000",
+          "DiagramId": "120001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 14500
+        }
+      ]
     },
     "1200001100": {
       "Name": "明镜高达",
       "SeriesIds": [
         "2000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u01100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u01100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2000",
+          "DiagramId": "120001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 27000
+        }
+      ]
     },
     "1200001200": {
       "Name": "九龙高达",
@@ -3311,14 +4121,34 @@
       "SeriesIds": [
         "2000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u02100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u02100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2000",
+          "DiagramId": "120001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 8500
+        }
+      ]
     },
     "1200002300": {
       "Name": "魔鬼高达 (第1型态)",
       "SeriesIds": [
         "2000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u02300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u02300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2000",
+          "DiagramId": "120001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 10500
+        }
+      ]
     },
     "1200002400": {
       "Name": "洗牌同盟·小丑",
@@ -3376,7 +4206,17 @@
       "SeriesIds": [
         "2000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u02900.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u02900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2000",
+          "DiagramId": "120001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 8500
+        }
+      ]
     },
     "1200003100": {
       "Name": "洗牌同盟·红心",
@@ -3434,7 +4274,17 @@
       "SeriesIds": [
         "2000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u03600.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u03600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2000",
+          "DiagramId": "120001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 19500
+        }
+      ]
     },
     "1200003700": {
       "Name": "伐木高达",
@@ -3458,7 +4308,17 @@
       "SeriesIds": [
         "2000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u03800.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u03800.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2000",
+          "DiagramId": "120001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 13500
+        }
+      ]
     },
     "1200004700": {
       "Name": "诺贝尔高达",
@@ -3482,42 +4342,102 @@
       "SeriesIds": [
         "2000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u04800.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u04800.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2000",
+          "DiagramId": "120001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 25500
+        }
+      ]
     },
     "1200005200": {
       "Name": "巨型尊者高达",
       "SeriesIds": [
         "2000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u05200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2000u05200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2000",
+          "DiagramId": "120001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 60,
+          "Capital": 21500
+        }
+      ]
     },
     "1210000100": {
       "Name": "飞翼高达",
       "SeriesIds": [
         "2100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u00100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u00100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2100",
+          "DiagramId": "121001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 30,
+          "Capital": 19000
+        }
+      ]
     },
     "1210000300": {
       "Name": "飞翼高达零式",
       "SeriesIds": [
         "2100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u00300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u00300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2100",
+          "DiagramId": "121001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 30,
+          "Capital": 24000
+        }
+      ]
     },
     "1210000500": {
       "Name": "死神高达",
       "SeriesIds": [
         "2100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u00500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u00500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2100",
+          "DiagramId": "121001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 30,
+          "Capital": 19000
+        }
+      ]
     },
     "1210000600": {
       "Name": "沙漠高达",
       "SeriesIds": [
         "2100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u00600.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u00600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2100",
+          "DiagramId": "121001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 30,
+          "Capital": 14500
+        }
+      ]
     },
     "1210000700": {
       "Name": "重装高达",
@@ -3558,21 +4478,51 @@
       "SeriesIds": [
         "2100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u00900.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u00900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2100",
+          "DiagramId": "121001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 30,
+          "Capital": 20500
+        }
+      ]
     },
     "1210001100": {
       "Name": "多鲁基斯",
       "SeriesIds": [
         "2100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u01100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u01100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2100",
+          "DiagramId": "121001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 30,
+          "Capital": 15500
+        }
+      ]
     },
     "1210001200": {
       "Name": "多鲁基斯Ⅱ",
       "SeriesIds": [
         "2100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u01200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u01200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2100",
+          "DiagramId": "121001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 30,
+          "Capital": 20500
+        }
+      ]
     },
     "1210001300": {
       "Name": "里奥",
@@ -3630,7 +4580,17 @@
       "SeriesIds": [
         "2100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u02100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u02100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2100",
+          "DiagramId": "121001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 30,
+          "Capital": 7000
+        }
+      ]
     },
     "1210002200": {
       "Name": "马格亚那克",
@@ -3740,14 +4700,34 @@
         "2100",
         "2190"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u02900.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u02900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2100",
+          "DiagramId": "121001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 30,
+          "Capital": 11000
+        }
+      ]
     },
     "1210003400": {
       "Name": "沙漠高达改",
       "SeriesIds": [
         "2100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u03400.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2100u03400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2100",
+          "DiagramId": "121001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 30,
+          "Capital": 19000
+        }
+      ]
     },
     "1210003500": {
       "Name": "重装高达改",
@@ -3773,7 +4753,17 @@
         "2100",
         "2190"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2110u00300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2110u00300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2190",
+          "DiagramId": "121901",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 45,
+          "Capital": 4000
+        }
+      ]
     },
     "1211000500": {
       "Name": "飞翼高达 零式原型机 (EW版)",
@@ -3801,7 +4791,17 @@
         "2100",
         "2190"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2110u00700.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2110u00700.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2190",
+          "DiagramId": "121901",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 10000
+        }
+      ]
     },
     "1211000900": {
       "Name": "沙漠高达 (EW版/犰狳装甲)",
@@ -3810,7 +4810,17 @@
         "2100",
         "2190"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2110u00900.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2110u00900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2190",
+          "DiagramId": "121901",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 10000
+        }
+      ]
     },
     "1211001000": {
       "Name": "神龙高达 (EW版/獠牙装备)",
@@ -3864,7 +4874,17 @@
         "2190",
         "2100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2190u00100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2190u00100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2190",
+          "DiagramId": "121901",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 60,
+          "Capital": 24500
+        }
+      ]
     },
     "1219000300": {
       "Name": "多鲁基斯Ⅲ",
@@ -3872,7 +4892,17 @@
         "2190",
         "2100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2190u00300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2190u00300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2190",
+          "DiagramId": "121901",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 60,
+          "Capital": 24500
+        }
+      ]
     },
     "1219000600": {
       "Name": "双头龙高达 (EW版)",
@@ -3880,7 +4910,17 @@
         "2190",
         "2100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2190u00600.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2190u00600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2190",
+          "DiagramId": "121901",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 60,
+          "Capital": 18000
+        }
+      ]
     },
     "1219000700": {
       "Name": "巨蛇",
@@ -3888,42 +4928,102 @@
         "2190",
         "2100"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2190u00700.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2190u00700.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2190",
+          "DiagramId": "121901",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 55,
+          "Capital": 16500
+        }
+      ]
     },
     "1230000100": {
       "Name": "高达X",
       "SeriesIds": [
         "2300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u00100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u00100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2300",
+          "DiagramId": "123001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 19500
+        }
+      ]
     },
     "1230000200": {
       "Name": "高达X分裂者",
       "SeriesIds": [
         "2300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u00200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u00200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2300",
+          "DiagramId": "123001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 60,
+          "Capital": 26500
+        }
+      ]
     },
     "1230000300": {
       "Name": "空中霸王高达",
       "SeriesIds": [
         "2300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u00300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u00300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2300",
+          "DiagramId": "123001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 18500
+        }
+      ]
     },
     "1230000500": {
       "Name": "班豹高达",
       "SeriesIds": [
         "2300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u00500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u00500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2300",
+          "DiagramId": "123001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 18500
+        }
+      ]
     },
     "1230000600": {
       "Name": "贝露迪哥",
       "SeriesIds": [
         "2300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u00600.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u00600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2300",
+          "DiagramId": "123001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 60,
+          "Capital": 24500
+        }
+      ]
     },
     "1230000700": {
       "Name": "阿斯塔隆高达",
@@ -3964,7 +5064,17 @@
       "SeriesIds": [
         "2300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u01100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u01100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2300",
+          "DiagramId": "123001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 13500
+        }
+      ]
     },
     "1230001200": {
       "Name": "多托列斯",
@@ -4005,7 +5115,17 @@
       "SeriesIds": [
         "2300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u02000.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u02000.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2300",
+          "DiagramId": "123001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 45,
+          "Capital": 12500
+        }
+      ]
     },
     "1230002200": {
       "Name": "赛布特姆",
@@ -4029,21 +5149,51 @@
       "SeriesIds": [
         "2300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u02500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u02500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2300",
+          "DiagramId": "123001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 17500
+        }
+      ]
     },
     "1230002800": {
       "Name": "喀布尔",
       "SeriesIds": [
         "2300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u02800.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u02800.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2300",
+          "DiagramId": "123001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 22500
+        }
+      ]
     },
     "1230003000": {
       "Name": "帕度里亚",
       "SeriesIds": [
         "2300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u03000.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u03000.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2300",
+          "DiagramId": "123001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 60,
+          "Capital": 30500
+        }
+      ]
     },
     "1230003100": {
       "Name": "巴林",
@@ -4135,21 +5285,51 @@
       "SeriesIds": [
         "2300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u04600.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u04600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2300",
+          "DiagramId": "123001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 17500
+        }
+      ]
     },
     "1230004700": {
       "Name": "G猎鹰",
       "SeriesIds": [
         "2300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u04700.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u04700.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2300",
+          "DiagramId": "123001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 24500
+        }
+      ]
     },
     "1230004800": {
       "Name": "克鲁达",
       "SeriesIds": [
         "2300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u04800.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g2300u04800.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "2300",
+          "DiagramId": "123001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 55,
+          "Capital": 23500
+        }
+      ]
     },
     "1230005000": {
       "Name": "多斯特",
@@ -4190,21 +5370,51 @@
       "SeriesIds": [
         "3000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u00100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u00100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3000",
+          "DiagramId": "130001",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 5000
+        }
+      ]
     },
     "1300000500": {
       "Name": "完美型强袭高达",
       "SeriesIds": [
         "3000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u00500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u00500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3000",
+          "DiagramId": "130001",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 12500
+        }
+      ]
     },
     "1300000600": {
       "Name": "神盾高达",
       "SeriesIds": [
         "3000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u00600.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u00600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3000",
+          "DiagramId": "130002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 10500
+        }
+      ]
     },
     "1300000900": {
       "Name": "决斗高达 强袭尸装",
@@ -4228,35 +5438,85 @@
       "SeriesIds": [
         "3000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u01000.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u01000.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3000",
+          "DiagramId": "130002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 7500
+        }
+      ]
     },
     "1300001100": {
       "Name": "雷击高达",
       "SeriesIds": [
         "3000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u01100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u01100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3000",
+          "DiagramId": "130002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 10500
+        }
+      ]
     },
     "1300001200": {
       "Name": "瘟神高达",
       "SeriesIds": [
         "3000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u01200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u01200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3000",
+          "DiagramId": "130001",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 11500
+        }
+      ]
     },
     "1300001400": {
       "Name": "侵略高达",
       "SeriesIds": [
         "3000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u01400.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u01400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3000",
+          "DiagramId": "130001",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 11500
+        }
+      ]
     },
     "1300001600": {
       "Name": "M1异端",
       "SeriesIds": [
         "3000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u01600.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u01600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3000",
+          "DiagramId": "130001",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 5000
+        }
+      ]
     },
     "1300001800": {
       "Name": "嫣红强袭",
@@ -4417,21 +5677,51 @@
       "SeriesIds": [
         "3000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u04300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u04300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3000",
+          "DiagramId": "130001",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 12500
+        }
+      ]
     },
     "1300004400": {
       "Name": "正义高达",
       "SeriesIds": [
         "3000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u04450.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u04450.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3000",
+          "DiagramId": "130002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 14000
+        }
+      ]
     },
     "1300004500": {
       "Name": "正义高达 (流星装备)",
       "SeriesIds": [
         "3000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u04500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3000u04500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3000",
+          "DiagramId": "130002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 18000
+        }
+      ]
     },
     "1304000200": {
       "Name": "105短剑",
@@ -4439,7 +5729,17 @@
         "3040",
         "3000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3040u00200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3040u00200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3000",
+          "DiagramId": "130001",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 5000
+        }
+      ]
     },
     "1304000400": {
       "Name": "105短剑 (重炮型攻击装备)",
@@ -4447,7 +5747,17 @@
         "3040",
         "3000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3040u00400.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3040u00400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3000",
+          "DiagramId": "130001",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 8000
+        }
+      ]
     },
     "1304000700": {
       "Name": "M1A异端",
@@ -4473,7 +5783,17 @@
         "3040",
         "3000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3040u01100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3040u01100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3000",
+          "DiagramId": "130002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 20,
+          "Capital": 11500
+        }
+      ]
     },
     "1305001000": {
       "Name": "工程用基恩",
@@ -4514,35 +5834,85 @@
       "SeriesIds": [
         "3300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u00350.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u00350.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3300",
+          "DiagramId": "133002",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 20500
+        }
+      ]
     },
     "1330000700": {
       "Name": "命运高达",
       "SeriesIds": [
         "3300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u00700.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u00700.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3300",
+          "DiagramId": "133002",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 27500
+        }
+      ]
     },
     "1330000800": {
       "Name": "救世主高达",
       "SeriesIds": [
         "3300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u00800.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u00800.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3300",
+          "DiagramId": "133002",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 20500
+        }
+      ]
     },
     "1330000900": {
       "Name": "混沌高达",
       "SeriesIds": [
         "3300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u00900.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u00900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3300",
+          "DiagramId": "133002",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 14500
+        }
+      ]
     },
     "1330001000": {
       "Name": "盖亚高达",
       "SeriesIds": [
         "3300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u01000.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u01000.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3300",
+          "DiagramId": "133002",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 14500
+        }
+      ]
     },
     "1330001100": {
       "Name": "深渊高达",
@@ -4566,14 +5936,34 @@
       "SeriesIds": [
         "3300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u01200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u01200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3300",
+          "DiagramId": "133001",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 14500
+        }
+      ]
     },
     "1330001300": {
       "Name": "村雨",
       "SeriesIds": [
         "3300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u01300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u01300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3300",
+          "DiagramId": "133001",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 8500
+        }
+      ]
     },
     "1330001700": {
       "Name": "短剑L",
@@ -4665,14 +6055,34 @@
       "SeriesIds": [
         "3300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u02400.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u02400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3300",
+          "DiagramId": "133002",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 8500
+        }
+      ]
     },
     "1330002700": {
       "Name": "毁坏高达",
       "SeriesIds": [
         "3300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u02700.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u02700.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3300",
+          "DiagramId": "133002",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 21500
+        }
+      ]
     },
     "1330003000": {
       "Name": "炮击型渣古战士",
@@ -4696,14 +6106,34 @@
       "SeriesIds": [
         "3300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u03300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u03300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3300",
+          "DiagramId": "133002",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 8500
+        }
+      ]
     },
     "1330003400": {
       "Name": "斩击型渣古战士",
       "SeriesIds": [
         "3300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u03400.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u03400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3300",
+          "DiagramId": "133002",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 8500
+        }
+      ]
     },
     "1330003500": {
       "Name": "渣古幽灵",
@@ -4761,14 +6191,34 @@
       "SeriesIds": [
         "3300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u05100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u05100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3300",
+          "DiagramId": "133002",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 14500
+        }
+      ]
     },
     "1330005200": {
       "Name": "传说高达",
       "SeriesIds": [
         "3300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u05200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3300u05200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3300",
+          "DiagramId": "133002",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 27500
+        }
+      ]
     },
     "1336000500": {
       "Name": "基恩暴徒式",
@@ -4783,28 +6233,68 @@
       "SeriesIds": [
         "3700"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u00150.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u00150.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3700",
+          "DiagramId": "137001",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 50,
+          "Capital": 10000
+        }
+      ]
     },
     "1370000300": {
       "Name": "力天使高达",
       "SeriesIds": [
         "3700"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u00300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u00300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3700",
+          "DiagramId": "137001",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 15500
+        }
+      ]
     },
     "1370000500": {
       "Name": "主天使高达",
       "SeriesIds": [
         "3700"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u00500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u00500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3700",
+          "DiagramId": "137001",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 15500
+        }
+      ]
     },
     "1370000900": {
       "Name": "德天使高达",
       "SeriesIds": [
         "3700"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u00900.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u00900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3700",
+          "DiagramId": "137001",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 15500
+        }
+      ]
     },
     "1370001300": {
       "Name": "0高达",
@@ -4879,7 +6369,17 @@
       "SeriesIds": [
         "3700"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u01900.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u01900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3700",
+          "DiagramId": "137001",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 17000
+        }
+      ]
     },
     "1370002600": {
       "Name": "铁人式高机动B型",
@@ -4903,7 +6403,17 @@
       "SeriesIds": [
         "3700"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u02900.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u02900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3700",
+          "DiagramId": "137002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 12500
+        }
+      ]
     },
     "1370003100": {
       "Name": "长鼻式",
@@ -4927,21 +6437,51 @@
       "SeriesIds": [
         "3700"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u04600.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u04600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3700",
+          "DiagramId": "137002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 23500
+        }
+      ]
     },
     "1370004700": {
       "Name": "阿瓦隆",
       "SeriesIds": [
         "3700"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u04700.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u04700.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3700",
+          "DiagramId": "137002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 24500
+        }
+      ]
     },
     "1370004800": {
       "Name": "阿瓦特雷",
       "SeriesIds": [
         "3700"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u04800.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u04800.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3700",
+          "DiagramId": "137002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 60,
+          "Capital": 31500
+        }
+      ]
     },
     "1370005100": {
       "Name": "厄运式",
@@ -4982,7 +6522,17 @@
       "SeriesIds": [
         "3700"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u05600.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u05600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3700",
+          "DiagramId": "137002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 40,
+          "Capital": 24500
+        }
+      ]
     },
     "1370007900": {
       "Name": "先驱式",
@@ -5006,7 +6556,17 @@
       "SeriesIds": [
         "3700"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u08000.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u08000.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3700",
+          "DiagramId": "137002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 55,
+          "Capital": 30500
+        }
+      ]
     },
     "1370008500": {
       "Name": "女武式 (布林格专用机)",
@@ -5030,7 +6590,17 @@
       "SeriesIds": [
         "3700"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u10500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3700u10500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3700",
+          "DiagramId": "137002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 55,
+          "Capital": 37500
+        }
+      ]
     },
     "1370010700": {
       "Name": "恩普拉斯",
@@ -5080,7 +6650,17 @@
         "3790",
         "3700"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3790u00300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3790u00300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3700",
+          "DiagramId": "137001",
+          "Tab": 1,
+          "TabCount": 3,
+          "Level": 60,
+          "Capital": 24000
+        }
+      ]
     },
     "1379001900": {
       "Name": "镇魂犬高达",
@@ -5088,7 +6668,17 @@
         "3790",
         "3700"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3790u01900.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g3790u01900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "3700",
+          "DiagramId": "137002",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 55,
+          "Capital": 30500
+        }
+      ]
     },
     "1400000100": {
       "Name": "高达AGE-1 基本型",
@@ -5112,21 +6702,51 @@
       "SeriesIds": [
         "4000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4000u00200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4000u00200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4000",
+          "DiagramId": "140001",
+          "Tab": 1,
+          "TabCount": 4,
+          "Level": 60,
+          "Capital": 32500
+        }
+      ]
     },
     "1400001500": {
       "Name": "G-巨人",
       "SeriesIds": [
         "4000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4000u01500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4000u01500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4000",
+          "DiagramId": "140001",
+          "Tab": 1,
+          "TabCount": 4,
+          "Level": 55,
+          "Capital": 27500
+        }
+      ]
     },
     "1400001600": {
       "Name": "阿黛尔",
       "SeriesIds": [
         "4000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4000u01600.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4000u01600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4000",
+          "DiagramId": "140001",
+          "Tab": 1,
+          "TabCount": 4,
+          "Level": 50,
+          "Capital": 14000
+        }
+      ]
     },
     "1400001800": {
       "Name": "杰诺亚斯",
@@ -5150,14 +6770,34 @@
       "SeriesIds": [
         "4000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4000u01900.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4000u01900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4000",
+          "DiagramId": "140001",
+          "Tab": 1,
+          "TabCount": 4,
+          "Level": 50,
+          "Capital": 18500
+        }
+      ]
     },
     "1400002900": {
       "Name": "迦拉",
       "SeriesIds": [
         "4000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4000u02900.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4000u02900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4000",
+          "DiagramId": "140001",
+          "Tab": 1,
+          "TabCount": 4,
+          "Level": 50,
+          "Capital": 18500
+        }
+      ]
     },
     "1400003200": {
       "Name": "夏多鲁",
@@ -5181,7 +6821,17 @@
       "SeriesIds": [
         "4000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4000u03300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4000u03300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4000",
+          "DiagramId": "140001",
+          "Tab": 1,
+          "TabCount": 4,
+          "Level": 50,
+          "Capital": 18500
+        }
+      ]
     },
     "1400003400": {
       "Name": "加夫兰",
@@ -5239,7 +6889,17 @@
       "SeriesIds": [
         "4000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4000u06400.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4000u06400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4000",
+          "DiagramId": "140001",
+          "Tab": 1,
+          "TabCount": 4,
+          "Level": 65,
+          "Capital": 41000
+        }
+      ]
     },
     "1400006700": {
       "Name": "杰诺亚斯II",
@@ -5263,28 +6923,68 @@
       "SeriesIds": [
         "4000"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4000u07400.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4000u07400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4000",
+          "DiagramId": "140001",
+          "Tab": 1,
+          "TabCount": 4,
+          "Level": 50,
+          "Capital": 20000
+        }
+      ]
     },
     "1430000100": {
       "Name": "高达·巴巴托斯 第1型态",
       "SeriesIds": [
         "4300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u00100.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u00100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4300",
+          "DiagramId": "143001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 13500
+        }
+      ]
     },
     "1430000200": {
       "Name": "高达·巴巴托斯 第4型态",
       "SeriesIds": [
         "4300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u00200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u00200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4300",
+          "DiagramId": "143001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 19500
+        }
+      ]
     },
     "1430000300": {
       "Name": "高达·巴巴托斯 第6型态",
       "SeriesIds": [
         "4300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u00350.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u00350.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4300",
+          "DiagramId": "143001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 26500
+        }
+      ]
     },
     "1430000400": {
       "Name": "高达·古辛",
@@ -5308,7 +7008,17 @@
       "SeriesIds": [
         "4300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u00500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u00500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4300",
+          "DiagramId": "143001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 19500
+        }
+      ]
     },
     "1430000800": {
       "Name": "高达·锡蒙力 冲锋型",
@@ -5332,14 +7042,34 @@
       "SeriesIds": [
         "4300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u00900.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u00900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4300",
+          "DiagramId": "143001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 17500
+        }
+      ]
     },
     "1430001200": {
       "Name": "漏影",
       "SeriesIds": [
         "4300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u01200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u01200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4300",
+          "DiagramId": "143001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 23500
+        }
+      ]
     },
     "1430001300": {
       "Name": "希宾纳·罗迪",
@@ -5380,28 +7110,68 @@
       "SeriesIds": [
         "4300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u02000.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u02000.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4300",
+          "DiagramId": "143001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 19500
+        }
+      ]
     },
     "1430002500": {
       "Name": "施瓦尔贝·格雷兹 (加里奥机)",
       "SeriesIds": [
         "4300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u02500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u02500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4300",
+          "DiagramId": "143001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 12500
+        }
+      ]
     },
     "1430002600": {
       "Name": "施瓦尔贝·格雷兹 (麦基利斯机)",
       "SeriesIds": [
         "4300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u02600.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u02600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4300",
+          "DiagramId": "143001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 12500
+        }
+      ]
     },
     "1430002700": {
       "Name": "葛琳洁德",
       "SeriesIds": [
         "4300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u02700.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u02700.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4300",
+          "DiagramId": "143001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 18500
+        }
+      ]
     },
     "1430002900": {
       "Name": "曼·罗迪",
@@ -5459,7 +7229,17 @@
       "SeriesIds": [
         "4300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u04700.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u04700.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4300",
+          "DiagramId": "143001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 55,
+          "Capital": 35500
+        }
+      ]
     },
     "1430005100": {
       "Name": "盾式格雷兹",
@@ -5500,7 +7280,17 @@
       "SeriesIds": [
         "4300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u05500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u05500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4300",
+          "DiagramId": "143001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 55,
+          "Capital": 24500
+        }
+      ]
     },
     "1430006500": {
       "Name": "凯莱尔",
@@ -5541,7 +7331,17 @@
       "SeriesIds": [
         "4300"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u07200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4300u07200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4300",
+          "DiagramId": "143001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 65,
+          "Capital": 32000
+        }
+      ]
     },
     "1430007700": {
       "Name": "雷金雷兹朱莉娅",
@@ -5574,7 +7374,17 @@
         "5000",
         "5010"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5000u00200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5000u00200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "5010",
+          "DiagramId": "150101",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 13500
+        }
+      ]
     },
     "1500000300": {
       "Name": "魔灵高达 量产试作型",
@@ -5634,14 +7444,34 @@
       "SeriesIds": [
         "5010"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5010u00200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5010u00200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "5010",
+          "DiagramId": "150101",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 19500
+        }
+      ]
     },
     "1501000300": {
       "Name": "迪兰扎 盖尔专用机",
       "SeriesIds": [
         "5010"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5010u00300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5010u00300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "5010",
+          "DiagramId": "150101",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 8500
+        }
+      ]
     },
     "1501000400": {
       "Name": "铁骑高达",
@@ -5682,7 +7512,17 @@
       "SeriesIds": [
         "5010"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5010u00600.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5010u00600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "5010",
+          "DiagramId": "150101",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 8500
+        }
+      ]
     },
     "1501000700": {
       "Name": "迪兰扎",
@@ -5774,35 +7614,85 @@
       "SeriesIds": [
         "5010"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5010u01300.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5010u01300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "5010",
+          "DiagramId": "150101",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 13500
+        }
+      ]
     },
     "1501001500": {
       "Name": "索恩魔灵高达",
       "SeriesIds": [
         "5010"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5010u01500.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5010u01500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "5010",
+          "DiagramId": "150101",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 15500
+        }
+      ]
     },
     "1501001600": {
       "Name": "风灵高达 (改修型)",
       "SeriesIds": [
         "5010"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5010u01650.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5010u01650.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "5010",
+          "DiagramId": "150101",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 40,
+          "Capital": 26500
+        }
+      ]
     },
     "1501001800": {
       "Name": "学院重骑机",
       "SeriesIds": [
         "5010"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5010u01800.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5010u01800.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "5010",
+          "DiagramId": "150101",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 14500
+        }
+      ]
     },
     "1501003400": {
       "Name": "达利尔巴尔德(Season2规格)",
       "SeriesIds": [
         "5010"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5010u03400.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g5010u03400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "5010",
+          "DiagramId": "150101",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 60,
+          "Capital": 21500
+        }
+      ]
     },
     "1763000200": {
       "Name": "比格罗·梅叶",
@@ -5810,7 +7700,17 @@
         "7630",
         "10"
       ],
-      "Roadmap": "resources/templates/develop/dev_unit/ogk_g7630u00200.png"
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g7630u00200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "10",
+          "DiagramId": "100102",
+          "Tab": 2,
+          "TabCount": 3,
+          "Level": 1,
+          "Capital": 9000
+        }
+      ]
     },
     "1850001800": {
       "Name": "卡碧尼原型机",
@@ -5852,6 +7752,7 @@
       "Title": "来自阿姆罗的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1001000300"
     },
     "1100100010103": {
@@ -5873,6 +7774,7 @@
       "Title": "来自阿姆罗的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1001000200"
     },
     "1100100010105": {
@@ -5894,6 +7796,7 @@
       "Title": "来自阿姆罗的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1007000100"
     },
     "1100100010107": {
@@ -5915,6 +7818,7 @@
       "Title": "来自阿姆罗的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1001000100"
     },
     "1100100010109": {
@@ -5936,6 +7840,7 @@
       "Title": "来自阿姆罗的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1007000200"
     },
     "1100100010111": {
@@ -5983,6 +7888,7 @@
       "Title": "来自雪拉的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1001000400"
     },
     "1100100040103": {
@@ -6003,6 +7909,7 @@
       "Title": "来自雪拉的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1098000400"
     },
     "1100100040105": {
@@ -6023,6 +7930,7 @@
       "Title": "来自雪拉的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1001000500"
     },
     "1100100040107": {
@@ -6043,6 +7951,7 @@
       "Title": "来自雪拉的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1763000200"
     },
     "1100100040109": {
@@ -6063,6 +7972,7 @@
       "Title": "来自雪拉的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1098000700"
     },
     "1100100040111": {
@@ -6111,6 +8021,7 @@
       "Title": "来自夏亚的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1001001800"
     },
     "1100100180103": {
@@ -6132,6 +8043,7 @@
       "Title": "来自夏亚的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1001002300"
     },
     "1100100180105": {
@@ -6153,6 +8065,7 @@
       "Title": "来自夏亚的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1001002200"
     },
     "1100100180107": {
@@ -6174,6 +8087,7 @@
       "Title": "来自夏亚的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1001002900"
     },
     "1100100180109": {
@@ -6195,6 +8109,7 @@
       "Title": "来自夏亚的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1001003000"
     },
     "1100100180111": {
@@ -6243,6 +8158,7 @@
       "Title": "来自卡缪的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1080000400"
     },
     "1108000010003": {
@@ -6264,6 +8180,7 @@
       "Title": "来自卡缪的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1080000900"
     },
     "1108000010005": {
@@ -6285,6 +8202,7 @@
       "Title": "来自卡缪的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1080001200"
     },
     "1108000010007": {
@@ -6306,6 +8224,7 @@
       "Title": "来自卡缪的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1080004300"
     },
     "1108000010009": {
@@ -6327,6 +8246,7 @@
       "Title": "来自卡缪的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1080000100"
     },
     "1108000010011": {
@@ -6374,6 +8294,7 @@
       "Title": "来自花的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1080000400"
     },
     "1108000070103": {
@@ -6394,6 +8315,7 @@
       "Title": "来自花的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1080003400"
     },
     "1108000070105": {
@@ -6414,6 +8336,7 @@
       "Title": "来自花的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1850001800"
     },
     "1108000070107": {
@@ -6434,6 +8357,7 @@
       "Title": "来自花的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1080000800"
     },
     "1108000070109": {
@@ -6454,6 +8378,7 @@
       "Title": "来自花的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1080004200"
     },
     "1108000070111": {
@@ -6502,6 +8427,7 @@
       "Title": "来自西罗克的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1080003000"
     },
     "1108000270003": {
@@ -6523,6 +8449,7 @@
       "Title": "来自西罗克的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1080003100"
     },
     "1108000270005": {
@@ -6544,6 +8471,7 @@
       "Title": "来自西罗克的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1080002500"
     },
     "1108000270007": {
@@ -6565,6 +8493,7 @@
       "Title": "来自西罗克的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1080002600"
     },
     "1108000270009": {
@@ -6586,6 +8515,7 @@
       "Title": "来自西罗克的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1080003200"
     },
     "1108000270011": {
@@ -6634,6 +8564,7 @@
       "Title": "来自捷多的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1095004200"
     },
     "1109500010103": {
@@ -6655,6 +8586,7 @@
       "Title": "来自捷多的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1083000100"
     },
     "1109500010105": {
@@ -6676,6 +8608,7 @@
       "Title": "来自捷多的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1095000100"
     },
     "1109500010107": {
@@ -6697,6 +8630,7 @@
       "Title": "来自捷多的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1083000400"
     },
     "1109500010109": {
@@ -6718,6 +8652,7 @@
       "Title": "来自捷多的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1095000300"
     },
     "1109500010111": {
@@ -6765,6 +8700,7 @@
       "Title": "来自露的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1095003600"
     },
     "1109500020103": {
@@ -6785,6 +8721,7 @@
       "Title": "来自露的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1095002200"
     },
     "1109500020105": {
@@ -6805,6 +8742,7 @@
       "Title": "来自露的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1095002300"
     },
     "1109500020107": {
@@ -6825,6 +8763,7 @@
       "Title": "来自露的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1095001300"
     },
     "1109500020109": {
@@ -6845,6 +8784,7 @@
       "Title": "来自露的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1095003400"
     },
     "1109500020111": {
@@ -6893,6 +8833,7 @@
       "Title": "来自哈曼的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1095001100"
     },
     "1109500180003": {
@@ -6914,6 +8855,7 @@
       "Title": "来自哈曼的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1095001900"
     },
     "1109500180005": {
@@ -6935,6 +8877,7 @@
       "Title": "来自哈曼的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1095002600"
     },
     "1109500180007": {
@@ -6956,6 +8899,7 @@
       "Title": "来自哈曼的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1095002700"
     },
     "1109500180009": {
@@ -6977,6 +8921,7 @@
       "Title": "来自哈曼的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1095002500"
     },
     "1109500180011": {
@@ -7025,6 +8970,7 @@
       "Title": "来自阿姆罗的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1110000200"
     },
     "1111000010103": {
@@ -7046,6 +8992,7 @@
       "Title": "来自阿姆罗的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1110000400"
     },
     "1111000010105": {
@@ -7067,6 +9014,7 @@
       "Title": "来自阿姆罗的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1115000100"
     },
     "1111000010107": {
@@ -7088,6 +9036,7 @@
       "Title": "来自阿姆罗的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1115000200"
     },
     "1111000010109": {
@@ -7109,6 +9058,7 @@
       "Title": "来自阿姆罗的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1110000100"
     },
     "1111000010111": {
@@ -7157,6 +9107,7 @@
       "Title": "来自夏亚的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1114000900"
     },
     "1111000020103": {
@@ -7178,6 +9129,7 @@
       "Title": "来自夏亚的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1114001000"
     },
     "1111000020105": {
@@ -7199,6 +9151,7 @@
       "Title": "来自夏亚的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1110000900"
     },
     "1111000020107": {
@@ -7220,6 +9173,7 @@
       "Title": "来自夏亚的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1114000300"
     },
     "1111000020109": {
@@ -7241,6 +9195,7 @@
       "Title": "来自夏亚的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1110000500"
     },
     "1111000020111": {
@@ -7288,6 +9243,7 @@
       "Title": "来自葵丝的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1114000900"
     },
     "1111000070103": {
@@ -7308,6 +9264,7 @@
       "Title": "来自葵丝的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1110000400"
     },
     "1111000070105": {
@@ -7328,6 +9285,7 @@
       "Title": "来自葵丝的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1110001000"
     },
     "1111000070107": {
@@ -7348,6 +9306,7 @@
       "Title": "来自葵丝的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1114000300"
     },
     "1111000070109": {
@@ -7368,6 +9327,7 @@
       "Title": "来自葵丝的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1110000600"
     },
     "1111000070111": {
@@ -7416,6 +9376,7 @@
       "Title": "来自巴纳吉的特殊委托1",
       "Kind": "交付机体",
       "Amount": 0,
+      "MinimumLevel": 1,
       "UnitId": "1125002100"
     },
     "1112500010103": {
@@ -7437,6 +9398,7 @@
       "Title": "来自巴纳吉的特殊委托2",
       "Kind": "交付机体",
       "Amount": 0,
+      "MinimumLevel": 1,
       "UnitId": "1125002300"
     },
     "1112500010105": {
@@ -7458,6 +9420,7 @@
       "Title": "来自巴纳吉的特殊委托3",
       "Kind": "交付机体",
       "Amount": 0,
+      "MinimumLevel": 1,
       "UnitId": "1125004900"
     },
     "1112500010107": {
@@ -7479,6 +9442,7 @@
       "Title": "来自巴纳吉的特殊委托4",
       "Kind": "交付机体",
       "Amount": 0,
+      "MinimumLevel": 1,
       "UnitId": "1125000100"
     },
     "1112500010109": {
@@ -7500,6 +9464,7 @@
       "Title": "来自巴纳吉的特殊委托5",
       "Kind": "交付机体",
       "Amount": 0,
+      "MinimumLevel": 1,
       "UnitId": "1125000200"
     },
     "1112500010111": {
@@ -7548,6 +9513,7 @@
       "Title": "来自弗尔·伏朗特的特殊委托1",
       "Kind": "交付机体",
       "Amount": 0,
+      "MinimumLevel": 1,
       "UnitId": "1125004500"
     },
     "1112500030003": {
@@ -7569,6 +9535,7 @@
       "Title": "来自弗尔·伏朗特的特殊委托2",
       "Kind": "交付机体",
       "Amount": 0,
+      "MinimumLevel": 1,
       "UnitId": "1125000700"
     },
     "1112500030005": {
@@ -7590,6 +9557,7 @@
       "Title": "来自弗尔·伏朗特的特殊委托3",
       "Kind": "交付机体",
       "Amount": 0,
+      "MinimumLevel": 1,
       "UnitId": "1125003400"
     },
     "1112500030007": {
@@ -7611,6 +9579,7 @@
       "Title": "来自弗尔·伏朗特的特殊委托4",
       "Kind": "交付机体",
       "Amount": 0,
+      "MinimumLevel": 1,
       "UnitId": "1133001100"
     },
     "1112500030009": {
@@ -7632,6 +9601,7 @@
       "Title": "来自弗尔·伏朗特的特殊委托5",
       "Kind": "交付机体",
       "Amount": 0,
+      "MinimumLevel": 1,
       "UnitId": "1125001200"
     },
     "1112500030011": {
@@ -7679,6 +9649,7 @@
       "Title": "来自奥德利的特殊委托1",
       "Kind": "交付机体",
       "Amount": 0,
+      "MinimumLevel": 1,
       "UnitId": "1125004400"
     },
     "1112500200103": {
@@ -7699,6 +9670,7 @@
       "Title": "来自奥德利的特殊委托2",
       "Kind": "交付机体",
       "Amount": 0,
+      "MinimumLevel": 1,
       "UnitId": "1133000100"
     },
     "1112500200105": {
@@ -7719,6 +9691,7 @@
       "Title": "来自奥德利的特殊委托3",
       "Kind": "交付机体",
       "Amount": 0,
+      "MinimumLevel": 1,
       "UnitId": "1125004100"
     },
     "1112500200107": {
@@ -7739,6 +9712,7 @@
       "Title": "来自奥德利的特殊委托4",
       "Kind": "交付机体",
       "Amount": 0,
+      "MinimumLevel": 1,
       "UnitId": "1125003500"
     },
     "1112500200109": {
@@ -7759,6 +9733,7 @@
       "Title": "来自奥德利的特殊委托5",
       "Kind": "交付机体",
       "Amount": 0,
+      "MinimumLevel": 1,
       "UnitId": "1125005500"
     },
     "1112500200111": {
@@ -7807,6 +9782,7 @@
       "Title": "来自乔纳的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1144001300"
     },
     "1114400010103": {
@@ -7828,6 +9804,7 @@
       "Title": "来自乔纳的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1144000900"
     },
     "1114400010105": {
@@ -7849,6 +9826,7 @@
       "Title": "来自乔纳的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1144001400"
     },
     "1114400010107": {
@@ -7870,6 +9848,7 @@
       "Title": "来自乔纳的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1144001700"
     },
     "1114400010109": {
@@ -7891,6 +9870,7 @@
       "Title": "来自乔纳的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1144000100"
     },
     "1114400010111": {
@@ -7939,6 +9919,7 @@
       "Title": "来自佐尔坦的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1144001900"
     },
     "1114400020103": {
@@ -7960,6 +9941,7 @@
       "Title": "来自佐尔坦的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1144001400"
     },
     "1114400020105": {
@@ -7981,6 +9963,7 @@
       "Title": "来自佐尔坦的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1144001200"
     },
     "1114400020107": {
@@ -8002,6 +9985,7 @@
       "Title": "来自佐尔坦的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1144000300"
     },
     "1114400020109": {
@@ -8023,6 +10007,7 @@
       "Title": "来自佐尔坦的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1144000700"
     },
     "1114400020111": {
@@ -8070,6 +10055,7 @@
       "Title": "来自米谢儿的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1144001900"
     },
     "1114400060003": {
@@ -8090,6 +10076,7 @@
       "Title": "来自米谢儿的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1144001300"
     },
     "1114400060005": {
@@ -8110,6 +10097,7 @@
       "Title": "来自米谢儿的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1144001400"
     },
     "1114400060007": {
@@ -8130,6 +10118,7 @@
       "Title": "来自米谢儿的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1144001700"
     },
     "1114400060009": {
@@ -8150,6 +10139,7 @@
       "Title": "来自米谢儿的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1144000200"
     },
     "1114400060011": {
@@ -8197,6 +10187,7 @@
       "Title": "来自琪琪的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1150000500"
     },
     "1115000050003": {
@@ -8217,6 +10208,7 @@
       "Title": "来自琪琪的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1150000600"
     },
     "1115000050005": {
@@ -8237,6 +10229,7 @@
       "Title": "来自琪琪的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1150000700"
     },
     "1115000050007": {
@@ -8257,6 +10250,7 @@
       "Title": "来自琪琪的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1150001000"
     },
     "1115000050009": {
@@ -8277,6 +10271,7 @@
       "Title": "来自琪琪的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1150000100"
     },
     "1115000050011": {
@@ -8325,6 +10320,7 @@
       "Title": "来自西布克的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1162000600"
     },
     "1116200010303": {
@@ -8346,6 +10342,7 @@
       "Title": "来自西布克的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1162000500"
     },
     "1116200010305": {
@@ -8367,6 +10364,7 @@
       "Title": "来自西布克的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1155000100"
     },
     "1116200010307": {
@@ -8388,6 +10386,7 @@
       "Title": "来自西布克的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1155000300"
     },
     "1116200010309": {
@@ -8409,6 +10408,7 @@
       "Title": "来自西布克的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1162000100"
     },
     "1116200010311": {
@@ -8456,6 +10456,7 @@
       "Title": "来自塞西莉的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1159000200"
     },
     "1116200020403": {
@@ -8476,6 +10477,7 @@
       "Title": "来自塞西莉的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1159000300"
     },
     "1116200020405": {
@@ -8496,6 +10498,7 @@
       "Title": "来自塞西莉的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1159000700"
     },
     "1116200020407": {
@@ -8516,6 +10519,7 @@
       "Title": "来自塞西莉的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1162000300"
     },
     "1116200020409": {
@@ -8536,6 +10540,7 @@
       "Title": "来自塞西莉的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1155000200"
     },
     "1116200020411": {
@@ -8584,6 +10589,7 @@
       "Title": "来自卡罗素的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1162000900"
     },
     "1116200060003": {
@@ -8605,6 +10611,7 @@
       "Title": "来自卡罗素的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1162000400"
     },
     "1116200060005": {
@@ -8626,6 +10633,7 @@
       "Title": "来自卡罗素的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1162001200"
     },
     "1116200060007": {
@@ -8647,6 +10655,7 @@
       "Title": "来自卡罗素的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1162001400"
     },
     "1116200060009": {
@@ -8668,6 +10677,7 @@
       "Title": "来自卡罗素的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1163000200"
     },
     "1116200060011": {
@@ -8716,6 +10726,7 @@
       "Title": "来自胡索的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1175004700"
     },
     "1117500010003": {
@@ -8737,6 +10748,7 @@
       "Title": "来自胡索的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1175000300"
     },
     "1117500010005": {
@@ -8758,6 +10770,7 @@
       "Title": "来自胡索的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1175000100"
     },
     "1117500010007": {
@@ -8779,6 +10792,7 @@
       "Title": "来自胡索的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1175001500"
     },
     "1117500010009": {
@@ -8800,6 +10814,7 @@
       "Title": "来自胡索的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1175001900"
     },
     "1117500010011": {
@@ -8848,6 +10863,7 @@
       "Title": "来自卡特吉娜的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1175003300"
     },
     "1117500050103": {
@@ -8869,6 +10885,7 @@
       "Title": "来自卡特吉娜的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1175005200"
     },
     "1117500050105": {
@@ -8890,6 +10907,7 @@
       "Title": "来自卡特吉娜的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1175004800"
     },
     "1117500050107": {
@@ -8911,6 +10929,7 @@
       "Title": "来自卡特吉娜的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1175000800"
     },
     "1117500050109": {
@@ -8932,6 +10951,7 @@
       "Title": "来自卡特吉娜的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1175001100"
     },
     "1117500050111": {
@@ -8979,6 +10999,7 @@
       "Title": "来自莎蒂的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1175003500"
     },
     "1117500340103": {
@@ -8999,6 +11020,7 @@
       "Title": "来自莎蒂的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1175000900"
     },
     "1117500340105": {
@@ -9019,6 +11041,7 @@
       "Title": "来自莎蒂的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1175000500"
     },
     "1117500340107": {
@@ -9039,6 +11062,7 @@
       "Title": "来自莎蒂的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1175000100"
     },
     "1117500340109": {
@@ -9059,6 +11083,7 @@
       "Title": "来自莎蒂的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1175005400"
     },
     "1117500340111": {
@@ -9107,6 +11132,7 @@
       "Title": "来自多蒙的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1200002900"
     },
     "1120000010103": {
@@ -9128,6 +11154,7 @@
       "Title": "来自多蒙的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1200002400"
     },
     "1120000010105": {
@@ -9149,6 +11176,7 @@
       "Title": "来自多蒙的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1200000300"
     },
     "1120000010107": {
@@ -9170,6 +11198,7 @@
       "Title": "来自多蒙的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1200000100"
     },
     "1120000010109": {
@@ -9191,6 +11220,7 @@
       "Title": "来自多蒙的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1200001100"
     },
     "1120000010111": {
@@ -9244,6 +11274,7 @@
       "Title": "来自玲的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1200002100"
     },
     "1120000070103": {
@@ -9264,6 +11295,7 @@
       "Title": "来自玲的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1200003800"
     },
     "1120000070105": {
@@ -9284,6 +11316,7 @@
       "Title": "来自玲的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1200000500"
     },
     "1120000070107": {
@@ -9304,6 +11337,7 @@
       "Title": "来自玲的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1200003600"
     },
     "1120000070109": {
@@ -9324,6 +11358,7 @@
       "Title": "来自玲的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1200002300"
     },
     "1120000070111": {
@@ -9378,6 +11413,7 @@
       "Title": "来自东方不败的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1200003100"
     },
     "1120000120303": {
@@ -9399,6 +11435,7 @@
       "Title": "来自东方不败的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1200000100"
     },
     "1120000120305": {
@@ -9420,6 +11457,7 @@
       "Title": "来自东方不败的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1200001200"
     },
     "1120000120307": {
@@ -9441,6 +11479,7 @@
       "Title": "来自东方不败的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1200004800"
     },
     "1120000120309": {
@@ -9462,6 +11501,7 @@
       "Title": "来自东方不败的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1200005200"
     },
     "1120000120311": {
@@ -9510,6 +11550,7 @@
       "Title": "来自希罗的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1210000600"
     },
     "1121000010003": {
@@ -9531,6 +11572,7 @@
       "Title": "来自希罗的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1210000800"
     },
     "1121000010005": {
@@ -9552,6 +11594,7 @@
       "Title": "来自希罗的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1210000500"
     },
     "1121000010007": {
@@ -9573,6 +11616,7 @@
       "Title": "来自希罗的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1210003500"
     },
     "1121000010009": {
@@ -9594,6 +11638,7 @@
       "Title": "来自希罗的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1210000300"
     },
     "1121000010011": {
@@ -9648,6 +11693,7 @@
       "Title": "来自米利亚尔的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1210002100"
     },
     "1121000160203": {
@@ -9669,6 +11715,7 @@
       "Title": "来自米利亚尔的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1210002900"
     },
     "1121000160205": {
@@ -9690,6 +11737,7 @@
       "Title": "来自米利亚尔的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1210001100"
     },
     "1121000160207": {
@@ -9711,6 +11759,7 @@
       "Title": "来自米利亚尔的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1210003400"
     },
     "1121000160209": {
@@ -9732,6 +11781,7 @@
       "Title": "来自米利亚尔的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1210000900"
     },
     "1121000160211": {
@@ -9779,6 +11829,7 @@
       "Title": "来自莉莉娜的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1210002900"
     },
     "1121000230003": {
@@ -9799,6 +11850,7 @@
       "Title": "来自莉莉娜的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1210002600"
     },
     "1121000230005": {
@@ -9819,6 +11871,7 @@
       "Title": "来自莉莉娜的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1210001100"
     },
     "1121000230007": {
@@ -9839,6 +11892,7 @@
       "Title": "来自莉莉娜的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1210000100"
     },
     "1121000230009": {
@@ -9859,6 +11913,7 @@
       "Title": "来自莉莉娜的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1210001200"
     },
     "1121000230011": {
@@ -9912,6 +11967,7 @@
       "Title": "来自希罗的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1211000300"
     },
     "1121900010103": {
@@ -9932,6 +11988,7 @@
       "Title": "来自希罗的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1211001100"
     },
     "1121900010105": {
@@ -9952,6 +12009,7 @@
       "Title": "来自希罗的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1211000900"
     },
     "1121900010107": {
@@ -9972,6 +12030,7 @@
       "Title": "来自希罗的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1211000500"
     },
     "1121900010109": {
@@ -9992,6 +12051,7 @@
       "Title": "来自希罗的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1219000100"
     },
     "1121900010111": {
@@ -10040,6 +12100,7 @@
       "Title": "来自五飞 的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1211000300"
     },
     "1121900050003": {
@@ -10061,6 +12122,7 @@
       "Title": "来自五飞 的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1211000500"
     },
     "1121900050005": {
@@ -10082,6 +12144,7 @@
       "Title": "来自五飞 的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1211000700"
     },
     "1121900050007": {
@@ -10103,6 +12166,7 @@
       "Title": "来自五飞 的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1211001000"
     },
     "1121900050009": {
@@ -10124,6 +12188,7 @@
       "Title": "来自五飞 的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1219000600"
     },
     "1121900050011": {
@@ -10171,6 +12236,7 @@
       "Title": "来自莉莉娜的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1211000300"
     },
     "1121900060003": {
@@ -10191,6 +12257,7 @@
       "Title": "来自莉莉娜的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1211000500"
     },
     "1121900060005": {
@@ -10211,6 +12278,7 @@
       "Title": "来自莉莉娜的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1219000700"
     },
     "1121900060007": {
@@ -10231,6 +12299,7 @@
       "Title": "来自莉莉娜的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1211001100"
     },
     "1121900060009": {
@@ -10251,6 +12320,7 @@
       "Title": "来自莉莉娜的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1219000300"
     },
     "1121900060011": {
@@ -10299,6 +12369,7 @@
       "Title": "来自加罗德的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1230001100"
     },
     "1123000010003": {
@@ -10320,6 +12391,7 @@
       "Title": "来自加罗德的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1230000300"
     },
     "1123000010005": {
@@ -10341,6 +12413,7 @@
       "Title": "来自加罗德的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1230000500"
     },
     "1123000010007": {
@@ -10362,6 +12435,7 @@
       "Title": "来自加罗德的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1230000100"
     },
     "1123000010009": {
@@ -10383,6 +12457,7 @@
       "Title": "来自加罗德的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1230000200"
     },
     "1123000010011": {
@@ -10436,6 +12511,7 @@
       "Title": "来自蒂法的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1230002500"
     },
     "1123000020003": {
@@ -10456,6 +12532,7 @@
       "Title": "来自蒂法的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1230002800"
     },
     "1123000020005": {
@@ -10476,6 +12553,7 @@
       "Title": "来自蒂法的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1230000700"
     },
     "1123000020007": {
@@ -10496,6 +12574,7 @@
       "Title": "来自蒂法的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1230000900"
     },
     "1123000020009": {
@@ -10516,6 +12595,7 @@
       "Title": "来自蒂法的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1230003000"
     },
     "1123000020011": {
@@ -10570,6 +12650,7 @@
       "Title": "来自卡利斯的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1230002000"
     },
     "1123000120003": {
@@ -10591,6 +12672,7 @@
       "Title": "来自卡利斯的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1230004600"
     },
     "1123000120005": {
@@ -10612,6 +12694,7 @@
       "Title": "来自卡利斯的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1230004800"
     },
     "1123000120007": {
@@ -10633,6 +12716,7 @@
       "Title": "来自卡利斯的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1230004700"
     },
     "1123000120009": {
@@ -10654,6 +12738,7 @@
       "Title": "来自卡利斯的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1230000600"
     },
     "1123000120011": {
@@ -10702,6 +12787,7 @@
       "Title": "来自基拉的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1300001600"
     },
     "1130000010003": {
@@ -10723,6 +12809,7 @@
       "Title": "来自基拉的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1304000200"
     },
     "1130000010005": {
@@ -10744,6 +12831,7 @@
       "Title": "来自基拉的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1300000100"
     },
     "1130000010007": {
@@ -10765,6 +12853,7 @@
       "Title": "来自基拉的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1300001200"
     },
     "1130000010009": {
@@ -10786,6 +12875,7 @@
       "Title": "来自基拉的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1300004300"
     },
     "1130000010011": {
@@ -10834,6 +12924,7 @@
       "Title": "来自阿斯兰的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1300001100"
     },
     "1130000170003": {
@@ -10855,6 +12946,7 @@
       "Title": "来自阿斯兰的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1300000600"
     },
     "1130000170005": {
@@ -10876,6 +12968,7 @@
       "Title": "来自阿斯兰的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1300000900"
     },
     "1130000170007": {
@@ -10897,6 +12990,7 @@
       "Title": "来自阿斯兰的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1300004400"
     },
     "1130000170009": {
@@ -10918,6 +13012,7 @@
       "Title": "来自阿斯兰的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1300004500"
     },
     "1130000170011": {
@@ -10965,6 +13060,7 @@
       "Title": "来自拉克丝的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1304000400"
     },
     "1130000320003": {
@@ -10985,6 +13081,7 @@
       "Title": "来自拉克丝的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1300001000"
     },
     "1130000320005": {
@@ -11005,6 +13102,7 @@
       "Title": "来自拉克丝的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1300001400"
     },
     "1130000320007": {
@@ -11025,6 +13123,7 @@
       "Title": "来自拉克丝的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1304001100"
     },
     "1130000320009": {
@@ -11045,6 +13144,7 @@
       "Title": "来自拉克丝的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1300000500"
     },
     "1130000320011": {
@@ -11093,6 +13193,7 @@
       "Title": "来自真的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1330003400"
     },
     "1133000010503": {
@@ -11114,6 +13215,7 @@
       "Title": "来自真的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1330002400"
     },
     "1133000010505": {
@@ -11135,6 +13237,7 @@
       "Title": "来自真的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1330001000"
     },
     "1133000010507": {
@@ -11156,6 +13259,7 @@
       "Title": "来自真的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1330000300"
     },
     "1133000010509": {
@@ -11177,6 +13281,7 @@
       "Title": "来自真的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1330000700"
     },
     "1133000010511": {
@@ -11224,6 +13329,7 @@
       "Title": "来自露娜玛莉亚的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1330003000"
     },
     "1133000040103": {
@@ -11244,6 +13350,7 @@
       "Title": "来自露娜玛莉亚的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1330001300"
     },
     "1133000040105": {
@@ -11264,6 +13371,7 @@
       "Title": "来自露娜玛莉亚的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1330001200"
     },
     "1133000040107": {
@@ -11284,6 +13392,7 @@
       "Title": "来自露娜玛莉亚的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1330001100"
     },
     "1133000040109": {
@@ -11304,6 +13413,7 @@
       "Title": "来自露娜玛莉亚的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1330002700"
     },
     "1133000040111": {
@@ -11352,6 +13462,7 @@
       "Title": "来自雷的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1330003300"
     },
     "1133000050203": {
@@ -11373,6 +13484,7 @@
       "Title": "来自雷的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1330005100"
     },
     "1133000050205": {
@@ -11394,6 +13506,7 @@
       "Title": "来自雷的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1330000900"
     },
     "1133000050207": {
@@ -11415,6 +13528,7 @@
       "Title": "来自雷的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1330000800"
     },
     "1133000050209": {
@@ -11436,6 +13550,7 @@
       "Title": "来自雷的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1330005200"
     },
     "1133000050211": {
@@ -11484,6 +13599,7 @@
       "Title": "来自刹那的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1370000100"
     },
     "1137000010103": {
@@ -11505,6 +13621,7 @@
       "Title": "来自刹那的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1370000500"
     },
     "1137000010105": {
@@ -11526,6 +13643,7 @@
       "Title": "来自刹那的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1370000300"
     },
     "1137000010107": {
@@ -11547,6 +13665,7 @@
       "Title": "来自刹那的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1370000900"
     },
     "1137000010109": {
@@ -11568,6 +13687,7 @@
       "Title": "来自刹那的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1370001900"
     },
     "1137000010111": {
@@ -11615,6 +13735,7 @@
       "Title": "来自皇的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1370002900"
     },
     "1137000050003": {
@@ -11635,6 +13756,7 @@
       "Title": "来自皇的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1370005600"
     },
     "1137000050005": {
@@ -11655,6 +13777,7 @@
       "Title": "来自皇的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1370004600"
     },
     "1137000050007": {
@@ -11675,6 +13798,7 @@
       "Title": "来自皇的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1370001600"
     },
     "1137000050009": {
@@ -11695,6 +13819,7 @@
       "Title": "来自皇的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1370004800"
     },
     "1137000050011": {
@@ -11743,6 +13868,7 @@
       "Title": "来自利邦兹的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1379001900"
     },
     "1137000350203": {
@@ -11764,6 +13890,7 @@
       "Title": "来自利邦兹的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1370004700"
     },
     "1137000350205": {
@@ -11785,6 +13912,7 @@
       "Title": "来自利邦兹的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1370008000"
     },
     "1137000350207": {
@@ -11806,6 +13934,7 @@
       "Title": "来自利邦兹的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1370010500"
     },
     "1137000350209": {
@@ -11827,6 +13956,7 @@
       "Title": "来自利邦兹的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1379000300"
     },
     "1137000350211": {
@@ -11875,6 +14005,7 @@
       "Title": "来自菲利特的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1400001900"
     },
     "1140000010103": {
@@ -11896,6 +14027,7 @@
       "Title": "来自菲利特的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1400003300"
     },
     "1140000010105": {
@@ -11917,6 +14049,7 @@
       "Title": "来自菲利特的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1400002900"
     },
     "1140000010107": {
@@ -11938,6 +14071,7 @@
       "Title": "来自菲利特的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1400000100"
     },
     "1140000010109": {
@@ -11959,6 +14093,7 @@
       "Title": "来自菲利特的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1400000200"
     },
     "1140000010111": {
@@ -12006,6 +14141,7 @@
       "Title": "来自阿瑟姆的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1400001600"
     },
     "1140000200203": {
@@ -12026,6 +14162,7 @@
       "Title": "来自阿瑟姆的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1400007400"
     },
     "1140000200205": {
@@ -12046,6 +14183,7 @@
       "Title": "来自阿瑟姆的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1400006700"
     },
     "1140000200207": {
@@ -12066,6 +14204,7 @@
       "Title": "来自阿瑟姆的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1400001500"
     },
     "1140000200209": {
@@ -12086,6 +14225,7 @@
       "Title": "来自阿瑟姆的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1400006400"
     },
     "1140000200211": {
@@ -12134,6 +14274,7 @@
       "Title": "来自三日月的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1430000100"
     },
     "1143000010003": {
@@ -12155,6 +14296,7 @@
       "Title": "来自三日月的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1430001200"
     },
     "1143000010005": {
@@ -12176,6 +14318,7 @@
       "Title": "来自三日月的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1430002000"
     },
     "1143000010007": {
@@ -12197,6 +14340,7 @@
       "Title": "来自三日月的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1430000400"
     },
     "1143000010009": {
@@ -12218,6 +14362,7 @@
       "Title": "来自三日月的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1430000300"
     },
     "1143000010011": {
@@ -12265,6 +14410,7 @@
       "Title": "来自古荻莉亚的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1430002500"
     },
     "1143000170003": {
@@ -12285,6 +14431,7 @@
       "Title": "来自古荻莉亚的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1430000900"
     },
     "1143000170005": {
@@ -12305,6 +14452,7 @@
       "Title": "来自古荻莉亚的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1430000200"
     },
     "1143000170007": {
@@ -12325,6 +14473,7 @@
       "Title": "来自古荻莉亚的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1430000800"
     },
     "1143000170009": {
@@ -12345,6 +14494,7 @@
       "Title": "来自古荻莉亚的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1430000500"
     },
     "1143000170011": {
@@ -12393,6 +14543,7 @@
       "Title": "来自麦基利斯的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1430002600"
     },
     "1143000250003": {
@@ -12414,6 +14565,7 @@
       "Title": "来自麦基利斯的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1430002700"
     },
     "1143000250005": {
@@ -12435,6 +14587,7 @@
       "Title": "来自麦基利斯的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1430004700"
     },
     "1143000250007": {
@@ -12456,6 +14609,7 @@
       "Title": "来自麦基利斯的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1430005500"
     },
     "1143000250009": {
@@ -12477,6 +14631,7 @@
       "Title": "来自麦基利斯的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1430007200"
     },
     "1143000250011": {
@@ -12525,6 +14680,7 @@
       "Title": "来自斯莱塔的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1501000600"
     },
     "1150100010003": {
@@ -12546,6 +14702,7 @@
       "Title": "来自斯莱塔的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1501000100"
     },
     "1150100010005": {
@@ -12567,6 +14724,7 @@
       "Title": "来自斯莱塔的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1501001300"
     },
     "1150100010007": {
@@ -12588,6 +14746,7 @@
       "Title": "来自斯莱塔的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1501000500"
     },
     "1150100010009": {
@@ -12609,6 +14768,7 @@
       "Title": "来自斯莱塔的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1501001600"
     },
     "1150100010011": {
@@ -12656,6 +14816,7 @@
       "Title": "来自米奥莉奈的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1501001100"
     },
     "1150100020003": {
@@ -12676,6 +14837,7 @@
       "Title": "来自米奥莉奈的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1500000200"
     },
     "1150100020005": {
@@ -12696,6 +14858,7 @@
       "Title": "来自米奥莉奈的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1501001200"
     },
     "1150100020007": {
@@ -12716,6 +14879,7 @@
       "Title": "来自米奥莉奈的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1501000200"
     },
     "1150100020009": {
@@ -12736,6 +14900,7 @@
       "Title": "来自米奥莉奈的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1501001500"
     },
     "1150100020011": {
@@ -12784,6 +14949,7 @@
       "Title": "来自盖尔的特殊委托1",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1501000300"
     },
     "1150100030203": {
@@ -12805,6 +14971,7 @@
       "Title": "来自盖尔的特殊委托2",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1501000400"
     },
     "1150100030205": {
@@ -12826,6 +14993,7 @@
       "Title": "来自盖尔的特殊委托3",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1501000500"
     },
     "1150100030207": {
@@ -12847,6 +15015,7 @@
       "Title": "来自盖尔的特殊委托4",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1501001800"
     },
     "1150100030209": {
@@ -12868,6 +15037,7 @@
       "Title": "来自盖尔的特殊委托5",
       "Kind": "交付机体",
       "Amount": 1,
+      "MinimumLevel": 1,
       "UnitId": "1501003400"
     },
     "1150100030211": {

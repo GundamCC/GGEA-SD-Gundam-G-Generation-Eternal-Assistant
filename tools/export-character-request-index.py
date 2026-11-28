@@ -8,7 +8,6 @@ from functools import lru_cache
 from pathlib import Path
 from shutil import copyfile
 
-import UnityPy
 from openpyxl import load_workbook
 from PIL import Image
 
@@ -19,6 +18,35 @@ def read_table(master, name, folder="业务表"):
 
 def store_json(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def collect_delivery_routes(offers, diagrams, pieces, units, memberships):
+    # 全部开发预览从根节点开始制造，不扣已有前置机体。价格沿该节点的固定前置链累加。
+    delivery_ids = {
+        int(o["UnitId"]) for o in offers.values()
+        if re.fullmatch(r"交付机体\d+", o["Title"]) or "MinimumLevel" in o
+    }
+    diagram_by_id = {g[0]: g for g in diagrams}
+    node_by_id = {n[0]: n for n in pieces}
+    delivery_routes = {}
+    for node in pieces:
+        unit = node[4]
+        diagram = diagram_by_id[node[1]]
+        if unit not in delivery_ids or diagram[7] or str(diagram[1]) not in memberships[units[unit][22]]:
+            continue
+        cost = 0
+        seen = set()
+        step = node
+        while step:
+            if step[0] in seen or step[1] != diagram[0]:
+                raise ValueError(f"机体 {unit} 的前置节点异常")
+            seen.add(step[0])
+            cost += units[step[4]][31]
+            step = node_by_id[step[7]] if step[7] else None
+        route = dict(SeriesId=str(diagram[1]), DiagramId=str(diagram[0]), Tab=diagram[6],
+                     TabCount=sum(g[1] == diagram[1] for g in diagrams), Level=node[6], Capital=cost)
+        delivery_routes.setdefault(unit, []).append(route)
+    return delivery_routes
 
 
 def collect(workbook, snapshot, resources):
@@ -53,6 +81,7 @@ def collect(workbook, snapshot, resources):
     @lru_cache(maxsize=None)
     def portrait_origin(key):
         # 导出的 PNG 已去透明边；从同一个 Sprite 读回其在原始画布的位置，纵轴转为自上而下。
+        import UnityPy
         UnityPy.config.FALLBACK_UNITY_VERSION = "2022.3.61f1"
         env = UnityPy.load(str(portrait_bundles[key]))
         base = next((o.read() for o in env.objects if o.type.name == "GameObject" and o.peek_name() == "base"), None)
@@ -106,7 +135,7 @@ def collect(workbook, snapshot, resources):
     for r in rows:
         if str(r[2]).startswith("委托开发"):
             role_works[str(r[12])].add(str(refs[str(r[11])][15]))
-    for name, _, title, _, kind, amount, _, unit, _, _, _, offer, role, *_ in rows:
+    for name, _, title, _, kind, amount, _, unit, level, _, _, offer, role, *_ in rows:
         offer, role = str(offer), str(role)
         ref = refs[offer]
         if str(ref[1]) != role or ref[14] != unit or offer in offers:
@@ -120,6 +149,11 @@ def collect(workbook, snapshot, resources):
                                Portrait=copy_sprite(sprite, "base/character_requests/portraits"),
                                PortraitOrigin=portrait_origin(sprite))
         link = dict(RoleId=role, Title=title, Kind=kind, Amount=amount)
+        # 目标进度按源表保留。单机交付的依据是条件类型及唯一机体 ID，实际数量由交付窗口确认。
+        if kind == "交付机体" and re.fullmatch(r"来自.+的特殊委托[0-9]+", title):
+            if not unit or not isinstance(level, int) or level < 1:
+                raise ValueError(f"无法核对特殊交付的机体或最低等级: {offer}")
+            link["MinimumLevel"] = level
         if ref[15]:
             link["SeriesId"] = str(ref[15])
         if unit:
@@ -158,28 +192,7 @@ def collect(workbook, snapshot, resources):
                              SeriesName=works[series], UnitId=str(unit), UnitName=unit_names[units[unit][6]],
                              DiagramId=str(diagram[0]), NodeId=str(node[0]),
                              Column=node[3], Row=node[2], Capital=units[unit][31], Materials=materials[unit])
-    # 全部开发预览从根节点开始制造，不扣已有前置机体。价格沿该节点的固定前置链累加。
-    delivery_ids = {int(o["UnitId"]) for o in offers.values() if re.fullmatch(r"交付机体\d+", o["Title"])}
-    diagram_by_id = {g[0]: g for g in diagrams}
-    node_by_id = {n[0]: n for n in pieces}
-    delivery_routes = {}
-    for node in pieces:
-        unit = node[4]
-        diagram = diagram_by_id[node[1]]
-        if unit not in delivery_ids or diagram[7] or str(diagram[1]) not in memberships[units[unit][22]]:
-            continue
-        cost = 0
-        seen = set()
-        step = node
-        while step:
-            if step[0] in seen or step[1] != diagram[0]:
-                raise ValueError(f"机体 {unit} 的前置节点异常")
-            seen.add(step[0])
-            cost += units[step[4]][31]
-            step = node_by_id[step[7]] if step[7] else None
-        route = dict(SeriesId=str(diagram[1]), DiagramId=str(diagram[0]), Tab=diagram[6],
-                     TabCount=sum(g[1] == diagram[1] for g in diagrams), Level=node[6], Capital=cost)
-        delivery_routes.setdefault(unit, []).append(route)
+    delivery_routes = collect_delivery_routes(offers, diagrams, pieces, units, memberships)
     catalog_units = {}
     for unit in sorted(unit_ids):
         row = units[unit]

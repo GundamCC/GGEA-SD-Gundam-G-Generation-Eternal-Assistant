@@ -12,6 +12,7 @@ internal sealed record DeliveryOffer(string UnitId, string Unit, int MinimumLeve
 {
     internal string RoleId { get; init; } = "";
     internal int Number { get; init; }
+    internal string? SpecialOfferId { get; init; }
 }
 internal sealed record StrengthOffer(string Id, string Series, int Amount);
 internal sealed record StrengthRequest(string RoleId, string Name, StrengthOffer Offer, int Progress);
@@ -38,12 +39,15 @@ internal sealed class CharacterRequestCatalog(OnnxTextRecognizer ocr)
             FailureReason = L.Text("角色立绘未能唯一匹配");
             return null;
         }
-        var suffix = UpgradeNumbers.Read(ocr, frame, new(title.X + title.Width + 1, title.Y - 2, 27, numberHeight), true, ct, out _);
+        var suffix = ReadNumber(frame, title, ct, numberHeight);
         if (int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
             return (role, number);
         FailureReason = L.Format($"{role.Name}的委托编号未能读出");
         return null;
     }
+
+    private string? ReadNumber(ScreenImage frame, Roi title, CancellationToken ct, int height) =>
+        UpgradeNumbers.Read(ocr, frame, new(title.X + title.Width + 1, title.Y - 2, 27, height), true, ct, out _);
 
     private T? MissingOffer<T>(string name, int number) where T : class
     {
@@ -103,6 +107,26 @@ internal sealed class CharacterRequestCatalog(OnnxTextRecognizer ocr)
         if (!Deliveries.Value.TryGetValue(id.Role.Id, out var requests) || !requests.TryGetValue(id.Number, out var offer))
             return MissingOffer<DeliveryOffer>(id.Role.Name, id.Number);
         return offer with { RoleId = id.Role.Id, Number = id.Number };
+    }
+
+    internal DeliveryOffer? ReadSpecialDelivery(ScreenImage frame, Roi title, CancellationToken ct)
+    {
+        FailureReason = null;
+        // 活动标题没有编号。先查数字，避免拿未编号的哈啰立绘套用普通角色的交付条目。
+        var suffix = ReadNumber(frame, title, ct, 38);
+        if (!int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number < 1)
+        {
+            FailureReason = L.Text("未读到特殊委托编号，无编号活动要求暂不处理");
+            return null;
+        }
+        var role = Identify(frame, ct);
+        if (role is null)
+        {
+            FailureReason = L.Text("角色立绘未能唯一匹配");
+            return null;
+        }
+        return DevelopmentRequestIndex.FindSpecialDelivery(role.Id, number)
+            ?? MissingOffer<DeliveryOffer>(role.Name, number);
     }
 
     private static Role? Identify(ScreenImage frame, CancellationToken ct)
