@@ -18,37 +18,54 @@ VISIBLE_PATCHES = {
 }
 
 
-def portrait_patch(path):
-    # 在上半身内取前景不透明、边缘清晰的局部，避开透明背景和详情卡底边。
+# 1920×1080 基准下，详情前卡中心来自 InquiryModeAnchor_1 (-404, 24)。
+CARD_SCALE = 0.85
+SCALE = CARD_SCALE * 0.7
+MASK_CENTER = (960 - 404, 540 - 24 - 80 * CARD_SCALE)
+MASK_SIZE = ((1132 - 116) * CARD_SCALE, (870 - 160 - 112) * CARD_SCALE)
+# 九宫格 UI_Mybase_CharaRequest_List_BG_Mask 四边各有 2 个透明像素（原生 UI 单位）。
+MASK_INSET = 2 * CARD_SCALE
+PATCH_SIZE = 76
+
+
+def portrait_patch(path, origin):
     rgba = np.asarray(Image.open(path).convert("RGBA"))
-    gray = cv2.cvtColor(rgba, cv2.COLOR_RGBA2GRAY)
+    # 先恢复 Sprite 在中心枢轴画布上的位置，再把角色挂点投影到详情卡。
+    tx = MASK_CENTER[0] - 160 * CARD_SCALE + (origin[0] - 1024) * SCALE
+    ty = MASK_CENTER[1] + (256 - 80) * CARD_SCALE + (origin[1] - 1024) * SCALE
+    # 只取九宫格遮罩完全不透明的内部，避开边界的线性过滤。
+    x0, y0 = (int(np.ceil(c - size / 2 + MASK_INSET)) for c, size in zip(MASK_CENTER, MASK_SIZE))
+    x1, y1 = (int(np.floor(c + size / 2 - MASK_INSET)) for c, size in zip(MASK_CENTER, MASK_SIZE))
+    transform = np.float64([[SCALE, 0, tx - x0], [0, SCALE, ty - y0]])
+    visible = cv2.warpAffine(rgba, transform, (x1 - x0, y1 - y0), flags=cv2.INTER_LINEAR)
+    gray = cv2.cvtColor(visible, cv2.COLOR_RGBA2GRAY)
     if path.stem in VISIBLE_PATCHES:
-        x, y = VISIBLE_PATCHES[path.stem]
-        alpha = rgba[y:y+128, x:x+128, 3]
-        if alpha.shape != (128, 128) or alpha.min() < 250:
-            raise ValueError(f"需重新核对详情卡立绘取样区域: {path.name}")
-        patch = gray[y:y+128, x:x+128]
+        px, py = VISIBLE_PATCHES[path.stem]
+        x, y = round(px * SCALE + tx) - x0, round(py * SCALE + ty) - y0
     else:
-        patch = strongest_patch(rgba, gray, path)
-    small = cv2.resize(patch, (48, 48), interpolation=cv2.INTER_AREA)
-    return base64.b64encode(cv2.imencode(".png", small)[1]).decode("ascii")
+        x, y = strongest_patch(gray, visible[:, :, 3], path)
+    alpha = visible[y:y+PATCH_SIZE, x:x+PATCH_SIZE, 3]
+    if min(x, y) < 0 or alpha.shape != (PATCH_SIZE, PATCH_SIZE) or alpha.min() < 250:
+        raise ValueError(f"需重新核对详情卡立绘取样区域: {path.name}")
+    patch = gray[y:y+PATCH_SIZE, x:x+PATCH_SIZE]
+    return dict(Portrait=base64.b64encode(cv2.imencode(".png", patch)[1]).decode("ascii"),
+                PortraitX=x0+x, PortraitY=y0+y)
 
 
-def strongest_patch(rgba, gray, path):
-    best = None
-    for y in range(0, min(len(gray) // 2, len(gray) - 128), 16):
-        for x in range(0, gray.shape[1] - 128, 16):
-            if rgba[y:y+128, x:x+128, 3].min() < 250:
-                continue
-            patch = gray[y:y+128, x:x+128]
-            gx = cv2.Sobel(patch, cv2.CV_32F, 1, 0)
-            gy = cv2.Sobel(patch, cv2.CV_32F, 0, 1)
-            quality = np.mean(np.abs(gx)) * np.mean(np.abs(gy))
-            if best is None or quality > best[0]:
-                best = (quality, patch)
-    if best is None:
-        raise ValueError(f"缺少足够大的立绘前景: {path.name}")
-    return best[1]
+def strongest_patch(gray, alpha, path):
+    # 在真实显示尺度上评价纹理。积分图可一次计算所有候选窗口的透明度和边缘强度。
+    def sums(values):
+        integral = cv2.integral(values, sdepth=cv2.CV_64F)
+        n = PATCH_SIZE
+        return integral[n:, n:] - integral[n:, :-n] - integral[:-n, n:] + integral[:-n, :-n]
+
+    valid = sums(np.uint8(alpha < 250)) == 0
+    if not valid.any():
+        raise ValueError(f"遮罩内缺少足够大的立绘前景: {path.name}")
+    dx = np.abs(cv2.Sobel(gray, cv2.CV_32F, 1, 0))
+    dy = np.abs(cv2.Sobel(gray, cv2.CV_32F, 0, 1))
+    y, x = np.unravel_index(np.argmax(np.where(valid, sums(dx) * sums(dy), -1)), valid.shape)
+    return int(x), int(y)
 
 
 def main():
@@ -64,8 +81,6 @@ def main():
             index_path = Path(__file__).resolve().parents[1] / "resources/common/data/character_request_index.json"
     common = index_path.parent.parent
     index = json.loads(index_path.read_text(encoding="utf8"))
-    portraits = {role_id: common / role["Portrait"].removeprefix("resources/")
-                 for role_id, role in index["Roles"].items()}
     book = load_workbook(args.workbook, read_only=True, data_only=True)
     roles = {}
     for row in book["角色委托"].iter_rows(min_row=5, values_only=True):
@@ -75,7 +90,9 @@ def main():
             continue
         role_id = str(row[12])
         if role_id not in roles:
-            roles[role_id] = dict(Id=role_id, Name=name, Portrait=portrait_patch(portraits[role_id]), Requests={})
+            role = index["Roles"][role_id]
+            path = common / role["Portrait"].removeprefix("resources/")
+            roles[role_id] = dict(Id=role_id, Name=name, **portrait_patch(path, role["PortraitOrigin"]), Requests={})
         offers = roles[role_id]["Requests"]
         number = match[1]
         if number in offers or not 1 <= amount <= 5:

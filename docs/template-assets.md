@@ -112,9 +112,19 @@
 | 开发作品标识 | `logo_s_series_*` | `develop/series/` |
 | 开发子图标签 | `ui_developtree_tabbanner_*` | `develop/tabs/` |
 
-1. 在仓库根目录运行 `python tools/export-character-request-index.py 工作簿 快照目录 resources/common`。快照应含同版的 `已解析主数据` 和 `OCTO美术`。脚本按 ID 写索引、复制透明原图，共享同一精灵的角色只存一张图。缺少指定立绘时按报出的角色 ID 和资源键回查快照。
-2. 运行 `python tools/export-strengthen-requests.py 工作簿 resources/common/data/character_request_index.json resources/common/data/strengthen_requests.json`，从归档立绘重新生成普通委托共用的识别特征。记录变更素材的来源、尺寸和摘要到 `docs/open-source/asset-inventory.json`。
+1. 在仓库根目录运行 `python tools/export-character-request-index.py 工作簿 快照目录 resources/common`。快照应含同版的 `已解析主数据`、`OCTO美术/assets.csv` 和 `OCTO美术/已解包`。此步依赖 openpyxl、Pillow 和 UnityPy。脚本按 ID 写索引、复制透明原图，共享同一精灵的角色只存一张图。缺少指定立绘时按报出的角色 ID 和资源键回查快照。
+2. 运行 `python tools/export-strengthen-requests.py 工作簿 resources/common/data/character_request_index.json resources/common/data/strengthen_requests.json`，按下述原生详情布局，从归档立绘重新生成普通委托共用的识别特征及其标准帧坐标。记录变更素材的来源、尺寸和摘要到 `docs/open-source/asset-inventory.json`。
 3. 用真实委托详情画面回放，核对角色 ID、委托编号与表中条件。新素材遇到同名角色或构图变化时，同时核对最高匹配分和次高分差。生产素材只保留原生立绘；用于回归的实机局部裁图放入 `tests/GGEA.Tests/Fixtures/Base/`。
+
+### 委托详情立绘的缩放和遮罩
+
+2.8.1 的 `CharacterRequestOfferPanel` 将前景详情卡绑定到 `InquiryModeAnchor_1`。在 1920×1080 标准帧中，卡片尺寸为 1132×870 个 UI 单位，中心相对屏幕中心偏移 (−404, +24)，缩放为 0.85。Unity 的纵轴向上。立绘区相对卡片中心上移 80，高度减 160；内部遮罩宽度减 116、高度减 112。遮罩的 `Image` 使用九宫格 `UI_Mybase_CharaRequest_List_BG_Mask`，原图 12×12，四边分割值均为 6，外围各 2 像素透明。生成特征只取完全不透明的内部。
+
+角色节点上移 80，子挂点 `CharacterAncher` 偏移 (−160, −256)，缩放为 0.70。程序使用 `base` 层绑定的 Sprite，在索引的 `PortraitOrigin` 保存去透明边后 PNG 的左上角在 2048×2048 画布中的位置。用原生枢轴和两级缩放把该 PNG 投影到详情卡，最终倍率为 0.595。固定像素高度裁切、把紧边 PNG 居中或拉伸到卡片大小都会改变角色的位置。
+
+整身和半身素材共用这条规则。例如真·飞鸟 `cc_g3300c00105_02_01` 的 PNG 为 788×986，左上偏移为 (962, 321)。按相同方法投影，眼睛和刘海处的特征完整落在遮罩内。归档保留原始透明 PNG。
+
+新配置在可见、不透明的立绘内提取 76×76 标准帧特征并保存位置。识别时在该位置前后各 8 像素内匹配，实机图和模板同时减半采样。最高分须达 0.90，且领先次高分至少 0.04。更新游戏资源时重新核对前景锚点、挂点、遮罩 Sprite 的九宫格边界及 Alpha；若原生布局改变，应同步调整生成参数，重新生成并回放。回放保留 MuMu《逆袭的夏亚》夏亚和雷电花园丽、《SEED》拉克丝三例，核对角色版本和对应委托。
 
 `series_development_bases.json` 记录 32 个开发作品默认路线图的起点、节点位置、单价和材料。优先选属于目标作品且无前置节点的机体，再依次比较额外材料、CAPITAL 和列位置。同等条件下优先采用该作品角色的「交付机体1」，再按行与单位 ID 确定。普通开发委托涉及其中 19 个作品，全部可仅用 CAPITAL 开发。其余路线也保留真实起点和费用。若一张图没有标记为该作品的根节点，基准表记录图上的起点，机体的作品归属仍以主数据为准。《机动战士V高达》的基准为杰姆兹刚（4,000 CAPITAL），《机动战士高达》的基准为 61 式战车（1,000 CAPITAL）。
 

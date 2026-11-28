@@ -19,7 +19,8 @@ internal sealed record StrengthRequest(string RoleId, string Name, StrengthOffer
 /// <summary>立绘、标题固定字样与数字编号共同定位委托；进度分母再与表中数量核对。</summary>
 internal sealed class CharacterRequestCatalog(OnnxTextRecognizer ocr)
 {
-    private sealed record Role(string Id, string Name, byte[] Portrait, Dictionary<int, StrengthOffer> Requests);
+    private sealed record Role(string Id, string Name, byte[] Portrait, Dictionary<int, StrengthOffer> Requests,
+        int? PortraitX = null, int? PortraitY = null);
     private static readonly Lazy<Role[]> Roles = new(() => JsonSerializer.Deserialize<Role[]>(File.ReadAllText(
         ConfigService.ResolvePath("resources/data/strengthen_requests.json"))) ?? throw new InvalidDataException());
     private static readonly Lazy<Dictionary<string, Dictionary<int, DeliveryOffer>>> Deliveries = new(() =>
@@ -107,11 +108,10 @@ internal sealed class CharacterRequestCatalog(OnnxTextRecognizer ocr)
     private static Role? Identify(ScreenImage frame, CancellationToken ct)
     {
         using var screen = Mat.FromPixelData(frame.Height, frame.Width, MatType.CV_8UC4, frame.Bgra);
-        using var card = screen[new Rect(135, 195, 845, 502)];
         using var gray = new Mat();
+        Cv2.CvtColor(screen, gray, ColorConversionCodes.BGRA2GRAY);
+        using var legacyCard = new Mat();
         using var small = new Mat();
-        Cv2.CvtColor(card, gray, ColorConversionCodes.BGRA2GRAY);
-        Cv2.Resize(gray, small, default, .32, .32, InterpolationFlags.Area);
         using var scaled = new Mat();
         using var scores = new Mat();
         Role? best = null;
@@ -120,13 +120,35 @@ internal sealed class CharacterRequestCatalog(OnnxTextRecognizer ocr)
         {
             ct.ThrowIfCancellationRequested();
             using var patch = Cv2.ImDecode(role.Portrait, ImreadModes.Grayscale);
-            double similarity = 0;
-            for (var side = 17; side <= 37; side++)
+            double similarity;
+            if (role.PortraitX is int x && role.PortraitY is int y)
             {
-                Cv2.Resize(patch, scaled, new Size(side, side), interpolation: InterpolationFlags.Area);
+                // 模板已经按游戏挂点和遮罩投影到标准帧。小范围平移容纳模拟器重采样的像素误差。
+                const int margin = 8;
+                var region = new Rect(x - margin, y - margin, patch.Width + 2 * margin, patch.Height + 2 * margin);
+                if (region.X < 0 || region.Y < 0 || region.Right > gray.Width || region.Bottom > gray.Height) continue;
+                using var local = gray[region];
+                Cv2.Resize(local, small, default, .5, .5, InterpolationFlags.Area);
+                Cv2.Resize(patch, scaled, default, .5, .5, InterpolationFlags.Area);
                 Cv2.MatchTemplate(small, scaled, scores, TemplateMatchModes.CCoeffNormed);
-                Cv2.MinMaxLoc(scores, out _, out double score);
-                similarity = Math.Max(similarity, score);
+                Cv2.MinMaxLoc(scores, out _, out similarity);
+            }
+            else
+            {
+                // 旧版数据只保存局部原图，没有详情坐标，沿用原有的多尺度识别。
+                if (legacyCard.Empty())
+                {
+                    using var card = gray[new Rect(135, 195, 845, 502)];
+                    Cv2.Resize(card, legacyCard, default, .32, .32, InterpolationFlags.Area);
+                }
+                similarity = 0;
+                for (var side = 17; side <= 37; side++)
+                {
+                    Cv2.Resize(patch, scaled, new Size(side, side), interpolation: InterpolationFlags.Area);
+                    Cv2.MatchTemplate(legacyCard, scaled, scores, TemplateMatchModes.CCoeffNormed);
+                    Cv2.MinMaxLoc(scores, out _, out double score);
+                    similarity = Math.Max(similarity, score);
+                }
             }
             if (similarity > first) { second = first; first = similarity; best = role; }
             else second = Math.Max(second, similarity);

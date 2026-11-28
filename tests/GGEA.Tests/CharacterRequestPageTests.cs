@@ -256,6 +256,30 @@ public partial class CharacterRequestPageTests
     }
 
     [Fact]
+    public void MuMuCharDetail_MatchesCounterattackCharAtTheProjectedPosition()
+    {
+        var file = Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/mumu_char_development.png");
+        var frame = ImageCodec.DecodePng(File.ReadAllBytes(file));
+        var label = new TemplateImages(Root + "title_development.png");
+        var hit = label.Match(new TemplateMatcher(), frame, .96, new(1340, 225, 300, 80), default);
+        Assert.NotNull(hit);
+        using var ocr = new OnnxTextRecognizer();
+        var catalog = new CharacterRequestCatalog(ocr);
+        var order = Assert.IsType<DevelopmentOrder>(catalog.ReadDevelopment(frame, hit.Region, default));
+        Assert.Equal(("1111000020101", "1100", 1, 0),
+            (order.Offer.Id, order.Offer.SeriesId, order.Offer.Amount, order.Progress));
+
+        // 身份特征移出委托卡挂点时，编号和进度仍正确也不能接受。
+        for (var y = 205; y < 604; y++)
+        {
+            var row = y * frame.Width * 4;
+            Array.Copy(frame.Bgra, row + 420 * 4, frame.Bgra, row + 160 * 4, 397 * 4);
+            Array.Clear(frame.Bgra, row + 557 * 4, 260 * 4);
+        }
+        Assert.Null(catalog.ReadDevelopment(frame, hit.Region, default));
+    }
+
+    [Fact]
     public void DetailPortraits_ResolveFaDeliveryAndSeedLacusDevelopment()
     {
         var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures/Base");

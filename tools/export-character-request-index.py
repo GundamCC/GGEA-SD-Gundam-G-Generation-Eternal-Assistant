@@ -4,9 +4,11 @@ import csv
 import json
 import re
 from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
 from shutil import copyfile
 
+import UnityPy
 from openpyxl import load_workbook
 from PIL import Image
 
@@ -39,10 +41,46 @@ def collect(workbook, snapshot, resources):
     # Texture2D 可能是带边距的整张图集。路线识别需要相同资源键的原生 Sprite。
     # 实际执行读取角色要求详情中的半身立绘，绑定主数据角色键与姿态，不按姓名或列表胸像查找。
     sprites = {}
+    portrait_bundles = {}
     with (art / "assets.csv").open(encoding="utf-8-sig", newline="") as stream:
         for r in csv.DictReader(stream):
             if r["type"] == "Sprite" and r["name"].startswith(("ogk_", "cc_", "logo_s_series_", "ui_developtree_tabbanner_")) and r["path"].endswith(".png"):
                 sprites[r["name"]] = art / r["path"]
+                if r["name"].startswith("cc_"):
+                    md5 = r["md5"]
+                    portrait_bundles[r["name"]] = art / "已解包" / md5[:2] / (md5 + ".bundle")
+
+    @lru_cache(maxsize=None)
+    def portrait_origin(key):
+        # 导出的 PNG 已去透明边；从同一个 Sprite 读回其在原始画布的位置，纵轴转为自上而下。
+        UnityPy.config.FALLBACK_UNITY_VERSION = "2022.3.61f1"
+        env = UnityPy.load(str(portrait_bundles[key]))
+        base = next((o.read() for o in env.objects if o.type.name == "GameObject" and o.peek_name() == "base"), None)
+        if base is None:
+            raise ValueError(f"缺少委托立绘的 base 图层: {key}")
+        transform = base.m_Component[0].component.read()
+        if ((transform.m_SizeDelta.x, transform.m_SizeDelta.y) != (2048, 2048)
+                or (transform.m_AnchoredPosition.x, transform.m_AnchoredPosition.y) != (0, 0)
+                or (transform.m_LocalScale.x, transform.m_LocalScale.y) != (1, 1)
+                or (transform.m_Pivot.x, transform.m_Pivot.y) != (0.5, 0.5)):
+            raise ValueError(f"需复核委托立绘 base 图层的位置和缩放: {key}")
+        for component in base.m_Component:
+            layer = component.component.read()
+            if getattr(layer, "m_Sprite", None) and layer.m_Sprite.m_PathID:
+                sprite = layer.m_Sprite.read()
+                break
+        else:
+            raise ValueError(f"委托立绘 base 图层未绑定 Sprite: {key}")
+        if sprite.m_Name != key:
+            raise ValueError(f"委托立绘 base 图层绑定了 {sprite.m_Name}，预期为 {key}")
+        rect = sprite.m_Rect
+        if (rect.width, rect.height, sprite.m_Pivot.x, sprite.m_Pivot.y) != (2048, 2048, 0.5, 0.5):
+            raise ValueError(f"需复核委托立绘的画布或枢轴: {key}")
+        offset = sprite.m_RD.textureRectOffset
+        with Image.open(sprites[key]) as image:
+            if image.size != (round(sprite.m_RD.textureRect.width), round(sprite.m_RD.textureRect.height)):
+                raise ValueError(f"导出 PNG 与 Sprite 裁边尺寸不一致: {key}")
+            return [round(offset.x), round(rect.height - offset.y - image.height)]
 
     def copy_sprite(key, folder):
         filename = key + ".png"
@@ -79,7 +117,8 @@ def collect(workbook, snapshot, resources):
             if sprite not in sprites:
                 raise ValueError(f"委托角色 {role}（{name}）缺少详情姿态 {sprite}，请核对同季别原生 Sprite。")
             roles[role] = dict(Name=name, SeriesIds=memberships[character[15]],
-                               Portrait=copy_sprite(sprite, "base/character_requests/portraits"))
+                               Portrait=copy_sprite(sprite, "base/character_requests/portraits"),
+                               PortraitOrigin=portrait_origin(sprite))
         link = dict(RoleId=role, Title=title, Kind=kind, Amount=amount)
         if ref[15]:
             link["SeriesId"] = str(ref[15])

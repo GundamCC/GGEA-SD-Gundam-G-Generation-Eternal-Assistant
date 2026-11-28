@@ -4803,6 +4803,16 @@
       "privacyReview": "thumbnail-no-obvious-account-id"
     },
     {
+      "path": "tests/GGEA.Tests/Fixtures/Base/mumu_char_development.png",
+      "sha256": "0650d6c334f347f964e447d085a5e40f24b93ada55f89b8e2cf1fd6cbab88b06",
+      "width": 1920,
+      "height": 1080,
+      "category": "test-fixture",
+      "source": "Game-derived appearance; MuMu 1920x1080 Char request detail, isolated portrait, title and progress",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "thumbnail-no-obvious-account-id"
+    },
+    {
       "path": "tests/GGEA.Tests/Fixtures/Base/rank_ld720.png",
       "sha256": "c8004ea689ab5d6dafd746d6af8c378c8035476e9652bcd6f36a4e2f8c6ca313",
       "width": 68,
