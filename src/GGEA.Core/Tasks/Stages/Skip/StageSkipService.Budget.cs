@@ -65,7 +65,7 @@ public sealed partial class StageSkipService
             current = await Observe(selected);
         }
         if (current is null || budget.OriginalAp(current.Screen, ct) is not int ap ||
-            ap < before.Ap || ap - before.Ap > 1 ||
+            !before.MatchesPreviewBalance(ap) ||
             budget.ProjectedAp(current.Screen, ct) != ap - (long)count * before.Cost || ap < (long)count * before.Cost)
             return StageSkipResult.Fail(L.Text("略过次数或 AP 预览未通过核对。"));
 
@@ -83,7 +83,7 @@ public sealed partial class StageSkipService
                 if (after.Cost != before.Cost) return false;
                 if (before.Remaining == int.MaxValue || after.Remaining == before.Remaining - count)
                 {
-                    remainingAp = after.Ap;
+                    remainingAp = after.ApCapped ? null : after.Ap;
                     return true;
                 }
                 // 有明确的余次读数时必须与本批扣减相符。

@@ -245,6 +245,69 @@ public sealed class StageSkipBudgetTests
         Assert.Equal((1676, 988), adb.Taps[2]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CaptureZzHardThree_VerifiesCappedHudAgainstExactPreview(bool wrongCost)
+    {
+        var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures");
+        var stage = Frame();
+        Paste(stage, Path.Combine(fixtures, "ApConsumption/ld-zz-hard3-ready.png"), 0, 0);
+        var dialog = Frame();
+        Paste(dialog, Path.Combine(fixtures, "ApConsumption/ld-zz-preview-3.png"), 560, 205);
+        var one = Frame();
+        Paste(one, Path.Combine(fixtures, "ApConsumption/ld-zz-preview-1.png"), 560, 205);
+        var reward = Frame();
+        Paste(reward, Path.Combine(fixtures, "Base/capture_reward_one.png"), 0, 0);
+        var oneSkip = Frame();
+        Paste(oneSkip, Path.Combine(fixtures, "Base/capture_reward_zero.png"), 0, 0);
+        // 用既有的实机结算字形组成「略过一次、获得一台」的后续回放。
+        for (var y = 966; y < 1010; y++)
+        {
+            var offset = (y * 1920 + 1408) * 4;
+            Buffer.BlockCopy(oneSkip.Bgra, offset, reward.Bgra, offset, 41 * 4);
+        }
+        var returned = new ScreenImage { Width = 1920, Height = 1080, Bgra = stage.Bgra.ToArray() };
+        Draw(returned, new(1660, 627, 106, 44), "2/3", true);
+        using var ocr = new OnnxTextRecognizer();
+        var log = new TestLog();
+        var matcher = new TemplateMatcher();
+        if (wrongCost)
+            for (var y = 592; y < 636; y++)
+            {
+                var offset = (y * 1920 + 1250) * 4;
+                Buffer.BlockCopy(dialog.Bgra, offset, one.Bgra, offset, 196 * 4);
+            }
+        var adb = Replay(stage, dialog, one, reward, returned);
+        using var auto = new AutomationService(adb, matcher, log, textOcr: ocr);
+        var reader = new StageSkipBudget(ocr, auto.Resources);
+        Assert.True(reader.OnStage(stage, default));
+        Assert.True(SortieRequestService.MatchesWork(stage, "950", Resource("logo/logo_l_series_0950.webp"), default));
+        Assert.False(SortieRequestService.MatchesWork(stage, "810", Resource("logo/logo_l_series_0810.webp"), default));
+        Assert.Equal(new StageSkipBudget.Stage(999, 10, 3, true), reader.ReadStage(stage, true, default));
+        Assert.Equal(60958, reader.OriginalAp(one, default));
+        Assert.Equal(wrongCost ? 60928 : 60948, reader.ProjectedAp(one, default));
+        using var nodes = new StageNodeRecognizer(adb, matcher, log, Resource("stage/node_states"));
+        var nav = new StageService(auto, new FakeStageWorkRecognizer(), log, nodeRecognizer: nodes);
+        var work = new HardStageEntry { Id = 3, NormalCount = 18, HardCount = 3, Screenshot = "logo_l_series_0950.webp" };
+        var layout = new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json"));
+        var task = new SortieRequestService(auto, nav, CreateSkip(auto, log), layout, [work], ocr, log);
+        var budget = new CaptureRequestBudget(RequestProductionAttempt.RefreshPeriod, 10);
+        var order = new SortieOrder(Assert.IsType<SortieOffer>(DevelopmentRequestIndex.FindSortie("1095000201", 1, capture: true)), 0);
+        if (wrongCost)
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => task.RunAsync("replay", order, default, budget));
+            Assert.Contains("AP 预览", error.Message);
+            Assert.Equal(2, adb.Taps.Count);
+            Assert.Equal(10, budget.RemainingAp);
+            return;
+        }
+        Assert.Equal(1, await task.RunAsync("replay", order, default, budget));
+        Assert.Equal(0, budget.RemainingAp);
+        Assert.Equal(5, adb.Taps.Count);
+        Assert.Equal((630, 477), adb.Taps[1]);
+    }
+
     [Fact]
     public async Task SortieRequest_UsesRemainingDemandOnNarrativeHardOne()
     {

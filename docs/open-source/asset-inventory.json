@@ -12271,6 +12271,236 @@
       "source": "LDPlayer zh-CN 1920x1080 special delivery detail crop",
       "redistribution": "pending-owner-confirmation",
       "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_0010_logo.png",
+      "sha256": "a703796bcc3e5fbeacdc1becd4c5d42f1fee174170e1190118c31ebcaee4bd63",
+      "width": 630,
+      "height": 522,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_0010_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_0810_logo.png",
+      "sha256": "da8b81bc767616f90d00bce3a017ef2e2d0e2a640672c1e7be383dc75289b6cc",
+      "width": 899,
+      "height": 441,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_0810_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_0950_logo.png",
+      "sha256": "e2b9f0bd65de8df3d17e0be56d6243e4f0f39e977cfb9fbd6b1e49a535ddd65f",
+      "width": 768,
+      "height": 512,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_0950_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_1100_logo.png",
+      "sha256": "db9e8c3ab1bd4a3ee4de3c3fd6e55ad5ed39ac1976f1155ad90bd5bdb10c11d2",
+      "width": 894,
+      "height": 405,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_1100_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_1250_logo.png",
+      "sha256": "39dcece282450506edbc84434b8d863f5e1f73d8b2c58e19ed74d9995a21b1d0",
+      "width": 894,
+      "height": 360,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_1250_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_1500_logo.png",
+      "sha256": "c7dac8f6fa05804844d1ec490e45318106e1c030882796ad12300ad7f04c7e59",
+      "width": 900,
+      "height": 320,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_1500_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_1620_logo.png",
+      "sha256": "728302f2f2213f203308f93bfaf9335d8303c747556b7112fa8b4ba6ad19bf3b",
+      "width": 647,
+      "height": 350,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_1620_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_1440_logo.png",
+      "sha256": "50be876d8694bfd7f97c375719787348213af8cb0732d6be9fbcd73c04eadf69",
+      "width": 687,
+      "height": 298,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_1440_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_2000_logo.png",
+      "sha256": "3ba6d588f8fe63d2bd2e1a8be16540a50f296ed827c9eb61d3ffc730a8eb8e14",
+      "width": 1000,
+      "height": 420,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_2000_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_2100_logo.png",
+      "sha256": "f835b8cc54a8eae67dbe1656e0e4fba3e5a42f432a0f16542fdae7d83102f069",
+      "width": 924,
+      "height": 437,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_2100_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_2190_logo.png",
+      "sha256": "cccbc236816638f6dbe10691adf6e697a89cab56e914dc552b8bf2f50c71f9be",
+      "width": 687,
+      "height": 537,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_2190_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_2300_logo.png",
+      "sha256": "b8a735e11612cd56c088035abf16a36e323ccd8a6a9843f36de55206f0fa6e20",
+      "width": 751,
+      "height": 437,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_2300_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_3000_logo.png",
+      "sha256": "e8abdb6a639a2d51b23d7bc28c85a70bd462dbc924cb87f1af73b809722105cc",
+      "width": 832,
+      "height": 351,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_3000_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_3100_logo.png",
+      "sha256": "3ed8aabb7c978bbb7c91783e847f6d306d0220d842ef9a22babfe448612d5412",
+      "width": 832,
+      "height": 351,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_3100_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_3300_logo.png",
+      "sha256": "538859eba0d309c22f7b9ad0a9ad3ae8ca0c9eee5473eeb93d565cb41c6bf9d9",
+      "width": 899,
+      "height": 338,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_3300_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_3700_logo.png",
+      "sha256": "43967cf24bce089f017a6410236cac0bc0e0154eb9d01477e5b29a1ceecb9d1c",
+      "width": 1024,
+      "height": 270,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_3700_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_4000_logo.png",
+      "sha256": "39a0ef94924d04b1c8bbba9ecc952561cee01a2b38c2c116606d746cdd8ddbb3",
+      "width": 1000,
+      "height": 300,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_4000_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_4300_logo.png",
+      "sha256": "ee527394fa6b13b14b7421704a231598da88dbc8c24fc074caa9b8ccf38f5bd3",
+      "width": 200,
+      "height": 420,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_4300_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_5010_logo.png",
+      "sha256": "2670d89264d4403171ae4e6d04baf1152ece6658782144bcc61d17b1b0218294",
+      "width": 992,
+      "height": 368,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_5010_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/stage/series/sss_1750_logo.png",
+      "sha256": "f9becf77a47fc36e2c97cff898c89a021c2c76ff718caef6f16d63e4c8633289",
+      "width": 1024,
+      "height": 695,
+      "category": "recognition-resource",
+      "source": "OCTO 2.8.1 Texture2D sss_1750_logo; selection screen, original canvas",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-logo-no-account-data"
+    },
+    {
+      "path": "tests/GGEA.Tests/Fixtures/ApConsumption/ld-zz-hard3-ready.png",
+      "sha256": "ffa00b7c73a73e9e16afecd7b386f2ee369a58751b4f1c1cffd4ef5bf3531df0",
+      "width": 1920,
+      "height": 1080,
+      "category": "test-fixture",
+      "source": "LDPlayer 1920x1080; stage identity, rail, capture label, skip and AP fields only",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "tests/GGEA.Tests/Fixtures/ApConsumption/ld-zz-preview-3.png",
+      "sha256": "5e5cd34d52543f1a9d53bb0b0943e3db5bc68763338fa07c016b51b7f4edd380",
+      "width": 890,
+      "height": 715,
+      "category": "test-fixture",
+      "source": "LDPlayer 1920x1080; skip preview controls and AP fields (560,205)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "tests/GGEA.Tests/Fixtures/ApConsumption/ld-zz-preview-1.png",
+      "sha256": "e73979b079d91837c68a296b862e68874bd902a780e1d5d26334c02117c477b5",
+      "width": 890,
+      "height": 715,
+      "category": "test-fixture",
+      "source": "LDPlayer 1920x1080; skip preview controls and AP fields (560,205)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
     }
   ]
 }

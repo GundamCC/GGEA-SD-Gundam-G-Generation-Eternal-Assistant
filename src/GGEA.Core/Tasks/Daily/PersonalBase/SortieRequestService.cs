@@ -26,32 +26,41 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
     {
         var key = int.Parse(order.Offer.SeriesId, System.Globalization.CultureInfo.InvariantCulture);
         var file = FormattableString.Invariant($"logo_l_series_{key:D4}.webp");
-        var work = works.SingleOrDefault(w => w.Screenshot == file) ?? throw Unknown();
+        var work = works.SingleOrDefault(w => w.Screenshot == file) ??
+            throw new InvalidOperationException(L.Format($"{order.Offer.Title}：作品 {key} 未配置关卡。"));
         var logo = ConfigService.ResolvePath("resources/templates/logo/" + file);
         var needed = order.Offer.Amount - order.Progress;
         stages.Context.Invalidate();
         try
         {
-            await ConfirmWorkAsync();
+            log.Info(L.Format($"{order.Offer.Title}：作品 {key}，当前进度 {order.Progress}/{order.Offer.Amount}。"));
+            await ConfirmWorkAsync(L.Text("挑战后进入选关"));
             int done = capture is null
                 ? await RunSortieStagesAsync(serial, work, needed, ct)
                 : await CaptureStagesAsync(serial, work, needed, capture, ct);
-            var back = await ConfirmWorkAsync();
+            var back = await ConfirmWorkAsync(L.Text("返回角色要求前"));
             await automation.TapAsync(serial, back.CenterX, back.CenterY, ct);
             if (capture is null) log.Info(L.Format($"请求出击本轮完成 {done} 次。"));
             return done;
         }
         finally { stages.Context.Invalidate(); }
 
-        async Task<Roi> ConfirmWorkAsync()
+        async Task<Roi> ConfirmWorkAsync(string phase)
         {
+            string missing = "选择关卡标题";
             var result = await StableObservation.WaitAsync(async () =>
             {
                 var f = await automation.CaptureScreenAsync(serial, ct);
-                return _budget.OnStage(f, ct) && MatchesWork(f, order.Offer.SeriesId, logo, ct)
-                    ? _back.Match(_matcher, f, .90, new(0, 0, 220, 130), ct) : null;
+                missing = "选择关卡标题";
+                if (!_budget.OnStage(f, ct)) return null;
+                missing = "作品标志";
+                if (!MatchesWork(f, order.Offer.SeriesId, logo, ct)) return null;
+                var back = _back.Match(_matcher, f, .90, new(0, 0, 220, 130), ct);
+                missing = back is null ? "返回按钮" : "连续两帧确认";
+                return back;
             }, (a, b) => a.Region == b.Region, GameTiming.RecognitionTimeoutMs, ct);
-            return result?.Region ?? throw Unknown();
+            return result?.Region ?? throw new InvalidOperationException(
+                L.Format($"{order.Offer.Title}：{phase}，作品 {key} 未确认{L.Text(missing)}。"));
         }
     }
 
@@ -113,14 +122,14 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
                 {
                     var frame = await automation.CaptureScreenAsync(serial, ct);
                     return _budget.OnStage(frame, ct) ? new StageReward(capture.OffersCapture(frame, ct)) : null;
-                }, (a, b) => a == b, GameTiming.RecognitionTimeoutMs, ct) ?? throw Unknown();
+                }, (a, b) => a == b, GameTiming.RecognitionTimeoutMs, ct) ?? throw new InvalidOperationException(L.Text("无法确认夺取委托选关页的报酬栏。"));
                 if (reward.HasCapture)
                 {
                     var batch = await skip.SkipWithinBudgetAsync(serial, layout, _budget, needed - units,
                         node.Kind == WorkStageKind.Hard, ct, capture);
                     if (batch.Success)
                     {
-                        var gained = batch.CapturedUnits ?? throw Unknown();
+                        var gained = batch.CapturedUnits ?? throw new InvalidOperationException(L.Text("无法核对略过结算的夺取数量。"));
                         units += gained;
                         log.Info(L.Format($"本批略过 {batch.ExecutedCount} 次，奖励页确认夺取 {gained} 台。"));
                         if (units >= needed || capture.RemainingAp == 0 || batch.RemainingAp == 0) break;
@@ -212,6 +221,15 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
         using var mask = new Mat();
         using var texture = new Mat();
         using var scores = new Mat();
+        // 选关插图使用 sss 作品标志。按完整纹理画布等比适配，透明边距也参与缩放。
+        var stageLogo = ConfigService.ResolvePath($"resources/templates/stage/series/sss_{series.PadLeft(4, '0')}_logo.png");
+        if (File.Exists(stageLogo))
+        {
+            using var native = Cv2.ImDecode(File.ReadAllBytes(stageLogo), ImreadModes.Unchanged);
+            if (!native.Empty() && MatchAtScale(native, Math.Min(360d / native.Width, 240d / native.Height), .90))
+                return true;
+        }
+
         // NT 选关页使用原生小 Logo 的字形，和作品列表的大 Logo 有差异。
         if (series == "1440")
         {
@@ -229,7 +247,7 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
             if (MatchAtScale(art, percent / 100d)) return true;
         return false;
 
-        bool MatchAtScale(Mat template, double scale)
+        bool MatchAtScale(Mat template, double scale, double threshold = .81)
         {
             ct.ThrowIfCancellationRequested();
             if (template.Channels() != 4) return false;
@@ -243,7 +261,7 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
             Cv2.PatchNaNs(scores, -1);
             Cv2.Threshold(scores, scores, 1.001, 0, ThresholdTypes.TozeroInv);
             Cv2.MinMaxLoc(scores, out _, out var score, out _, out _);
-            return score is >= .81 and <= 1.001;
+            return score >= threshold && score <= 1.001;
         }
     }
 
