@@ -489,7 +489,8 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         if ((obtain is null ? 0 : 1) + (accept is null ? 0 : 1) + (report is null ? 0 : 1) + (challenge is null ? 0 : 1) + (deliver is null ? 0 : 1) != 1) return null;
         var title = _catalog is null ? default : ReadTitle(frame, ct);
         if (obtain is not null)
-            return title.Kind == RequestKind.UnitDelivery ? new(Control.Obtain, back.Region, obtain.Region, title) : null;
+            // 特殊委托也会显示「获取途径」。确认详情后允许返回列表，只有普通交付标题能进入补开发流程。
+            return title.Kind is RequestKind.UnitDelivery or RequestKind.Unknown ? new(Control.Obtain, back.Region, obtain.Region, title) : null;
         if (deliver is not null) return new(Control.Deliver, back.Region, deliver.Region, title);
         if (report is not null) return new(Control.Report, back.Region, report.Region, title);
         return challenge is not null ? new(Control.Challenge, back.Region, challenge.Region, title) :

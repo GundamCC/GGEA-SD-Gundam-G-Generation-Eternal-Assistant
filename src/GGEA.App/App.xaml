@@ -361,13 +361,15 @@
         <!-- 对勾在固定 18px 坐标系内绘制，路径边界围绕 (9,9) 居中，不受描边和布局舍入挤动。 -->
         <Style x:Key="TaskCheckBox" TargetType="CheckBox">
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
                         <!-- 偶数尺寸使标记与外框同心；标记独立于边框内边距，焦点变化不挤动内容。 -->
-                        <StackPanel Orientation="Horizontal" Background="Transparent" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}">
-                            <Grid Width="18" Height="18" Background="Transparent"
+                        <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                        <DockPanel HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}">
+                            <Grid x:Name="Indicator" Width="18" Height="18" Background="Transparent"
                                   HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="True">
                                 <Border x:Name="BoxBorder" CornerRadius="3"
                                         Background="{DynamicResource Brush.CardAlt}"
@@ -378,8 +380,14 @@
                                       Visibility="Collapsed"/>
                             </Grid>
                             <ContentPresenter x:Name="OptionLabel" Margin="7,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
-                        </StackPanel>
+                        </DockPanel>
+                        </Border>
                         <ControlTemplate.Triggers>
+                            <!-- 拉伸的设置行将勾选标记靠右，其余使用同一标记和原有对齐。 -->
+                            <Trigger Property="HorizontalContentAlignment" Value="Stretch">
+                                <Setter TargetName="Indicator" Property="DockPanel.Dock" Value="Right"/>
+                                <Setter TargetName="OptionLabel" Property="Margin" Value="0,0,12,0"/>
+                            </Trigger>
                             <Trigger Property="Content" Value="{x:Null}">
                                 <Setter TargetName="OptionLabel" Property="Visibility" Value="Collapsed"/>
                             </Trigger>

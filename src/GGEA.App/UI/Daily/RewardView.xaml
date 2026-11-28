@@ -25,11 +25,7 @@
              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
         <ListBox.ItemTemplate>
             <DataTemplate>
-                <Border Background="{DynamicResource Brush.CardAlt}"
-                        BorderBrush="{DynamicResource Brush.Border}"
-                        BorderThickness="1"
-                        CornerRadius="6"
-                        Padding="12,10">
+                <Border Style="{StaticResource TaskOptionSurface}">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>

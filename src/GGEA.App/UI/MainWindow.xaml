@@ -212,21 +212,57 @@
                                 <ui:AutoProgressView x:Name="AutoProgressView"/>
                             </TabItem>
                             <TabItem x:Name="CharacterRequestsTab" Header="{loc:Text Source='角色要求'}">
-                                <StackPanel x:Name="DeliveryOptions" Margin="8,12,0,0">
-                                    <CheckBox x:Name="ProtectLimitBreak" Content="{loc:Text Source='不交付含有突破的机体'}"
-                                              HorizontalContentAlignment="Left" Style="{StaticResource TaskCheckBox}" Foreground="{DynamicResource Brush.Text}"
-                                              IsChecked="True" Click="DeliveryOption_Click" Margin="0,0,0,10"/>
-                                    <CheckBox x:Name="ProtectHighLevel" Content="{loc:Text Source='不交付高等级单位（LV60以上）'}"
-                                              HorizontalContentAlignment="Left" Style="{StaticResource TaskCheckBox}" Foreground="{DynamicResource Brush.Text}"
-                                              IsChecked="True" Click="DeliveryOption_Click"/>
-                                    <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                                        <TextBlock Text="{loc:Text Source='夺取单位任务最大可消耗 AP'}" Style="{StaticResource HintText}"
-                                                   VerticalAlignment="Center" Margin="0,0,12,0"/>
-                                        <ComboBox x:Name="CaptureApLimitBox" Width="96" MaxDropDownHeight="240"
-                                                  Style="{StaticResource ComboBoxDark}" SelectionChanged="CaptureApLimit_Changed"
-                                                  AutomationProperties.Name="{loc:Text Source='夺取单位任务最大可消耗 AP'}"/>
-                                    </StackPanel>
-                                </StackPanel>
+                                <DockPanel Margin="0,14,0,0">
+                                    <DockPanel.Resources>
+                                        <Style x:Key="ProtectionSurface" TargetType="Border" BasedOn="{StaticResource TaskOptionSurface}">
+                                            <Setter Property="Padding" Value="0"/>
+                                            <Style.Triggers>
+                                                <Trigger Property="ui:HoverFeedback.IsActive" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource Brush.Hover}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}"/>
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                        <Style x:Key="ProtectionRow" TargetType="CheckBox" BasedOn="{StaticResource TaskCheckBox}">
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}"/>
+                                            <Setter Property="FontSize" Value="12"/>
+                                            <Setter Property="Padding" Value="12,10"/>
+                                            <Setter Property="ContentTemplate">
+                                                <Setter.Value>
+                                                    <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </DockPanel.Resources>
+                                    <TextBlock DockPanel.Dock="Top" Style="{StaticResource HintText}" Margin="0,0,0,10"
+                                               Text="{loc:Text Source='三个栏位的委托每天在北京时间 0 点、8 点和 16 点同时刷新。'}"/>
+                                    <Border Background="{DynamicResource Brush.Background}" CornerRadius="6" Padding="8,10">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <StackPanel x:Name="DeliveryOptions">
+                                                <Border Style="{StaticResource ProtectionSurface}">
+                                                    <CheckBox x:Name="ProtectLimitBreak" Content="{loc:Text Source='不交付含有突破的机体'}"
+                                                              Style="{StaticResource ProtectionRow}" IsChecked="True" Click="DeliveryOption_Click"/>
+                                                </Border>
+                                                <Border Style="{StaticResource ProtectionSurface}" Margin="0,8,0,8">
+                                                    <CheckBox x:Name="ProtectHighLevel" Content="{loc:Text Source='不交付高等级单位（LV60以上）'}"
+                                                              Style="{StaticResource ProtectionRow}" IsChecked="True" Click="DeliveryOption_Click"/>
+                                                </Border>
+                                                <Border Style="{StaticResource TaskOptionSurface}" Padding="12,6">
+                                                    <DockPanel>
+                                                        <ComboBox x:Name="CaptureApLimitBox" DockPanel.Dock="Right" Width="96" MaxDropDownHeight="240"
+                                                                  Style="{StaticResource ComboBoxDark}" SelectionChanged="CaptureApLimit_Changed"
+                                                                  AutomationProperties.Name="{loc:Text Source='夺取单位任务最大可消耗 AP'}"/>
+                                                        <TextBlock Text="{loc:Text Source='夺取单位任务最大可消耗 AP'}" TextWrapping="Wrap"
+                                                                   Foreground="{DynamicResource Brush.Text}" FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                                    </DockPanel>
+                                                </Border>
+                                            </StackPanel>
+                                        </ScrollViewer>
+                                    </Border>
+                                </DockPanel>
                             </TabItem>
                             <!-- 活动导航止于左侧入口选择，后续玩法由独立流程接入。 -->
                             <TabItem x:Name="FierceEnemyAssaultTab" Header="{loc:Text Source='强敌来袭'}">

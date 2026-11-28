@@ -8,6 +8,28 @@ namespace GGEA.Tests;
 
 public partial class CharacterRequestPageTests
 {
+    [Fact]
+    public async Task UnknownTitleWithObtain_ReturnsToListAndChecksNextSlot()
+    {
+        var list = Encode(CreateList(true, false, true));
+        var frame = Empty();
+        PasteTemplate(frame, "title_character_requests.png", 216, 17);
+        PasteTemplate(frame, "button_next_character.png", 1869, 502);
+        PasteTemplate(frame, "button_obtain.png", 1554, 839);
+        Paste(frame, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
+        var detail = Encode(frame);
+        var adb = new FakeAdbService(list);
+        adb.ScreenshotProvider = () => adb.Taps.Count % 2 == 0 ? list : detail;
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        using var service = new CharacterRequestService(automation, log, ocr);
+        var result = await service.RunFromListAsync("test", default);
+        Assert.Equal(0, result.Reported);
+        Assert.Equal(0, result.Accepted);
+        Assert.Equal(new[] { (427, 410), (122, 51), (962, 410), (122, 51) }, adb.Taps);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
