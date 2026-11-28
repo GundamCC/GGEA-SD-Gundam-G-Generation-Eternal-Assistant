@@ -91,7 +91,7 @@
 
 ## 单位强化材料与角色报告
 
-角色详情先匹配标题。调度资金跳过立绘；强化部队确认标题后再比对立绘，用数字 OCR 识别标题编号和进度。表格 2.8.1 收录 54 名角色的 144 条基本强化委托。「强化部队6」需要 5 份，编号和消耗量分别读取。配置位于 `resources/common/data/strengthen_requests.json`，使用 `tools/export-strengthen-requests.py 工作簿 图片核对.csv 输出文件` 再生成。
+角色详情先匹配标题。调度资金跳过立绘；强化部队确认标题后再比对立绘，用数字 OCR 识别标题编号和进度。表格 2.8.1 收录 54 名角色的 144 条基本强化委托。「强化部队6」需要 5 份，编号和消耗量分别读取。配置位于 `resources/common/data/strengthen_requests.json`，按下节的委托索引生成识别特征。
 
 「提升LV」弹窗的铜、银、金对应 R、SR、SSR，资源来自主数据 `m_item` 的 `uexp_0001`、`uexp_0002`、`uexp_0003`，在 `resources/common/templates/upgrade/` 保留精灵原图。MuMu 1920×1080 的三个栏位自左向右是金、银、铜。通过图标内部纹理确认材料，数字 OCR 读取每栏的已选数和库存。游戏的预选计入总数，每次加减后核对三栏；仅在份数完全相符时发送一次「提升LV」。缺料时取消预览，回到原角色记录失败。提交后若出现「LV UP 完成」，确认 TAP TO NEXT 再点击。经验不足以升级时会直接返回单位资料，连续两帧核对资料标题和返回按钮后沿原路退出。
 
@@ -101,7 +101,20 @@
 
 `resources/common/data/character_request_index.json` 按 ID 保存作品、角色、机体与委托。角色和机体的 `SeriesIds` 保留主数据中的全部作品归属，每条委托的 `SeriesId` 单独保存其目标作品。2.8.1 的 1,046 条委托包含 74 个角色 ID 和 387 个指定机体 ID。共享立绘去重后为 68 张，补入路线起点后共 400 张单位图。
 
-使用同版工作簿、含 `已解析主数据` 与 `OCTO美术` 的快照，在仓库根目录运行 `python tools/export-character-request-index.py 工作簿 快照目录 resources/common`。脚本使用 openpyxl 和 Pillow。角色原图取自 `m_character` 的 `cb_` 精灵，保存在 `base/character_requests/portraits/`。路线图机体取自 `m_unit` 棋子键对应的 `ogk_` 精灵，保存在 `develop/dev_unit/`，保留原始方向与透明通道。
+### 新版解包素材归档
+
+先用同版本委托表中的角色 ID 查 `m_character`，再用该记录的资源键（数组下标 2）查 `OCTO美术/assets.csv` 中类型为 `Sprite` 的精确资源名。委托详情展示的姿态决定识别用图。列表头像和胸像可用于列表展示，不能作为详情立绘的来源。同名角色按作品和角色 ID 区分。2.8.1 的拉克丝取《SEED》的 `1300003200`，对应 `cc_g3000c03200_02_01`。
+
+| 游戏中的用途 | 解包 Sprite | 归档目录（相对于 `resources/common/templates/`） |
+| --- | --- | --- |
+| 委托详情角色立绘 | `cc_<角色资源键>_02_01` | `base/character_requests/portraits/` |
+| 开发路线图单位棋子 | `ogk_<m_unit 棋子键>` | `develop/dev_unit/` |
+| 开发作品标识 | `logo_s_series_*` | `develop/series/` |
+| 开发子图标签 | `ui_developtree_tabbanner_*` | `develop/tabs/` |
+
+1. 在仓库根目录运行 `python tools/export-character-request-index.py 工作簿 快照目录 resources/common`。快照应含同版的 `已解析主数据` 和 `OCTO美术`。脚本按 ID 写索引、复制透明原图，共享同一精灵的角色只存一张图。缺少指定立绘时按报出的角色 ID 和资源键回查快照。
+2. 运行 `python tools/export-strengthen-requests.py 工作簿 resources/common/data/character_request_index.json resources/common/data/strengthen_requests.json`，从归档立绘重新生成普通委托共用的识别特征。记录变更素材的来源、尺寸和摘要到 `docs/open-source/asset-inventory.json`。
+3. 用真实委托详情画面回放，核对角色 ID、委托编号与表中条件。新素材遇到同名角色或构图变化时，同时核对最高匹配分和次高分差。生产素材只保留原生立绘；用于回归的实机局部裁图放入 `tests/GGEA.Tests/Fixtures/Base/`。
 
 `series_development_bases.json` 记录 32 个开发作品默认路线图的起点、节点位置、单价和材料。优先选属于目标作品且无前置节点的机体，再依次比较额外材料、CAPITAL 和列位置。同等条件下优先采用该作品角色的「交付机体1」，再按行与单位 ID 确定。普通开发委托涉及其中 19 个作品，全部可仅用 CAPITAL 开发。其余路线也保留真实起点和费用。若一张图没有标记为该作品的根节点，基准表记录图上的起点，机体的作品归属仍以主数据为准。《机动战士V高达》的基准为杰姆兹刚（4,000 CAPITAL），《机动战士高达》的基准为 61 式战车（1,000 CAPITAL）。
 

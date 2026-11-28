@@ -122,21 +122,21 @@
       "SeriesIds": [
         "10"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g0010c00101.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g0010c00101_02_01.png"
     },
     "1001000401": {
       "Name": "雪拉·玛斯",
       "SeriesIds": [
         "10"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g0010c00401.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g0010c00401_02_01.png"
     },
     "1001001801": {
       "Name": "夏亚·阿兹纳布尔",
       "SeriesIds": [
         "10"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g0010c01801.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g0010c01801_02_01.png"
     },
     "1080000100": {
       "Name": "卡缪·维丹",
@@ -144,7 +144,7 @@
         "800",
         "810"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g0800c00100.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g0800c00100_02_01.png"
     },
     "1080000701": {
       "Name": "花园丽",
@@ -152,7 +152,7 @@
         "800",
         "810"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g0800c00701.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g0800c00701_02_01.png"
     },
     "1080002700": {
       "Name": "帕普提马斯·西罗克",
@@ -160,70 +160,70 @@
         "800",
         "810"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g0800c02700.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g0800c02700_02_01.png"
     },
     "1095000101": {
       "Name": "捷多·亚西塔",
       "SeriesIds": [
         "950"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g0950c00101.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g0950c00101_02_01.png"
     },
     "1095000201": {
       "Name": "露·鲁卡",
       "SeriesIds": [
         "950"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g0950c00201.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g0950c00201_02_01.png"
     },
     "1095001800": {
       "Name": "哈曼·卡恩",
       "SeriesIds": [
         "950"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g0950c01800.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g0950c01800_02_01.png"
     },
     "1110000101": {
       "Name": "阿姆罗·雷",
       "SeriesIds": [
         "1100"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g1100c00101.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g1100c00101_02_01.png"
     },
     "1110000201": {
       "Name": "夏亚·阿兹纳布尔",
       "SeriesIds": [
         "1100"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g1100c00201.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g1100c00201_02_01.png"
     },
     "1110000701": {
       "Name": "葵丝·帕拉雅",
       "SeriesIds": [
         "1100"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g1100c00701.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g1100c00701_02_01.png"
     },
     "1125000101": {
       "Name": "巴纳吉·林克斯",
       "SeriesIds": [
         "1250"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g1250c00101.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g1250c00101_02_01.png"
     },
     "1125000300": {
       "Name": "弗尔·伏朗特",
       "SeriesIds": [
         "1250"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g1250c00300.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g1250c00300_02_01.png"
     },
     "1125002001": {
       "Name": "奥德利·巴恩",
       "SeriesIds": [
         "1250"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g1250c02001.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g1250c02001_02_01.png"
     },
     "1144000101": {
       "Name": "乔纳·巴修塔",
@@ -231,7 +231,7 @@
         "1440",
         "1250"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g1440c00101.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g1440c00101_02_01.png"
     },
     "1144000201": {
       "Name": "佐尔坦·亚卡年",
@@ -239,7 +239,7 @@
         "1440",
         "1250"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g1440c00201.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g1440c00201_02_01.png"
     },
     "1144000600": {
       "Name": "米谢儿·卢欧",
@@ -247,7 +247,7 @@
         "1440",
         "1250"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g1440c00600.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g1440c00600_02_01.png"
     },
     "1150000500": {
       "Name": "琪琪·安达露西亚",
@@ -255,119 +255,119 @@
         "1500",
         "1100"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g1500c00500.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g1500c00500_02_01.png"
     },
     "1162000103": {
       "Name": "西布克·阿诺",
       "SeriesIds": [
         "1620"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g1620c00103.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g1620c00103_02_01.png"
     },
     "1162000204": {
       "Name": "塞西莉·菲亚查德",
       "SeriesIds": [
         "1620"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g1620c00204.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g1620c00204_02_01.png"
     },
     "1162000600": {
       "Name": "卡罗素·罗纳",
       "SeriesIds": [
         "1620"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g1620c00600.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g1620c00600_02_01.png"
     },
     "1175000100": {
       "Name": "胡索·艾文",
       "SeriesIds": [
         "1750"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g1750c00100.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g1750c00100_02_01.png"
     },
     "1175000501": {
       "Name": "卡特吉娜·露丝",
       "SeriesIds": [
         "1750"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g1750c00501.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g1750c00501_02_01.png"
     },
     "1175003401": {
       "Name": "莎蒂·卡伦",
       "SeriesIds": [
         "1750"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g1750c03401.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g1750c03401_02_01.png"
     },
     "1200000101": {
       "Name": "多蒙·卡修",
       "SeriesIds": [
         "2000"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2000c00101.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2000c00101_02_01.png"
     },
     "1200000106": {
       "Name": "多蒙·卡修",
       "SeriesIds": [
         "2000"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2000c00106.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2000c00106_02_01.png"
     },
     "1200000701": {
       "Name": "深村玲",
       "SeriesIds": [
         "2000"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2000c00701.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2000c00701_02_01.png"
     },
     "1200000704": {
       "Name": "深村玲",
       "SeriesIds": [
         "2000"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2000c00704.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2000c00704_02_01.png"
     },
     "1200001203": {
       "Name": "东方不败·亚洲尊者",
       "SeriesIds": [
         "2000"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2000c01203.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2000c01203_02_01.png"
     },
     "1210000100": {
       "Name": "希罗·尤尔",
       "SeriesIds": [
         "2100"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2100c00100.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2100c00100_02_01.png"
     },
     "1210000104": {
       "Name": "希罗·尤尔",
       "SeriesIds": [
         "2100"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2100c00104.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2100c00104_02_01.png"
     },
     "1210001602": {
       "Name": "米利亚尔·匹斯克拉弗特",
       "SeriesIds": [
         "2100"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2100c01602.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2100c01602_02_01.png"
     },
     "1210002300": {
       "Name": "莉莉娜·多利安",
       "SeriesIds": [
         "2100"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2100c02300.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2100c02300_02_01.png"
     },
     "1210002303": {
       "Name": "莉莉娜·多利安",
       "SeriesIds": [
         "2100"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2100c02303.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2100c02303_02_01.png"
     },
     "1219000101": {
       "Name": "希罗·尤尔 (EW版)",
@@ -375,7 +375,7 @@
         "2190",
         "2100"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2190c00101.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2190c00101_02_01.png"
     },
     "1219000500": {
       "Name": "张五飞 (EW版)",
@@ -383,7 +383,7 @@
         "2190",
         "2100"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2190c00500.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2190c00500_02_01.png"
     },
     "1219000600": {
       "Name": "莉莉娜·多利安 (EW版)",
@@ -391,259 +391,259 @@
         "2190",
         "2100"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2190c00600.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2190c00600_02_01.png"
     },
     "1230000100": {
       "Name": "加罗德·兰",
       "SeriesIds": [
         "2300"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2300c00100.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2300c00100_02_01.png"
     },
     "1230000102": {
       "Name": "加罗德·兰",
       "SeriesIds": [
         "2300"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2300c00102.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2300c00102_02_01.png"
     },
     "1230000200": {
       "Name": "蒂法·安迪尔",
       "SeriesIds": [
         "2300"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2300c00200.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2300c00200_02_01.png"
     },
     "1230000202": {
       "Name": "蒂法·安迪尔",
       "SeriesIds": [
         "2300"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2300c00202.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2300c00202_02_01.png"
     },
     "1230001200": {
       "Name": "卡利斯·罗迪拉斯",
       "SeriesIds": [
         "2300"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g2300c01200.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g2300c01200_02_01.png"
     },
     "1300000100": {
       "Name": "基拉·大和",
       "SeriesIds": [
         "3000"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g3000c00100.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g3000c00100_02_01.png"
     },
     "1300001700": {
       "Name": "阿斯兰·萨拉",
       "SeriesIds": [
         "3000"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g3000c01700.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g3000c01700_02_01.png"
     },
     "1300003200": {
       "Name": "拉克丝·克莱茵",
       "SeriesIds": [
         "3000"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g3000c03200.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g3000c03200_02_01.png"
     },
     "1330000105": {
       "Name": "真·飞鸟",
       "SeriesIds": [
         "3300"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g3300c00105.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g3300c00105_02_01.png"
     },
     "1330000401": {
       "Name": "露娜玛莉亚·霍克",
       "SeriesIds": [
         "3300"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g3300c00401.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g3300c00401_02_01.png"
     },
     "1330000502": {
       "Name": "雷·扎·巴雷尔",
       "SeriesIds": [
         "3300"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g3300c00502.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g3300c00502_02_01.png"
     },
     "1370000101": {
       "Name": "刹那·F·清英",
       "SeriesIds": [
         "3700"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g3700c00101.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g3700c00101_02_01.png"
     },
     "1370000500": {
       "Name": "皇·李·诺瑞加",
       "SeriesIds": [
         "3700"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g3700c00500.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g3700c00500_02_01.png"
     },
     "1370003502": {
       "Name": "利邦兹·阿尔马克",
       "SeriesIds": [
         "3700"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g3700c03502.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g3700c03502_02_01.png"
     },
     "1400000101": {
       "Name": "菲利特·明日野",
       "SeriesIds": [
         "4000"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g4000c00101.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g4000c00101_02_01.png"
     },
     "1400002002": {
       "Name": "阿瑟姆·明日野",
       "SeriesIds": [
         "4000"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g4000c02002.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g4000c02002_02_01.png"
     },
     "1430000100": {
       "Name": "三日月·奥古斯",
       "SeriesIds": [
         "4300"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g4300c00100.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g4300c00100_02_01.png"
     },
     "1430001700": {
       "Name": "古荻莉亚·蓝那·伯恩斯坦",
       "SeriesIds": [
         "4300"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g4300c01700.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g4300c01700_02_01.png"
     },
     "1430002500": {
       "Name": "麦基利斯·法里德",
       "SeriesIds": [
         "4300"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g4300c02500.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g4300c02500_02_01.png"
     },
     "1501000100": {
       "Name": "斯莱塔·墨丘利",
       "SeriesIds": [
         "5010"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g5010c00100.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g5010c00100_02_01.png"
     },
     "1501000201": {
       "Name": "米奥莉奈·伦布兰",
       "SeriesIds": [
         "5010"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g5010c00201.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g5010c00201_02_01.png"
     },
     "1501000302": {
       "Name": "盖尔·杰特克",
       "SeriesIds": [
         "5010"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g5010c00302.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g5010c00302_02_01.png"
     },
     "2850000200": {
       "Name": "粉红哈啰",
       "SeriesIds": [
         "8500"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g8500n00200.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g8500n00200_02_01.png"
     },
     "2850000201": {
       "Name": "粉红哈啰",
       "SeriesIds": [
         "8500"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g8500n00200.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g8500n00200_02_01.png"
     },
     "2850000300": {
       "Name": "深蓝哈啰",
       "SeriesIds": [
         "8500"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g8500n00300.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g8500n00300_02_01.png"
     },
     "2850000301": {
       "Name": "深蓝哈啰",
       "SeriesIds": [
         "8500"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g8500n00300.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g8500n00300_02_01.png"
     },
     "2850000400": {
       "Name": "天蓝哈啰",
       "SeriesIds": [
         "8500"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g8500n00400.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g8500n00400_02_01.png"
     },
     "2850000401": {
       "Name": "天蓝哈啰",
       "SeriesIds": [
         "8500"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g8500n00400.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g8500n00400_02_01.png"
     },
     "2850000500": {
       "Name": "黄哈啰",
       "SeriesIds": [
         "8500"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g8500n00500.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g8500n00500_02_01.png"
     },
     "2850000501": {
       "Name": "黄哈啰",
       "SeriesIds": [
         "8500"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g8500n00500.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g8500n00500_02_01.png"
     },
     "2850000600": {
       "Name": "橙哈啰",
       "SeriesIds": [
         "8500"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g8500n00600.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g8500n00600_02_01.png"
     },
     "2850000601": {
       "Name": "橙哈啰",
       "SeriesIds": [
         "8500"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g8500n00600.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g8500n00600_02_01.png"
     },
     "2850000700": {
       "Name": "绿哈啰",
       "SeriesIds": [
         "8500"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g8500n00700.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g8500n00700_02_01.png"
     },
     "2850000701": {
       "Name": "绿哈啰",
       "SeriesIds": [
         "8500"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g8500n00700.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g8500n00700_02_01.png"
     },
     "2850000800": {
       "Name": "银色哈啰",
       "SeriesIds": [
         "8500"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g8500n00800.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g8500n00800_02_01.png"
     },
     "2850000900": {
       "Name": "黄金哈啰",
       "SeriesIds": [
         "8500"
       ],
-      "Portrait": "resources/templates/base/character_requests/portraits/cb_g8500n00900.png"
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g8500n00900_02_01.png"
     }
   },
   "Units": {

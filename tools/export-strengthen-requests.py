@@ -1,12 +1,9 @@
-"""从角色委托表和图鉴的立绘索引生成强化委托配置。依赖 openpyxl、Pillow、numpy、opencv-python。"""
+"""从角色委托表和详情卡立绘索引生成强化委托配置。依赖 openpyxl、Pillow、numpy、opencv-python。"""
 import argparse
 import base64
-import csv
 import json
 import re
 from pathlib import Path
-from urllib.parse import urlparse
-from urllib.request import url2pathname
 
 import cv2
 import numpy as np
@@ -14,10 +11,30 @@ from openpyxl import load_workbook
 from PIL import Image
 
 
+# 这两个局部已用详情卡回放核对。坐标对应原生 Sprite，保留能在卡片里看到的衣领和面部。
+VISIBLE_PATCHES = {
+    "cc_g0800c02700_02_01": (1095, 506),
+    "cc_g1750c03401_02_01": (264, 191),
+}
+
+
 def portrait_patch(path):
     # 在上半身内取前景不透明、边缘清晰的局部，避开透明背景和详情卡底边。
     rgba = np.asarray(Image.open(path).convert("RGBA"))
     gray = cv2.cvtColor(rgba, cv2.COLOR_RGBA2GRAY)
+    if path.stem in VISIBLE_PATCHES:
+        x, y = VISIBLE_PATCHES[path.stem]
+        alpha = rgba[y:y+128, x:x+128, 3]
+        if alpha.shape != (128, 128) or alpha.min() < 250:
+            raise ValueError(f"需重新核对详情卡立绘取样区域: {path.name}")
+        patch = gray[y:y+128, x:x+128]
+    else:
+        patch = strongest_patch(rgba, gray, path)
+    small = cv2.resize(patch, (48, 48), interpolation=cv2.INTER_AREA)
+    return base64.b64encode(cv2.imencode(".png", small)[1]).decode("ascii")
+
+
+def strongest_patch(rgba, gray, path):
     best = None
     for y in range(0, min(len(gray) // 2, len(gray) - 128), 16):
         for x in range(0, gray.shape[1] - 128, 16):
@@ -31,8 +48,7 @@ def portrait_patch(path):
                 best = (quality, patch)
     if best is None:
         raise ValueError(f"缺少足够大的立绘前景: {path.name}")
-    small = cv2.resize(best[1], (48, 48), interpolation=cv2.INTER_AREA)
-    return base64.b64encode(cv2.imencode(".png", small)[1]).decode("ascii")
+    return best[1]
 
 
 def main():
@@ -40,9 +56,16 @@ def main():
     for arg in ("workbook", "image_index", "output"):
         parser.add_argument(arg, type=Path)
     args = parser.parse_args()
-    with args.image_index.open(encoding="utf-8-sig", newline="") as f:
-        portraits = {r["ID"]: Path(url2pathname(urlparse(r["原图URI"]).path))
-                     for r in csv.DictReader(f) if r["类别"] == "人物" and r["图片类别"] == "人物立绘"}
+    index_path = args.image_index
+    if index_path.suffix.lower() == ".csv":
+        # 兼容旧调用参数，实际立绘始终采用委托索引。
+        index_path = args.output.with_name("character_request_index.json")
+        if not index_path.is_file():
+            index_path = Path(__file__).resolve().parents[1] / "resources/common/data/character_request_index.json"
+    common = index_path.parent.parent
+    index = json.loads(index_path.read_text(encoding="utf8"))
+    portraits = {role_id: common / role["Portrait"].removeprefix("resources/")
+                 for role_id, role in index["Roles"].items()}
     book = load_workbook(args.workbook, read_only=True, data_only=True)
     roles = {}
     for row in book["角色委托"].iter_rows(min_row=5, values_only=True):

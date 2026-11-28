@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using GGEA.App.Config;
+using GGEA.App.Localization;
 using GGEA.App.Vision;
 using OpenCvSharp;
 
@@ -24,36 +25,54 @@ internal sealed class CharacterRequestCatalog(OnnxTextRecognizer ocr)
     private static readonly Lazy<Dictionary<string, Dictionary<int, DeliveryOffer>>> Deliveries = new(() =>
         JsonSerializer.Deserialize<Dictionary<string, Dictionary<int, DeliveryOffer>>>(File.ReadAllText(
             ConfigService.ResolvePath("resources/data/delivery_requests.json"))) ?? throw new InvalidDataException());
+    // 每个执行服务独占一个 catalog，只把最后一次实际观察的原因交给当前栏位。
+    internal string? FailureReason { get; private set; }
+
+    private (Role Role, int Number)? ReadIdentity(ScreenImage frame, Roi title, CancellationToken ct, int numberHeight = 38)
+    {
+        FailureReason = null;
+        var role = Identify(frame, ct);
+        if (role is null)
+        {
+            FailureReason = L.Text("角色立绘未能唯一匹配");
+            return null;
+        }
+        var suffix = UpgradeNumbers.Read(ocr, frame, new(title.X + title.Width + 1, title.Y - 2, 27, numberHeight), true, ct, out _);
+        if (int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+            return (role, number);
+        FailureReason = L.Format($"{role.Name}的委托编号未能读出");
+        return null;
+    }
+
+    private T? MissingOffer<T>(string name, int number) where T : class
+    {
+        FailureReason = L.Format($"表中未找到{name}当前类型的有效委托 {number}");
+        return null;
+    }
+
     internal StrengthRequest? Read(ScreenImage frame, Roi title, CancellationToken ct)
     {
-        var role = Identify(frame, ct);
-        if (role is null) return null;
-        var suffix = UpgradeNumbers.Read(ocr, frame, new Roi(title.X + title.Width + 1, title.Y - 2, 27, 36), true, ct, out _);
-        if (!int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ||
-            !role.Requests.TryGetValue(number, out var offer) || offer.Amount is < 1 or > 5) return null;
-
+        if (ReadIdentity(frame, title, ct, 36) is not {} id) return null;
+        if (!id.Role.Requests.TryGetValue(id.Number, out var offer) || offer.Amount is < 1 or > 5)
+            return MissingOffer<StrengthRequest>(id.Role.Name, id.Number);
         var progress = ReadProgress(frame, offer.Amount, ct);
-        return progress.HasValue ? new(role.Id, role.Name, offer, progress.Value) : null;
+        return progress.HasValue ? new(id.Role.Id, id.Role.Name, offer, progress.Value) : null;
     }
 
     internal DevelopmentOrder? ReadDevelopment(ScreenImage frame, Roi title, CancellationToken ct)
     {
-        var suffix = UpgradeNumbers.Read(ocr, frame, new(title.X + title.Width + 1, title.Y - 2, 27, 38), true, ct, out _);
-        if (!int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out var number)) return null;
-        var role = Identify(frame, ct);
-        var offer = role is null ? null : DevelopmentRequestIndex.Find(role.Id, number);
-        if (offer is null) return null;
+        if (ReadIdentity(frame, title, ct) is not {} id) return null;
+        var offer = DevelopmentRequestIndex.Find(id.Role.Id, id.Number);
+        if (offer is null) return MissingOffer<DevelopmentOrder>(id.Role.Name, id.Number);
         var progress = ReadProgress(frame, offer.Amount, ct);
         return progress.HasValue ? new(offer, progress.Value) : null;
     }
 
     internal SortieOrder? ReadSortie(ScreenImage frame, Roi title, CancellationToken ct, bool capture = false)
     {
-        var suffix = UpgradeNumbers.Read(ocr, frame, new(title.X + title.Width + 1, title.Y - 2, 27, 38), true, ct, out _);
-        if (!int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out var number)) return null;
-        var role = Identify(frame, ct);
-        var offer = role is null ? null : DevelopmentRequestIndex.FindSortie(role.Id, number, capture);
-        if (offer is null) return null;
+        if (ReadIdentity(frame, title, ct) is not {} id) return null;
+        var offer = DevelopmentRequestIndex.FindSortie(id.Role.Id, id.Number, capture);
+        if (offer is null) return MissingOffer<SortieOrder>(id.Role.Name, id.Number);
         var progress = ReadProgress(frame, offer.Amount, ct);
         return progress.HasValue ? new(offer, progress.Value) : null;
     }
@@ -66,19 +85,23 @@ internal sealed class CharacterRequestCatalog(OnnxTextRecognizer ocr)
         {
             var pair = UpgradeNumbers.Read(ocr, frame, new Roi(1703, y, 61, 32), true, ct, out _);
             if (!UpgradeNumbers.TryReadPair(pair, out var current, out var total) || total != amount) continue;
-            if (progress.HasValue) return null;
+            if (progress.HasValue)
+            {
+                FailureReason = L.Text("识别到多行委托进度");
+                return null;
+            }
             progress = current;
         }
+        if (progress is null) FailureReason = L.Format($"未读到总数为 {amount} 的委托进度");
         return progress;
     }
 
     internal DeliveryOffer? ReadDelivery(ScreenImage frame, Roi title, CancellationToken ct)
     {
-        var role = Identify(frame, ct);
-        if (role is null || !Deliveries.Value.TryGetValue(role.Id, out var requests)) return null;
-        var suffix = UpgradeNumbers.Read(ocr, frame, new(title.X + title.Width + 1, title.Y - 2, 27, 38), true, ct, out _);
-        return int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out var number) &&
-            requests.TryGetValue(number, out var offer) ? offer with { RoleId = role.Id, Number = number } : null;
+        if (ReadIdentity(frame, title, ct) is not {} id) return null;
+        if (!Deliveries.Value.TryGetValue(id.Role.Id, out var requests) || !requests.TryGetValue(id.Number, out var offer))
+            return MissingOffer<DeliveryOffer>(id.Role.Name, id.Number);
+        return offer with { RoleId = id.Role.Id, Number = id.Number };
     }
 
     private static Role? Identify(ScreenImage frame, CancellationToken ct)

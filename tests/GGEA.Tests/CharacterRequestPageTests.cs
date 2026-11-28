@@ -255,6 +255,31 @@ public partial class CharacterRequestPageTests
         Assert.Equal((960, 995), adb.Taps[2]);
     }
 
+    [Fact]
+    public void DetailPortraits_ResolveFaDeliveryAndSeedLacusDevelopment()
+    {
+        var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures/Base");
+        var title = new Roi(1403, 246, 135, 35);
+        var screen = Empty();
+        Paste(screen, Path.Combine(fixtures, "development_number6.png"), 1538, 243);
+        using var ocr = new OnnxTextRecognizer();
+        var catalog = new CharacterRequestCatalog(ocr);
+        Assert.Null(catalog.ReadDelivery(screen, title, default));
+        Assert.False(string.IsNullOrWhiteSpace(catalog.FailureReason));
+        Paste(screen, Path.Combine(fixtures, "ld_fa_request_portrait.png"), 446, 328);
+        var delivery = Assert.IsType<DeliveryOffer>(catalog.ReadDelivery(screen, title, default));
+        Assert.Equal(("1080000701", 6, "1080003600"), (delivery.RoleId, delivery.Number, delivery.UnitId));
+        Assert.Null(catalog.FailureReason);
+
+        screen = Empty();
+        Paste(screen, Path.Combine(fixtures, "ld_lacus_seed_request_portrait.png"), 515, 256);
+        Paste(screen, Path.Combine(fixtures, "development_number6.png"), 1538, 243);
+        Paste(screen, Path.Combine(fixtures, "development_zero.png"), 1703, 458);
+        var order = Assert.IsType<DevelopmentOrder>(catalog.ReadDevelopment(screen, title, default));
+        Assert.Equal(("1130000320015", "3000", 3, 0),
+            (order.Offer.Id, order.Offer.SeriesId, order.Offer.Amount, order.Progress));
+    }
+
     [Theory]
     [InlineData("development_zero.png", 0)]
     [InlineData("development_three.png", 3)]

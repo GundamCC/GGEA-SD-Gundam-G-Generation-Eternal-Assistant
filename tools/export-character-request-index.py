@@ -37,10 +37,11 @@ def collect(workbook, snapshot, resources):
     characters = {r[0]: r for r in read_table(master, "m_character")}
     unit_names = {r["id"]: r["value"] for r in read_table(master, "m_unit", "文本表")["data"]}
     # Texture2D 可能是带边距的整张图集。路线识别需要相同资源键的原生 Sprite。
+    # 实际执行读取角色要求详情中的半身立绘，绑定主数据角色键与姿态，不按姓名或列表胸像查找。
     sprites = {}
     with (art / "assets.csv").open(encoding="utf-8-sig", newline="") as stream:
         for r in csv.DictReader(stream):
-            if r["type"] == "Sprite" and r["name"].startswith(("ogk_", "cb_", "logo_s_series_", "ui_developtree_tabbanner_")) and r["path"].endswith(".png"):
+            if r["type"] == "Sprite" and r["name"].startswith(("ogk_", "cc_", "logo_s_series_", "ui_developtree_tabbanner_")) and r["path"].endswith(".png"):
                 sprites[r["name"]] = art / r["path"]
 
     def copy_sprite(key, folder):
@@ -74,7 +75,9 @@ def collect(workbook, snapshot, resources):
             raise ValueError(f"委托 {offer} 的角色或机体引用不一致，或委托 ID 重复")
         if role not in roles:
             character = characters[int(role)]
-            sprite = "cb_" + character[2]
+            sprite = f"cc_{character[2]}_02_01"
+            if sprite not in sprites:
+                raise ValueError(f"委托角色 {role}（{name}）缺少详情姿态 {sprite}，请核对同季别原生 Sprite。")
             roles[role] = dict(Name=name, SeriesIds=memberships[character[15]],
                                Portrait=copy_sprite(sprite, "base/character_requests/portraits"))
         link = dict(RoleId=role, Title=title, Kind=kind, Amount=amount)
