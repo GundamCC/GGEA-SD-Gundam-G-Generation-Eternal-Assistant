@@ -17,11 +17,13 @@ internal sealed class CaptureRequestBudget(long refresh, int limit = AppConfig.D
     internal bool OffersCapture(ScreenImage frame, CancellationToken ct) =>
         _stageLabel.Match(_matcher, frame, .95, new(1040, 738, 550, 58), ct) is not null;
 
-    internal void Reserve(int cost)
+    internal bool TryReserve(int cost)
     {
-        if (RequestProductionAttempt.RefreshPeriod != refresh || cost <= 0 || cost > RemainingAp)
+        if (RequestProductionAttempt.RefreshPeriod != refresh) return false;
+        if (cost <= 0 || cost > RemainingAp)
             throw new InvalidOperationException(L.Text("夺取委托已刷新或 AP 预算不足。"));
         RemainingAp -= cost;
+        return true;
     }
 
     // 调用方已匹配 SKIP RESULT；底部实付次数排除动画空帧，再按卡槽读取标签。

@@ -18,10 +18,9 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
     private readonly TemplateImages _lvButton = new("resources/templates/upgrade/button_lv_upgrade.png");
     private static readonly Roi FirstLevel = new(381, 417, 95, 34);
     private readonly TemplateImages _first = new("resources/templates/upgrade/first_card_lv.png");
-    private readonly TemplateImages _filter = new("resources/templates/upgrade/filter_on.png");
     private readonly TemplateImages _back = new("resources/templates/common/back.png");
 
-    internal async Task<UpgradeOutcome> ApplyFromFilteredListAsync(string serial, int amount, CancellationToken ct)
+    internal async Task<UpgradeOutcome> ApplyFromFilteredListAsync(string serial, int amount, CancellationToken ct, Func<bool>? isCurrent = null)
     {
         await SelectFirstUnitAsync(serial, ct);
         var unit = await StableObservation.WaitAsync(async () => ReadUnit(await automation.CaptureScreenAsync(serial, ct), ct),
@@ -36,7 +35,7 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
         else
         {
             await automation.TapAsync(serial, unit.Button.CenterX, unit.Button.CenterY, ct);
-            outcome = await _materials.ApplyAsync(serial, amount, ct) ? UpgradeOutcome.Applied : UpgradeOutcome.NoMaterials;
+            outcome = await _materials.ApplyAsync(serial, amount, ct, isCurrent) ? UpgradeOutcome.Applied : UpgradeOutcome.NoMaterials;
             await TapWhenAsync(serial, frame => OnUnit(frame, ct) ? Back(frame, ct) : null, "未能确认单位资料的返回按钮。", ct);
         }
         await TapWhenAsync(serial, frame => OnList(frame, ct) ? Back(frame, ct) : null, "未能确认强化列表的返回按钮。", ct);
@@ -69,8 +68,6 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
     internal TemplateMatchResult? FindFirstUnit(ScreenImage frame, CancellationToken ct)
     {
         if (!OnList(frame, ct)) return null;
-        var filter = _filter.Match(_matcher, frame, .85, new Roi(1610, 846, 130, 113), ct);
-        if (filter is null || DismantlePageRecognizer.GetBlueFraction(frame, filter.Region) < .25) return null;
         var label = _first.Match(_matcher, frame, .90, FirstLevel, ct);
         if (label is not null) return label with { Region = FirstLevel };
 

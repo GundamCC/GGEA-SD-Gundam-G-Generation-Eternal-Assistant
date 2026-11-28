@@ -42,9 +42,11 @@ public partial class CharacterRequestPageTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task UnknownTitleWithObtain_ReturnsToListAndChecksNextSlot(bool eventRequest)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false, true)]
+    public async Task UnknownTitle_ReturnsToListAndChecksNextSlot(bool eventRequest, bool canAccept, bool noAction = false)
     {
         var list = Encode(CreateList(true, false, true));
         var frame = Empty();
@@ -56,7 +58,8 @@ public partial class CharacterRequestPageTests
             PasteTemplate(frame, "title_special_request.png", 1472, 247);
             PasteTemplate(frame, "button_accept.png", 1440, 800);
         }
-        else PasteTemplate(frame, "button_obtain.png", 1554, 839);
+        else if (canAccept) PasteTemplate(frame, "button_accept.png", 1442, 798);
+        else if (!noAction) PasteTemplate(frame, "button_obtain.png", 1554, 839);
         Paste(frame, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
         var detail = Encode(frame);
         var adb = new FakeAdbService(list);
@@ -68,6 +71,7 @@ public partial class CharacterRequestPageTests
         var result = await service.RunFromListAsync("test", default);
         Assert.Equal(0, result.Reported);
         Assert.Equal(0, result.Accepted);
+        Assert.Equal(eventRequest ? 0 : 2, result.FailedRoles.Count);
         Assert.Equal(new[] { (427, 410), (122, 51), (962, 410), (122, 51) }, adb.Taps);
     }
 
@@ -155,6 +159,16 @@ public partial class CharacterRequestPageTests
             if (eligible) steps.AddRange([selected, complete, Encode(frame)]);
             else steps.Add(detail);
         }
+        if (firstDevelopmentRequired)
+        {
+            var next = Empty();
+            PasteTemplate(next, "title_character_requests.png", 216, 17);
+            PasteTemplate(next, "button_next_character.png", 1869, 502);
+            PasteTemplate(next, "label_special_request.png", 1423, 172);
+            PasteTemplate(next, "title_special_request.png", 1472, 247);
+            Paste(next, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
+            steps.AddRange([list, Encode(next)]);
+        }
         var adb = new FakeAdbService(list);
         adb.ScreenshotProvider = () => adb.Taps.Count < steps.Count ? steps[adb.Taps.Count] : eligible ? finished : list;
         var log = new TestLog();
@@ -184,7 +198,11 @@ public partial class CharacterRequestPageTests
         if (obtain)
             Assert.InRange(adb.Taps[needsAccept ? 2 : 1].X, 1554, 1691);
         Assert.Equal(needsAccept ? 1 : 0, result.Accepted);
-        if (firstDevelopmentRequired) Assert.Contains("首次开发", Assert.Single(result.FailedRoles));
+        if (firstDevelopmentRequired)
+        {
+            Assert.Contains("首次开发", Assert.Single(result.FailedRoles));
+            Assert.Equal((962, 410), adb.Taps[^2]);
+        }
         Assert.Equal(1, calls);
         Assert.Equal(eligible ? 1 : 0, result.Reported);
         Assert.Equal(eligible ? 0 : 1, result.FailedRoles.Count);

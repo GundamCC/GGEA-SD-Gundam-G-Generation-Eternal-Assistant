@@ -56,6 +56,7 @@ public partial class CharacterRequestPageTests
         var detail = Empty();
         PasteTemplate(detail, "title_character_requests.png", 216, 17);
         PasteTemplate(detail, "button_next_character.png", 1869, 502);
+        PasteTemplate(detail, "title_strengthen_troops.png", 1403, 246);
         PasteTemplate(detail, "button_accept.png", 1442, 798);
         Paste(detail, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
         var detailPng = Encode(detail);
@@ -79,6 +80,7 @@ public partial class CharacterRequestPageTests
         PasteTemplate(detail, "title_character_requests.png", 216, 17);
         PasteTemplate(detail, "button_next_character.png", 1869, 502);
         Paste(detail, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
+        PasteTemplate(detail, "title_strengthen_troops.png", 1403, 246);
         PasteTemplate(detail, "button_accept.png", 1442, 798);
         var accept = Encode(detail);
         PasteTemplate(detail, "button_challenge.png", 1584, 837);
@@ -260,6 +262,67 @@ public partial class CharacterRequestPageTests
             }
             else Assert.Equal(steps[i].Tap, adb.Taps[i]);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RefreshAfterTwoReports_ProcessesAllThreeNewRequests(bool expireAtOldDelivery)
+    {
+        var detail = Empty();
+        PasteTemplate(detail, "title_character_requests.png", 216, 17);
+        PasteTemplate(detail, "button_next_character.png", 1869, 502);
+        PasteTemplate(detail, "title_funding.png", 1403, 246);
+        Paste(detail, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
+        PasteTemplate(detail, "button_accept.png", 1442, 798);
+        var accept = Encode(detail);
+        PasteTemplate(detail, "button_deliver.png", 1584, 837);
+        var deliver = Encode(detail);
+        var popup = Empty();
+        PasteTemplate(popup, "title_confirm_delivery.png", 874, 216);
+        PasteTemplate(popup, "button_submit_delivery.png", 1103, 822);
+        var confirm = Encode(popup);
+        var reward = Empty();
+        PasteTemplate(reward, "title_claim_result.png", 868, 60);
+        Paste(reward, ConfigService.ResolvePath("resources/templates/dialog/button_ok.png"), 777, 933);
+        var claim = Encode(reward);
+        var frames = new List<byte[]>();
+        void AddPeriod(int slots)
+        {
+            var list = CreateList(false, true, true);
+            for (var slot = 0; slot < slots; slot++)
+            {
+                frames.AddRange([Encode(list), accept, deliver, confirm, claim]);
+                for (var y = 604; y < 678; y++)
+                    Array.Clear(list.Bgra, (y * 1920 + 191 + 535 * slot) * 4, 166 * 4);
+                PasteTemplate(list, "card_refresh.png", 272 + 535 * slot, 644);
+            }
+            if (slots == 3) frames.Add(Encode(list));
+            else if (expireAtOldDelivery)
+            {
+                frames.AddRange([Encode(list), accept, deliver]);
+                PasteTemplate(popup, "button_cancel_delivery.png", 729, 822);
+                frames.Add(Encode(popup));
+            }
+        }
+        AddPeriod(2);
+        var refreshTap = frames.Count - (expireAtOldDelivery ? 1 : 0);
+        AddPeriod(3);
+        var adb = new FakeAdbService(frames[0]);
+        adb.ScreenshotProvider = () => frames[Math.Min(adb.Taps.Count, frames.Count - 1)];
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        using var service = new CharacterRequestService(automation, log, ocr)
+        {
+            ReadRefreshPeriod = () => adb.Taps.Count < refreshTap ? 1 : 2
+        };
+        var result = await service.RunFromListAsync("test");
+        Assert.Equal(expireAtOldDelivery ? 6 : 5, result.Accepted);
+        Assert.Equal(5, result.Reported);
+        Assert.Empty(result.FailedRoles);
+        if (expireAtOldDelivery) Assert.InRange(adb.Taps[refreshTap].X, 700, 850); // 旧交付只点击取消。
+        Assert.Equal(expireAtOldDelivery ? new[] { 427, 962, 1497, 427, 962, 1497 } : new[] { 427, 962, 427, 962, 1497 }, adb.Taps.Where(t => t.Y == 410).Select(t => t.X));
     }
 
     [Fact]

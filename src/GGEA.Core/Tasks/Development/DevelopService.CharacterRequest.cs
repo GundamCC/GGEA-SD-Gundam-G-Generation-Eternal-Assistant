@@ -7,7 +7,7 @@ namespace GGEA.App.Tasks;
 public sealed partial class DevelopService
 {
     /// <summary>从委托跳转的路线图开始。选左侧基准节点，只开发剩余数量，确认返回路线图后退出到原角色。</summary>
-    internal async Task DevelopForCharacterAsync(string serial, DevelopmentOrder order, DevelopRequest request,
+    internal async Task<bool> DevelopForCharacterAsync(string serial, DevelopmentOrder order, DevelopRequest request,
         CancellationToken ct)
     {
         var amount = order.Offer.Amount - order.Progress;
@@ -26,9 +26,12 @@ public sealed partial class DevelopService
         await _automation.TapAsync(serial, unit.CenterX, unit.CenterY, ct);
         _log.Info(L.Format($"委托开发 {order.Offer.UnitName} ×{amount}。"));
         var result = await BatchDevelopment.ExecuteAsync(_automation, this, serial, amount, request, _log.Info, ct);
-        if (result is DevelopResult.InsufficientCoins or DevelopResult.UnitLimitReached)
-            throw new InvalidOperationException(L.Text("执行开发按钮未亮起，未执行本批开发。"));
-        if (result != DevelopResult.Completed)
+        if (result is DevelopResult.InsufficientCoins or DevelopResult.UnitLimitReached or DevelopResult.Unavailable)
+        {
+            if (!await DevelopmentResourceRecovery.CancelLayersAsync(_automation, serial, 2, _log.Info, ct))
+                throw new InvalidOperationException(L.Text("未能退出委托开发预览。"));
+        }
+        else if (result != DevelopResult.Completed)
             throw new InvalidOperationException(L.Text("委托的批量开发未完成，请查看开发步骤日志。"));
 
         // 确认开发后只退出一次路线图。角色详情及委托进度由调用方重新识别。
@@ -38,6 +41,7 @@ public sealed partial class DevelopService
             new WaitOptions { Roi = new(0, 0, 240, 130), Threshold = .89, TimeoutMs = request.DevelopWaitTimeoutMs }, ct)
             ?? throw new InvalidOperationException(L.Text("开发完成后未找到路线图返回按钮。"));
         await _automation.TapAsync(serial, back.CenterX, back.CenterY, ct);
+        return result == DevelopResult.Completed;
     }
 
     internal Task<bool> WaitForRequestRoadmapAsync(string serial, DevelopRequest request, CancellationToken ct) =>

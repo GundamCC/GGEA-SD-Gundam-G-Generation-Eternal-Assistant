@@ -6,7 +6,7 @@ namespace GGEA.App.Tasks;
 
 internal sealed record DevelopmentOffer(string Id, string SeriesId, string UnitId, string UnitName,
     string Template, int Amount, int Capital);
-// 交付路线指定成品等级；强化基准路线由作品表生成，只允许数量一、纯 CAPITAL 的预览。
+// 交付路线指定成品等级；强化基准路线由作品表生成，补开发一台，资源是否足够由执行按钮决定。
 internal sealed record ProductionRoute(string SeriesId, string DiagramId, int Tab, int TabCount, int? Level, int Capital);
 internal sealed record DevelopmentTarget(string UnitId, string Template, ProductionRoute Route);
 internal sealed record SortieOffer(string RoleId, string Title, string SeriesId, int Amount);
@@ -72,7 +72,7 @@ internal static class DevelopmentRequestIndex
     {
         if (!Data.Value.Offers.TryGetValue(request.Offer.Id, out var offer) || offer.RoleId != request.RoleId ||
             offer.Kind != "强化指定系列单位" || offer.Amount != request.Offer.Amount || offer.SeriesId is not { } series ||
-            !Bases.Value.TryGetValue(series, out var basis) || basis.Capital <= 0 || basis.Materials is not { Count: 0 } ||
+            !Bases.Value.TryGetValue(series, out var basis) ||
             !Data.Value.Units.TryGetValue(basis.UnitId, out var unit) || !unit.SeriesIds.Contains(series)) return null;
         var diagrams = DevelopmentMaps.Get(series).Diagrams;
         var diagram = diagrams.SingleOrDefault(d => d.Id == basis.DiagramId && !d.Ultimate);

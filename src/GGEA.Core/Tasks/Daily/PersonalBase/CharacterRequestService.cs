@@ -12,6 +12,8 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
 {
     internal Func<string, DevelopmentTarget, Func<bool>, CancellationToken, Task<bool>>? RestockFromList { get; init; }
     internal Func<string, DeliveryOffer, Func<bool>, CancellationToken, Task<ObtainResult>>? RestockFromMethods { get; init; }
+    // 以整轮开始时的刷新期约束消费和报告；回放可重现跨点时刻。
+    internal Func<long> ReadRefreshPeriod { get; init; } = () => RequestProductionAttempt.RefreshPeriod;
     internal SortieRequestService? Sortie { get; init; }
     private const string Root = "resources/templates/base/character_requests/";
     private static readonly Roi ActionLabelArea = new(1540, 800, 170, 110);
@@ -53,7 +55,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     private readonly record struct Title(RequestKind Kind, Roi Region, DeliveryOffer? SpecialDelivery = null, string? SkipReason = null);
     private sealed record Detail(Control Action, Roi Back, Roi Button, Title Title);
     private sealed record UnlockOrPage<T>(Roi? Ok, T? Page) where T : class;
-    private sealed record Arrival(ArrivalKind Kind, Detail? Detail = null, Roi Button = default);
+    private sealed record Arrival(ArrivalKind Kind, Detail? Detail = null, Roi Button = default, bool Settled = false);
     private sealed record OfferScreen(Detail Detail, StrengthRequest? Request);
     private sealed record DevelopmentScreen(Detail Detail, DevelopmentOrder? Order);
     private sealed record SortieScreen(Detail Detail, SortieOrder? Order);
@@ -75,67 +77,102 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     public Task<CharacterRequestResult> RunFromListAsync(string serial, CancellationToken ct = default) =>
         Task.Run(async () =>
         {
-            var state = await WaitForListAsync(serial, ct);
-            var limit = state.Count;
-            log.Info(L.Format($"角色要求列表已确认，本轮最多处理 {limit} 名角色。"));
             var accepted = 0;
             var reported = 0;
             var failures = new List<string>();
-            for (var slot = 0; slot < limit; slot++)
+            long period = ReadRefreshPeriod();
+            bool IsCurrent() => period == ReadRefreshPeriod();
+            void RequireCurrent()
             {
-                try
+                if (!IsCurrent()) throw new InvalidOperationException(L.Text("委托已刷新。"));
+            }
+
+            while (true)
+            {
+                var state = await WaitForListAsync(serial, ct);
+                var limit = state.Count;
+                log.Info(L.Format($"角色要求列表已确认，本刷新期有 {limit} 个可用栏位。"));
+                for (var slot = 0; slot < limit && IsCurrent(); slot++)
                 {
-                    if (slot > 0) state = await WaitForListAsync(serial, ct);
-                    limit = Math.Min(limit, state.Count);
-                    if (slot >= limit) break;
-                    if ((state.ActiveMask & (1 << slot)) == 0)
+                    try
                     {
-                        log.Info(L.Format($"第 {slot + 1} 栏正在等待刷新。"));
-                        continue;
+                        if (slot > 0) state = await WaitForListAsync(serial, ct);
+                        limit = Math.Min(limit, state.Count);
+                        if (slot >= limit) break;
+                        if ((state.ActiveMask & (1 << slot)) == 0)
+                        {
+                            log.Info(L.Format($"第 {slot + 1} 栏正在等待刷新。"));
+                            continue;
+                        }
+                        RequireCurrent();
+                        log.Info(L.Format($"开始核对第 {slot + 1} 栏角色要求。"));
+                        await ProcessSlotAsync(slot);
                     }
-                    log.Info(L.Format($"开始核对第 {slot + 1} 栏角色要求。"));
-                    if (!await ProcessSlotAsync(slot)) break;
+                    catch (InvalidOperationException) when (!IsCurrent())
+                    {
+                        // 旧委托可能已经被新的详情或列表替换；只从实际确认的角色页恢复。
+                        break;
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        log.Warn(L.Format($"第 {slot + 1} 栏未完成：{ex.Message}"));
+                        throw;
+                    }
                 }
-                catch (InvalidOperationException ex)
+                if (IsCurrent())
                 {
-                    log.Warn(L.Format($"第 {slot + 1} 栏未完成：{ex.Message}"));
-                    throw;
+                    await WaitForListAsync(serial, ct);
+                    if (IsCurrent()) return new CharacterRequestResult(accepted, reported, failures);
+                }
+                await ReturnToRequestListAsync(serial, ct);
+                period = ReadRefreshPeriod();
+                log.Info(L.Format($"三栏委托已刷新，从第一栏重新检查。此前已完成 {reported} 项。"));
+            }
+
+            async Task CollectAsync(int slot, bool delivering = false)
+            {
+                if (await FinishReportAsync(serial, slot, IsCurrent, ct, delivering))
+                {
+                    reported++;
+                    log.Info(L.Format($"第 {slot + 1} 栏已领取委托奖励，本轮累计 {reported} 项。"));
                 }
             }
-            await WaitForListAsync(serial, ct);
-            return new CharacterRequestResult(accepted, reported, failures);
 
-            async Task<bool> ProcessSlotAsync(int slot)
+            async Task ProcessSlotAsync(int slot)
             {
                 await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
                 var detail = await WaitAsync(serial, f => ReadDetail(f, ct), ct) ?? throw Unknown();
+                RequireCurrent();
+                if (detail.Title.Kind == RequestKind.Unknown)
+                {
+                    Fail(detail.Title.SkipReason ?? L.Text("未识别到已支持的委托标题"));
+                    await TapAsync(serial, detail.Back, ct);
+                    return;
+                }
                 if (detail.Title.Kind == RequestKind.DeferredSpecial)
                 {
                     log.Info(L.Format($"第 {slot + 1} 栏跳过特殊委托：{detail.Title.SkipReason}"));
                     await TapAsync(serial, detail.Back, ct);
-                    return true;
+                    return;
                 }
                 if (detail.Title.SpecialDelivery is {} special)
                     log.Info(L.Format($"第 {slot + 1} 栏特殊委托 {special.Number}：交付{special.Unit}（机体 ID {special.UnitId}，最低 LV{special.MinimumLevel}）。"));
                 if (detail.Action == Control.Accept)
                 {
                     await TapAsync(serial, detail.Button, ct);
-                    var arrival = await FollowDialogueAsync(serial, reporting: false, ct);
+                    var arrival = await FollowDialogueAsync(serial, reporting: false, ct, isCurrent: IsCurrent);
+                    RequireCurrent();
                     accepted++;
                     var initialKind = detail.Title.Kind;
                     var initialSpecial = detail.Title.SpecialDelivery;
                     if (arrival.Kind == ArrivalKind.List)
                     {
-                        if (initialKind == RequestKind.Unknown)
-                        {
-                            Unhandled();
-                            return true;
-                        }
+                        if (_catalog is null) return;
                         var list = await WaitForListAsync(serial, ct);
                         if ((list.ActiveMask & (1 << slot)) == 0)
                         {
                             log.Info(L.Format($"第 {slot + 1} 栏承接后已进入刷新状态。"));
-                            return true;
+                            return;
                         }
                         await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
                         detail = await WaitAsync(serial, f => ReadDetail(f, ct), ct) ?? throw Unknown();
@@ -147,15 +184,25 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                         (detail.Title.Kind != initialKind || detail.Action != Control.Deliver)) throw Unknown();
                 }
 
+                if (_catalog is null)
+                {
+                    await TapAsync(serial, detail.Back, ct);
+                    return;
+                }
+                RequireCurrent();
                 if (detail.Title.Kind == RequestKind.Funding && detail.Action == Control.Deliver)
                 {
                     await TapAsync(serial, detail.Button, ct);
                     var confirmation = await WaitAsync(serial, frame => _funding.ReadConfirmation(frame, ct), ct)
                         ?? throw new InvalidOperationException(L.Text("未能确认调度资金交付窗口或可用的交付按钮，已停止本轮。"));
+                    if (!IsCurrent())
+                    {
+                        await _funding.CancelAsync(automation, serial, ct);
+                        RequireCurrent();
+                    }
                     await TapAsync(serial, confirmation.Button, ct);
-                    await FinishReportAsync(serial, slot, ct, delivering: true);
-                    reported++;
-                    return true;
+                    await CollectAsync(slot, delivering: true);
+                    return;
                 }
                 if (detail.Title.Kind == RequestKind.UnitDelivery && detail.Action is Control.Deliver or Control.Obtain)
                 {
@@ -169,20 +216,18 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     detail = evidence.Detail;
                     if (evidence.Offer is { } delivery)
                     {
-                        var (remaining, firstDevelopmentRequired) = await DeliverOrRestockAsync(serial, slot, detail, delivery, ct);
+                        var (remaining, firstDevelopmentRequired) = await DeliverOrRestockAsync(serial, slot, detail, delivery, period, IsCurrent, ct);
                         if (firstDevelopmentRequired)
                         {
-                            var reason = L.Format($"目标机体「{delivery.Unit}」尚未完成首次开发，已结束角色要求，继续后续任务。");
+                            var reason = L.Format($"目标机体「{delivery.Unit}」尚未完成首次开发，继续下一栏。");
                             Fail(reason);
                             await TapAsync(serial, remaining!.Back, ct);
-                            await WaitForListAsync(serial, ct);
-                            return false;
+                            return;
                         }
                         if (remaining is null)
                         {
-                            await FinishReportAsync(serial, slot, ct, delivering: true);
-                            reported++;
-                            return true;
+                            await CollectAsync(slot, delivering: true);
+                            return;
                         }
                         detail = remaining;
                         Fail(L.Format($"没有可安全交付的{delivery.Unit}，本轮未能补齐库存"));
@@ -201,25 +246,31 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                         if (detail.Action == Control.Challenge && order.Progress < order.Offer.Amount)
                         {
                             await TapAsync(serial, detail.Button, ct);
-                            await new DevelopService(automation, log, fixedUnitScales: true)
-                                .DevelopForCharacterAsync(serial, order, development, ct);
+                            var made = await new DevelopService(automation, log, fixedUnitScales: true)
+                                .DevelopForCharacterAsync(serial, order, development with { IsRequestCurrent = IsCurrent }, ct);
+                            RequireCurrent();
+                            if (!made)
+                            {
+                                Fail(L.Text("执行开发按钮未亮起，未执行本批开发。"));
+                                await ReturnToRequestListAsync(serial, ct);
+                                return;
+                            }
                             screen = await WaitForDevelopmentAsync(serial, ct);
                             if (screen.Order?.Offer != order.Offer) throw Unknown();
                             detail = screen.Detail;
                             order = screen.Order;
                         }
                         if (detail.Action != Control.Report || order.Progress != order.Offer.Amount) throw Unknown();
+                        RequireCurrent();
                         await TapAsync(serial, detail.Button, ct);
-                        await FinishReportAsync(serial, slot, ct);
-                        reported++;
-                        return true;
+                        await CollectAsync(slot);
+                        return;
                     }
                 }
                 else if (detail.Title.Kind is RequestKind.Sortie or RequestKind.Capture && Sortie is not null)
                 {
                     var kind = detail.Title.Kind;
                     var capture = kind == RequestKind.Capture;
-                    var refresh = RequestProductionAttempt.RefreshPeriod;
                     var screen = await WaitSortieAsync(serial, kind, ct);
                     detail = screen.Detail;
                     if (screen.Order is {} order)
@@ -229,20 +280,20 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                         {
                             await TapAsync(serial, detail.Button, ct);
                             var gained = capture
-                                ? await Sortie.CaptureAsync(serial, order, refresh, ct)
-                                : await Sortie.RunAsync(serial, order, ct);
+                                ? await Sortie.CaptureAsync(serial, order, period, ct, IsCurrent)
+                                : await Sortie.RunAsync(serial, order, ct, isRequestCurrent: IsCurrent);
+                            RequireCurrent();
                             completed = capture ? Math.Min(order.Offer.Amount, completed + gained) : completed + gained;
                             screen = await WaitSortieAsync(serial, kind, ct);
-                            if (screen.Order?.Offer != order.Offer || screen.Order.Progress != completed ||
-                                refresh != RequestProductionAttempt.RefreshPeriod) throw Unknown();
+                            if (screen.Order?.Offer != order.Offer || screen.Order.Progress != completed) throw Unknown();
                             detail = screen.Detail;
                         }
-                        if (detail.Action == Control.Report && completed == order.Offer.Amount && refresh == RequestProductionAttempt.RefreshPeriod)
+                        if (detail.Action == Control.Report && completed == order.Offer.Amount)
                         {
+                            RequireCurrent();
                             await TapAsync(serial, detail.Button, ct);
-                            await FinishReportAsync(serial, slot, ct);
-                            reported++;
-                            return true;
+                            await CollectAsync(slot);
+                            return;
                         }
                     }
                     Fail(screen.Order is null ? _catalog!.FailureReason ?? L.Text("委托未能与表格核对") :
@@ -250,7 +301,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 }
                 else if (detail.Title.Kind == RequestKind.Strength)
                 {
-                    var (offer, failure) = await RunStrengthAsync(serial, slot, ct);
+                    var (offer, failure) = await RunStrengthAsync(serial, slot, period, IsCurrent, ct);
                     detail = offer.Detail;
                     if (failure is not null)
                     {
@@ -258,27 +309,15 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     }
                     else
                     {
+                        RequireCurrent();
                         await TapAsync(serial, detail.Button, ct);
-                        await FinishReportAsync(serial, slot, ct);
-                        reported++;
-                        return true;
+                        await CollectAsync(slot);
+                        return;
                     }
                 }
-                else Unhandled();
+                else Fail(L.Text("当前委托动作没有可执行的流程"));
                 await TapAsync(serial, detail.Back, ct);
-                return true;
-
-                void Unhandled()
-                {
-                    if (_catalog is null)
-                        log.Info(L.Format($"第 {slot + 1} 栏仅检查承接。"));
-                    else
-                    {
-                        var reason = detail.Title.Kind == RequestKind.Unknown ? L.Text("未识别到已支持的委托标题") :
-                            L.Text("当前委托动作没有可执行的流程");
-                        log.Warn(L.Format($"第 {slot + 1} 栏未完成：{reason}"));
-                    }
-                }
+                return;
 
                 void Fail(string reason)
                 {
@@ -289,19 +328,19 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             }
         }, ct);
 
-    private async Task<(OfferScreen Screen, string? Failure)> RunStrengthAsync(string serial, int slot, CancellationToken ct)
+    private async Task<(OfferScreen Screen, string? Failure)> RunStrengthAsync(string serial, int slot, long refresh, Func<bool> isCurrent, CancellationToken ct)
     {
-        var refresh = RequestProductionAttempt.RefreshPeriod;
         var screen = await WaitOfferAsync(serial, ct);
         if (screen.Request is not { } original)
             return (screen, _catalog!.FailureReason ?? L.Text("强化委托未能与表格核对"));
         var restocked = false;
         while (screen.Detail.Action == Control.Challenge && screen.Request!.Progress < original.Offer.Amount)
         {
-            if (refresh != RequestProductionAttempt.RefreshPeriod) throw Unknown();
+            if (!isCurrent()) throw Unknown();
             await TapAsync(serial, screen.Detail.Button, ct);
             var remaining = original.Offer.Amount - screen.Request.Progress;
-            var result = await _upgrade!.ApplyFromFilteredListAsync(serial, remaining, ct);
+            var result = await _upgrade!.ApplyFromFilteredListAsync(serial, remaining, ct, isCurrent);
+            if (!isCurrent()) throw Unknown();
             screen = await SameOfferAsync();
             if (result == UpgradeOutcome.Applied) break;
             if (result == UpgradeOutcome.NoMaterials) return (screen, L.Format($"{original.Name}：可用强化材料不足"));
@@ -328,23 +367,24 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         async Task<OfferScreen> SameOfferAsync()
         {
             var current = await WaitOfferAsync(serial, ct);
-            if (refresh != RequestProductionAttempt.RefreshPeriod || current.Request?.RoleId != original.RoleId ||
+            if (!isCurrent() || current.Request?.RoleId != original.RoleId ||
                 current.Request.Offer != original.Offer) throw Unknown();
             return current;
         }
     }
 
     // 返回详情表示本栏仍未完成。只有确认交付已发送才进入领奖，补开发本身不计为完成。
-    private async Task<(Detail? Remaining, bool FirstDevelopmentRequired)> DeliverOrRestockAsync(string serial, int slot, Detail detail, DeliveryOffer offer, CancellationToken ct)
+    private async Task<(Detail? Remaining, bool FirstDevelopmentRequired)> DeliverOrRestockAsync(string serial, int slot, Detail detail, DeliveryOffer offer, long period, Func<bool> isCurrent, CancellationToken ct)
     {
-        var attempt = RequestProductionAttempt.Start(serial, slot, offer);
+        var attempt = RequestProductionAttempt.Start(serial, slot, offer, period);
         var guards = protection ?? new DeliveryProtection();
         var inventory = new UnitDeliveryService(automation, ocr!, guards, offer.MinimumLevel);
         // 库存筛选返回详情后按钮可能变化，以下分支使用最新核对的状态。
         if (detail.Action == Control.Deliver)
         {
             await TapAsync(serial, detail.Button, ct);
-            if (await inventory.SubmitAsync(serial, ReopenInventoryAsync, ct)) return (null, false);
+            if (await inventory.SubmitAsync(serial, ReopenInventoryAsync, ct, isCurrent)) return (null, false);
+            if (!isCurrent()) throw Unknown();
             detail = await WaitSameDeliveryAsync(serial, offer, ct);
         }
         bool made;
@@ -353,6 +393,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             if (RestockFromMethods is null) return (detail, false);
             await TapAsync(serial, detail.Button, ct);
             var result = await RestockFromMethods(serial, offer, attempt.Reserve, ct);
+            if (!isCurrent()) throw Unknown();
             detail = await WaitSameDeliveryAsync(serial, offer, ct);
             if (result == ObtainResult.FirstDevelopmentRequired) return (detail, true);
             made = result == ObtainResult.Produced;
@@ -364,7 +405,9 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             await TapAsync(serial, detail.Back, ct);
             await RequireActiveSlotAsync(serial, slot, ct);
             made = await RestockFromList(serial, target, attempt.Reserve, ct);
+            if (!isCurrent()) throw Unknown();
             await RequireActiveSlotAsync(serial, slot, ct);
+            if (!isCurrent()) throw Unknown();
             await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
             detail = await WaitSameDeliveryAsync(serial, offer, ct);
         }
@@ -372,7 +415,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
 
         // 重开库存，只重选一次，仍然执行全部等级与突破保护。
         await TapAsync(serial, detail.Button, ct);
-        return (await inventory.SubmitAsync(serial, ReopenInventoryAsync, ct) ? null : await WaitSameDeliveryAsync(serial, offer, ct), false);
+        return (await inventory.SubmitAsync(serial, ReopenInventoryAsync, ct, isCurrent) ? null : await WaitSameDeliveryAsync(serial, offer, ct), false);
 
         async Task ReopenInventoryAsync()
         {
@@ -417,19 +460,31 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             return new OfferScreen(detail, _catalog!.Read(frame, detail.Title.Region, ct));
         }, ct) ?? throw Unknown();
 
-    private async Task FinishReportAsync(string serial, int slot, CancellationToken ct, bool delivering = false)
+    private async Task ReturnToRequestListAsync(string serial, CancellationToken ct)
     {
-        await FollowDialogueAsync(serial, reporting: true, ct, delivering);
-        // 已返回列表后只观察栏位刷新，不能再点击中央的第二栏。
-        if (await WaitThroughUnlockAsync(serial, frame =>
-            _page.ReadList(frame, ct) is { } list && slot < list.Count && (list.ActiveMask & (1 << slot)) == 0
-                ? list : null, ct) is null) throw Unknown();
-        log.Info(L.Format($"第 {slot + 1} 栏已领取委托奖励并确认刷新。"));
+        var arrival = await WaitThroughUnlockAsync(serial, frame =>
+        {
+            if (_page.ReadList(frame, ct) is not null) return new Arrival(ArrivalKind.List);
+            return ReadDetail(frame, ct) is { } detail ? new Arrival(ArrivalKind.Detail, detail) : null;
+        }, ct) ?? throw Unknown();
+        if (arrival.Detail is { } detail) await TapAsync(serial, detail.Back, ct);
+    }
+
+    private async Task<bool> FinishReportAsync(string serial, int slot, Func<bool> isCurrent, CancellationToken ct, bool delivering = false)
+    {
+        var arrival = await FollowDialogueAsync(serial, reporting: true, ct, delivering, isCurrent);
+        // 跨点后新卡可能已经可承接，旧委托只凭已看到的结算计数。
+        if (!isCurrent()) return arrival.Settled;
+        var list = await WaitThroughUnlockAsync(serial, frame =>
+            _page.ReadList(frame, ct) is { } state && (!isCurrent() || slot < state.Count && (state.ActiveMask & (1 << slot)) == 0)
+                ? state : null, ct) ?? throw Unknown();
+        return (slot < list.Count && (list.ActiveMask & (1 << slot)) == 0 && isCurrent()) || arrival.Settled;
     }
 
     // 只在已确认的承接、报告或交付之后推进。角色页优先停止，奖励按钮优先于背景台词。
-    private async Task<Arrival> FollowDialogueAsync(string serial, bool reporting, CancellationToken ct, bool delivering = false)
+    private async Task<Arrival> FollowDialogueAsync(string serial, bool reporting, CancellationToken ct, bool delivering = false, Func<bool>? isCurrent = null)
     {
+        bool settled = false;
         var deadline = Environment.TickCount64 + 2 * GameTiming.RecognitionTimeoutMs;
         var closedReward = false;
         var closedWeekly = false;
@@ -456,20 +511,24 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     }
                     // 完成横幅可能遮在角色页标题之上，先推进结算再等待返回。
                     if ((delivering ? _deliveryComplete : _complete).Match(_matcher, frame, .93, new(765, 287, 390, 168), ct) is not null)
-                        return new Arrival(ArrivalKind.Advance);
+                        return new Arrival(ArrivalKind.Advance, Settled: true);
                 }
                 if (_page.HasTitle(frame, ct))
                 {
                     if (_page.ReadList(frame, ct) is not null)
                         return new Arrival(ArrivalKind.List);
                     var detail = ReadDetail(frame, ct);
-                    return !reporting && detail is { Action: not Control.Accept } ? new Arrival(ArrivalKind.Detail, detail) : null;
+                    if (detail is null) return null;
+                    if (isCurrent?.Invoke() == false || (!reporting && detail.Action != Control.Accept))
+                        return new Arrival(ArrivalKind.Detail, detail);
+                    return null;
                 }
                 // 已进入台词或预告阶段；领奖转场时中央可能已出现可点击的道具。
                 return new Arrival(ArrivalKind.Advance);
             }, ct, budget, isTapToNext: arrival => arrival.Kind == ArrivalKind.WeeklyReward);
             if (state is null || Environment.TickCount64 >= deadline) break;
-            if (state.Kind is ArrivalKind.List or ArrivalKind.Detail) return state;
+            settled |= state.Settled || state.Kind is ArrivalKind.Reward or ArrivalKind.WeeklyReward;
+            if (state.Kind is ArrivalKind.List or ArrivalKind.Detail) return state with { Settled = settled };
             if (state.Kind == ArrivalKind.Reward)
             {
                 await TapAsync(serial, state.Button, ct);
@@ -506,7 +565,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         // 活动与未核对的特殊条目只允许返回，不依赖它们是否具有普通委托的动作按钮。
         var actionCount = (obtain is null ? 0 : 1) + (accept is null ? 0 : 1) + (report is null ? 0 : 1) +
             (challenge is null ? 0 : 1) + (deliver is null ? 0 : 1);
-        if (title.Kind == RequestKind.DeferredSpecial && (next is not null || actionCount == 1))
+        if (title.Kind is RequestKind.Unknown or RequestKind.DeferredSpecial && (next is not null || actionCount == 1))
             return new(Control.None, back.Region, default, title);
         if (actionCount != 1) return null;
         if (obtain is not null)
@@ -525,13 +584,13 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         if (badge is not null || special is not null)
         {
             if (badge is null || special is null)
-                return new(RequestKind.DeferredSpecial, default, SkipReason: L.Text("特殊要求标签与特殊委托标题未同时确认"));
-            if (_catalog?.ReadSpecialDelivery(frame, special.Region, ct) is {} delivery)
+                return new(RequestKind.Unknown, default, SkipReason: L.Text("特殊要求标签与特殊委托标题未同时确认"));
+            var unnumbered = false;
+            if (_catalog?.ReadSpecialDelivery(frame, special.Region, ct, out unnumbered) is {} delivery)
                 return new(RequestKind.UnitDelivery, special.Region, delivery);
-            return new(RequestKind.DeferredSpecial, special.Region,
+            return new(unnumbered ? RequestKind.DeferredSpecial : RequestKind.Unknown, special.Region,
                 SkipReason: _catalog?.FailureReason ?? L.Text("未能核对带编号的特殊机体交付"));
         }
-        if (_catalog is null) return default;
         var area = new Roi(1340, 225, 300, 80);
         if (_fundingTitle.Match(_matcher, frame, .96, area, ct) is { } funds) return new(RequestKind.Funding, funds.Region);
         if (_unitTitle.Match(_matcher, frame, .96, area, ct) is { } unit) return new(RequestKind.UnitDelivery, unit.Region);

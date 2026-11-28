@@ -107,7 +107,7 @@ public sealed class StageSkipBudgetTests
         var work = new HardStageEntry { Id = 4, NormalCount = 5, HardCount = 3, Screenshot = "logo_l_series_1100.webp" };
         var task = new SortieRequestService(auto, nav, skip, layout, [work], ocr, log);
         var budget = new CaptureRequestBudget(RequestProductionAttempt.RefreshPeriod);
-        budget.Reserve(60);
+        budget.TryReserve(60);
         var order = new SortieOrder(new("1110000701", "夺取单位3", "1100", 3), 0);
         if (dragHasNoEffect)
         {
@@ -161,7 +161,7 @@ public sealed class StageSkipBudgetTests
         var work = new HardStageEntry { Id = 4, NormalCount = 10, HardCount = 3, Screenshot = "logo_l_series_1100.webp" };
         var task = new SortieRequestService(auto, nav, skip, layout, [work], ocr, log);
         var budget = new CaptureRequestBudget(RequestProductionAttempt.RefreshPeriod, 120);
-        budget.Reserve(90);
+        budget.TryReserve(90);
         Assert.Equal(2, await task.RunAsync("replay", new(new("1110000701", "夺取单位3", "1100", 3), 0), default, budget));
         Assert.Equal(0, budget.RemainingAp);
         Assert.Equal(6, adb.Taps.Count);
@@ -176,12 +176,14 @@ public sealed class StageSkipBudgetTests
     public void CaptureStopsBeforeSpendingPastLimitOrRefresh()
     {
         var budget = new CaptureRequestBudget(RequestProductionAttempt.RefreshPeriod);
-        budget.Reserve(60);
-        Assert.Throws<InvalidOperationException>(() => budget.Reserve(31));
+        budget.TryReserve(60);
+        Assert.Throws<InvalidOperationException>(() => budget.TryReserve(31));
         Assert.Equal(30, budget.RemainingAp);
-        budget.Reserve(30);
-        Assert.Throws<InvalidOperationException>(() => budget.Reserve(10));
-        Assert.Throws<InvalidOperationException>(() => new CaptureRequestBudget(-1).Reserve(10));
+        budget.TryReserve(30);
+        Assert.Throws<InvalidOperationException>(() => budget.TryReserve(10));
+        var expired = new CaptureRequestBudget(-1, 90);
+        Assert.False(expired.TryReserve(10));
+        Assert.Equal(90, expired.RemainingAp);
     }
 
     [Theory]
@@ -337,8 +339,10 @@ public sealed class StageSkipBudgetTests
         Assert.Empty(adb.Swipes);
     }
 
-    [Fact]
-    public async Task SortieRequest_UsesRemainingDemandOnNarrativeHardOne()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SortieRequest_UsesRemainingDemandOnNarrativeHardOne(bool refreshBeforeExecute)
     {
         var stage = Frame();
         Paste(stage, Path.Combine(AppContext.BaseDirectory, "Fixtures/ApConsumption/ld-nt-hard1-ready.png"), 0, 0);
@@ -358,7 +362,7 @@ public sealed class StageSkipBudgetTests
         var returned = new ScreenImage { Width = stage.Width, Height = stage.Height, Bgra = stage.Bgra.ToArray() };
         Draw(returned, new(1660, 627, 106, 44), "2/4", true);
         Draw(returned, new(1711, 31, 126, 32), "228/166", true);
-        var adb = Replay(stage, dialog, two, result, returned);
+        var adb = refreshBeforeExecute ? Replay(stage, dialog, two, stage) : Replay(stage, dialog, two, result, returned);
         var log = new TestLog();
         using var ocr = new OnnxTextRecognizer();
         using var auto = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
@@ -373,6 +377,13 @@ public sealed class StageSkipBudgetTests
         var work = new HardStageEntry { Id = 8, NormalCount = 4, HardCount = 2, Screenshot = "logo_l_series_1440.webp" };
         var task = new SortieRequestService(auto, nav, CreateSkip(auto, log), layout, [work], ocr, log);
         var order = new SortieOrder(Assert.IsType<SortieOffer>(DevelopmentRequestIndex.FindSortie("1144000600", 3)), 1);
+        if (refreshBeforeExecute)
+        {
+            Assert.Equal(0, await task.RunAsync("replay", order, default, isRequestCurrent: () => adb.Taps.Count < 2));
+            Assert.Equal(4, adb.Taps.Count); // 打开、减次、取消、从选关页返回。
+            Assert.True(adb.Taps[2].X < 960);
+            return;
+        }
         Assert.Equal(2, await task.RunAsync("replay", order, default));
         Assert.Equal(5, adb.Taps.Count); // 打开、从预选 3 次减到 2 次、执行、结果 OK、返回委托。
         Assert.Equal((759, 477), adb.Taps[1]);

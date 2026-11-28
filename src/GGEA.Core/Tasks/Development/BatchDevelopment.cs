@@ -16,7 +16,7 @@ internal static class BatchDevelopment
             return DevelopResult.Failed;
         }
         await automation.TapAsync(serial, bulk.CenterX, bulk.CenterY, ct);
-        var button = await DevelopExecutionButton.WaitAsync(automation, serial, request.ExecuteDevelopTemplatePath, GameTiming.RecognitionTimeoutMs, ct);
+        var button = await DevelopExecutionButton.WaitAsync(automation, serial, request.ExecuteDevelopTemplatePath, GameTiming.RecognitionTimeoutMs, ct, classifyShortage: false);
         if (button.Match is null)
         {
             report(L.Text("未找到批量开发预览的执行按钮。"));
@@ -24,7 +24,7 @@ internal static class BatchDevelopment
         }
         await new DevelopmentQuantityService(automation).SetAsync(serial, quantity, request.ExecuteDevelopTemplatePath,
             report, ct, current: null);
-        // ConfirmAsync 在数量调整后重新截图判定暗态和金币红字，两种任务继续共用该逻辑。
+        // 数量调整后交给共用确认入口重新判断按钮亮态。
         report(L.Text("正在执行开发并等待 TAP TO NEXT…"));
         return await develop.ConfirmAsync(serial, request, ct);
     }

@@ -27,7 +27,7 @@ public sealed class DevelopmentQuantityService(AutomationService automation)
             var png = await automation.ScreenshotAsync(serial, ct);
             var screen = ImageCodec.DecodePng(png);
             if (screen.Width != 1920 || screen.Height != 1080) throw new InvalidOperationException("开发数量调整仅支持 1920×1080。");
-            if ((await DevelopExecutionButton.ObserveAsync(automation, png, executeTemplate, ct)).Match is null)
+            if ((await DevelopExecutionButton.ObserveAsync(automation, png, executeTemplate, ct, classifyShortage: false)).Match is null)
                 missing.Add("执行开发");
             else
             {

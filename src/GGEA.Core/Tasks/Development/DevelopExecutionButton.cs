@@ -21,12 +21,13 @@ public static class DevelopExecutionButton
 
     /// <summary>只观察底部按钮，不点击；暗态优先，未知状态不能授权开发。</summary>
     public static async Task<(DevelopButtonState State, TemplateMatchResult? Match)> ObserveAsync(
-        AutomationService automation, byte[] png, string enabledTemplate, CancellationToken ct = default)
+        AutomationService automation, byte[] png, string enabledTemplate, CancellationToken ct = default, bool classifyShortage = true)
     {
         var wait = new WaitOptions { Region = RecognitionRegion.BottomButtons, Threshold = RecognitionRegions.BottomButtonThreshold };
         var disabled = await automation.MatchImageAsync(png, ConfigService.ResolvePath(DisabledTemplate), wait, ct);
         if (disabled is not null)
         {
+            if (!classifyShortage) return (DevelopButtonState.Disabled, disabled);
             // 暗态和红字必须来自同一截图，不能用数量调整前或上一轮的金币状态。
             var red = CountCoinRedPixels(ImageCodec.DecodePng(png));
             return (red >= CoinRedPixelThreshold ? DevelopButtonState.InsufficientCoins : DevelopButtonState.UnitLimitReached, disabled);
@@ -37,14 +38,14 @@ public static class DevelopExecutionButton
 
     /// <summary>等待亮态或暗态出现；超时交由任务失败入口诊断，不在正常截图中扫描错误弹窗。</summary>
     public static async Task<(DevelopButtonState State, TemplateMatchResult? Match)> WaitAsync(
-        AutomationService automation, string serial, string enabledTemplate, int timeoutMs, CancellationToken ct = default)
+        AutomationService automation, string serial, string enabledTemplate, int timeoutMs, CancellationToken ct = default, bool classifyShortage = true)
     {
         var deadline = Environment.TickCount64 + timeoutMs;
         do
         {
             ct.ThrowIfCancellationRequested();
             var png = await automation.ScreenshotAsync(serial, ct);
-            var result = await ObserveAsync(automation, png, enabledTemplate, ct);
+            var result = await ObserveAsync(automation, png, enabledTemplate, ct, classifyShortage);
             if (result.Match is not null) return result;
             if (Environment.TickCount64 >= deadline) break;
             await Task.Delay(GameTiming.RecognitionIntervalMs, ct);
@@ -64,4 +65,6 @@ public enum DevelopButtonState
     UnitLimitReached,
     /// <summary>同帧暗态按钮及金币行红字均命中，持有金币不足。</summary>
     InsufficientCoins,
+    /// <summary>委托只按按钮亮暗决定是否执行。</summary>
+    Disabled,
 }

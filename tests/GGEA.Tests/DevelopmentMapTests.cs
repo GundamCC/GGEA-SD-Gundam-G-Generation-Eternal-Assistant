@@ -32,11 +32,9 @@ public class DevelopmentMapTests
         using var ocr = new OnnxTextRecognizer();
         using var auto = new AutomationService(new FakeAdbService([]), new TemplateMatcher(), log);
         var service = new DeliveryDevelopmentService(auto, log, ocr);
-        var route = new ProductionRoute("2000", "120001", 1, 2, 40, 13500);
-        Assert.True(service.ReadPreview(frame, route, default));
-        Assert.Null(service.ReadPreview(frame, route with { Level = null }, default));
+        Assert.True(service.ReadPreview(frame, default));
         TestImageFactory.PasteColoredBlock(frame.Bgra, frame.Width, 54, 55, 1424, 809, 128, 128, 128);
-        Assert.Null(service.ReadPreview(frame, route, default));
+        Assert.Null(service.ReadPreview(frame, default));
     }
 
     [Fact]

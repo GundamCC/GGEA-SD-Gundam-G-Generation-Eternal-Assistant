@@ -17,10 +17,10 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
 
     public int CaptureApLimit { get; init; } = AppConfig.DefaultCaptureApLimit;
 
-    internal Task<int> CaptureAsync(string serial, SortieOrder order, long refresh, CancellationToken ct) =>
-        RunAsync(serial, order, ct, new CaptureRequestBudget(refresh, CaptureApLimit));
+    internal Task<int> CaptureAsync(string serial, SortieOrder order, long refresh, CancellationToken ct, Func<bool>? isRequestCurrent = null) =>
+        RunAsync(serial, order, ct, new CaptureRequestBudget(refresh, CaptureApLimit), isRequestCurrent);
 
-    internal async Task<int> RunAsync(string serial, SortieOrder order, CancellationToken ct, CaptureRequestBudget? capture = null)
+    internal async Task<int> RunAsync(string serial, SortieOrder order, CancellationToken ct, CaptureRequestBudget? capture = null, Func<bool>? isRequestCurrent = null)
     {
         var key = int.Parse(order.Offer.SeriesId, System.Globalization.CultureInfo.InvariantCulture);
         // 作品配置提供换关需要的关卡数量。这里只按配置键查表，挑战入口已选定作品。
@@ -34,8 +34,8 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
             log.Info(L.Format($"{order.Offer.Title}：作品 {key}，当前进度 {order.Progress}/{order.Offer.Amount}。"));
             await WaitForStageAsync(serial, order.Offer.Title, ct);
             int done = capture is null
-                ? await RunSortieStagesAsync(serial, work, needed, ct)
-                : await CaptureStagesAsync(serial, work, needed, capture, ct);
+                ? await RunSortieStagesAsync(serial, work, needed, ct, isRequestCurrent)
+                : await CaptureStagesAsync(serial, work, needed, capture, ct, isRequestCurrent);
             var back = await StableObservation.WaitAsync(async () =>
             {
                 var frame = await automation.CaptureScreenAsync(serial, ct);
@@ -61,20 +61,20 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
         throw new InvalidOperationException(L.Format($"{title}：点击挑战后未识别到选关页。"));
     }
 
-    private async Task<int> RunSortieStagesAsync(string serial, HardStageEntry work, int needed, CancellationToken ct)
+    private async Task<int> RunSortieStagesAsync(string serial, HardStageEntry work, int needed, CancellationToken ct, Func<bool>? isRequestCurrent)
     {
         int done = 0;
         var node = await stages.ReadRequestNodeAsync(serial, work, ct);
         // 已经解锁的较低编号 HARD 可以分摊超过单关日限的委托。
-        while (node is { Kind: WorkStageKind.Hard, Number: int hard, Position: not null } && done < needed)
+        while (node is { Kind: WorkStageKind.Hard, Number: int hard, Position: not null } && done < needed && isRequestCurrent?.Invoke() != false)
         {
             stages.Context.SetWorkStageList(serial, StageMapMode.Main, work.Id, hard);
             if (node.HasPassed)
             {
-                var batch = await skip.SkipWithinBudgetAsync(serial, layout, _budget, needed - done, true, ct);
+                var batch = await skip.SkipWithinBudgetAsync(serial, layout, _budget, needed - done, true, ct, isRequestCurrent: isRequestCurrent);
                 if (!batch.Success && !batch.IsUnavailable) throw new InvalidOperationException(batch.Message);
                 done += batch.ExecutedCount;
-                if (done == needed || batch.IsApInsufficient || batch.RemainingAp == 0) break;
+                if (isRequestCurrent?.Invoke() == false || done == needed || batch.IsApInsufficient || batch.RemainingAp == 0) break;
             }
             if (hard == 1)
             {
@@ -94,9 +94,9 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
             node = await stages.ReadRequestNodeAsync(serial, work, ct);
             if (node?.Kind != WorkStageKind.Hard || node.Number != hard - 1) throw UnexpectedStage();
         }
-        if (done < needed && node is { HasPassed: true, Kind: WorkStageKind.Normal or WorkStageKind.Boss or WorkStageKind.SideStory })
+        if (isRequestCurrent?.Invoke() != false && done < needed && node is { HasPassed: true, Kind: WorkStageKind.Normal or WorkStageKind.Boss or WorkStageKind.SideStory })
         {
-            var batch = await skip.SkipWithinBudgetAsync(serial, layout, _budget, needed - done, false, ct);
+            var batch = await skip.SkipWithinBudgetAsync(serial, layout, _budget, needed - done, false, ct, isRequestCurrent: isRequestCurrent);
             if (!batch.Success && !batch.IsUnavailable) throw new InvalidOperationException(batch.Message);
             done += batch.ExecutedCount;
         }
@@ -105,12 +105,12 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
 
     // 当前关卡次数用完或没有夺取奖励时才向左移动。两种难度共用同一预算和奖励计数。
     private async Task<int> CaptureStagesAsync(string serial, HardStageEntry work, int needed,
-        CaptureRequestBudget capture, CancellationToken ct)
+        CaptureRequestBudget capture, CancellationToken ct, Func<bool>? isRequestCurrent)
     {
         var node = await ConfirmCaptureNodeAsync(serial, work, null, ct);
         using var numbers = new OnnxStageNumberRecognizer(ocr);
         int units = 0;
-        while (units < needed && capture.RemainingAp > 0)
+        while (isRequestCurrent?.Invoke() != false && units < needed && capture.RemainingAp > 0)
         {
             int currentIndex = node.Position!.OverallIndex;
             if (node.HasPassed)
@@ -123,7 +123,8 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
                 if (reward.HasCapture)
                 {
                     var batch = await skip.SkipWithinBudgetAsync(serial, layout, _budget, needed - units,
-                        node.Kind == WorkStageKind.Hard, ct, capture);
+                        node.Kind == WorkStageKind.Hard, ct, capture, isRequestCurrent);
+                    if (isRequestCurrent?.Invoke() == false) break;
                     if (batch.Success)
                     {
                         var gained = batch.CapturedUnits ?? throw new InvalidOperationException(L.Text("无法核对略过结算的夺取数量。"));

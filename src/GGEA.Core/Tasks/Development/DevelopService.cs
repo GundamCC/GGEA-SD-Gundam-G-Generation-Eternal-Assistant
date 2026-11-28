@@ -263,7 +263,8 @@ public sealed partial class DevelopService : IDevelopService
         // 3. 确认弹窗中点击“执行开发”
         // 数量调整已结束，重新截图；两种任务共用暗态判定，不能沿用调整前的亮态证据。
         var button = await DevelopExecutionButton.WaitAsync(_automation, serial,
-            executeDevelopTemplatePath, developWaitTimeoutMs, ct);
+            executeDevelopTemplatePath, developWaitTimeoutMs, ct, classifyShortage: request.IsRequestCurrent is null);
+        if (button.State == DevelopButtonState.Disabled) return DevelopResult.Unavailable;
         if (button.State is DevelopButtonState.UnitLimitReached or DevelopButtonState.InsufficientCoins)
         {
             var shortage = button.State == DevelopButtonState.InsufficientCoins
@@ -279,7 +280,7 @@ public sealed partial class DevelopService : IDevelopService
             return DevelopResult.Failed;
         }
 
-        if (reserve is not null && !reserve()) return DevelopResult.Unavailable;
+        if (request.IsRequestCurrent?.Invoke() == false || (reserve is not null && !reserve())) return DevelopResult.Unavailable;
         await _automation.TapAsync(serial, executeMatch.CenterX, executeMatch.CenterY, ct);
         _log.Info($"已点击执行开发: ({executeMatch.CenterX},{executeMatch.CenterY})");
         if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
@@ -294,6 +295,12 @@ public sealed partial class DevelopService : IDevelopService
             return DevelopResult.Failed;
         }
 
+        if (request.IsRequestCurrent?.Invoke() == false)
+        {
+            // 第二层仍未扣费。退回批量预览，由委托调用方沿原路退出。
+            return await DevelopmentResourceRecovery.CancelLayersAsync(_automation, serial, 1, _log.Info, ct)
+                ? DevelopResult.Unavailable : DevelopResult.Failed;
+        }
         await _automation.TapAsync(serial, executeConfirmMatch.CenterX, executeConfirmMatch.CenterY, ct);
         _log.Info($"已点击第二层确认执行: ({executeConfirmMatch.CenterX},{executeConfirmMatch.CenterY})");
         if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);

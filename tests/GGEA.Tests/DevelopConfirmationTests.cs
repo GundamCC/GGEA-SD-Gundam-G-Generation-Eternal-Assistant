@@ -34,6 +34,30 @@ public sealed class DevelopConfirmationTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RequestRefreshBeforeEitherConfirmationDoesNotConsume(bool reachedSecond)
+    {
+        var request = Request();
+        var first = Frame(ImageCodec.DecodePng(File.ReadAllBytes(request.ExecuteDevelopTemplatePath)), 968, 934);
+        var second = TestImageFactory.CreateBgra(1920, 1080, 20);
+        Paste(second, request.ExecuteConfirmTemplatePath, 1060, 934);
+        Paste(second, ConfigService.ResolvePath("resources/templates/common/button_cancel.png"), 559, 934);
+        var confirm = ImageCodec.EncodePng(second, 1920, 1080);
+        var adb = new FakeAdbService(first);
+        adb.ScreenshotProvider = () => adb.Taps.Count == 0 ? first : confirm;
+        request = request with { IsRequestCurrent = () => reachedSecond && adb.Taps.Count == 0 };
+        using var auto = new AutomationService(adb, new TemplateMatcher(), new TestLog(), textOcr: TapToNextOcrSamples.SharedOcr);
+        Assert.Equal(DevelopResult.Unavailable, await new DevelopService(auto, new TestLog()).ConfirmAsync("test", request));
+        if (reachedSecond)
+        {
+            Assert.Equal(2, adb.Taps.Count);
+            Assert.True(adb.Taps[1].X < 960);
+        }
+        else Assert.Empty(adb.Taps);
+    }
+
     /// <summary>数量增减只截图一次；最终确认必须读取调整后的新画面，暗态时工厂不开发也不搜索机体。</summary>
     [Theory]
     [InlineData(false)]
@@ -62,9 +86,11 @@ public sealed class DevelopConfirmationTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task SharedBatchSetsThreeAndUsesExecutionButton(bool enabled)
+    [InlineData(false, true)]
+    public async Task SharedBatchSetsThreeAndUsesExecutionButton(bool enabled, bool isRequest = false)
     {
         var request = Request() with { DevelopAllTemplatePath = ConfigService.ResolvePath("resources/templates/develop/button/button_bulk_development.png") };
+        if (isRequest) request = request with { IsRequestCurrent = () => true };
         var entry = Frame(ImageCodec.DecodePng(File.ReadAllBytes(request.DevelopAllTemplatePath)), 1598, 935);
         var preview = TestImageFactory.CreateBgra(1920, 1080, 190);
         Paste(preview, request.ExecuteDevelopTemplatePath, 968, 934);
@@ -83,7 +109,8 @@ public sealed class DevelopConfirmationTests
         using var auto = new AutomationService(adb, new TemplateMatcher(), log,
             tapToNextTemplatePaths: [request.ShowcaseTapToNextTemplatePath], tapToNextCheckDelayMs: 0, textOcr: TapToNextOcrSamples.SharedOcr);
         var result = await BatchDevelopment.ExecuteAsync(auto, new DevelopService(auto, log), "device", 3, request, log.Info, default);
-        Assert.Equal(enabled ? DevelopResult.Completed : DevelopResult.UnitLimitReached, result);
+        var disabledResult = isRequest ? DevelopResult.Unavailable : DevelopResult.UnitLimitReached;
+        Assert.Equal(enabled ? DevelopResult.Completed : disabledResult, result);
         Assert.Equal(enabled ? 7 : 4, adb.Taps.Count);
         Assert.Equal((1625, 837), adb.Taps[2]);
         Assert.Equal(adb.Taps[2], adb.Taps[3]);

@@ -9,7 +9,7 @@ internal sealed class UnitDeliveryService(AutomationService automation, OnnxText
 {
     private readonly DeliveryPage _page = new(ocr, protection, minimumLevel);
 
-    internal async Task<bool> SubmitAsync(string serial, Func<Task> reopenInventory, CancellationToken ct)
+    internal async Task<bool> SubmitAsync(string serial, Func<Task> reopenInventory, CancellationToken ct, Func<bool>? isCurrent = null)
     {
         var view = await ObserveAsync(serial, ct);
         // 弹窗若已选中一台，先重开同一委托的库存，再按本轮等级与突破保护从 0/1 选起。
@@ -41,6 +41,7 @@ internal sealed class UnitDeliveryService(AutomationService automation, OnnxText
         await automation.TapAsync(serial, card.X, card.CenterY, ct);
         view = await ObserveAsync(serial, ct, expectedCount: 1, accept: v => v.Submit.HasValue);
         var submit = view.Submit ?? throw SelectionUnknown();
+        if (isCurrent?.Invoke() == false) return await CancelAsync(serial, view, ct);
         await automation.TapAsync(serial, submit.CenterX, submit.CenterY, ct);
         return true;
     }

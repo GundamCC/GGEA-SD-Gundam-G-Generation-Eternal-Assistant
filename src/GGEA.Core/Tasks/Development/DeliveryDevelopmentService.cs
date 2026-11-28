@@ -12,7 +12,6 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
     private const string Root = "resources/templates/develop/delivery/";
     private readonly TemplateMatcher _matcher = new();
     private readonly TemplateImages _detail = new(Root + "unit_detail.png");
-    private readonly TemplateImages _capitalOnly = new("resources/templates/develop/capital_only.png");
     private readonly TemplateImages _preview = new(Root + "preview.png");
     private readonly TemplateImages _cancel = new(Root + "cancel.png");
     private static readonly Roi DetailArea = new(0, 0, 650, 117), PreviewArea = new(840, 40, 242, 110);
@@ -47,7 +46,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
             if (unit is not null)
             {
                 await automation.TapAsync(serial, unit.CenterX, unit.CenterY, ct);
-                made = await FromUnitDetailAsync(serial, target, request, develop, reserve, ct);
+                made = await FromUnitDetailAsync(serial, request, develop, reserve, ct);
             }
         }
         if (!await develop.WaitForRequestRoadmapAsync(serial, request, ct)) throw Unknown();
@@ -57,7 +56,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         return made;
     }
 
-    private async Task<bool> FromUnitDetailAsync(string serial, DevelopmentTarget target, DevelopRequest request,
+    private async Task<bool> FromUnitDetailAsync(string serial, DevelopRequest request,
         DevelopService develop, Func<bool> reserve, CancellationToken ct)
     {
         var bulk = new TemplateImages(request.DevelopAllTemplatePath);
@@ -72,13 +71,15 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         var quantity = await WaitAsync(serial, frame => ReadNumber(frame, new(1424, 809, 54, 55), ct), ct);
         if (quantity != "1" && quantity is not null)
             await new DevelopmentQuantityService(automation).SetAsync(serial, 1, request.ExecuteDevelopTemplatePath, log.Info, ct);
-        var preview = await WaitAsync(serial, frame => ReadPreview(frame, target.Route, ct) is { } allowed
+        var preview = await WaitAsync(serial, frame => ReadPreview(frame, ct) is { } allowed
             ? new Preview(allowed) : null, ct);
         if (preview?.CanDevelop != true)
             log.Info(L.Text("补开发预览未满足本次委托的开发条件。"));
         if (preview?.CanDevelop == true)
         {
-            var result = await develop.ConfirmAsync(serial, request, reserve, ct);
+            var period = RequestProductionAttempt.RefreshPeriod;
+            var guarded = request with { IsRequestCurrent = () => period == RequestProductionAttempt.RefreshPeriod };
+            var result = await develop.ConfirmAsync(serial, guarded, reserve, ct);
             if (result == DevelopResult.Completed) return true;
             if (result is not (DevelopResult.Unavailable or DevelopResult.UnitLimitReached or DevelopResult.InsufficientCoins)) throw Unknown();
         }
@@ -87,20 +88,11 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         return false;
     }
 
-    internal bool? ReadPreview(ScreenImage frame, ProductionRoute route, CancellationToken ct)
+    internal bool? ReadPreview(ScreenImage frame, CancellationToken ct)
     {
         if (!Visible(_preview, frame, PreviewArea, ct)) return null;
         var count = ReadNumber(frame, new(1424, 809, 54, 55), ct);
-        if (count is null) return null;
-        if (count != "1") return false;
-        // 交付机体已按路线图素材确认。带材料支线的实际费用和成品等级可以与路线表不同。
-        if (route.Level.HasValue) return true;
-
-        // 强化委托补的是仅消耗 CAPITAL 的基准机体，仍核对这条路线的预算。
-        var cost = ReadNumber(frame, new(1450, 658, 395, 54), ct);
-        if (cost is null) return null;
-        return UpgradeNumbers.TryReadPair(cost, out var used, out _) && used == route.Capital &&
-            Visible(_capitalOnly, frame, new(1160, 376, 560, 95), ct);
+        return count is null ? null : count == "1";
     }
 
     private string? ReadNumber(ScreenImage frame, Roi area, CancellationToken ct) =>

@@ -17,8 +17,8 @@ internal sealed class RequestProductionAttempt(string serial, int slot, string k
             Path.Combine(AppContext.BaseDirectory, "logs", "character-requests"));
 
     internal static long RefreshPeriod => DateTimeOffset.UtcNow.ToUnixTimeSeconds() / (8 * 3600);
-    internal static RequestProductionAttempt Start(string serial, int slot, DeliveryOffer offer) =>
-        new(serial, slot, offer, RefreshPeriod, Path.Combine(AppContext.BaseDirectory, "logs", "character-requests"));
+    internal static RequestProductionAttempt Start(string serial, int slot, DeliveryOffer offer, long period) =>
+        new(serial, slot, offer, period, Path.Combine(AppContext.BaseDirectory, "logs", "character-requests"));
 
     internal bool Reserve()
     {

@@ -15,7 +15,7 @@ public sealed partial class StageSkipService
 
     /// <summary>标准关卡从实际余额和单价计算批次上限。关卡页、弹窗调数及结算各自核对新帧。</summary>
     internal async Task<StageSkipResult> SkipWithinBudgetAsync(string serial, UiLayout layout, StageSkipBudget budget,
-        int needed, bool hard, CancellationToken ct, CaptureRequestBudget? capture = null)
+        int needed, bool hard, CancellationToken ct, CaptureRequestBudget? capture = null, Func<bool>? isRequestCurrent = null)
     {
         if (string.IsNullOrWhiteSpace(_options.SkipResultTemplatePath))
             return StageSkipResult.Fail(L.Text("未配置略过结果识别素材，不能用固定等待确认执行结果。"));
@@ -38,12 +38,12 @@ public sealed partial class StageSkipService
 
         var skip = layout.Require("stageSkip", "关卡布局缺少 stageSkip");
         await _automation.TapAsync(serial, skip.CenterX, skip.CenterY, ct);
-        return await ExecuteBudgetedDialogAsync(serial, layout, budget, before, count, hard, ct, capture);
+        return await ExecuteBudgetedDialogAsync(serial, layout, budget, before, count, hard, ct, capture, isRequestCurrent: isRequestCurrent);
     }
 
     private async Task<StageSkipResult> ExecuteBudgetedDialogAsync(string serial, UiLayout layout,
         StageSkipBudget budget, StageSkipBudget.Stage before, int count, bool hard, CancellationToken ct,
-        CaptureRequestBudget? capture, SkipExecutionDialog? openDialog = null, bool daily = false, bool rejected = false)
+        CaptureRequestBudget? capture, SkipExecutionDialog? openDialog = null, bool daily = false, bool rejected = false, Func<bool>? isRequestCurrent = null)
     {
         var dialogReader = _executionDialog ?? new SkipExecutionDialogRecognizer();
         Task<SkipExecutionDialog?> Observe(int? expected) => StableObservation.WaitAsync(async () =>
@@ -90,7 +90,11 @@ public sealed partial class StageSkipService
 
         _log.Info(L.Format($"本批略过 {count} 次，当前 AP {ap}，每次消耗 {before.Cost}。"));
         // 夺取委托的 AP 预算只在最终确认后扣除，结果丢失也不重发执行。
-        capture?.Reserve(count * before.Cost);
+        if (isRequestCurrent?.Invoke() == false || capture?.TryReserve(count * before.Cost) == false)
+        {
+            await _automation.TapAsync(serial, current.Cancel.CenterX, current.Cancel.CenterY, ct);
+            return StageSkipResult.Fail(L.Text("委托已刷新。"), isUnavailable: true);
+        }
         await _automation.TapAsync(serial, current.Execute.CenterX, current.Execute.CenterY, ct);
         // 未耗尽时按钮仍亮。确认扣减后的次数，读取结算后的实际体力以涵盖升级回复。
         int? remainingAp = null;

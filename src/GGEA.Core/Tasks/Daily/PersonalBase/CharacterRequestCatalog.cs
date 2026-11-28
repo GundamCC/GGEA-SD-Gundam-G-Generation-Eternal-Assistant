@@ -109,13 +109,15 @@ internal sealed class CharacterRequestCatalog(OnnxTextRecognizer ocr)
         return offer with { RoleId = id.Role.Id, Number = id.Number };
     }
 
-    internal DeliveryOffer? ReadSpecialDelivery(ScreenImage frame, Roi title, CancellationToken ct)
+    internal DeliveryOffer? ReadSpecialDelivery(ScreenImage frame, Roi title, CancellationToken ct, out bool unnumbered)
     {
         FailureReason = null;
         // 活动标题没有编号。先查数字，避免拿未编号的哈啰立绘套用普通角色的交付条目。
+        unnumbered = false;
         var suffix = ReadNumber(frame, title, ct, 38);
         if (!int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number < 1)
         {
+            unnumbered = true;
             FailureReason = L.Text("未读到特殊委托编号，无编号活动要求暂不处理");
             return null;
         }

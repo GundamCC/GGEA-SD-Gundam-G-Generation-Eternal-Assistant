@@ -36,7 +36,7 @@ internal sealed partial class DeliveryDevelopmentService
             if (target is not null)
             {
                 await TapAsync(serial, unit, ct);
-                if (await FromUnitDetailAsync(serial, target, request, develop, reserve, ct)) result = ObtainResult.Produced;
+                if (await FromUnitDetailAsync(serial, request, develop, reserve, ct)) result = ObtainResult.Produced;
             }
         }
         // 此入口的路线图返回键直接回到原委托。调用方再次核对角色、编号和操作按钮。

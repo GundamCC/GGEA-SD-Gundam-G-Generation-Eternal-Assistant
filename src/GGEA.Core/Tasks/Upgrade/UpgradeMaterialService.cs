@@ -48,7 +48,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
     }
 
     /// <summary>完成或缺料都返回单位资料页；未知画面和未确认的提交结果中止，不重发。</summary>
-    internal async Task<bool> ApplyAsync(string serial, int required, CancellationToken ct)
+    internal async Task<bool> ApplyAsync(string serial, int required, CancellationToken ct, Func<bool>? isCurrent = null)
     {
         var stacks = await WaitStacksAsync(serial, null, ct);
         var plan = Allocate(stacks, required);
@@ -94,6 +94,12 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             if (ReadStacks(frame, ct) is not { } seen || !SameAmounts(seen, stacks)) return null;
             return _confirm.Match(_matcher, frame, .92, new Roi(1030, 930, 240, 120), ct);
         }, (a,b) => a.Region == b.Region, GameTiming.RecognitionTimeoutMs, ct) ?? throw Unknown();
+        if (isCurrent?.Invoke() == false)
+        {
+            await TapControlAsync(_cancel, new(560, 920, 400, 150), .93);
+            await RequireUnitAsync(serial, ct);
+            return false;
+        }
         await automation.TapAsync(serial, submit.CenterX, submit.CenterY, ct);
         await WaitAfterSubmitAsync(serial, ct);
         return true;

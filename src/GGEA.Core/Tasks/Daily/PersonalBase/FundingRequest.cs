@@ -1,4 +1,6 @@
 using GGEA.App.Vision;
+using GGEA.App.Automation;
+using GGEA.App.Localization;
 
 namespace GGEA.App.Tasks;
 
@@ -9,6 +11,18 @@ internal sealed class FundingRequest
     private readonly TemplateImages _confirmation = new(Root + "title_confirm_delivery.png");
     private readonly TemplateImages _submit = new(Root + "button_submit_delivery.png");
     private readonly TemplateMatcher _matcher = new();
+
+    internal async Task CancelAsync(AutomationService automation, string serial, CancellationToken ct)
+    {
+        var cancel = new TemplateImages(Root + "button_cancel_delivery.png");
+        var button = await StableObservation.WaitAsync(async () =>
+        {
+            var frame = await automation.CaptureScreenAsync(serial, ct);
+            return ReadConfirmation(frame, ct) is null ? null : cancel.Match(_matcher, frame, .93, new(550, 765, 390, 175), ct);
+        }, (a, b) => a.Region == b.Region, GameTiming.RecognitionTimeoutMs, ct)
+            ?? throw new InvalidOperationException(L.Text("未能确认交付窗口的取消按钮。"));
+        await automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
+    }
 
     internal sealed record Confirmation(Roi Button);
 

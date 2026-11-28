@@ -42,10 +42,10 @@ public sealed class UpgradeListTests
     [Theory]
     [InlineData("filtered_ld720.png", 140, 7, 102, 53)]
     [InlineData("filtered_ld720.png", 250, 273, 73, 32)]
-    [InlineData("filtered_ld720.png", 1081, 566, 68, 63)]
+    [InlineData("filtered_ld720.png", 1081, 566, 68, 63, true)]
     [InlineData("filtered_ld1080_lv1.png", 381, 417, 95, 34)]
-    [InlineData("filtered_ld1080_lv1.png", 1610, 846, 130, 113)]
-    public void RequestRequiresListTitleFirstCardAndFilter(string fixture, int x, int y, int width, int height)
+    [InlineData("filtered_ld1080_lv1.png", 1610, 846, 130, 113, true)]
+    public void RequestRequiresListTitleAndFirstCard(string fixture, int x, int y, int width, int height, bool visible = false)
     {
         var png = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Upgrade", fixture));
         var native = ImageCodec.DecodePng(png);
@@ -55,7 +55,7 @@ public sealed class UpgradeListTests
         var frame = ImageCodec.DecodePng(GameResolution.ReadPng(masked).Normalize(masked));
         using var ocr = new OnnxTextRecognizer();
         using var automation = new AutomationService(new FakeAdbService([]), new TemplateMatcher(), new TestLog());
-        Assert.Null(new UnitUpgradeService(automation, ocr).FindFirstUnit(frame, default));
+        Assert.Equal(visible, new UnitUpgradeService(automation, ocr).FindFirstUnit(frame, default) is not null);
     }
 
     [Theory]
