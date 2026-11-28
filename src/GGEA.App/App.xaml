@@ -415,6 +415,34 @@
             </Setter>
         </Style>
 
+        <Style x:Key="TaskOptionsPanel" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Brush.Background}"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="8,10"/>
+        </Style>
+        <Style x:Key="TaskOptionCheckSurface" TargetType="Border" BasedOn="{StaticResource TaskOptionSurface}">
+            <Setter Property="Padding" Value="0"/>
+            <Style.Triggers>
+                <Trigger Property="ui:HoverFeedback.IsActive" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Brush.Hover}"/>
+                </Trigger>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="TaskOptionCheckRow" TargetType="CheckBox" BasedOn="{StaticResource TaskCheckBox}">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="12,10"/>
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- 档案页签：底部细线贯穿导航，选中项使用墨色下划线。 -->
         <Style TargetType="TabControl">
             <Setter Property="Background" Value="Transparent"/>
