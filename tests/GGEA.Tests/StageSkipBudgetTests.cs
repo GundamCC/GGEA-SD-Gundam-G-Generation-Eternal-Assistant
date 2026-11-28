@@ -253,6 +253,8 @@ public sealed class StageSkipBudgetTests
         var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures");
         var stage = Frame();
         Paste(stage, Path.Combine(fixtures, "ApConsumption/ld-zz-hard3-ready.png"), 0, 0);
+        // 挑战给出目标作品，入口和结算返回均允许作品标志被遮挡。
+        for (var y = 130; y < 414; y++) Array.Clear(stage.Bgra, y * 1920 * 4, 540 * 4);
         var dialog = Frame();
         Paste(dialog, Path.Combine(fixtures, "ApConsumption/ld-zz-preview-3.png"), 560, 205);
         var one = Frame();
@@ -278,12 +280,12 @@ public sealed class StageSkipBudgetTests
                 var offset = (y * 1920 + 1250) * 4;
                 Buffer.BlockCopy(dialog.Bgra, offset, one.Bgra, offset, 196 * 4);
             }
+        // 返回控件只在退出时使用。入口帧特意遮住它，返回帧仍保留可点击按钮。
+        for (var y = 0; y < 108; y++) Array.Clear(stage.Bgra, y * 1920 * 4, 200 * 4);
         var adb = Replay(stage, dialog, one, reward, returned);
         using var auto = new AutomationService(adb, matcher, log, textOcr: ocr);
         var reader = new StageSkipBudget(ocr, auto.Resources);
         Assert.True(reader.OnStage(stage, default));
-        Assert.True(SortieRequestService.MatchesWork(stage, "950", Resource("logo/logo_l_series_0950.webp"), default));
-        Assert.False(SortieRequestService.MatchesWork(stage, "810", Resource("logo/logo_l_series_0810.webp"), default));
         Assert.Equal(new StageSkipBudget.Stage(999, 10, 3, true), reader.ReadStage(stage, true, default));
         Assert.Equal(60958, reader.OriginalAp(one, default));
         Assert.Equal(wrongCost ? 60928 : 60948, reader.ProjectedAp(one, default));
@@ -309,10 +311,39 @@ public sealed class StageSkipBudgetTests
     }
 
     [Fact]
+    public async Task ChallengeWaitsForStageTitleBeforeAnyInput()
+    {
+        var frame = Frame();
+        Paste(frame, Path.Combine(AppContext.BaseDirectory, "Fixtures/ApConsumption/ld-zz-hard3-ready.png"), 0, 0);
+        Array.Clear(frame.Bgra, 0, 130 * frame.Width * 4);
+        var adb = Replay(frame);
+        using var stop = new CancellationTokenSource();
+        adb.BeforeScreenshotAsync = (count, _) =>
+        {
+            if (count == 3) stop.Cancel();
+            return Task.CompletedTask;
+        };
+        using var ocr = new OnnxTextRecognizer();
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
+        var nav = new StageService(auto, new FakeStageWorkRecognizer(), log);
+        var layout = new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json"));
+        var work = new HardStageEntry { Id = 3, Screenshot = "logo_l_series_0950.webp" };
+        var service = new SortieRequestService(auto, nav, CreateSkip(auto, log), layout, [work], ocr, log);
+        var order = new SortieOrder(new("1095000201", "夺取单位1", "950", 1), 0);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.CaptureAsync("replay", order,
+            RequestProductionAttempt.RefreshPeriod, stop.Token));
+        Assert.Empty(adb.Taps);
+        Assert.Empty(adb.Swipes);
+    }
+
+    [Fact]
     public async Task SortieRequest_UsesRemainingDemandOnNarrativeHardOne()
     {
         var stage = Frame();
         Paste(stage, Path.Combine(AppContext.BaseDirectory, "Fixtures/ApConsumption/ld-nt-hard1-ready.png"), 0, 0);
+        // 挑战给出目标作品，入口和结算返回均允许作品标志被遮挡。
+        for (var y = 130; y < 414; y++) Array.Clear(stage.Bgra, y * 1920 * 4, 540 * 4);
         var dialog = Frame();
         Paste(dialog, Fixture("dialog"), 561, 206);
         var two = Frame();
@@ -334,9 +365,6 @@ public sealed class StageSkipBudgetTests
         var numbers = new StageSkipBudget(ocr, auto.Resources);
         Assert.Equal(new StageSkipBudget.Stage(248, 10, 4), numbers.ReadStage(stage, true, default));
         Assert.Equal(new StageSkipBudget.Stage(228, 10, 2), numbers.ReadStage(returned, true, default));
-        var otherWork = Frame();
-        Paste(otherWork, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/capture_hard3.png"), 0, 0);
-        Assert.False(SortieRequestService.MatchesWork(otherWork, "1440", Resource("logo/logo_l_series_1440.webp"), default));
         var layout = new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json"));
         var nodes = new FakeStageNodeRecognizer();
         nodes.EnqueueResults(new StageNodeRecognition(600, 840, WorkStageKind.Hard, 1, WorkStageNodeState.Completed,
