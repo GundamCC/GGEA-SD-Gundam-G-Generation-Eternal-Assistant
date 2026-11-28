@@ -23,6 +23,23 @@ public class DevelopmentMapTests
     }
 
     [Fact]
+    public void DeliveryPreviewNeedsSingleUnitCountAfterRoadmapMatch()
+    {
+        var frame = Canvas("mumu-heart-preview-quantity", 1424, 809);
+        var title = ConfigService.ResolvePath("resources/templates/develop/delivery/preview.png");
+        Paste(frame, ImageCodec.DecodePng(File.ReadAllBytes(title)), 879, 65);
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var auto = new AutomationService(new FakeAdbService([]), new TemplateMatcher(), log);
+        var service = new DeliveryDevelopmentService(auto, log, ocr);
+        var route = new ProductionRoute("2000", "120001", 1, 2, 40, 13500);
+        Assert.True(service.ReadPreview(frame, route, default));
+        Assert.Null(service.ReadPreview(frame, route with { Level = null }, default));
+        TestImageFactory.PasteColoredBlock(frame.Bgra, frame.Width, 54, 55, 1424, 809, 128, 128, 128);
+        Assert.Null(service.ReadPreview(frame, route, default));
+    }
+
+    [Fact]
     public void OriginalGundamLogoMatchesVisibleLdPlayerCard()
     {
         var frame = Canvas("ld-original-gundam-first-row", 100, 130);

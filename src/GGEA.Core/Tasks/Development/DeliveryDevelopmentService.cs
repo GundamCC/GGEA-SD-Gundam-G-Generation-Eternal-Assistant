@@ -17,7 +17,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
     private readonly TemplateImages _cancel = new(Root + "cancel.png");
     private static readonly Roi DetailArea = new(0, 0, 650, 117), PreviewArea = new(840, 40, 242, 110);
     private sealed record Button(Roi Area);
-    private sealed record Price(bool CanDevelop);
+    private sealed record Preview(bool CanDevelop);
 
     internal async Task<bool> TryProduceAsync(string serial, DevelopmentTarget target, DevelopRequest request, Func<bool> reserve, CancellationToken ct)
     {
@@ -72,11 +72,11 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         var quantity = await WaitAsync(serial, frame => ReadNumber(frame, new(1424, 809, 54, 55), ct), ct);
         if (quantity != "1" && quantity is not null)
             await new DevelopmentQuantityService(automation).SetAsync(serial, 1, request.ExecuteDevelopTemplatePath, log.Info, ct);
-        var price = await WaitAsync(serial, frame => ReadPreview(frame, target.Route, ct) is { } allowed
-            ? new Price(allowed) : null, ct);
-        if (price?.CanDevelop != true)
+        var preview = await WaitAsync(serial, frame => ReadPreview(frame, target.Route, ct) is { } allowed
+            ? new Preview(allowed) : null, ct);
+        if (preview?.CanDevelop != true)
             log.Info(L.Text("补开发预览未满足本次委托的开发条件。"));
-        if (price?.CanDevelop == true)
+        if (preview?.CanDevelop == true)
         {
             var result = await develop.ConfirmAsync(serial, request, reserve, ct);
             if (result == DevelopResult.Completed) return true;
@@ -91,13 +91,16 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
     {
         if (!Visible(_preview, frame, PreviewArea, ct)) return null;
         var count = ReadNumber(frame, new(1424, 809, 54, 55), ct);
+        if (count is null) return null;
+        if (count != "1") return false;
+        // 交付机体已按路线图素材确认。带材料支线的实际费用和成品等级可以与路线表不同。
+        if (route.Level.HasValue) return true;
+
+        // 强化委托补的是仅消耗 CAPITAL 的基准机体，仍核对这条路线的预算。
         var cost = ReadNumber(frame, new(1450, 658, 395, 54), ct);
-        if (count is null || cost is null) return null;
-        if (count != "1" || !UpgradeNumbers.TryReadPair(cost, out var used, out _) || used != route.Capital) return false;
-        if (route.Level is null)
-            return Visible(_capitalOnly, frame, new(1160, 376, 560, 95), ct);
-        var level = UpgradeNumbers.Read(ocr, frame, new(168, 333, 82, 34), false, ct, out _);
-        return level is null ? null : level == FormattableString.Invariant($"LV{route.Level}");
+        if (cost is null) return null;
+        return UpgradeNumbers.TryReadPair(cost, out var used, out _) && used == route.Capital &&
+            Visible(_capitalOnly, frame, new(1160, 376, 560, 95), ct);
     }
 
     private string? ReadNumber(ScreenImage frame, Roi area, CancellationToken ct) =>
