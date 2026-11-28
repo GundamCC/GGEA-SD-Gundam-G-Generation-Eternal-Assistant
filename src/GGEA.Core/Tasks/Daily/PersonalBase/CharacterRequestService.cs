@@ -38,6 +38,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     private readonly TemplateImages _unitTitle = new(Root + "title_deliver_unit.png");
     private readonly TemplateImages _fundingTitle = new(Root + "title_funding.png");
     private readonly TemplateImages _weeklyReward = new(Root + "title_weekly_reward.png");
+    private static readonly Roi WeeklyContinueArea = new(806, 916, 307, 82);
     private readonly TemplateImages _weeklyNext = new(Root + "weekly_tap_to_next.png");
     private readonly FundingRequest? _funding = ocr is null ? null : new(ocr);
     private readonly TemplateImages _back = new("resources/templates/common/back.png");
@@ -377,9 +378,15 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             {
                 if (reporting)
                 {
-                    if (_weeklyReward.Match(_matcher, frame, .94, new(801, 329, 314, 103), ct) is not null &&
-                        _weeklyNext.Match(_matcher, frame, .94, new(806, 916, 307, 82), ct) is not null)
-                        return closedWeekly ? null : new Arrival(ArrivalKind.WeeklyReward);
+                    if (_weeklyReward.Match(_matcher, frame, .94, new(801, 329, 314, 103), ct) is not null)
+                    {
+                        // 标题先于继续文字出现；闪烁或尚未出现时留在周奖励阶段。
+                        if (closedWeekly) return null;
+                        var next = _weeklyNext.Match(_matcher, frame, .94, WeeklyContinueArea, ct)
+                            ?? automation.TapToNext.Recognize(frame, ct);
+                        return next?.Region.Contains(960, 950) == true
+                            ? new Arrival(ArrivalKind.WeeklyReward) : null;
+                    }
                     if (_reward.Match(_matcher, frame, .93, new Roi(823, 29, 275, 122), ct) is not null)
                     {
                         var ok = _ok.Match(_matcher, frame, .87, new Roi(744, 908, 440, 152), ct);
@@ -396,7 +403,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     var detail = ReadDetail(frame, ct);
                     return !reporting && detail is { Action: not Control.Accept } ? new Arrival(ArrivalKind.Detail, detail) : null;
                 }
-                // 台词、结算横幅和下次委托预告都由中央点击推进；无需判断内容或等待箭头出现。
+                // 已进入台词或预告阶段；领奖转场时中央可能已出现可点击的道具。
                 return new Arrival(ArrivalKind.Advance);
             }, ct, budget);
             if (state is null || Environment.TickCount64 >= deadline) break;
@@ -413,7 +420,8 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             }
             else
             {
-                await automation.TapAsync(serial, 960, 540, ct);
+                // 1920×1080 下周奖励道具占据中央，卡底约为 y=625。
+                await automation.TapAsync(serial, 960, 675, ct);
             }
         }
         throw Unknown();

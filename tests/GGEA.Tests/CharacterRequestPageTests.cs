@@ -98,7 +98,7 @@ public partial class CharacterRequestPageTests
         Assert.Equal(1, await service.AcceptFromListAsync("serial"));
         var back = ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath("resources/templates/common/back.png")));
         var backPoint = (40 + back.Width / 2, 14 + back.Height / 2);
-        Assert.Equal(new[] { (427, 410), (1623, 857), (960, 540), (960, 540), backPoint,
+        Assert.Equal(new[] { (427, 410), (1623, 857), (960, 675), (960, 675), backPoint,
             (962, 410), backPoint }, adb.Taps);
     }
 
@@ -162,7 +162,8 @@ public partial class CharacterRequestPageTests
         Paste(reward, ok, 960 - okImage.Width / 2, 995 - okImage.Height / 2);
         var milestone = Empty();
         PasteTemplate(milestone, "title_weekly_reward.png", 821, 349);
-        PasteTemplate(milestone, "weekly_tap_to_next.png", 823, 932);
+        var pendingMilestone = Encode(milestone);
+        Paste(milestone, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/weekly_continue_mumu.png"), 806, 916);
 
         var steps = new List<(byte[] Screen, (int, int) Tap)> { (list, (427, 410)) };
         if (!alreadyAccepted)
@@ -172,15 +173,25 @@ public partial class CharacterRequestPageTests
         }
         steps.Add((deliver, (1623, 857)));
         steps.Add((confirm, (1151, 848)));
-        // 两帧没有台词控件的过场与后续预告都只需点中央，即使已领取奖励也应继续。
+        // 报告过场可能已叠上居中的奖励道具，推进点击始终落在下方。
         var interlude = Encode(Empty());
-        steps.Add((interlude, (960, 540)));
-        steps.Add((Encode(complete), (960, 540)));
+        steps.Add((interlude, (960, 675)));
+        steps.Add((Encode(complete), (960, 675)));
         steps.Add((Encode(reward), (960, 995)));
+        var milestoneStep = steps.Count;
         if (weekly) steps.Add((Encode(milestone), (960, 950)));
-        steps.Add((interlude, (960, 540)));
+        steps.Add((interlude, (960, 675)));
         var adb = new FakeAdbService(list);
-        adb.ScreenshotProvider = () => adb.Taps.Count < steps.Count ? steps[adb.Taps.Count].Screen : finished;
+        var pendingFrames = 0;
+        adb.ScreenshotProvider = () =>
+        {
+            if (weekly && adb.Taps.Count == milestoneStep && pendingFrames < 4)
+            {
+                pendingFrames++;
+                return pendingMilestone;
+            }
+            return adb.Taps.Count < steps.Count ? steps[adb.Taps.Count].Screen : finished;
+        };
         var log = new TestLog();
         using var automation = new AutomationService(adb, new TemplateMatcher(), log);
         using var service = new CharacterRequestService(automation, log, ocr);
@@ -188,6 +199,7 @@ public partial class CharacterRequestPageTests
         Assert.Equal(alreadyAccepted ? 0 : 1, result.Accepted);
         Assert.Equal(1, result.Reported);
         Assert.Empty(result.FailedRoles);
+        Assert.Equal(weekly ? 4 : 0, pendingFrames);
         Assert.Equal(steps.Select(step => step.Tap), adb.Taps);
     }
 

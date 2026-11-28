@@ -12143,6 +12143,16 @@
       "privacyReview": "cropped-game-ui"
     },
     {
+      "path": "tests/GGEA.Tests/Fixtures/Base/weekly_continue_mumu.png",
+      "sha256": "752d12a6bd837d2201c65ba89af3599edb5192179a1fdba1bbca7a2e5f7f6ad3",
+      "width": 307,
+      "height": 82,
+      "category": "test-fixture",
+      "source": "MuMu zh-CN weekly reward at 1920x1080; pulsing TAP TO NEXT prompt only, crop (806,916,307,82)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
+    },
+    {
       "path": "tests/GGEA.Tests/Fixtures/Base/capture_reward_one.png",
       "sha256": "5df3bed9d37481afcdb683278daf14be2d8a1ec25c6a773a6183887d68963a35",
       "width": 1835,
