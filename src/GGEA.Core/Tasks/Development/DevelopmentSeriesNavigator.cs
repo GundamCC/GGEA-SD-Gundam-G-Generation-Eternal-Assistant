@@ -11,7 +11,7 @@ internal sealed class DevelopmentSeriesNavigator(AutomationService automation, I
     private readonly TemplateImages _list = new("resources/templates/develop/series_list_header.png");
     private readonly TemplateImages _unitCatalog = new("resources/templates/develop/unit_catalog_card.png");
     private readonly TemplateMatcher _matcher = new();
-    private sealed record CatalogView(int Top, int End, Roi? Banner);
+    private sealed record CatalogView(int Top, int End, Roi? Banner, bool FromUnitCatalog);
 
     internal async Task<bool> OpenAsync(string serial, string series, CancellationToken ct)
     {
@@ -34,6 +34,7 @@ internal sealed class DevelopmentSeriesNavigator(AutomationService automation, I
             log.Info(L.Format($"开发列表没有找到作品 {series}。"));
             return false;
         }
+        if (view.FromUnitCatalog) log.Info(L.Text("已确认单位图鉴，打开右侧的初代高达作品卡。"));
         await automation.TapAsync(serial, work.CenterX, work.CenterY, ct);
         return true;
     }
@@ -55,15 +56,26 @@ internal sealed class DevelopmentSeriesNavigator(AutomationService automation, I
             last = y;
         }
         var match = banner?.Find(frame, ct);
+        var catalog = match is null && (last - first < 40 || banner?.FollowsUnitCatalog == true)
+            ? _unitCatalog.Match(_matcher, frame, .93, new(120, 249, 335, 145), ct) : null;
         if (last - first < 40)
         {
             // 不足一屏时没有滚动滑块。只在首张单位图鉴或目标作品确实可见时确认这个短列表。
-            if (first >= 0 || match is null && _unitCatalog.Match(_matcher, frame, .93, new(120, 249, 335, 145), ct) is null)
+            if (first >= 0 || match is null && catalog is null)
                 return null;
             first = 264;
             last = 885;
         }
-        var v = new CatalogView(first, last, match);
+        // 只在作品 10 的 Logo 未命中时使用图鉴锚点。双帧确认相邻卡位置后才点击。
+        bool fromUnitCatalog = banner?.FollowsUnitCatalog == true && catalog is not null;
+        if (fromUnitCatalog)
+        {
+            // 图鉴素材左上角到本列 Logo 中心的偏移为 (80,67)。折算至右邻 Logo 中心，
+            // 使一帧匹配作品、下一帧匹配图鉴时仍能核对同一落点。
+            var anchor = catalog!.Region;
+            match = new Roi(anchor.X + 80 + DevelopmentSeriesLogo.ColumnSpacing, anchor.Y + 67, 1, 1);
+        }
+        var v = new CatalogView(first, last, match, fromUnitCatalog);
         return accept is null || accept(v) ? v : null;
     }, (a, b) => a.Top == b.Top && a.End == b.End && (a.Banner is null && b.Banner is null ||
         a.Banner is { } first && b.Banner is { } second && Math.Abs(first.CenterX - second.CenterX) <= 3 &&

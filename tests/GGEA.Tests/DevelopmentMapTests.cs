@@ -23,6 +23,41 @@ public class DevelopmentMapTests
     }
 
     [Fact]
+    public void OriginalGundamLogoMatchesVisibleLdPlayerCard()
+    {
+        var frame = Canvas("ld-original-gundam-first-row", 100, 130);
+        var hit = new DevelopmentSeriesLogo("10").Find(frame, default);
+        Assert.NotNull(hit);
+        Assert.InRange(hit.Value.CenterX, 561, 575);
+        Assert.InRange(hit.Value.CenterY, 335, 349);
+    }
+
+    [Theory]
+    [InlineData("10", true, true)]
+    [InlineData("10", false, true)]
+    [InlineData("330", false, false)]
+    public async Task CatalogAnchorSelectsOnlyOriginalGundamWhenLogoIsMissing(string series, bool hasScrollbar, bool expected)
+    {
+        var frame = Canvas("ld-original-gundam-first-row", 100, 130);
+        if (hasScrollbar)
+            TestImageFactory.PasteColoredBlock(frame.Bgra, frame.Width, 4, 376, 1820, 264, 255, 255, 255);
+        TestImageFactory.PasteColoredBlock(frame.Bgra, frame.Width, 120, 105, 505, 290, 0, 0, 0);
+        Assert.Null(new DevelopmentSeriesLogo(series).Find(frame, default));
+        var adb = new FakeAdbService(ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height));
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        Assert.Equal(expected, await new DevelopmentSeriesNavigator(auto, log).OpenAsync("test", series, default));
+        Assert.Empty(adb.Swipes);
+        if (expected)
+        {
+            var tap = Assert.Single(adb.Taps);
+            Assert.InRange(tap.X, 561, 575);
+            Assert.InRange(tap.Y, 335, 349);
+        }
+        else Assert.Empty(adb.Taps);
+    }
+
+    [Fact]
     public void NativeLogo_RejectsOtherThunderboltSubtitle()
     {
         var frame = Canvas("thunderbolt_band_flower_card", 461, 440);

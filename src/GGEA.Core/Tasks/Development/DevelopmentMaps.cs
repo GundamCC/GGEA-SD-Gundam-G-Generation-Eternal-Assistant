@@ -20,6 +20,9 @@ internal static class DevelopmentMaps
 /// <summary>每个开发卡片使用原生小 Logo 和固定画布缩放，限定五列并保留同族副标题判别。</summary>
 internal sealed class DevelopmentSeriesLogo(string series)
 {
+    // 开发列表的第一张作品卡固定为初代高达，位于单位图鉴右侧。
+    internal bool FollowsUnitCatalog => series == "10";
+    internal const int ColumnSpacing = 333;
     private sealed record Shape(byte[] Gray, byte[] Mask, int Width, int Height);
     private sealed record Hit(double Score, Roi Bounds);
     private readonly Shape[] _target = Prepare(series);
@@ -41,13 +44,17 @@ internal sealed class DevelopmentSeriesLogo(string series)
             pixels[i] = (byte)((pixels[i] * a + 42 * (255 - a) + 127) / 255);
         }
         using var src = Mat.FromPixelData(sprite.Height, sprite.Width, MatType.CV_8UC1, pixels);
-        return new[] { .640, .643, .646 }.Select(scale =>
+        // 初代高达的 G 字有半透明白色外沿。雷电实机在 0.651 倍保留这圈轮廓时更易与卡片背景区分。
+        (double Scale, int AlphaCutoff)[] variants = [(.640, 95), (.643, 95), (.646, 95)];
+        if (seriesId == "10")
+            variants = [.. variants, (.651, 8)];
+        return variants.Select(variant =>
         {
             using var gray = new Mat();
             using var mask = new Mat();
-            Cv2.Resize(src, gray, default, scale, scale, InterpolationFlags.Area);
+            Cv2.Resize(src, gray, default, variant.Scale, variant.Scale, InterpolationFlags.Area);
             Cv2.Resize(alpha, mask, gray.Size(), interpolation: InterpolationFlags.Area);
-            Cv2.Threshold(mask, mask, 95, 255, ThresholdTypes.Binary);
+            Cv2.Threshold(mask, mask, variant.AlphaCutoff, 255, ThresholdTypes.Binary);
             gray.GetArray(out byte[] data);
             mask.GetArray(out byte[] opacity);
             return new Shape(data, opacity, gray.Width, gray.Height);
@@ -61,8 +68,9 @@ internal sealed class DevelopmentSeriesLogo(string series)
         using var gray = new Mat();
         Cv2.CvtColor(raw, gray, ColorConversionCodes.BGRA2GRAY);
         Hit? best = null;
-        foreach (var x in new[] { 234, 567, 900, 1233, 1566 })
+        for (int column = 0; column < 5; column++)
         {
+            int x = 234 + column * ColumnSpacing;
             var hit = Search(gray, _target, x, 250, 903, ct);
             if (hit is not { Score: >= .80 } || best is not null && best.Score >= hit.Score) continue;
             if (_sibling is not null)
