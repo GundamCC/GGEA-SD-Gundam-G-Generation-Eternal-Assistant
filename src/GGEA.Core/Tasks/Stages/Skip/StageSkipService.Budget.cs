@@ -9,11 +9,8 @@ public sealed partial class StageSkipService
 {
     internal async Task<StageSkipResult> SkipDailyHardAsync(string serial, UiLayout layout, CancellationToken ct)
     {
-        // 日常沿用游戏预选次数。仅在游戏明确拒绝该批次且已关闭回复 AP 和略过弹窗后，才重新读数减次。
-        var result = await SkipCurrentAsync(serial, layout, ct);
-        if (!result.IsApInsufficient) return result;
-        var budget = new StageSkipBudget(_automation.GlobalScreens.TextOcr, _automation.Resources);
-        return await SkipWithinBudgetAsync(serial, layout, budget, int.MaxValue, true, ct);
+        var stage = await _automation.CaptureScreenAsync(serial, ct);
+        return await SkipCurrentCoreAsync(serial, layout, ct, dailyStage: stage);
     }
 
     /// <summary>标准关卡从实际余额和单价计算批次上限。关卡页、弹窗调数及结算各自核对新帧。</summary>
@@ -29,15 +26,25 @@ public sealed partial class StageSkipService
             await _automation.CaptureScreenAsync(serial, ct), hard, ct, checkNormalLimit: capture is not null), (a, b) => a == b,
             GameTiming.RecognitionTimeoutMs, ct);
         if (before is null) return StageSkipResult.Fail(L.Text("无法确认关卡体力、单次消耗或可用次数。"));
-        int count = before.CountFor(needed);
-        if (capture is not null) count = Math.Min(count, capture.RemainingAp / before.Cost);
-        // 普通关没有可读限次时只执行一回，并以弹窗与奖励数量复核，避免超出实际可用次数。
-        if (capture is not null && before.Remaining == int.MaxValue) count = Math.Min(count, 1);
         if (before.Remaining == 0) return StageSkipResult.Fail("略过不可用（次数上限）", isUnavailable: true);
-        if (count == 0) return StageSkipResult.ApInsufficient(L.Text("剩余 AP 不足一次略过。"));
+        var count = before.CountFor(needed);
+        if (capture is not null)
+        {
+            count = Math.Min(count, capture.RemainingAp / before.Cost);
+            if (before.Remaining == int.MaxValue) count = Math.Min(count, 1);
+        }
+        if (count == 0)
+            return StageSkipResult.ApInsufficient(L.Text("剩余 AP 不足一次略过。"));
 
         var skip = layout.Require("stageSkip", "关卡布局缺少 stageSkip");
         await _automation.TapAsync(serial, skip.CenterX, skip.CenterY, ct);
+        return await ExecuteBudgetedDialogAsync(serial, layout, budget, before, count, hard, ct, capture);
+    }
+
+    private async Task<StageSkipResult> ExecuteBudgetedDialogAsync(string serial, UiLayout layout,
+        StageSkipBudget budget, StageSkipBudget.Stage before, int count, bool hard, CancellationToken ct,
+        CaptureRequestBudget? capture, SkipExecutionDialog? openDialog = null, bool daily = false, bool rejected = false)
+    {
         var dialogReader = _executionDialog ?? new SkipExecutionDialogRecognizer();
         Task<SkipExecutionDialog?> Observe(int? expected) => StableObservation.WaitAsync(async () =>
         {
@@ -47,9 +54,21 @@ public sealed partial class StageSkipService
             return value is > 0 && (expected is null || value == expected) ? dialog : null;
         }, (a, b) => dialogReader.IsSameSelection(a, b, ct), GameTiming.RecognitionTimeoutMs, ct);
 
-        var current = await Observe(null);
+        var current = openDialog ?? await Observe(null);
         if (current is null) return StageSkipResult.Fail(L.Text("未能确认略过次数和执行弹窗。"));
-        var selected = budget.Selected(current.Screen, ct)!.Value;
+        if (budget.Selected(current.Screen, ct) is not int selected || selected < 1)
+            return StageSkipResult.Fail(L.Text("未能确认略过次数和执行弹窗。"));
+        if (daily)
+        {
+            // 游戏已限定 HARD 余次。回复窗口关闭后不重发刚被拒绝的批次。
+            count = Math.Min(count, selected);
+            if (rejected && count == selected) return StageSkipResult.Fail(L.Text("略过次数或 AP 预览未通过核对。"));
+        }
+        if (count == 0)
+        {
+            await _automation.TapAsync(serial, current.Cancel.CenterX, current.Cancel.CenterY, ct);
+            return StageSkipResult.ApInsufficient(L.Text("剩余 AP 不足一次略过。"));
+        }
         // 普通关卡可能记住很大的次数；回到 1 后逐次增加，每次都读回期望值。
         if (selected > count && selected - count > count)
         {
@@ -91,11 +110,18 @@ public sealed partial class StageSkipService
             }
             if (before.Remaining != count || !budget.OnStage(f, token) ||
                 string.IsNullOrEmpty(_options.SkipCountLimitTemplatePath)) return false;
-            return LoadPostSkipTemplate(_options.SkipCountLimitTemplatePath).Match(new TemplateMatcher(), f,
+            var limited = LoadPostSkipTemplate(_options.SkipCountLimitTemplatePath).Match(new TemplateMatcher(), f,
                 _options.SkipCountLimitThreshold, layout.Require("skipCountLimit", "关卡布局缺少 skipCountLimit").Roi, token) is not null;
+            if (limited && daily)
+            {
+                var balance = budget.ReadBalance(f, token);
+                if (balance is null) return false;
+                remainingAp = balance.Value.Capped ? null : balance.Value.Ap;
+            }
+            return limited;
         }
         var result = await CompleteExecutedSkipCoreAsync(serial, layout, _executionDialog is null || capture is not null ? null : current, ct, Returned,
             capture is null ? null : (frame, token) => capture.ReadRewards(frame, count, _automation.GlobalScreens.TextOcr, token));
-        return result.Success ? result with { ExecutedCount = count, RemainingAp = remainingAp } : result;
+        return result.Success ? result with { ExecutedCount = count, RemainingAp = remainingAp, IsApInsufficient = daily && remainingAp < before.Cost } : result;
     }
 }

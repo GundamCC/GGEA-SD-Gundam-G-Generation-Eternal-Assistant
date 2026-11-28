@@ -59,6 +59,8 @@ public sealed class RoadmapUnitRecognizer
             for (var width = Math.Max(32, seed.Width - 15); width <= seed.Width + 15; width++)
                 InspectWidth(width, seed);
         }
+        if (prepared.VariantColors is { } colors)
+            candidates.RemoveAll(c => !colors.Accepts(canvas, new Rect(c.X - bounds.X, c.Y - bounds.Y, c.Width, c.Height)));
         if (candidates.Count == 0) return null;
         var best = candidates.MaxBy(candidate => candidate.Confidence)!;
         if (best.Confidence < threshold || candidates.Any(candidate =>
@@ -143,13 +145,17 @@ public sealed class RoadmapUnitRecognizer
             Cv2.BitwiseNot(valid, valid);
             scores.SetTo(-1, valid);
             // 每档保留两个相隔足够远的峰值，重复单位不得因切换档位而绕过安全拒绝。
-            for (var i = 0; i < 2; i++)
+            for (var accepted = 0; accepted < 2;)
             {
                 ct.ThrowIfCancellationRequested();
                 Cv2.MinMaxLoc(scores, out _, out var score, out _, out var point);
-                if (!double.IsFinite(score) || score < 0) break;
-                candidates.Add(new TemplateMatchResult(new Roi(bounds.X + point.X, bounds.Y + point.Y,
-                    image.Width, image.Height), Math.Clamp(score, 0, 1)));
+                if (!double.IsFinite(score) || score < threshold - AmbiguityMargin) break;
+                if (prepared.VariantColors?.Accepts(canvas, new Rect(point, image.Size())) != false)
+                {
+                    candidates.Add(new TemplateMatchResult(new Roi(bounds.X + point.X, bounds.Y + point.Y,
+                        image.Width, image.Height), Math.Clamp(score, 0, 1)));
+                    accepted++;
+                }
                 var left = Math.Max(0, point.X - image.Width / 2);
                 var top = Math.Max(0, point.Y - image.Height / 2);
                 using var suppressed = new Mat(scores, new Rect(left, top,

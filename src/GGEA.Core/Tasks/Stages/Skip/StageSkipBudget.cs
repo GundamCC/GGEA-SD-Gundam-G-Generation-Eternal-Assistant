@@ -21,12 +21,9 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
     internal Stage? ReadStage(ScreenImage f, bool hard, CancellationToken ct, bool checkNormalLimit = false)
     {
         if (!OnStage(f, ct)) return null;
-        var capacity = Read(f, new(1711, 31, 126, 32), false, ct)?.Split('/');
-        var cost = Number(f, new(1380, 687, 84, 48), false, ct);
-        if (capacity is not { Length: 2 }) return null;
-        var capped = capacity[0] == "999+";
-        if (!Parse(capped ? "999" : capacity[0], out var ap) ||
-            !Parse(capacity[1], out var max) || max <= 0 || cost is not > 0) return null;
+        var balance = ReadBalance(f, ct);
+        var cost = Cost(f, ct);
+        if (balance is null || cost is not > 0) return null;
         int remaining = int.MaxValue;
         if (hard || checkNormalLimit)
         {
@@ -36,13 +33,24 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
             if (counter.HasValue) remaining = counter.Value;
             else if (hard) return null;
         }
-        return new(ap, cost.Value, remaining, capped);
+        return new(balance.Value.Ap, cost.Value, remaining, balance.Value.Capped);
+    }
+
+    internal (int Ap, bool Capped)? ReadBalance(ScreenImage f, CancellationToken ct)
+    {
+        var capacity = Read(f, new(1711, 31, 126, 32), false, ct)?.Split('/');
+        if (capacity is not { Length: 2 }) return null;
+        var capped = capacity[0] == "999+";
+        if (!Parse(capped ? "999" : capacity[0], out var ap) ||
+            !Parse(capacity[1], out var max) || max <= 0) return null;
+        return (ap, capped);
     }
 
     private int? ReadRemaining(ScreenImage frame, Roi roi, CancellationToken ct) =>
         UpgradeNumbers.TryReadPair(Read(frame, roi, false, ct), out int available, out int limit) && limit > 0
             ? available : null;
 
+    internal int? Cost(ScreenImage f, CancellationToken ct) => Number(f, new(1380, 687, 84, 48), false, ct);
     internal int? Selected(ScreenImage f, CancellationToken ct) => Number(f, new(918, 437, 110, 75), true, ct);
     internal int? ProjectedAp(ScreenImage f, CancellationToken ct)
     {

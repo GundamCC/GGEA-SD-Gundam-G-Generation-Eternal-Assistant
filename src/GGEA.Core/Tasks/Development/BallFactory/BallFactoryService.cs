@@ -33,15 +33,8 @@ public sealed class BallFactoryService(
     public async Task<DevelopResult> DevelopSelectedBatchAsync(AutomationService automation, string serial, int quantity,
         DevelopRequest request, Action<string> report, CancellationToken ct = default)
     {
-        var bulk = await WaitForBulkDevelopmentAsync(automation, serial, request.DevelopAllTemplatePath, ct);
-        if (bulk is null) return DevelopResult.Failed;
-        await automation.TapAsync(serial, bulk.CenterX, bulk.CenterY, ct);
-        var button = await DevelopExecutionButton.WaitAsync(automation, serial, request.ExecuteDevelopTemplatePath, GameTiming.RecognitionTimeoutMs, ct);
-        if (button.Match is null) return DevelopResult.Failed;
-        await new DevelopmentQuantityService(automation).SetAsync(serial, quantity, request.ExecuteDevelopTemplatePath,
-            report, ct, current: null);
-        // ConfirmAsync 在数量调整后重新截图判定暗态和金币红字，两种任务继续共用该逻辑。
-        return (await CompleteBatchAsync(automation, serial, request, report, ct)).State;
+        var result = await BatchDevelopment.ExecuteAsync(automation, develop, serial, quantity, request, report, ct);
+        return (await VerifyBallAfterBatchAsync(automation, serial, request, report, result, ct)).State;
     }
 
     /// <summary>用户提供的铁球原生素材；不沿用每日任务中可能自定义的目标机体。</summary>
@@ -62,6 +55,12 @@ public sealed class BallFactoryService(
     {
         report(L.Text("正在执行开发并等待 TAP TO NEXT…"));
         var confirmation = await develop.ConfirmAsync(serial, request, ct);
+        return await VerifyBallAfterBatchAsync(automation, serial, request, report, confirmation, ct);
+    }
+
+    private static async Task<BallBatchResult> VerifyBallAfterBatchAsync(AutomationService automation, string serial,
+        DevelopRequest request, Action<string> report, DevelopResult confirmation, CancellationToken ct)
+    {
         if (confirmation != DevelopResult.Completed) return new(confirmation, null);
         report(L.Text("正在识别开发后居中的铁球…"));
         var unit = await WaitForCenteredUnitAsync(automation, serial, request.DevelopWaitTimeoutMs, ct);

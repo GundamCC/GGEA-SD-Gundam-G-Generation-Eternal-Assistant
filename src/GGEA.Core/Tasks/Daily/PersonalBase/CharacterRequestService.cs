@@ -199,7 +199,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                         {
                             await TapAsync(serial, detail.Button, ct);
                             await new DevelopService(automation, log, fixedUnitScales: true)
-                                .DevelopForCharacterAsync(serial, order, development, ocr!, ct);
+                                .DevelopForCharacterAsync(serial, order, development, ct);
                             screen = await WaitForDevelopmentAsync(serial, ct);
                             if (screen.Order?.Offer != order.Offer) throw Unknown();
                             detail = screen.Detail;

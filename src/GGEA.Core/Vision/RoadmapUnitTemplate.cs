@@ -5,6 +5,18 @@ namespace GGEA.App.Vision;
 /// <summary>路线图模板的会话缓存；固定档位立绘直接从原图生成，缓存托管 PNG，避免跨线程共享或泄漏 Mat。</summary>
 public sealed class RoadmapUnitTemplate
 {
+    internal RoadmapVariantColors? VariantColors { get; private init; }
+
+    internal static RoadmapUnitTemplate ForAsset(byte[] png, string path)
+    {
+        // 只为原生普通 0 高达加载易混型号，其他机体和自定义素材沿用原有匹配。
+        if (!string.Equals(path, Config.ConfigService.ResolvePath(
+                "resources/templates/develop/dev_unit/ogk_g3700u01300.png"), StringComparison.OrdinalIgnoreCase))
+            return new(png);
+        var rival = Config.ConfigService.ResolvePath("resources/templates/develop/dev_unit/ogk_g3700u09600.png");
+        return new(png) { VariantColors = new(png, System.IO.File.ReadAllBytes(rival)) };
+    }
+
     internal byte[] OriginalPng { get; }
     internal IReadOnlyDictionary<int, (byte[] Image, byte[] Mask)> Preferred { get; }
 

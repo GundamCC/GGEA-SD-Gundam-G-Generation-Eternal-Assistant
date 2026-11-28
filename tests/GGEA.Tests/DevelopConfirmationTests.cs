@@ -59,6 +59,36 @@ public sealed class DevelopConfirmationTests
         Assert.Equal((1625, 837), adb.Taps[0]);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SharedBatchSetsThreeAndUsesExecutionButton(bool enabled)
+    {
+        var request = Request() with { DevelopAllTemplatePath = ConfigService.ResolvePath("resources/templates/develop/button/button_bulk_development.png") };
+        var entry = Frame(ImageCodec.DecodePng(File.ReadAllBytes(request.DevelopAllTemplatePath)), 1598, 935);
+        var preview = TestImageFactory.CreateBgra(1920, 1080, 190);
+        Paste(preview, request.ExecuteDevelopTemplatePath, 968, 934);
+        Paste(preview, ConfigService.ResolvePath("resources/templates/develop/button/set_min_button.png"), 1090, 801);
+        Paste(preview, ConfigService.ResolvePath("resources/templates/develop/button/increment_button.png"), 1566, 801);
+        var prepared = ImageCodec.EncodePng(preview, 1920, 1080);
+        var disabled = Frame(ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath(DevelopExecutionButton.DisabledTemplate))), 968, 934);
+        var confirm = Frame(ImageCodec.DecodePng(File.ReadAllBytes(request.ExecuteConfirmTemplatePath)), 580, 900);
+        var showcase = Frame(ImageCodec.DecodePng(File.ReadAllBytes(request.ShowcaseTapToNextTemplatePath)), 1080, 900);
+        var adb = new FakeAdbService(entry);
+        adb.ScreenshotProvider = () => adb.Taps.Count switch
+        {
+            0 => entry, < 4 => prepared, 4 => enabled ? prepared : disabled, 5 => confirm, _ => showcase
+        };
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log,
+            tapToNextTemplatePaths: [request.ShowcaseTapToNextTemplatePath], tapToNextCheckDelayMs: 0, textOcr: TapToNextOcrSamples.SharedOcr);
+        var result = await BatchDevelopment.ExecuteAsync(auto, new DevelopService(auto, log), "device", 3, request, log.Info, default);
+        Assert.Equal(enabled ? DevelopResult.Completed : DevelopResult.UnitLimitReached, result);
+        Assert.Equal(enabled ? 7 : 4, adb.Taps.Count);
+        Assert.Equal((1625, 837), adb.Taps[2]);
+        Assert.Equal(adb.Taps[2], adb.Taps[3]);
+    }
+
     /// <summary>仅拷贝原始模板像素，构造按钮位置与前后状态。</summary>
     private static void Paste(byte[] pixels, string path, int x, int y)
     {

@@ -1,5 +1,6 @@
 using GGEA.App.Automation;
 using GGEA.App.Logging;
+using GGEA.App.Localization;
 using GGEA.App.UI;
 using GGEA.App.Vision;
 
@@ -267,7 +268,7 @@ public sealed partial class DevelopService : IDevelopService
         {
             var shortage = button.State == DevelopButtonState.InsufficientCoins
                 ? DevelopResult.InsufficientCoins : DevelopResult.UnitLimitReached;
-            _log.Warn($"{shortage.GetBlockedReason()}，已停止本次开发，未点击执行开发");
+            _log.Warn(L.Text("执行开发按钮未亮起，未执行本批开发。"));
             return shortage;
         }
         var executeMatch = button.Match;

@@ -16,7 +16,7 @@ public sealed partial class StageSkipService
     private async Task<StageSkipResult> CompleteExecutedSkipCoreAsync(
         string serial, UiLayout stageLayout, SkipExecutionDialog? originalDialog, CancellationToken ct,
         Func<ScreenImage, CancellationToken, bool>? returned = null,
-        Func<ScreenImage, CancellationToken, int?>? readCaptures = null)
+        Func<ScreenImage, CancellationToken, int?>? readCaptures = null, bool keepDialogOnShortage = false)
     {
         int? capturedUnits = null;
         var skipCancel = stageLayout.Require("skipDialogCancel", "关卡布局缺少 skipDialogCancel 锚点");
@@ -126,6 +126,7 @@ public sealed partial class StageSkipService
                             ct);
                         await GameTiming.DelayIfPositiveAsync(_options.ApRecoverySettleMs, ct);
 
+                        if (keepDialogOnShortage) return StageSkipResult.ApInsufficient("AP 不足");
                         _log.Info("取消略过窗口");
                         await _automation.TapAsync(
                             serial,

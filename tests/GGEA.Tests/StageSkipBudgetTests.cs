@@ -378,12 +378,13 @@ public sealed class StageSkipBudgetTests
         Assert.Equal((759, 477), adb.Taps[1]);
     }
 
-    // 游戏拒绝默认批次后，才读取关卡数字并验证减次的 AP 预览。
+    // 预览已显示不足时在原窗口减次；无法提前判明时关闭回复提示，在其下方继续。
     [Theory]
-    [InlineData(20, false)]
-    [InlineData(9, false)]
-    [InlineData(20, true)]
-    public async Task DailyHard_ConfirmsAffordableQuantityBeforeExecution(int ap, bool wrongPreview)
+    [InlineData(23, false, false)]
+    [InlineData(9, false, false)]
+    [InlineData(20, true, false)]
+    [InlineData(20, false, true)]
+    public async Task DailyHard_ConfirmsAffordableQuantityBeforeExecution(int ap, bool wrongPreview, bool recoveryFallback)
     {
         var stage = Frame();
         Paste(stage, Fixture("landed"), 0, 0);
@@ -403,15 +404,22 @@ public sealed class StageSkipBudgetTests
             using var shifted = mat[new Rect(1391, 599, 19, 36)];
             glyph.CopyTo(shifted);
         }
-        Draw(two, new(1412, 590, 34, 47), wrongPreview ? "9" : "0", false);
+        var balance = Math.Max(0, ap - 20);
+        Draw(two, new(1412, 590, 34, 47), wrongPreview ? "9" : balance.ToString(), false);
+        if (!recoveryFallback)
+        {
+            // 游戏的预览无法给出可用的正结余。
+            Draw(original, new(1250, 592, 195, 44), "0", false);
+        }
         var result = Frame();
         Paste(result, Resource("stage/skip/skip_result.png"), 820, 30);
         var returned = Frame();
         Paste(returned, Fixture("landed"), 0, 0);
         Paste(returned, Fixture("remaining_one"), 1674, 631);
-        Draw(returned, new(1711, 31, 126, 32), "0/164", true);
+        Draw(returned, new(1711, 31, 126, 32), $"{balance}/164", true);
         var recovery = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Sortie/ap-recovery-ldplayer.png")));
-        var adb = Replay(stage, original, recovery, original, stage, original, two, result, returned);
+        var adb = recoveryFallback ? Replay(stage, original, recovery, original, two, result, returned)
+            : Replay(stage, original, two, result, returned);
         var log = new TestLog();
         using var auto = new AutomationService(adb, new TemplateMatcher(), log);
         var skip = CreateSkip(auto, log);
@@ -423,25 +431,26 @@ public sealed class StageSkipBudgetTests
             Assert.Equal(wrongPreview ? 9 : 0, numbers.ProjectedAp(two, default));
         }
         var batch = await skip.SkipDailyHardAsync("replay", layout, default);
-        Assert.Equal((960, 994), adb.Taps[2]);
-        Assert.Equal((770, 850), adb.Taps[3]);
+        Assert.Single(adb.Taps, tap => tap == (1674, 710));
+        if (recoveryFallback) Assert.Equal((960, 994), adb.Taps[2]);
         if (ap < 10)
         {
             Assert.True(batch.IsApInsufficient, batch.Message);
-            Assert.Equal(4, adb.Taps.Count);
+            Assert.Equal(2, adb.Taps.Count);
         }
         else if (wrongPreview)
         {
             Assert.False(batch.Success);
-            Assert.Equal(new[] { (1674, 710), (759, 477) }, adb.Taps.Skip(4));
+            Assert.Equal(new[] { (1674, 710), (759, 477) }, adb.Taps);
         }
         else
         {
             Assert.True(batch.Success, batch.Message);
             Assert.Equal(2, batch.ExecutedCount);
-            Assert.Equal(0, batch.RemainingAp);
-            Assert.Equal(8, adb.Taps.Count);
-            Assert.Equal((759, 477), adb.Taps[5]);
+            Assert.Equal(balance, batch.RemainingAp);
+            Assert.True(batch.IsApInsufficient);
+            Assert.Equal(recoveryFallback ? 6 : 4, adb.Taps.Count);
+            Assert.Equal((759, 477), adb.Taps[recoveryFallback ? 3 : 1]);
         }
     }
 

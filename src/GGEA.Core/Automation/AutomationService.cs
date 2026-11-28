@@ -451,16 +451,16 @@ public sealed partial class AutomationService : IDisposable
         }
 
         var image = ImageCodec.DecodePng(File.ReadAllBytes(fullPath));
-        var loaded = new LoadedTemplate(image.Bgra, image.Width, image.Height, fileInfo.LastWriteTimeUtc);
+        var loaded = new LoadedTemplate(image.Bgra, image.Width, image.Height, fileInfo.LastWriteTimeUtc, fullPath);
         _templateCache[fullPath] = loaded;
         return loaded;
     }
 
     /// <summary>缓存中的模板数据。</summary>
-    private sealed record LoadedTemplate(byte[] Bgra, int Width, int Height, DateTime LastWriteUtc)
+    private sealed record LoadedTemplate(byte[] Bgra, int Width, int Height, DateTime LastWriteUtc, string Path)
     {
         // 延迟准备且只保存托管数据；文件变化时随原有模板缓存一并失效，普通按钮不承担此开销。
         public Lazy<RoadmapUnitTemplate> Roadmap { get; } = new(() =>
-            new RoadmapUnitTemplate(ImageCodec.EncodePng(Bgra, Width, Height)));
+            RoadmapUnitTemplate.ForAsset(ImageCodec.EncodePng(Bgra, Width, Height), Path));
     }
 }

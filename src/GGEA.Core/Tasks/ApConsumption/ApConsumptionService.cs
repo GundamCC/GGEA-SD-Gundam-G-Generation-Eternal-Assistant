@@ -227,7 +227,7 @@ public sealed class ApConsumptionService
                 }
 
                 _log.Info($"{item.Work} HARD {target} 略过成功");
-                if (skipResult.RemainingAp == 0)
+                if (skipResult.IsApInsufficient || skipResult.RemainingAp == 0)
                 {
                     if (target == targets[^1]) chain.MarkCurrentCompleted();
                     chain.CompleteForInsufficientAp(L.Format($"{item.Work} AP不足，消耗AP任务结束"));

@@ -96,6 +96,7 @@ public sealed class ConfigService
             const string oldBulk = "resources/templates/develop/button_develop_all.png";
             var bulk = config.DevelopAllTemplate?.Replace('\\', '/');
             if (string.Equals(bulk, oldBulk, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(bulk, Path.Combine(AppContext.BaseDirectory, "resources/common/templates/develop/button_develop_all.png").Replace('\\', '/'), StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(bulk, Path.Combine(AppContext.BaseDirectory, oldBulk).Replace('\\', '/'), StringComparison.OrdinalIgnoreCase))
                 config.DevelopAllTemplate = new AppConfig().DevelopAllTemplate;
             // 仅迁移随包素材的精确旧路径，两字段独立处理，保留同名自定义文件。

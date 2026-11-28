@@ -60,7 +60,7 @@ internal static class DevelopmentRequestIndex
             if (offer.Kind != "开发指定系列单位" || !offer.Title.StartsWith("委托开发", StringComparison.Ordinal)) continue;
             if (offer.SeriesId is null || !Bases.Value.TryGetValue(offer.SeriesId, out var basis) ||
                 !catalog.Units.TryGetValue(basis.UnitId, out var unit) || !unit.SeriesIds.Contains(offer.SeriesId) ||
-                basis.Capital <= 0 || basis.Materials is not { Count: 0 } || offer.Amount is < 1 or > 32)
+                offer.Amount is < 1 or > 32)
                 throw new InvalidDataException($"委托 {id} 的作品、基准机体或数量无效");
             entries.Add((offer.RoleId, offer.Title), new(id, offer.SeriesId, basis.UnitId, unit.Name, unit.Roadmap, offer.Amount, basis.Capital));
         }
