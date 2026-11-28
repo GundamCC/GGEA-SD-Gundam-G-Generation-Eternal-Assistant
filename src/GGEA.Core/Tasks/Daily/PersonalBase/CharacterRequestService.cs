@@ -40,14 +40,14 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     private readonly TemplateImages _weeklyReward = new(Root + "title_weekly_reward.png");
     private static readonly Roi WeeklyContinueArea = new(806, 916, 307, 82);
     private readonly TemplateImages _weeklyNext = new(Root + "weekly_tap_to_next.png");
-    private readonly FundingRequest? _funding = ocr is null ? null : new(ocr);
+    private readonly FundingRequest _funding = new();
     private readonly TemplateImages _back = new("resources/templates/common/back.png");
 
     private enum Control { Accept, Challenge, Report, Deliver, Obtain }
     private enum ArrivalKind { List, Advance, Detail, Reward, WeeklyReward }
     private enum RequestKind { Unknown, Funding, Strength, UnitDelivery, Development, Sortie, Capture }
     private readonly record struct Title(RequestKind Kind, Roi Region);
-    private sealed record Detail(Control Action, Roi Back, Roi Button, Title Title, int? Amount);
+    private sealed record Detail(Control Action, Roi Back, Roi Button, Title Title);
     private sealed record Arrival(ArrivalKind Kind, Detail? Detail = null, Roi Button = default);
     private sealed record OfferScreen(Detail Detail, StrengthRequest? Request);
     private sealed record DevelopmentScreen(Detail Detail, DevelopmentOrder? Order);
@@ -106,10 +106,9 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
 
                 if (detail.Title.Kind == RequestKind.Funding && detail.Action == Control.Deliver)
                 {
-                    if (detail.Amount is not { } amount) throw FundingUnknown();
                     await TapAsync(serial, detail.Button, ct);
-                    var confirmation = await WaitAsync(serial, frame => _funding!.ReadConfirmation(frame, amount, ct), ct)
-                        ?? throw FundingUnknown();
+                    var confirmation = await WaitAsync(serial, frame => _funding.ReadConfirmation(frame, ct), ct)
+                        ?? throw new InvalidOperationException(L.Text("未能确认调度资金交付窗口或可用的交付按钮，已停止本轮。"));
                     await TapAsync(serial, confirmation.Button, ct);
                     await FinishReportAsync(serial, slot, ct, delivering: true);
                     reported++;
@@ -443,13 +442,11 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         if ((obtain is null ? 0 : 1) + (accept is null ? 0 : 1) + (report is null ? 0 : 1) + (challenge is null ? 0 : 1) + (deliver is null ? 0 : 1) != 1) return null;
         var title = _catalog is null ? default : ReadTitle(frame, ct);
         if (obtain is not null)
-            return title.Kind == RequestKind.UnitDelivery ? new(Control.Obtain, back.Region, obtain.Region, title, null) : null;
-        if (deliver is not null)
-            return new(Control.Deliver, back.Region, deliver.Region, title,
-                title.Kind == RequestKind.Funding ? _funding!.ReadAmount(frame, ct) : null);
-        if (report is not null) return new(Control.Report, back.Region, report.Region, title, null);
-        return challenge is not null ? new(Control.Challenge, back.Region, challenge.Region, title, null) :
-            new(Control.Accept, back.Region, accept!.Region, title, null);
+            return title.Kind == RequestKind.UnitDelivery ? new(Control.Obtain, back.Region, obtain.Region, title) : null;
+        if (deliver is not null) return new(Control.Deliver, back.Region, deliver.Region, title);
+        if (report is not null) return new(Control.Report, back.Region, report.Region, title);
+        return challenge is not null ? new(Control.Challenge, back.Region, challenge.Region, title) :
+            new(Control.Accept, back.Region, accept!.Region, title);
     }
 
     // 同帧标题决定后续流程。调度资金跳过立绘；强化、交付机体和开发按角色查表。
@@ -464,9 +461,6 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         if (_strengthTitle.Match(_matcher, frame, .93, area, ct) is { } strength) return new(RequestKind.Strength, strength.Region);
         return default;
     }
-
-    private static InvalidOperationException FundingUnknown() =>
-        new(L.Text("无法核对调度资金的 CAPITAL 交付金额或确认按钮，已停止本轮。"));
 
     private Task TapAsync(string serial, Roi button, CancellationToken ct) =>
         automation.TapAsync(serial, button.CenterX, button.CenterY, ct);

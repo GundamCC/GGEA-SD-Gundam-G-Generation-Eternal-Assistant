@@ -118,7 +118,7 @@ public partial class CharacterRequestPageTests
     [InlineData(true, true)]
     public async Task Funding_CompletesWithoutPortrait(bool alreadyAccepted, bool weekly)
     {
-        // 所有详情的立绘区均为空。只有调度资金标题与相符的 CAPITAL 数量可以触发交付。
+        // 新委托保留游戏的金额显示，已承接委托留空金额和币种，两者都按按钮亮态交付。
         var before = CreateList(true, false, true);
         void CompleteSlot(int slot)
         {
@@ -139,19 +139,28 @@ public partial class CharacterRequestPageTests
         PasteTemplate(detail, "button_accept.png", 1442, 798);
         var accept = Encode(detail);
         PasteTemplate(detail, "button_deliver.png", 1584, 837);
-        Paste(detail, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/funding_progress.png"), 1680, 404);
+        if (!alreadyAccepted) Paste(detail, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/funding_progress.png"), 1680, 404);
         var deliver = Encode(detail);
 
         var dialog = Empty();
-        PasteTemplate(dialog, "title_confirm_delivery.png", 874, 216);
         PasteTemplate(dialog, "button_submit_delivery.png", 1103, 822);
-        using var ocr = new OnnxTextRecognizer();
-        var funding = new FundingRequest(ocr);
-        Assert.Null(funding.ReadConfirmation(dialog, 5000, default));
-        Paste(dialog, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/funding_cost.png"), 503, 541);
-        Assert.Null(funding.ReadConfirmation(dialog, 1000, default));
-        Assert.Equal(5000, funding.ReadAmount(detail, default));
+        var funding = new FundingRequest();
+        Assert.Null(funding.ReadConfirmation(dialog, default));
+        PasteTemplate(dialog, "title_confirm_delivery.png", 874, 216);
+        if (!alreadyAccepted) Paste(dialog, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/funding_cost.png"), 503, 541);
         var confirm = Encode(dialog);
+
+        // 保留交付文字和亮度，只将按钮去色，模拟禁用态。
+        var button = Assert.IsType<FundingRequest.Confirmation>(funding.ReadConfirmation(dialog, default)).Button;
+        for (var y = button.Y; y < button.Y + button.Height; y++)
+        for (var x = button.X; x < button.X + button.Width; x++)
+        {
+            var i = (y * dialog.Width + x) * 4;
+            var gray = (byte)((114 * dialog.Bgra[i] + 587 * dialog.Bgra[i + 1] + 299 * dialog.Bgra[i + 2]) / 1000);
+            dialog.Bgra[i] = dialog.Bgra[i + 1] = dialog.Bgra[i + 2] = gray;
+        }
+        Assert.Null(funding.ReadConfirmation(dialog, default));
+        using var ocr = new OnnxTextRecognizer();
 
         var complete = Empty();
         PasteTemplate(complete, "title_delivery_complete.png", 817, 337);
