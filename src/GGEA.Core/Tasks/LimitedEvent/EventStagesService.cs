@@ -19,7 +19,8 @@ internal sealed class EventStagesService(AutomationService automation, string se
         Skip = new("stage/event/button_skip", SkipArea, .90), Limit = new("stage/skip/count_limit", SkipArea, .90),
         ApDialog = E("event_skip_ap", new(750, 135, 420, 110)),
         Daily = E("mission_daily_tab", DailyTabArea) with { BlueTab = true }, Total = E("mission_total_tab", TotalTabArea) with { BlueTab = true },
-        TenRow = E("mission_ten_row", new(850, 363, 215, 98)), TenDone = E("mission_daily_complete", new(1092, 465, 147, 71), .982),
+        TenFirstRow = E("mission_ten_row", new(850, 184, 215, 98)),
+        TenSecondRow = E("mission_ten_row", new(850, 363, 215, 98)),
         Claim = new("mission/button_claim_all", ClaimArea, .89), Claimed = new("mission/button_claim_all_disabled", ClaimArea, .91);
 
     internal static string PathFor(string name) => ConfigService.ResolvePath($"resources/templates/{Directory}{name}.png");
@@ -213,15 +214,15 @@ internal sealed class EventStagesService(AutomationService automation, string se
     }
 
     // 进度条每格对应一次；只接受连续蓝段后接连续空段的十格，未知颜色不能当作零。
-    private static int? ReadTenStepBar(ScreenImage frame)
+    private static int? ReadTenStepBar(ScreenImage frame, Roi rowTitle)
     {
         int filled = 0;
         bool emptySeen = false;
         for (int step = 0; step < 10; step++)
         {
-            int x = 1060 + step * 23;
+            int x = rowTitle.X + 175 + step * 23;
             bool? sample = null;
-            for (int y = 527; y <= 531; y += 2)
+            for (int y = rowTitle.Y + 140; y <= rowTitle.Y + 144; y += 2)
             {
                 int offset = (frame.Width * y + x) * 4;
                 var blue = frame.Bgra[offset];
@@ -240,14 +241,26 @@ internal sealed class EventStagesService(AutomationService automation, string se
     }
 
     private sealed record MissionProgress(int Count);
+
+    // 已完成的每日使命会换行。先确认唯一的十次使命标题，再以该标题为锚点读取同一行。
+    internal async Task<int?> ReadDailyTenCountAsync(ScreenImage frame, CancellationToken ct)
+    {
+        if (await Match(frame, Daily, ct) is null) return null;
+        var first = await Match(frame, TenFirstRow, ct);
+        var second = await Match(frame, TenSecondRow, ct);
+        if ((first is null) == (second is null)) return null;
+        var title = (first ?? second)!.Region;
+        var completed = E("mission_daily_complete", new(title.X + 207, title.Y + 78, 147, 71), .982);
+        if (await Match(frame, completed, ct) is not null) return 10;
+        return ReadTenStepBar(frame, title);
+    }
+
     private async Task<int?> ReadMissionProgressAsync(CancellationToken ct)
     {
         var result = await StableObservation.WaitAsync<MissionProgress>(async () =>
         {
             var frame = await automation.CaptureScreenAsync(serial, ct);
-            if (await Match(frame, Daily, ct) is null || await Match(frame, TenRow, ct) is null) return null;
-            if (await Match(frame, TenDone, ct) is not null) return new(10);
-            return ReadTenStepBar(frame) is int value ? new(value) : null;
+            return await ReadDailyTenCountAsync(frame, ct) is int value ? new(value) : null;
         }, (a,b) => a == b, GameTiming.RecognitionTimeoutMs, ct);
         if (result is null) return null;
         automation.Log.Info($"限时活动每日使命进度 {result.Count}/10。");
