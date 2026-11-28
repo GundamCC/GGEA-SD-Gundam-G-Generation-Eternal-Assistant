@@ -42,8 +42,6 @@ public class UpgradeMaterialTests
         DismantleEntryTests.Paste(pixels, "resources/templates/upgrade/title_lv_up_complete.png", 810, 240);
         TapToNextOcrSamples.Paste(pixels, 1920, 300, 60, 810, 948);
         var result = ImageCodec.EncodePng(pixels, 1920, 1080);
-        TapToNextOcrSamples.Paste(pixels, 1920, 300, 60, 811, 949);
-        var shiftedResult = ImageCodec.EncodePng(pixels, 1920, 1080);
         var resultFrames = 0;
         var adb = new FakeAdbService(initial);
         var remainingPreviewFrames = 2;
@@ -53,7 +51,7 @@ public class UpgradeMaterialTests
             // 同档连点之间不应重新进入三栏 OCR 等待。
             Assert.True(adb.Taps.Count >= 5);
             if (adb.Taps.Count == 5 || remainingPreviewFrames-- > 0) return preview;
-            if (levelUp && adb.Taps.Count == 6) return ++resultFrames % 2 == 0 ? shiftedResult : result;
+            if (levelUp && adb.Taps.Count == 6 && ++resultFrames == 1) return result;
             return unit;
         };
         using var ocr = new OnnxTextRecognizer();

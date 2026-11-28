@@ -116,11 +116,8 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
     private async Task WaitAfterSubmitAsync(string serial, CancellationToken ct)
     {
         var page = await StableObservation.WaitAsync(async () => ReadSubmissionPage(
-            await automation.CaptureScreenAsync(serial, ct), ct), (a, b) => a.LevelUp && b.LevelUp
-                // TAP TO NEXT 有呼吸动效，OCR 边框会轻微抖动。每帧仍须同时命中结算标题与提示。
-                ? Math.Abs(a.Control.CenterX - b.Control.CenterX) <= 3 && Math.Abs(a.Control.CenterY - b.Control.CenterY) <= 3
-                : a == b,
-            GameTiming.RecognitionTimeoutMs, ct) ?? throw Unknown();
+            await automation.CaptureScreenAsync(serial, ct), ct), (a, b) => a == b,
+            GameTiming.RecognitionTimeoutMs, ct, isTapToNext: page => page.LevelUp) ?? throw Unknown();
         if (!page.LevelUp) return;
 
         await automation.TapAsync(serial, page.Control.CenterX, page.Control.CenterY, ct);

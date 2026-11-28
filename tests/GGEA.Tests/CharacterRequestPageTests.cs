@@ -192,6 +192,7 @@ public partial class CharacterRequestPageTests
         steps.Add((interlude, (960, 675)));
         var adb = new FakeAdbService(list);
         var pendingFrames = 0;
+        var promptFrames = 0;
         adb.ScreenshotProvider = () =>
         {
             if (weekly && adb.Taps.Count == milestoneStep && pendingFrames < 4)
@@ -199,6 +200,7 @@ public partial class CharacterRequestPageTests
                 pendingFrames++;
                 return pendingMilestone;
             }
+            if (weekly && adb.Taps.Count == milestoneStep && ++promptFrames > 1) return pendingMilestone;
             return adb.Taps.Count < steps.Count ? steps[adb.Taps.Count].Screen : finished;
         };
         var log = new TestLog();
@@ -209,7 +211,17 @@ public partial class CharacterRequestPageTests
         Assert.Equal(1, result.Reported);
         Assert.Empty(result.FailedRoles);
         Assert.Equal(weekly ? 4 : 0, pendingFrames);
-        Assert.Equal(steps.Select(step => step.Tap), adb.Taps);
+        Assert.Equal(weekly ? 1 : 0, promptFrames);
+        Assert.Equal(steps.Count, adb.Taps.Count);
+        for (var i = 0; i < steps.Count; i++)
+        {
+            if (weekly && i == milestoneStep)
+            {
+                Assert.InRange(adb.Taps[i].X, 940, 980);
+                Assert.InRange(adb.Taps[i].Y, 935, 975);
+            }
+            else Assert.Equal(steps[i].Tap, adb.Taps[i]);
+        }
     }
 
     [Fact]

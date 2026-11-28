@@ -443,8 +443,8 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                         if (closedWeekly) return null;
                         var next = _weeklyNext.Match(_matcher, frame, .94, WeeklyContinueArea, ct)
                             ?? automation.TapToNext.Recognize(frame, ct);
-                        return next?.Region.Contains(960, 950) == true
-                            ? new Arrival(ArrivalKind.WeeklyReward) : null;
+                        return next is not null && WeeklyContinueArea.Contains(next.CenterX, next.CenterY)
+                            ? new Arrival(ArrivalKind.WeeklyReward, Button: next.Region) : null;
                     }
                     if (_reward.Match(_matcher, frame, .93, new Roi(823, 29, 275, 122), ct) is not null)
                     {
@@ -464,7 +464,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 }
                 // 已进入台词或预告阶段；领奖转场时中央可能已出现可点击的道具。
                 return new Arrival(ArrivalKind.Advance);
-            }, ct, budget);
+            }, ct, budget, isTapToNext: arrival => arrival.Kind == ArrivalKind.WeeklyReward);
             if (state is null || Environment.TickCount64 >= deadline) break;
             if (state.Kind is ArrivalKind.List or ArrivalKind.Detail) return state;
             if (state.Kind == ArrivalKind.Reward)
@@ -474,7 +474,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             }
             else if (state.Kind == ArrivalKind.WeeklyReward)
             {
-                await automation.TapAsync(serial, 960, 950, ct);
+                await TapAsync(serial, state.Button, ct);
                 closedWeekly = true;
             }
             else
@@ -544,8 +544,8 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     private async Task<CharacterRequestPage.ListState> WaitForListAsync(string serial, CancellationToken ct) =>
         await WaitAsync(serial, frame => _page.ReadList(frame, ct), ct) ?? throw Unknown();
     private Task<T?> WaitAsync<T>(string serial, Func<ScreenImage, T?> observe, CancellationToken ct,
-        int timeoutMs = GameTiming.RecognitionTimeoutMs) where T : class =>
+        int timeoutMs = GameTiming.RecognitionTimeoutMs, Func<T, bool>? isTapToNext = null) where T : class =>
         StableObservation.WaitAsync(async () => observe(await automation.CaptureScreenAsync(serial, ct)),
-            (first, second) => first.Equals(second), timeoutMs, ct);
+            (first, second) => first.Equals(second), timeoutMs, ct, isTapToNext: isTapToNext);
     private static InvalidOperationException Unknown() => new(L.Text("未能核对角色要求或报告后的页面，已停止本轮。"));
 }
