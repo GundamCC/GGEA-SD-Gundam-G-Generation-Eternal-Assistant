@@ -303,7 +303,7 @@ public sealed partial class DevelopService : IDevelopService
         {
             TimeoutMs = developWaitTimeoutMs,
             PollIntervalMs = GameTiming.RecognitionIntervalMs,
-            // 与全局共用完整文字 OCR；本阶段保留独立点击与完成真值。
+            // 共用全局继续提示识别；开发流程持有点击和返回确认。
             Threshold = GlobalScreenHandler.TapToNextThreshold,
             Region = RecognitionRegion.BottomButtons,
             AllowGlobalContinuation = false,

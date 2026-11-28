@@ -1,23 +1,31 @@
 using GGEA.App.Logging;
+using GGEA.App.Localization;
 using OpenCvSharp;
 
 namespace GGEA.App.Vision;
 
-/// <summary>底部继续文字的只读 OCR；借用窗口/会话拥有的模型，不授权点击或修改流程状态。</summary>
+/// <summary>全局继续提示识别：先读完整提示或单词，再在机体名称栏查找属性图标。调用方决定是否点击。</summary>
 public sealed class OnnxTapToNextRecognizer(OnnxTextRecognizer ocr, IGgeaLog log)
 {
+    private static readonly (string Word, Roi Bounds)[] RewardWords =
+    [
+        ("TAP", new(838, 1005, 76, 45)),
+        ("TO", new(921, 1005, 51, 45)),
+        ("NEXT", new(975, 1005, 108, 45))
+    ];
+
     public const double AverageThreshold = .90;
     public const double LetterThreshold = .85;
 
     /// <summary>消费流程开始前检查模型；模型由拥有者在任务退出后释放。</summary>
     public void Validate() => ocr.Validate();
 
-    /// <summary>缺省仍用底部 200 像素；推图调用方可指定专用 300 像素区域，完整文字与置信度约束不变。</summary>
+    /// <summary>默认搜索底部 200 像素；推图可指定 300 像素区域，OCR 门槛由共用识别器维护。</summary>
     public Task<TemplateMatchResult?> RecognizeAsync(byte[] png, CancellationToken ct = default,
         RecognitionRegion region = RecognitionRegion.BottomButtons, bool sortieOpening = false)
         => Task.Run(() => Recognize(ImageCodec.DecodePng(png), ct, region, sortieOpening), ct);
 
-    /// <summary>复用已完成安全检查的同一帧，返回文字外接框中心，避免额外截图改变判断依据。</summary>
+    /// <summary>在同一帧返回提示的可点击位置，避免额外截图改变判断依据。</summary>
     public TemplateMatchResult? Recognize(ScreenImage screen, CancellationToken ct = default,
         RecognitionRegion region = RecognitionRegion.BottomButtons, bool sortieOpening = false)
     {
@@ -43,10 +51,51 @@ public sealed class OnnxTapToNextRecognizer(OnnxTextRecognizer ocr, IGgeaLog log
         if (sortieOpening && matches.Count == 0)
             FindDimOpening(screen, roi, matches, ct);
         ct.ThrowIfCancellationRequested();
+        if (matches.Count == 0 && screen.Width == 1920 && screen.Height == 1080 &&
+            region is RecognitionRegion.BottomButtons or RecognitionRegion.ProgressTapToNext)
+        {
+            // 避免遮挡字母把整行粘成一个连通块。只在三个词各自的提示位置读取完整词。
+            foreach (var (word, bounds) in RewardWords)
+            {
+                var local = bounds with { Y = bounds.Y - roi.Y };
+                if (!HasLetterInk(mask, roi.Width, local)) continue;
+                var text = ocr.Recognize(mask, roi.Width, local, ct);
+                if (!AcceptsWord(text, word))
+                {
+                    contrast ??= CreateContrastMask(screen, roi, ct);
+                    text = ocr.Recognize(contrast, roi.Width, local, ct);
+                    if (!AcceptsWord(text, word)) continue;
+                }
+                log.Info(L.Format($"OCR 识别继续提示单词 {word}，置信度 {text.Confidence:P1}。"));
+                return new(bounds, text.Confidence);
+            }
+            // 属性图标只在文字识别失败后参与。名称长度改变横向位置，搜索整条名称栏。
+            if (UnitRewardTypeIcons.Find(screen, ct) is { } icon)
+            {
+                log.Info(L.Format($"识别到机体奖励名称栏属性图标：{icon}，点击底部继续。"));
+                return new(new Roi(838, 1005, 245, 45), icon.Confidence);
+            }
+        }
         if (matches.Count != 1) return null;
         var match = matches[0];
         log.Info($"OCR 识别 TAP TO NEXT，置信度 {match.Confidence:P1}，区域 {match.Region}，中心 ({match.CenterX},{match.CenterY})");
         return match;
+    }
+
+    private static bool AcceptsWord(OcrTextRecognition text, string word) =>
+        text.Confidence is >= AverageThreshold and <= 1 &&
+        (text.MinimumContentConfidence ?? text.MinimumConfidence) is >= LetterThreshold and <= 1 &&
+        string.Equals(text.Text.Trim(), word, StringComparison.OrdinalIgnoreCase);
+
+    // 空白或整块白色背景无需送入单词 OCR。
+    private static bool HasLetterInk(byte[] mask, int stride, Roi bounds)
+    {
+        var ink = 0;
+        for (int y = bounds.Y; y < bounds.Y + bounds.Height; y++)
+            for (int x = bounds.X; x < bounds.X + bounds.Width; x++)
+                if (mask[y * stride + x] != 0) ink++;
+        var area = bounds.Width * bounds.Height;
+        return ink >= area / 18 && ink <= area * 3 / 4;
     }
 
     /// <summary>开场文字会变暗，光束也可能切断字形。用两侧短横定位完整文字行，仍由 OCR 逐字确认。</summary>
