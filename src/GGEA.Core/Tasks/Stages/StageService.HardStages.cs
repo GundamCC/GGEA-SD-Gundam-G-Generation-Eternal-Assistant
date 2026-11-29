@@ -292,11 +292,58 @@ public sealed partial class StageService
             throw new InvalidOperationException("HARD 1 前一关不在当前视口中。");
         var slot = layout.Require($"stageSlot{slotIndex}", "活动布局缺少前一关的槽位");
         await ClearStageContinuationsAsync(serial, ct);
-        await _automation.TapAsync(serial, slot.CenterX, slot.CenterY, ct);
-        await GameTiming.DelayIfPositiveAsync(_options.PageSettleMs, ct);
-        bool atLeftEdge = slot.CenterX < StagePedestalMargin;
-        if (atLeftEdge) await RevealLeftStageAsync(serial, ct);
-        await ConfirmBeforeHardAsync(serial, work, ct, requireVisiblePedestal: atLeftEdge);
+        if (slot.CenterX < StagePedestalMargin) await RevealLeftStageAsync(serial, ct);
+        if (_nodeRecognizer is not StageNodeRecognizer reader) throw new InvalidOperationException("缺少活动关卡节点识别器。");
+
+        // 先移动视口，再按未选中台座上的实际编号选关。基准图取自点击前已停稳的 HARD 1 详情。
+        var source = await StableObservation.WaitAsync(async () =>
+        {
+            var frame = await _automation.CaptureScreenAsync(serial, ct);
+            return reader.FindVisiblePosition(frame, work, previous, ct, requirePassed: true) is { } digits
+                ? new VisibleEventNode(digits, frame) : null;
+        }, (a,b) => Math.Abs(a.Digits.CenterX - b.Digits.CenterX) <= 8 &&
+            Math.Abs(a.Digits.CenterY - b.Digits.CenterY) <= 8 && PreviewDifference(a.Frame, b.Frame) < .05,
+            GameTiming.ShortRecognitionTimeoutMs, ct)
+            ?? throw new InvalidOperationException($"活动轨道未能定位已通关的前一关（序号 {previous}）。");
+
+        var skip = ConfigService.ResolvePath("resources/templates/stage/event/button_skip.png");
+        var wait = new WaitOptions { Roi = new(1505, 645, 345, 140), Threshold = .90 };
+        var limit = ConfigService.ResolvePath("resources/templates/stage/skip/count_limit.png");
+        var wasLimited = await _automation.MatchImageAsync(source.Frame, limit, wait, ct) is not null &&
+            await _automation.MatchImageAsync(source.Frame, skip, wait, ct) is null;
+        await _automation.TapAsync(serial, source.Digits.CenterX, source.Digits.CenterY, ct);
+        var destination = await StableObservation.WaitAsync(async () =>
+        {
+            var frame = await _automation.CaptureScreenAsync(serial, ct);
+            if ((!wasLimited && PreviewDifference(source.Frame, frame) < .25) ||
+                await _automation.MatchImageAsync(frame, skip, wait, ct) is null) return null;
+            return frame;
+        }, (a,b) => PreviewDifference(a,b) < .05, GameTiming.ShortRecognitionTimeoutMs, ct);
+        if (destination is not null)
+        {
+            var change = wasLimited ? "次数上限已切换为可用略过" : "战场预览已切换且略过按钮可用";
+            _log.Info($"已点选已通关的序号 {previous}，{change}。");
+            return;
+        }
+        // 关卡共用同一张战场插图时，沿用独立的节点选中与通关校验。
+        await ConfirmBeforeHardAsync(serial, work, ct);
+    }
+
+    private sealed record VisibleEventNode(Roi Digits, ScreenImage Frame);
+
+    // 仅比较右侧战场插图内部，排除关名、轨道动画、按钮及背景。抽样统计发生明显色差的像素比例。
+    private static double PreviewDifference(ScreenImage a, ScreenImage b)
+    {
+        int changed = 0, total = 0;
+        for (var y = 205; y < 510; y += 6)
+        for (var x = 1170; x < 1770; x += 6)
+        {
+            var i = (y * a.Width + x) * 4;
+            if (Math.Abs(a.Bgra[i] - b.Bgra[i]) + Math.Abs(a.Bgra[i+1] - b.Bgra[i+1]) +
+                Math.Abs(a.Bgra[i+2] - b.Bgra[i+2]) > 72) changed++;
+            total++;
+        }
+        return (double)changed / total;
     }
 
     internal async Task ConfirmBeforeHardAsync(string serial, HardStageEntry work, CancellationToken ct,

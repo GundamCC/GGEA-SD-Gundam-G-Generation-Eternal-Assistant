@@ -149,7 +149,7 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
     }
 
     // 拖动后的节点横坐标取自完整数字笔画；这里只授权重选，不授权略过或出击。
-    internal Roi? FindVisiblePosition(ScreenImage frame, HardStageEntry work, int overall, CancellationToken ct)
+    internal Roi? FindVisiblePosition(ScreenImage frame, HardStageEntry work, int overall, CancellationToken ct, bool requirePassed = false)
     {
         if (frame.Width != 1920 || frame.Height != 1080) return null;
         var track = _layout.Nodes;
@@ -165,6 +165,9 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
             var kind = RecognizeKind(frame, CreateLabelRoi(digits.CenterX, digits.Y, frame), digits.CenterX, templates, ct);
             if (!WorkStageSequencePlanner.TryGetPosition(work.NormalCount, work.SideStories, work.HardCount,
                     kind, number, out var position, work.InferFinalBoss) || position?.OverallIndex != overall) continue;
+            if (requirePassed && RecognizeState(frame, new Roi(digits.CenterX - 86, digits.Y + digits.Height,
+                    172, track.Y + track.Height - digits.Y - digits.Height), kind, templates)
+                    is not (WorkStageNodeState.Completed or WorkStageNodeState.Cleared)) continue;
             if (found is { } prior && Math.Abs(prior.CenterX - digits.CenterX) > 8) return null;
             found = digits;
         }

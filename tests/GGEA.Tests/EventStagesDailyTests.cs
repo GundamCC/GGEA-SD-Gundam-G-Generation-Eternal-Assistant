@@ -165,7 +165,7 @@ public class EventStagesDailyTests
         {
             Enter();
             steps.Add(("hard3done",220,394));
-            steps.Add(("hard1done",30,458));
+            steps.Add(("hard1done",405,458));
             Execute("normal_done","normal_skip");
             steps.Add(("hard3done",122,48));
             Mission(finalCount == 9 ? "progress10" : "progress6");
@@ -198,10 +198,23 @@ public class EventStagesDailyTests
             var raw = File.ReadAllBytes(ConfigService.ResolvePath($"Fixtures/Navigation/{name}.png"));
             return GameResolution.ReadPng(raw).Normalize(raw);
         }
+        var revealed = NativeTrack("revealed");
+        var selected = NativeTrack("selected");
+        byte[] NativeTrack(string state)
+        {
+            var raw = File.ReadAllBytes(ConfigService.ResolvePath($"Fixtures/Navigation/limited-track-{state}.png"));
+            return GameResolution.ReadPng(raw).Normalize(raw);
+        }
         var frames = steps.Select(s => s.Frame).Append("story_return").Distinct().ToDictionary(n => n, Frame);
         int index = 0;
         var device = new FakeAdbService(frames["story_return"]);
-        device.ScreenshotProvider = () => frames[index == steps.Count ? "story_return" : steps[index].Frame];
+        device.ScreenshotProvider = () =>
+        {
+            if (index < steps.Count && steps[index].X == 405 && device.Swipes.LastOrDefault() == (180,540,420,540,650))
+                return revealed;
+            if (index < steps.Count && steps[index].Frame == "normal_done") return selected;
+            return frames[index == steps.Count ? "story_return" : steps[index].Frame];
+        };
         device.TapFailure = (x,y) =>
         {
             var step = steps[index++];
@@ -227,6 +240,7 @@ public class EventStagesDailyTests
         var message = await new EventStagesService(automation,"test").DailyAsync(settlement,
             new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json")), navigation, default, finalCount == 6);
         var messages = log.Entries.Select(entry => entry.Message).ToList();
+        if (finalCount < 10) Assert.Contains(messages, text => text.Contains("次数上限已切换为可用略过"));
         foreach (int hard in Enumerable.Range(1, 3))
         {
             int expectedCount = hard == 2 ? 1 : 3;
