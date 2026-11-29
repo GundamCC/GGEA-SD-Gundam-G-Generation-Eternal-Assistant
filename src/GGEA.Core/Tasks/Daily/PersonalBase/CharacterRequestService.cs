@@ -501,6 +501,14 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         return (slot < list.Count && (list.ActiveMask & (1 << slot)) == 0 && isCurrent()) || arrival.Settled;
     }
 
+    // 两类奖励页的大面积浅色背景很相似，必须在同一候选位置确认文字纹理。
+    private TemplateMatchResult? MatchRewardTitle(TemplateImages titles, ScreenImage frame, Roi area, CancellationToken ct) =>
+        titles.Match(image =>
+        {
+            var hit = _matcher.Match(frame.Bgra, frame.Width, frame.Height, image.Bgra, image.Width, image.Height, .90, area, ct: ct);
+            return hit is not null && TemplateMatcher.MatchesFixedTexture(frame, image, hit.Region, .85) ? hit : null;
+        }, ct);
+
     // 只在已确认的承接、报告或交付之后推进。角色页优先停止，奖励按钮优先于背景台词。
     private async Task<Arrival> FollowDialogueAsync(string serial, bool reporting, CancellationToken ct, bool delivering = false, Func<bool>? isCurrent = null)
     {
@@ -515,7 +523,12 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             {
                 if (reporting)
                 {
-                    if (_weeklyReward.Match(_matcher, frame, .90, new(801, 329, 314, 103), ct) is not null)
+                    if (MatchRewardTitle(_reward, frame, new(823, 29, 275, 122), ct) is not null)
+                    {
+                        var ok = _ok.Match(_matcher, frame, .87, DialogOkArea, ct);
+                        return !closedReward && ok is not null ? new Arrival(ArrivalKind.Reward, Button: ok.Region) : null;
+                    }
+                    if (MatchRewardTitle(_weeklyReward, frame, new(801, 329, 314, 103), ct) is not null)
                     {
                         // 标题先于继续文字出现；闪烁或尚未出现时留在周奖励阶段。
                         if (closedWeekly) return null;
@@ -523,11 +536,6 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                             ?? automation.TapToNext.Recognize(frame, ct);
                         return next is not null && WeeklyContinueArea.Contains(next.CenterX, next.CenterY)
                             ? new Arrival(ArrivalKind.WeeklyReward, Button: next.Region) : null;
-                    }
-                    if (_reward.Match(_matcher, frame, .90, new Roi(823, 29, 275, 122), ct) is not null)
-                    {
-                        var ok = _ok.Match(_matcher, frame, .87, DialogOkArea, ct);
-                        return !closedReward && ok is not null ? new Arrival(ArrivalKind.Reward, Button: ok.Region) : null;
                     }
                     // 完成横幅可能遮在角色页标题之上，先推进结算再等待返回。
                     if ((delivering ? _deliveryComplete : _complete).Match(_matcher, frame, .90, new(765, 287, 390, 168), ct) is not null)
@@ -552,6 +560,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             if (state.Kind == ArrivalKind.Reward)
             {
                 await TapAsync(serial, state.Button, ct);
+                log.Info(L.Text("已确认领取结果标题并点击 OK，等待返回角色要求。"));
                 closedReward = true;
             }
             else if (state.Kind == ArrivalKind.WeeklyReward)
