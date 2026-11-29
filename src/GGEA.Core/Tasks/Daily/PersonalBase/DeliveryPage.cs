@@ -15,7 +15,7 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
     private readonly TemplateImages _submit = new(Root + "button_submit_delivery.png");
     private readonly TemplateImages _cancel = new(Root + "button_cancel_delivery.png");
 
-    private readonly TemplateImages _lock = new(Root + "delivery_card_lock.png");
+    private readonly TemplateImages _lock = new(Root + "delivery_card_lock.png", includeLowResolution: true);
     internal sealed record Card(int X, int Top, int Level, int? LimitBreaks)
     {
         public int CenterY => Top + 78;
@@ -112,7 +112,7 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
     private Card? ReadCard(ScreenImage frame, int x, int top, CancellationToken ct, out bool uncertain)
     {
         uncertain = false;
-        if (_lock.Match(_matcher, frame, .94, new(x + 23, top + 76, 62, 52), ct) is not null) return null;
+        if (_lock.Match(_matcher, frame, .93, new(x + 23, top + 76, 62, 52), ct) is not null) return null;
         var levelArea = new Roi(x - 39, top + 115, 78, 37);
         var label = UpgradeNumbers.Read(ocr, frame, levelArea, false, ct, out var contrast);
         if (label is null || !label.StartsWith("LV", StringComparison.Ordinal) ||

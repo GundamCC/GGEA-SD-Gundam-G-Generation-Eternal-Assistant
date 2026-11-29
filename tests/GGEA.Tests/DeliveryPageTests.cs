@@ -52,6 +52,16 @@ public class DeliveryPageTests
         Assert.True(view.AtBottom);
         Assert.Equal(expectedX, view.Candidate?.X);
         Assert.Equal(expectedLevel, view.Candidate?.Level);
+        if (stars && level)
+        {
+            // 雷电 900p 的库存只有一台锁定的玫瑰高达，锁定卡可以明确排除。
+            Array.Clear(frame.Bgra, 501 * 1920 * 4, 278 * 1920 * 4);
+            Fixture("delivery_locked_rose_900p", 490, 501);
+            var locked = new DeliveryPage(ocr, new(stars, level), 1).Read(frame, default);
+            Assert.NotNull(locked);
+            Assert.Null(locked.Candidate);
+            Assert.False(locked.UncertainCards);
+        }
         if (!stars && !level) Assert.Null(new DeliveryPage(ocr, new(true, true), 1).Read(frame, default)?.Candidate);
     }
 }
