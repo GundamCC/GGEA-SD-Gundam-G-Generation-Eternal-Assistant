@@ -247,7 +247,8 @@ public class EventStagesDailyTests
     [Theory]
     [InlineData("hard1")]
     [InlineData("normal7")]
-    public async Task Native720TrackConfirmsExpectedSelection(string stage)
+    [InlineData("normal7", false)]
+    public async Task Native720TrackConfirmsExpectedSelection(string stage, bool selectionReturns = true)
     {
         var path = ConfigService.ResolvePath($"Fixtures/Navigation/limited-native720-{stage}.png");
         var raw = File.ReadAllBytes(path);
@@ -269,6 +270,21 @@ public class EventStagesDailyTests
         if (stage == "normal7")
         {
             var next = File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/limited-native720-normal7-next.png"));
+            // 模拟拖动后轨道保留编号，台座光圈一度完全不可见。重选后才给出正常选中帧。
+            var dark = ImageCodec.DecodePng(size.Normalize(raw));
+            Array.Clear(dark.Bgra, 480 * dark.Width * 4, 220 * dark.Width * 4);
+            var dim = ImageCodec.EncodePng(dark.Bgra, dark.Width, dark.Height);
+            device.ScreenshotProvider = () => device.Taps.Count == 0 || !selectionReturns ? dim : size.Normalize(next);
+            if (!selectionReturns)
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    nav.ConfirmBeforeHardAsync("test", work, default, requireVisiblePedestal: true));
+                Assert.InRange(Assert.Single(device.Taps).X, 820, 850);
+                return;
+            }
+            await nav.ConfirmBeforeHardAsync("test", work, default, requireVisiblePedestal: true);
+            Assert.InRange(Assert.Single(device.Taps).X, 820, 850);
+            device.ScreenshotProvider = null;
             device.EnqueueScreenshots(size.Normalize(next));
             await nav.ConfirmBeforeHardAsync("test", work, default);
         }

@@ -148,6 +148,29 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
         return null;
     }
 
+    // 拖动后的节点横坐标取自完整数字笔画；这里只授权重选，不授权略过或出击。
+    internal Roi? FindVisiblePosition(ScreenImage frame, HardStageEntry work, int overall, CancellationToken ct)
+    {
+        if (frame.Width != 1920 || frame.Height != 1080) return null;
+        var track = _layout.Nodes;
+        var templates = LoadTemplates();
+        Roi? found = null;
+        // 编号识别器只接受距搜索中心 26px 以内的完整数字；相邻窗口重叠以覆盖拖动后的非整槽位置。
+        for (int x = track.X + 120; x < track.X + track.Width - 100; x += 48)
+        {
+            var roi = new Roi(x - 85, track.Y, 170, _layout.HaloTop - track.Y + 20);
+            var hit = _numberRecognizer.Recognize(frame, roi, x, ct);
+            if (hit.Number is not int number || hit.Region is not Roi digits ||
+                !StageService.IsPedestalVisible(digits.CenterX)) continue;
+            var kind = RecognizeKind(frame, CreateLabelRoi(digits.CenterX, digits.Y, frame), digits.CenterX, templates, ct);
+            if (!WorkStageSequencePlanner.TryGetPosition(work.NormalCount, work.SideStories, work.HardCount,
+                    kind, number, out var position, work.InferFinalBoss) || position?.OverallIndex != overall) continue;
+            if (found is { } prior && Math.Abs(prior.CenterX - digits.CenterX) > 8) return null;
+            found = digits;
+        }
+        return found;
+    }
+
     /// <summary>由导航流程在需要诊断时取证；只保存同设备实际失败帧，不另行截图或写入成功帧。</summary>
     public Task SaveLastFailureAsync(string serial)
         => _evidence is not null && _lastFailure is { } frame && frame.Serial == serial

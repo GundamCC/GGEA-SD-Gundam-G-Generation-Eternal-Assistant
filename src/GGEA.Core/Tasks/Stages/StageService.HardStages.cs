@@ -312,8 +312,25 @@ public sealed partial class StageService
                 if (requireVisiblePedestal) LogRevealedStage(node);
                 return;
             }
+            if (attempt == 1 && _endAligned && requireVisiblePedestal && _nodeRecognizer is StageNodeRecognizer recognizer)
+            {
+                var first = recognizer.FindVisiblePosition(await _automation.CaptureScreenAsync(serial, ct), work, previous, ct);
+                if (first is { } candidate)
+                {
+                    await GameTiming.DelayIfPositiveAsync(GameTiming.ConfirmationIntervalMs, ct);
+                    var next = recognizer.FindVisiblePosition(await _automation.CaptureScreenAsync(serial, ct), work, previous, ct);
+                    if (next is { } stable && Math.Abs(stable.CenterX - candidate.CenterX) <= 8 &&
+                        Math.Abs(stable.CenterY - candidate.CenterY) <= 12)
+                    {
+                        _log.Info($"轨道选中状态未确认，已连续定位序号 {previous}，重新点选 ({stable.CenterX},{stable.CenterY})。");
+                        await _automation.TapAsync(serial, stable.CenterX, stable.CenterY, ct);
+                        await GameTiming.DelayIfPositiveAsync(_options.PageSettleMs, ct);
+                    }
+                }
+            }
             await GameTiming.DelayIfPositiveAsync(GameTiming.ConfirmationIntervalMs, ct);
         }
+        if (_nodeRecognizer is StageNodeRecognizer failed) await failed.SaveLastFailureAsync(serial);
         throw new InvalidOperationException("未确认 HARD 1 前一关的选中编号与通关状态。");
     }
 
