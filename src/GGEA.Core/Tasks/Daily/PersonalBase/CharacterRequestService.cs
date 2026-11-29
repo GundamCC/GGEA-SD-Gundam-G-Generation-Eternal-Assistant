@@ -16,6 +16,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     internal Func<long> ReadRefreshPeriod { get; init; } = () => RequestProductionAttempt.RefreshPeriod;
     internal Action<string>? NotifyManualRequest { get; init; }
     internal SortieRequestService? Sortie { get; init; }
+    private const double RequestTitleThreshold = .90;
     private const string Root = "resources/templates/base/character_requests/";
     private static readonly Roi ActionLabelArea = new(1540, 800, 170, 110);
     private readonly CharacterRequestPage _page = new(ocr);
@@ -601,7 +602,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     internal Title ReadTitle(ScreenImage frame, CancellationToken ct)
     {
         var badge = _specialLabel.Match(_matcher, frame, .93, new(1290, 150, 385, 75), ct);
-        var special = _specialTitle.Match(_matcher, frame, .93, new(1150, 230, 670, 76), ct);
+        var special = _specialTitle.Match(_matcher, frame, RequestTitleThreshold, new(1150, 230, 670, 76), ct);
         if (badge is not null || special is not null)
         {
             if (badge is null || special is null)
@@ -617,12 +618,12 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             return new(RequestKind.Unknown, special.Region, SkipReason: _catalog.FailureReason);
         }
         var area = new Roi(1340, 225, 300, 80);
-        if (_fundingTitle.Match(_matcher, frame, .90, area, ct) is { } funds) return new(RequestKind.Funding, funds.Region);
-        if (_unitTitle.Match(_matcher, frame, .96, area, ct) is { } unit) return new(RequestKind.UnitDelivery, unit.Region);
-        if (_captureTitle.Match(_matcher, frame, .96, area, ct) is { } capture) return new(RequestKind.Capture, capture.Region);
-        if (_sortieTitle.Match(_matcher, frame, .96, area, ct) is { } sortie) return new(RequestKind.Sortie, sortie.Region);
-        if (_developmentTitle.Match(_matcher, frame, .90, area, ct) is { } dev) return new(RequestKind.Development, dev.Region);
-        if (_strengthTitle.Match(_matcher, frame, .93, area, ct) is { } strength) return new(RequestKind.Strength, strength.Region);
+        if (_fundingTitle.Match(_matcher, frame, RequestTitleThreshold, area, ct) is { } funds) return new(RequestKind.Funding, funds.Region);
+        if (_unitTitle.Match(_matcher, frame, RequestTitleThreshold, area, ct) is { } unit) return new(RequestKind.UnitDelivery, unit.Region);
+        if (_captureTitle.Match(_matcher, frame, RequestTitleThreshold, area, ct) is { } capture) return new(RequestKind.Capture, capture.Region);
+        if (_sortieTitle.Match(_matcher, frame, RequestTitleThreshold, area, ct) is { } sortie) return new(RequestKind.Sortie, sortie.Region);
+        if (_developmentTitle.Match(_matcher, frame, RequestTitleThreshold, area, ct) is { } dev) return new(RequestKind.Development, dev.Region);
+        if (_strengthTitle.Match(_matcher, frame, RequestTitleThreshold, area, ct) is { } strength) return new(RequestKind.Strength, strength.Region);
         return default;
     }
 
