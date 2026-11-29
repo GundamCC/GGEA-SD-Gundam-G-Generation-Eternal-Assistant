@@ -617,11 +617,11 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             return new(RequestKind.Unknown, special.Region, SkipReason: _catalog.FailureReason);
         }
         var area = new Roi(1340, 225, 300, 80);
-        if (_fundingTitle.Match(_matcher, frame, .96, area, ct) is { } funds) return new(RequestKind.Funding, funds.Region);
+        if (_fundingTitle.Match(_matcher, frame, .90, area, ct) is { } funds) return new(RequestKind.Funding, funds.Region);
         if (_unitTitle.Match(_matcher, frame, .96, area, ct) is { } unit) return new(RequestKind.UnitDelivery, unit.Region);
         if (_captureTitle.Match(_matcher, frame, .96, area, ct) is { } capture) return new(RequestKind.Capture, capture.Region);
         if (_sortieTitle.Match(_matcher, frame, .96, area, ct) is { } sortie) return new(RequestKind.Sortie, sortie.Region);
-        if (_developmentTitle.Match(_matcher, frame, .96, area, ct) is { } dev) return new(RequestKind.Development, dev.Region);
+        if (_developmentTitle.Match(_matcher, frame, .90, area, ct) is { } dev) return new(RequestKind.Development, dev.Region);
         if (_strengthTitle.Match(_matcher, frame, .93, area, ct) is { } strength) return new(RequestKind.Strength, strength.Region);
         return default;
     }

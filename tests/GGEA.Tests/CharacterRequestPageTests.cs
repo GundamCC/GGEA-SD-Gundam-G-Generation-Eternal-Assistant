@@ -399,6 +399,20 @@ public partial class CharacterRequestPageTests
         }
     }
 
+    [Theory]
+    [InlineData("development")]
+    [InlineData("funding")]
+    public void ReadsLd900OrdinaryTitle(string name)
+    {
+        var frame = Empty();
+        Paste(frame, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base", $"ld900_title_{name}.png"), 1340, 225);
+        var log = new TestLog();
+        using var automation = new AutomationService(new FakeAdbService([]), new TemplateMatcher(), log);
+        using var service = new CharacterRequestService(automation, log);
+        var expected = name == "development" ? CharacterRequestService.RequestKind.Development : CharacterRequestService.RequestKind.Funding;
+        Assert.Equal(expected, service.ReadTitle(frame, default).Kind);
+    }
+
     [Fact]
     public void MuMuCharDetail_MatchesCounterattackCharAtTheProjectedPosition()
     {
