@@ -1,4 +1,16 @@
 {
   "schemaVersion": 1,
-  "sources": []
+  "sources": [
+    {
+      "id": "ggea-file-upgrade",
+      "name": "GGEA 官方旧版升级",
+      "manifestUrl": "https://raw.githubusercontent.com/GundamCC/GGEA-Release/e9e3252fae523ff9a5515db8624b7351332e2f55/compat/v1.5.22.0/release.json",
+      "allowedHosts": [
+        "raw.githubusercontent.com",
+        "github.com",
+        "release-assets.githubusercontent.com",
+        "objects.githubusercontent.com"
+      ]
+    }
+  ]
 }
