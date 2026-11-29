@@ -26,12 +26,12 @@ GGEA 是 Windows 10/11 x64 桌面助手，通过 ADB 和受支持的设备截图
 
 - 沿用现有 WPF 主题、组件和布局，确保文字可读、关键操作反馈明确；视觉改动检查实际画面及相关状态。
 - UI 使用 `Localization/L.cs` 与嵌入的 `Localization/ja.json`，新增用户文案同步日文；日志与业务真值不因语言切换改变。
-- 使用说明以真实行为为准。同步实际受影响的中日文 README、离线说明和网站页面；不要将源码更新称为已经发布。
+- 使用说明以真实行为为准。同步实际受影响的离线说明和网站页面。只有用户明确要求时才修改对应的 README；不要将源码更新称为已经发布。
 - 关键类与方法用中文注释解释职责、约束和生命周期，避免逐行翻译代码。
 
 ## 构建、验证与发布
 
-- 产品版本唯一来源为 `src/GGEA.App/GGEA.App.csproj`。按项目版本规则在任务完成时更新一次，并同步 README、RELEASE.txt、使用说明.txt、CHANGELOG.md，执行 `Get-ReleaseVersion`。
+- 产品版本唯一来源为 `src/GGEA.App/GGEA.App.csproj`。按项目版本规则在任务完成时更新一次，并同步 RELEASE.txt、使用说明.txt、CHANGELOG.md，执行 `Get-ReleaseVersion`。
 - 日常进行一次相关配置 Build；使用 `tools/test.ps1 -NoBuild -Filter 'FullyQualifiedName~相关测试'` 合并冒烟与定向验证。纯文档无需程序构建；失败必须保留并修复，不能关闭检查制造通过。
 - 使用现有 `tools/build-dev.ps1`、`tools/build-normal.ps1`、`tools/publish.ps1` 和 `tools/package-dist.ps1`，先阅读入口参数和产物规则。普通验收包、开发包与固定提交正式包不可混称。
 - Windows 发布使用 win-x64、自包含 .NET 与单文件主程序；OpenCV、ONNX、运行库安装脚本、配置、资源及许可仍需完整外置。自包含 .NET 不代表包含 VC++ 系统运行库。

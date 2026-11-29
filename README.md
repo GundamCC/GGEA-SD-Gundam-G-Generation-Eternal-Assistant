@@ -22,43 +22,55 @@
 - **铁球工厂**：自动制造铁球并解体，直到获得用户指定的GP数
 
 ## 快速开始
+
 ### 下载方式
-#### 方式一：GitHub Releases（推荐）
-前往 [Releases](https://github.com/GundamCC/GGEA-SD-Gundam-G-Generation-Eternal-Assistant/releases) 下载正式版本。主仓库尚无正式包时，可使用[旧客户端兼容下载](https://github.com/GundamCC/GGEA-Release/releases)。源码更新不代表安装包已经发布。
-#### 方式二：QQ群组文件下载
-GGEA官方群：[1002150086](https://qm.qq.com/q/zkxGhEiVQQ)
+
+- **GitHub（推荐）**：在[最新发布页](https://github.com/GundamCC/GGEA-SD-Gundam-G-Generation-Eternal-Assistant/releases/latest)下载 Windows x64 的 ZIP 压缩包。
+- **QQ群**：加入 [GGEA 官方群（1002150086）](https://qm.qq.com/q/zkxGhEiVQQ)，在群文件中下载安装包。
 
 ### 使用方式
-启动已安装游戏的 Android 模拟器，开启 ADB 调试。模拟器可选用四种横屏配置：1280×720（240 DPI）、1600×900（240 DPI）、1920×1080（280 DPI）、2560×1440（320 DPI）。任务、OCR 和调试操作统一使用 1920×1080 坐标；程序按实际截图尺寸转换画面和输入位置。
-<br/>
-解压并运行程序文件夹里的 `GGEA.exe`，在右上角「设置」中选择模拟器对应的 `adb.exe`；BlueStacks 用户选择 `HD-Adb.exe`。
-<br/>
-在设置中选择使用的服务器及语言，回到主界面点击「刷新」。检测完成后，列表中只有一台模拟器且已在线时，自动选中该设备。多台时保留原先选中的在线实例，否则由用户选择。
-<br/>
-选择对应功能并开始任务。
 
-VC++ v14 x64 运行库仍需安装。当前源码新增启动检测及随包 `DependencySetup_依赖库安装.bat` 安装/修复入口；旧包没有脚本时使用[微软官方下载](https://aka.ms/vc14/vc_redist.x64.exe)。详见[安装说明](https://www.gundamc.com/ggea/docs/guide/install/)，以实际发布包为准。
+**准备模拟器**
+
+在装有游戏的 Android 模拟器中开启 ADB 调试，将显示模式设为横屏。分辨率和 DPI 任选下面一组：
+
+| 分辨率 | DPI |
+| --- | ---: |
+| 1280 × 720 | 240 |
+| 1600 × 900 | 240 |
+| 1920 × 1080 | 280 |
+| 2560 × 1440 | 320 |
+
+**连接设备并开始任务**
+
+1. 解压整个 ZIP，打开解压目录中的 `GGEA.exe`。
+2. 点击右上角「设置」，选择模拟器自带的 `adb.exe`。BlueStacks 用户选择 `HD-Adb.exe`。
+3. 选择游戏服务器和游戏内语言，保存设置，回到主界面点击「刷新」。
+4. 只有一台模拟器在线时，GGEA 会自动选中它。多台在线时，确认设备列表里选中的是你要用的那台。
+5. 勾选要运行的任务，点击「开始」。
+
+**启动时提示缺少 VC++ 运行库？** 在解压目录中运行 `DependencySetup_依赖库安装.bat`，按 `1` 安装 VC++ v14 x64，按 `2` 修复已有安装。也可以使用[微软安装程序](https://aka.ms/vc14/vc_redist.x64.exe)。[查看安装说明](https://www.gundamc.com/ggea/docs/guide/install/)
 
 ## 注意事项
-- 推荐使用 mumu 模拟器或雷电模拟器，获得最佳的使用体验。
+
+- 推荐使用 MuMu 或雷电模拟器。
 - 目前支持的服务器：国际服、日服。
 - 目前支持的游戏语言：简体中文、日语。
 - 已验证的模拟器：mumu模拟器6、mumu模拟器12、雷电14、BlueStacks 5。
 - 支持 Windows 10/11 x64。安装包已包含 .NET 运行时，使用者不需要安装。
 - GGEA 支持多模拟器切换。
-- 支持四档横屏分辨率，游戏语言支持简体中文与日语。
 - `config\ap_consumption_profiles.json` 文件保存了当前的AP消耗方案配置。
 
 ## 校验下载
 
-Release 附件提供同名 `.zip.sha256` 文件，可用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 校验 ZIP；结果应与校验文件第一列一致。SHA-256 用于检查下载完整性，不是数字签名。
+Release 附件提供同名 `.zip.sha256` 文件，可用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 校验 ZIP；结果应与校验文件第一列一致。
 
 ## 使用的项目
 
 - [.NET 8](https://dotnet.microsoft.com/en-us/) 与 [WPF](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/overview/)：Windows 桌面程序与界面。正式包采用自包含构建，终端用户无需另行安装 .NET Runtime。
 - [OpenCvSharp 4.13.0.20260627](https://github.com/shimat/opencvsharp) 与 [OpenCV 4.13.0](https://opencv.org/)：图像解码和模板匹配；`OpenCvSharpExtern.dll` 随发布包提供。
 - [ONNX Runtime 1.23.2](https://github.com/microsoft/onnxruntime) 与 [PaddleOCR PP-OCRv5](https://github.com/PaddlePaddle/PaddleOCR)：在本机使用 CPU 识别关卡编号与 HARD 标题；模型及许可说明见 `resources/common/ocr/`。
-- [Android Debug Bridge (ADB)](https://developer.android.com/tools/adb)：连接模拟器、截图和发送操作；发布包不含 ADB，请使用模拟器自带版本或 Android SDK Platform-Tools。
+- [Android Debug Bridge (ADB)](https://developer.android.com/tools/adb)：连接模拟器、截图和发送操作；可使用模拟器自带的 ADB 或 Android SDK Platform-Tools。
 
 ## 问题反馈
 

@@ -25,33 +25,40 @@
 
 ### ダウンロード
 
-#### 方法1：GitHub Releases（推奨）
-
-[GitHub Releases](https://github.com/GundamCC/GGEA-SD-Gundam-G-Generation-Eternal-Assistant/releases) から正式版をダウンロードしてください。主リポジトリに正式版がまだない場合は、[旧版の互換ダウンロード](https://github.com/GundamCC/GGEA-Release/releases)を利用してください。ソースの更新と正式パッケージの公開は別です。
-
-#### 方法2：QQグループの共有ファイル
-
-[公式QQグループ：1002150086](https://qm.qq.com/q/zkxGhEiVQQ)
+- **GitHub（推奨）**：[最新リリース](https://github.com/GundamCC/GGEA-SD-Gundam-G-Generation-Eternal-Assistant/releases/latest)から Windows x64 用の ZIP ファイルをダウンロードします。
+- **QQ グループ**：[GGEA 公式グループ（1002150086）](https://qm.qq.com/q/zkxGhEiVQQ)の共有ファイルからもダウンロードできます。
 
 ### 使い方
 
-1. ゲームをインストールしたAndroidエミュレーターを起動し、下記のいずれかの横画面設定を選び、ADBデバッグを有効にします。
-2. ZIPファイルをすべて展開し、フォルダー内の `GGEA.exe` を起動します。実行ファイルだけを別の場所へ移動しないでください。
-3. 右上の設定（「设置」）で、使用するエミュレーターの `adb.exe` を選択します。BlueStacksでは `HD-Adb.exe` を選択してください。
-4. 設定でゲームのサーバーと言語を選択して保存します。メイン画面で更新（「刷新」）を押します。検出結果がオンラインのエミュレーター1台だけなら、自動で選択します。複数台の場合は以前選択したオンライン端末を保持し、対象が定まらない場合は手動で選択します。
-5. ゲーム内のアカウントと画面を確認してから、必要な機能を選択してタスクを開始します。
+**エミュレーターを準備する**
 
-VC++ v14 x64 ランタイムは別途必要です。現在のソースでは起動時の検査と `DependencySetup_依赖库安装.bat` の同梱に対応しています。旧パッケージにスクリプトがない場合は [Microsoft](https://aka.ms/vc14/vc_redist.x64.exe) から入手してください。[インストール手順](https://www.gundamc.com/ggea/docs/ja/guide/install/)と実際のリリース内容を確認してください。
+ゲームをインストールした Android エミュレーターで ADB デバッグを有効にします。画面を横向きにし、解像度と DPI を次のいずれかの組み合わせに設定します。
+
+| 解像度 | DPI |
+| --- | ---: |
+| 1280 × 720 | 240 |
+| 1600 × 900 | 240 |
+| 1920 × 1080 | 280 |
+| 2560 × 1440 | 320 |
+
+**端末を接続してタスクを開始する**
+
+1. ZIP ファイルをすべて展開し、展開先の `GGEA.exe` を起動します。
+2. 右上の「設定」を開き、エミュレーター付属の `adb.exe` を選びます。BlueStacks の場合は `HD-Adb.exe` を選びます。
+3. ゲームのサーバーとゲーム内の言語を選んで保存し、メイン画面に戻って「更新」を押します。
+4. オンラインの端末が1台なら自動で選択されます。複数ある場合は、端末一覧で使いたい端末が選ばれていることを確認します。
+5. 実行したいタスクにチェックを入れ、「開始」を押します。
+
+**起動時に VC++ ランタイムが見つからないと表示されたら**、展開先の `DependencySetup_依赖库安装.bat` を実行します。`1` で VC++ v14 x64 をインストール、`2` で修復できます。[Microsoft のインストーラー](https://aka.ms/vc14/vc_redist.x64.exe)も利用できます。[インストール手順](https://www.gundamc.com/ggea/docs/ja/guide/install/)
 
 ## 注意事項
 
 - 推奨エミュレーターはMuMuまたはLDPlayerです。
 - 対応サーバー：グローバル版、日本版。
-- 対応するゲーム内言語：簡体字中国語、日本語。これはGGEA自体の表示言語とは異なります。
-- 動作確認済みのエミュレーター：MuMu 6、MuMu 12、LDPlayer 14、BlueStacks 5。環境によって動作が異なる場合があります。
+- 対応するゲーム内言語：簡体字中国語、日本語。
+- 動作確認済みのエミュレーター：MuMu 6、MuMu 12、LDPlayer 14、BlueStacks 5。
 - 対応OS：Windows 10/11 x64。配布パッケージには.NETランタイムが含まれており、別途インストールする必要はありません。
 - 複数のエミュレーターを切り替えて使用できます。
-- 自動操作は現在 1280×720（240 DPI）、1600×900（240 DPI）、1920×1080（280 DPI）、2560×1440（320 DPI） の4種類の横画面設定に対応しています。タスク、OCR、デバッグ操作の基準座標は全設定共通で 1920×1080 です。画面認識と入力位置は端末のスクリーンショットサイズに合わせて変換されます。
 - AP消費プランは `config/ap_consumption_profiles.json` に保存されます。
 - 初回は動作を見守りながら使用してください。ダイヤ消費、課金、認証、想定外の画面が表示された場合は停止して手動で確認してください。
 
@@ -63,14 +70,14 @@ Releaseには、ZIPと同名の `.zip.sha256` ファイルも添付されてい�
 (Get-FileHash -Algorithm SHA256 -LiteralPath '.\<ダウンロードしたZIPのファイル名>').Hash.ToLowerInvariant()
 ```
 
-出力された値が `.zip.sha256` の先頭列と一致することを確認します。パッケージ内の `build-info.json` にはソースのコミットとファイルのハッシュが記録されています。SHA-256はファイルの整合性確認用であり、電子署名ではありません。
+出力された値が `.zip.sha256` の先頭列と一致することを確認します。パッケージ内の `build-info.json` にはソースのコミットとファイルのハッシュが記録されています。
 
 ## 使用しているプロジェクト
 
 - [.NET 8](https://dotnet.microsoft.com/en-us/) / [WPF](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/overview/)：WindowsアプリケーションとUI。正式版は自己完結型で配布されます。
 - [OpenCvSharp 4.13.0.20260627](https://github.com/shimat/opencvsharp) / [OpenCV 4.13.0](https://opencv.org/)：画像の読み込みとテンプレートマッチング。`OpenCvSharpExtern.dll` はパッケージに同梱されています。
 - [ONNX Runtime 1.23.2](https://github.com/microsoft/onnxruntime) / [PaddleOCR PP-OCRv5](https://github.com/PaddlePaddle/PaddleOCR)：ローカルCPUでステージ番号とHARDの見出しを認識します。モデルとライセンスは `resources/common/ocr/` を参照してください。
-- [Android Debug Bridge (ADB)](https://developer.android.com/tools/adb)：エミュレーターへの接続、スクリーンショット取得、操作の送信に使用します。ADBは同梱されていません。エミュレーター付属のADBまたはAndroid SDK Platform-Toolsを使用してください。
+- [Android Debug Bridge (ADB)](https://developer.android.com/tools/adb)：エミュレーターへの接続、スクリーンショット取得、操作の送信に使用します。エミュレーター付属のADBまたはAndroid SDK Platform-Toolsを使用してください。
 
 ## 不具合・要望
 

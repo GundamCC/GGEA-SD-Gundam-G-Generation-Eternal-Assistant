@@ -83,12 +83,12 @@ function Assert-ReleaseSource([string]$SourceRoot, [string]$Commit) {
     }
 }
 
-# 版本来源唯一；文档必须同步，否则在构建前失败。
+# 发行文档随版本校验；README 由用户单独维护。
 function Get-ReleaseVersion([string]$SourceRoot) {
     [xml]$project = Get-Content -LiteralPath (Join-Path $SourceRoot 'src/GGEA.App/GGEA.App.csproj') -Raw
     $version = [string]$project.Project.PropertyGroup.Version
     if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw 'Invalid release version' }
-    foreach ($document in @('README.md', '使用说明.txt', 'RELEASE.txt')) {
+    foreach ($document in @('使用说明.txt', 'RELEASE.txt')) {
         $content = Get-Content -LiteralPath (Join-Path $SourceRoot $document) -Raw -Encoding UTF8
         # 分别报告版本和渠道，避免文档漏同步时误导为发布渠道配置错误。
         if ($content -notmatch [regex]::Escape("v$version")) { throw "Version mismatch in ${document}: expected v$version. Synchronize release documents with GGEA.App.csproj." }
