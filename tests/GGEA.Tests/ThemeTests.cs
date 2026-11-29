@@ -1,3 +1,5 @@
+using GGEA.App.Config;
+using GGEA.App.Tasks;
 using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -55,6 +57,7 @@ public sealed class ThemeTests
                 var limited = Assert.Single(eventWindow.DailyView.DailyTaskList.Items.OfType<GGEA.App.Tasks.DailyTaskItem>(),
                     item => item.Kind == GGEA.App.Tasks.DailyTaskKind.LimitedEvent);
                 Assert.True(limited.LimitedEventSelection is { Stages: true, Boss: false, Medals: false });
+                VerifyDailyListRestart();
                 VerifyFierceEnemyTasks(window);
                 VerifyAutoProgressSelector(window);
                 VerifyBallFactoryTab(window);
@@ -590,6 +593,62 @@ public sealed class ThemeTests
         // 明确重新授权，下一次主题切换继续验证自动编制选项的呈现。
         empty.SelectedIndex = 1;
         terrain.SelectedIndex = 1;
+    }
+
+    /// <summary>在独立配置目录操作与拖放共用的集合，重新创建窗口验证旧配置、全不选和混排。</summary>
+    private static void VerifyDailyListRestart()
+    {
+        var directory = System.IO.Directory.CreateTempSubdirectory("ggea-daily-");
+        var originalUser = ConfigService.UserDirectory;
+        var content = ConfigService.ContentDirectory;
+        var path = System.IO.Path.Combine(directory.FullName, "config", "ggea.config.json");
+        var service = new ConfigService(new TestLog());
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var logger = new GGEA.App.Logging.GgeaLogger(directory.FullName);
+        var windows = new List<MainWindow>();
+        MainWindow Open()
+        {
+            var window = new MainWindow();
+            windows.Add(window);
+            typeof(MainWindow).GetField("_config", flags)!.SetValue(window, service.Load(path));
+            typeof(MainWindow).GetField("_logger", flags)!.SetValue(window, logger);
+            typeof(MainWindow).GetMethod("RestoreDailyTasks", flags)!.Invoke(window, null);
+            return window;
+        }
+
+        try
+        {
+            ConfigService.SelectDirectories(directory.FullName, content, null);
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+            System.IO.File.WriteAllText(path, """{"limitedEventDaily":{"stages":true,"index":2,"isChecked":false}}""");
+            var window = Open();
+            var rows = (System.Collections.ObjectModel.ObservableCollection<DailyTaskItem>)window.DailyView.DailyTaskList.ItemsSource;
+            Assert.Equal(DailyTaskKind.LimitedEvent, rows[2].Kind);
+            Assert.False(rows[2].IsChecked);
+            Assert.All(rows.Where(task => !task.CanRemove), task => Assert.True(task.IsChecked));
+
+            rows.Move(rows.Count - 1, 0);
+            rows[0].IsChecked = false;
+            var expected = rows.Select(task => (task.Kind, task.IsChecked)).ToArray();
+            var restored = Open();
+            Assert.Equal(expected, restored.DailyView.DailyTaskList.Items.Cast<DailyTaskItem>()
+                .Select(task => (task.Kind, task.IsChecked)));
+            var selectAll = restored.DailyView.DailySelectAllCheckBox;
+            foreach (var check in new[] { true, false })
+            {
+                selectAll.IsChecked = check;
+                selectAll.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.All(Open().DailyView.DailyTaskList.Items.Cast<DailyTaskItem>(),
+                    task => Assert.Equal(check, task.IsChecked));
+            }
+        }
+        finally
+        {
+            foreach (var window in windows) window.Close();
+            logger.Dispose();
+            ConfigService.SelectDirectories(originalUser, content, null);
+            directory.Delete(recursive: true);
+        }
     }
 
     /// <summary>实际按钮更新的配置经磁盘往返后，在新窗口恢复；验证添加、替换、取消勾选及删除。</summary>

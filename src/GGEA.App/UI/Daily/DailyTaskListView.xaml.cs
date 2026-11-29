@@ -16,11 +16,11 @@ public partial class DailyTaskListView : Grid
 
     public DailyTaskListView() => InitializeComponent();
 
-    internal void Bind(ObservableCollection<DailyTaskItem> tasks, Action<string> report, Action afterDrop)
+    internal void Bind(ObservableCollection<DailyTaskItem> tasks, Action<string> report)
     {
         DailyTaskList.ItemsSource = tasks;
         _reorder = new ListReorder<DailyTaskItem>(DailyTaskList, tasks, item => item.Name, report,
-            ignoreButtons: true, afterDrop: afterDrop);
+            ignoreButtons: true);
     }
 
     private void OnSettingsRequested(object sender, RoutedEventArgs e)

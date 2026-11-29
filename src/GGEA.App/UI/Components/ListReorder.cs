@@ -16,7 +16,6 @@ internal sealed class ListReorder<T> where T : class
     private readonly Func<T, string> _itemName;
     private readonly Action<string> _report;
     private readonly bool _ignoreButtons;
-    private readonly Action? _afterDrop;
     private Point _dragStart;
     private T? _draggedItem;
     private DragPreviewAdorner? _dragAdorner;
@@ -24,14 +23,13 @@ internal sealed class ListReorder<T> where T : class
 
     // 列表与排序组件同生共灭，每个列表单独持有本次手势的预览和插入位置。
     internal ListReorder(ListBox list, ObservableCollection<T> items, Func<T, string> itemName,
-        Action<string> report, bool ignoreButtons = false, Action? afterDrop = null)
+        Action<string> report, bool ignoreButtons = false)
     {
         _list = list;
         _items = items;
         _itemName = itemName;
         _report = report;
         _ignoreButtons = ignoreButtons;
-        _afterDrop = afterDrop;
         list.PreviewMouseLeftButtonDown += OnMouseDown;
         list.PreviewMouseMove += OnMouseMove;
         list.DragOver += OnDragOver;
@@ -181,7 +179,6 @@ internal sealed class ListReorder<T> where T : class
     {
         RemoveDropIndicator();
         MoveItem(e);
-        _afterDrop?.Invoke();
     }
 
     private void OnDragLeave(object sender, DragEventArgs e)

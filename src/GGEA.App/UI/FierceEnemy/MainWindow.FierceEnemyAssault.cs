@@ -32,33 +32,6 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>增删、勾选和拖拽后立即保存；写入失败明确提示当前变更尚未落盘。</summary>
-    private void SaveDynamicDailyTasks()
-    {
-        var item = _dailyTasks.FirstOrDefault(task => task.Kind == DailyTaskKind.FierceEnemySkip);
-        var edit = SnapshotConfig();
-        var limited = _dailyTasks.FirstOrDefault(task => task.Kind == DailyTaskKind.LimitedEvent);
-        _config.LimitedEventDaily = limited?.LimitedEventSelection is { } selection
-            ? selection with { Index = _dailyTasks.IndexOf(limited), IsChecked = limited.IsChecked } : null;
-        _config.FierceEnemyDaily = item?.FierceEnemySelection is { } choice
-            ? new FierceEnemyDailySettings { UnitId = choice.Unit.Id, Difficulty = choice.Difficulty,
-                IsChecked = item.IsChecked, Index = _dailyTasks.IndexOf(item) }
-            : null;
-        // 未加载日志的设计与测试窗口只更新内存，不写入用户配置。
-        if (_logger is null) return;
-        try
-        {
-            edit.LimitedEventDaily = _config.LimitedEventDaily;
-            edit.FierceEnemyDaily = _config.FierceEnemyDaily;
-            new ConfigService(_logger).Save(edit, ConfigService.ResolvePath(DefaultConfigFile));
-        }
-        catch (Exception ex)
-        {
-            FierceEnemyAssaultView.FierceEnemyAssaultStatusText.Text = L.Text("每日任务已在当前窗口更新，但保存失败，重启后可能丢失，请检查配置目录。");
-            LimitedStatus.Text = FierceEnemyAssaultView.FierceEnemyAssaultStatusText.Text;
-            _logger.Warn(L.Format($"每日任务保存失败: {ex.GetType().Name}"));
-        }
-    }
     private CancellationTokenSource? _fierceEnemyAssaultCts;
 
     /// <summary>目录错误在当前页显示，不影响其他每日任务使用。</summary>
@@ -109,7 +82,11 @@ public partial class MainWindow
             _dailyTasks.Insert(ap is null ? _dailyTasks.Count : _dailyTasks.IndexOf(ap), item);
         }
         FierceEnemyAssaultView.FierceEnemyAssaultStatusText.Text = $"{(existing is null ? L.Text("已添加") : L.Text("已替换"))}：{unit.Name} / {difficulty}。";
-        SaveDynamicDailyTasks();
+        SaveDailyPreferences(config =>
+        {
+            config.FierceEnemyDaily = new FierceEnemyDailySettings { UnitId = unit.Id, Difficulty = difficulty };
+            UpdateDynamicDailyPositions(config);
+        });
         UpdateDailySelectAllState();
         UpdateBusyState();
     }
@@ -122,7 +99,12 @@ public partial class MainWindow
         item.PropertyChanged -= DailyTask_StateChanged;
         if (item.Kind == DailyTaskKind.LimitedEvent) LimitedStatus.Text = L.Text("已移除限时活动每日任务。");
         else FierceEnemyAssaultView.FierceEnemyAssaultStatusText.Text = L.Text("已删除每日任务中的强敌来袭略过。");
-        SaveDynamicDailyTasks();
+        SaveDailyPreferences(config =>
+        {
+            if (item.Kind == DailyTaskKind.LimitedEvent) config.LimitedEventDaily = null;
+            else config.FierceEnemyDaily = null;
+            UpdateDynamicDailyPositions(config);
+        });
         UpdateDailySelectAllState();
         UpdateBusyState();
     }

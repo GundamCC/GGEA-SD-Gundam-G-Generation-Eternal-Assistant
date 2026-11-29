@@ -41,6 +41,12 @@ public sealed class AppConfig
     public bool ProtectDeliveryLimitBreak { get; set; } = true;
     public bool ProtectDeliveryHighLevel { get; set; } = true;
 
+    /// <summary>固定每日任务按类型名保存，独立于界面语言；缺项沿用该任务的默认勾选。</summary>
+    public Dictionary<string, bool> DailyTaskChecks { get; set; } = new();
+
+    /// <summary>固定任务的相对顺序；动态任务仍使用各自配置里的整列索引。</summary>
+    public string[] DailyTaskOrder { get; set; } = [];
+
     /// <summary>限时活动的三个子项共享一个每日队列位置。</summary>
     public LimitedEventDailySettings? LimitedEventDaily { get; set; }
 

@@ -74,7 +74,11 @@ public partial class MainWindow
             _dailyTasks[_dailyTasks.IndexOf(existing)] = item;
         }
         LimitedStatus.Text = $"{item.Name}：{choice.Describe()}";
-        SaveDynamicDailyTasks();
+        SaveDailyPreferences(config =>
+        {
+            config.LimitedEventDaily = choice;
+            UpdateDynamicDailyPositions(config);
+        });
         UpdateDailySelectAllState();
         UpdateBusyState();
     }
