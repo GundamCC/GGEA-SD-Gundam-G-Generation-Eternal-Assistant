@@ -18,7 +18,7 @@ jobs:
   publish:
     if: github.repository == 'GundamCC/GGEA-SD-Gundam-G-Generation-Eternal-Assistant' && !github.event.release.prerelease
     runs-on: windows-2022
-    timeout-minutes: 40
+    timeout-minutes: 90
     env:
       RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
@@ -33,12 +33,12 @@ jobs:
         run: |
           ./tools/build-release-deltas.ps1 -Tag $env:RELEASE_TAG -OutputDirectory "$env:RUNNER_TEMP/ota"
           if (Test-Path "$env:RUNNER_TEMP/ota/*.delta.zip") { 'ready=true' >> $env:GITHUB_OUTPUT }
-      - name: Publish matching pairs to GGEA-Release
+      - name: Require matching public pairs from GGEA-Release
         if: steps.build.outputs.ready == 'true'
         shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.GGEA_RELEASE_TOKEN }}
-        run: ./tools/upload-release-deltas.ps1 -Tag $env:RELEASE_TAG -Directory "$env:RUNNER_TEMP/ota"
+          GH_TOKEN: ${{ github.token }}
+        run: ./tools/upload-release-deltas.ps1 -Tag $env:RELEASE_TAG -Directory "$env:RUNNER_TEMP/ota" -VerifyOnly
 
   legacy-client:
     if: github.repository == 'GundamCC/GGEA-SD-Gundam-G-Generation-Eternal-Assistant' && !github.event.release.prerelease
@@ -49,13 +49,8 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with: {ref: main, persist-credentials: false}
-      - name: Notify the compatibility publisher
-        env:
-          GH_TOKEN: ${{ secrets.GGEA_RELEASE_TOKEN }}
-        run: |
-          if [ -n "$GH_TOKEN" ]; then
-            gh api repos/GundamCC/GGEA-Release/dispatches -f event_type=legacy-client-release -F "client_payload[tag]=$TAG" || echo "增量仓库仍会通过 Release 事件或定时检查同步"
-          fi
       - name: Require a verified upgrade from the published old client
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: ./tools/confirm-legacy-release.ps1 -Tag $env:TAG

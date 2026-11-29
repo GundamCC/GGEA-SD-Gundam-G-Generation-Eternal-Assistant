@@ -4,7 +4,7 @@
 
 固定提交打包在 `artifacts/dist/GGEA-v版本-win-x64-提交前12位/main/` 输出公开名称的完整 ZIP 和同名 SHA-256。主仓库的正式 Release 只上传这两项。带 `-BaseDirectory` 指定旧版正式包的原始解压目录时，同时在同级 `GGEA-Release/` 生成这对版本的增量 ZIP 与校验文件。
 
-主仓库发布正式版后，`Publish file deltas` 工作流下载目标版和最近两个较低的正式版本，核验官方完整包，按版本对生成附件，在 `GundamCC/GGEA-Release` 的同名标签发布。该增量 Release 保留旧仓库的 Latest 指向。可在 Actions 中输入已经公开的主仓库标签重试。主仓库 Actions secret `GGEA_RELEASE_TOKEN` 需要对增量仓库具备 Contents 写入权限。流水线在草稿中核验附件名称和摘要后公开，重试复用已上传的相同文件。
+从 v1.5.24.0 起，GGEA-Release 的 Publish release deltas 每 15 分钟检查主仓库的正式版本，为缺少附件的版本排队。它下载官方完整包，为最近两个较低的正式版本分别生成文件级增量 ZIP，用本仓库的 Actions 写权限上传至同名草稿，核验 ZIP 与校验文件后公开，保留旧仓库的 Latest 指向。主仓库的 Publish file deltas 独立重建并核对公开附件的数量和摘要，同时等待旧客户端验收。需要立即重跑时，可在两个工作流中分别输入目标标签。已公开的相同附件会复用，冲突会中止发布。
 
 客户端从主仓库查询最新版，再按目标标签在增量仓库查找 `GGEA-v目标版本-from-v安装版本-win-x64.delta.zip` 及其校验文件，只选比完整包小的匹配包。增量 ZIP 绑定目标完整包和旧版文件清单的 SHA-256，携带新增、变化文件和用户配置的发布默认值。安装器复用并验证其他文件，依据目标清单移除过时的受管文件，保留用户配置和插件。
 

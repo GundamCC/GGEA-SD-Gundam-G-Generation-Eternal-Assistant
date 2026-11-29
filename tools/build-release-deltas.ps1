@@ -26,7 +26,7 @@ function Read-OfficialPackage([string]$VersionTag) {
         ($asset[0].digest -and $asset[0].digest -cne "sha256:$hash") -or
         (Get-Content -Raw -LiteralPath "$zip.sha256").Trim() -cne "$hash  $name") { throw "Invalid ZIP: $name" }
     $unpacked = Join-Path $dir 'unpacked'
-    Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $unpacked)
     $roots = @(Get-ChildItem -Force -LiteralPath $unpacked)
     if ($roots.Count -ne 1 -or !$roots[0].PSIsContainer) { throw "Invalid ZIP root: $name" }
     $info = Get-Content -Raw -LiteralPath (Join-Path $roots[0].FullName 'build-info.json') | ConvertFrom-Json

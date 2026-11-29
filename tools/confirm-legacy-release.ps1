@@ -5,8 +5,10 @@ $repo = 'GundamCC/GGEA-SD-Gundam-G-Generation-Eternal-Assistant'
 $latestUrl = "https://api.github.com/repos/$repo/releases/latest"
 $receiptUrl = 'https://raw.githubusercontent.com/GundamCC/GGEA-Release/main/compat/latest/verified.json'
 $deadline = [DateTime]::UtcNow.AddMinutes(55)
+$headers = @{}
+if ($env:GH_TOKEN) { $headers.Authorization = "Bearer $env:GH_TOKEN" }
 do {
-    $release = Invoke-RestMethod $latestUrl -TimeoutSec 30 -MaximumRetryCount 2
+    $release = Invoke-RestMethod $latestUrl -Headers $headers -TimeoutSec 30 -MaximumRetryCount 2
     if ($release.tag_name -cne $Tag) { Write-Host "$Tag 已非最新正式版，保留当前兼容清单。"; return }
     $zip = @($release.assets | Where-Object { $_.name -ceq "GGEA-$Tag-win-x64.zip" -and $_.state -eq 'uploaded' })
     if ($zip.Count -ne 1 -or $zip[0].digest -cnotmatch '^sha256:[0-9a-f]{64}$') { throw '正式包摘要无效' }
