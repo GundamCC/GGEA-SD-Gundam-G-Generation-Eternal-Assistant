@@ -67,12 +67,8 @@ public partial class MainWindow : Window
             _clean = string.IsNullOrWhiteSpace(RunGit(SourceRoot, "status", "--porcelain", "--untracked-files=normal"));
             string stem = $"GGEA-v{_version}-win-x64-{_commit[..12]}";
             string dist = Path.Combine(SourceRoot, "artifacts", "dist");
-            bool artifactExists = File.Exists(Path.Combine(dist, stem + ".zip")) &&
-                              File.Exists(Path.Combine(dist, stem + ".zip.sha256")) &&
-                              File.Exists(Path.Combine(dist, stem + ".zip.index.json")) &&
-                              File.Exists(Path.Combine(dist, stem + ".zip.index.json.br")) &&
-                              File.Exists(Path.Combine(dist, stem + ".zip.blocks")) &&
-                              File.Exists(Path.Combine(dist, stem + ".zip.updater.blocks"));
+            string zip = Path.Combine(dist, stem, "main", $"GGEA-v{_version}-win-x64.zip");
+            bool artifactExists = File.Exists(zip) && File.Exists(zip + ".sha256");
             VersionText.Text = $"v{_version}";
             CommitText.Text = _commit[..12];
             WorkingTreeText.Text = _clean ? (artifactExists ? "发布包已就绪" : "工作区干净 · 尚无发布包") : "源码有未提交修改";

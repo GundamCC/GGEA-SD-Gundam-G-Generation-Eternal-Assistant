@@ -18,7 +18,10 @@ if (-not $SourceCommit) {
 }
 $dist = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } else { Join-Path $root 'artifacts/dist' }
 $name = "GGEA-v$version-$Runtime-$($SourceCommit.Substring(0, 12))"
-$zip = Join-Path $dist "$name.zip"
+$releaseDir = Join-Path $dist $name
+$mainDir = Join-Path $releaseDir 'main'
+$publicName = "GGEA-v$version-$Runtime.zip"
+$zip = Join-Path $mainDir $publicName
 $publishDir = if ($PublishDirectory) { [IO.Path]::GetFullPath($PublishDirectory) } else { Join-Path $root 'artifacts/publish' }
 # 界面普通打包入口仅在没有当前提交的包时检查构建身份；旧 publish 可能正被程序占用。
 # 固定提交完整构建在独立源码快照中完成，避免尝试覆盖正在运行的旧程序。
@@ -49,7 +52,7 @@ try {
         }
         $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
         $checksum = (Get-Content -LiteralPath "$zip.sha256" -Raw -Encoding ASCII).Trim()
-        if ($checksum -cne "$hash  $name.zip") { throw "Existing release checksum mismatch: $zip" }
+        if ($checksum -cne "$hash  $publicName") { throw "Existing release checksum mismatch: $zip" }
         Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
         $verified = Join-Path $unpacked $name
         Assert-ReleaseInfo $verified $version $SourceCommit $Runtime
@@ -60,8 +63,9 @@ try {
             if ((Get-FileHash -LiteralPath (Join-Path $verified 'build-info.json')).Hash -ne
                 (Get-FileHash -LiteralPath (Join-Path $publishDir 'build-info.json')).Hash) { throw 'Existing release manifest mismatch' }
         }
-        & (Join-Path $PSScriptRoot 'package-range-index.ps1') $zip $verified $hash "$zip.index.json"
-        & (Join-Path $PSScriptRoot 'package-small-update.ps1') -Archive $zip -VerifiedDirectory $verified -BaseDirectory $BaseDirectory
+        if ($BaseDirectory) {
+            & (Join-Path $PSScriptRoot 'package-delta.ps1') -BaseDirectory $BaseDirectory -PublishDirectory $verified -TargetArchiveHash $hash -OutputDirectory (Join-Path $releaseDir 'GGEA-Release')
+        }
         Write-Host "Verified existing ZIP: $zip"
         Write-Host "SHA-256: $hash"
         return
@@ -78,13 +82,14 @@ try {
     # 自检也不得修改配置或污染包内容。
     Assert-ReleaseInfo $verified $version $SourceCommit $Runtime
     $hash = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
-    "$hash  $name.zip" | Set-Content -LiteralPath (Join-Path $work 'checksum.txt') -Encoding ASCII
-    New-Item -ItemType Directory -Path $dist -Force | Out-Null
+    "$hash  $publicName" | Set-Content -LiteralPath (Join-Path $work 'checksum.txt') -Encoding ASCII
+    New-Item -ItemType Directory -Path $mainDir -Force | Out-Null
     Move-Item -LiteralPath (Join-Path $work 'checksum.txt') -Destination "$zip.sha256"
     try { Move-Item -LiteralPath $candidate -Destination $zip }
     catch { Remove-Item -LiteralPath "$zip.sha256" -Force; throw }
-    & (Join-Path $PSScriptRoot 'package-range-index.ps1') $zip $verified $hash "$zip.index.json"
-    & (Join-Path $PSScriptRoot 'package-small-update.ps1') -Archive $zip -VerifiedDirectory $verified -BaseDirectory $BaseDirectory
+    if ($BaseDirectory) {
+        & (Join-Path $PSScriptRoot 'package-delta.ps1') -BaseDirectory $BaseDirectory -PublishDirectory $verified -TargetArchiveHash $hash -OutputDirectory (Join-Path $releaseDir 'GGEA-Release')
+    }
     Write-Host "Verified ZIP: $zip"
     Write-Host "SHA-256: $hash"
 }

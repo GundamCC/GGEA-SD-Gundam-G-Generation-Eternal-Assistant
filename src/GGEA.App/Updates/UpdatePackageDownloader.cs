@@ -54,7 +54,7 @@ public sealed class UpdatePackageDownloader
                 }
             }
         }
-        if (update.Index is null)
+        if (update.Index is null && !update.UsesFileDelta)
             _http.Trace("跳过按需下载：来源未提供可用索引。");
         if (update.Index is { } index)
         {
@@ -84,7 +84,8 @@ public sealed class UpdatePackageDownloader
             {
                 _report?.Invoke(new(L.Text("正在下载文件差异包，并校验可复用的本机文件。")));
                 var hash = await ResolveHashAsync(differential, cancellationToken);
-                return await DownloadPackageAsync(differential with { Sha256 = hash }, installation, progress, cancellationToken, delta.BaseVersion);
+                return await DownloadPackageAsync(differential with { Sha256 = hash }, installation, progress, cancellationToken, delta.BaseVersion,
+                    update.UsesFileDelta ? update.Sha256 : null);
             }
             catch (Exception error) when (!cancellationToken.IsCancellationRequested &&
                 error is UpdateBaseUnavailableException or HttpRequestException or OperationCanceledException)
@@ -99,7 +100,7 @@ public sealed class UpdatePackageDownloader
     }
 
     private async Task<string> DownloadPackageAsync(UpdateRelease update, string installation, IProgress<double> progress,
-        CancellationToken cancellationToken, string? baseVersion = null)
+        CancellationToken cancellationToken, string? baseVersion = null, string? targetArchiveHash = null)
     {
         var workspace = UpdateFiles.SafePath(VersionStore.RootOf(installation), ".ggea-update/download-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(workspace);
@@ -139,7 +140,7 @@ public sealed class UpdatePackageDownloader
                 if (!UpdateFiles.Hash(archive).Equals(expected, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException(L.Text("更新包 SHA-256 校验失败，未修改当前安装。"));
                 if (baseVersion is null) UpdatePackage.Extract(archive, package, update.Version.ToString(4), timeout.Token);
-                else UpdatePackage.ExtractDelta(archive, package, update.Version.ToString(4), installation, baseVersion, timeout.Token);
+                else UpdatePackage.ExtractDelta(archive, package, update.Version.ToString(4), installation, baseVersion, timeout.Token, targetArchiveHash);
             }, timeout.Token);
             File.Delete(archive);
             return package;

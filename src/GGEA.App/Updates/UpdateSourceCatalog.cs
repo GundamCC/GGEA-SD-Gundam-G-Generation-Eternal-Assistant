@@ -13,7 +13,9 @@ public sealed record UpdateSourceStatus(string Message, bool IsWarning = false);
 public sealed record UpdateRelease(Version Version, string Notes, string PackageName, Uri PackageUrl,
     long PackageSize, Uri? ChecksumUrl, string? Sha256)
 {
-    internal bool IncrementalOnly => Version >= new Version(1, 4, 23, 0);
+    // 已发行的分块协议仍按原规则处理；双仓库协议允许缺少适用基线时使用主仓库完整包。
+    internal bool UsesFileDelta => Version >= new Version(1, 5, 22, 0);
+    internal bool IncrementalOnly => !UsesFileDelta && Version >= new Version(1, 4, 23, 0);
 
     // 旧发布说明会在末尾附加包摘要，有时另起一行。两个更新界面只展示说明正文。
     internal string DisplayNotes => Regex.Replace(Notes,

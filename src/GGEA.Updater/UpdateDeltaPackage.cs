@@ -11,13 +11,16 @@ public static class UpdateDeltaPackage
     public const string MetadataName = "delta-info.json";
 
     internal static void Complete(string package, string installation, string baseVersion, UpdateManifest next,
-        HashSet<string> paths, long expandedBytes, CancellationToken cancellationToken)
+        HashSet<string> paths, long expandedBytes, CancellationToken cancellationToken, string? targetArchiveHash)
     {
         var metadataPath = UpdateFiles.SafePath(package, MetadataName);
         if (!paths.Contains(MetadataName) || new FileInfo(metadataPath).Length > 4096)
             throw new InvalidDataException("差异包元数据缺失或过大。");
         using var json = JsonDocument.Parse(File.ReadAllText(metadataPath));
         var metadata = json.RootElement;
+        if (targetArchiveHash is not null && (!metadata.TryGetProperty("targetArchiveSha256", out var target) ||
+            !targetArchiveHash.Equals(target.GetString(), StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("差异包与主仓库完整包摘要不匹配。");
         var baseHash = metadata.GetProperty("baseManifestSha256").GetString() ?? "";
         if (metadata.GetProperty("schemaVersion").GetInt32() != 1 ||
             metadata.GetProperty("baseVersion").GetString() != baseVersion ||

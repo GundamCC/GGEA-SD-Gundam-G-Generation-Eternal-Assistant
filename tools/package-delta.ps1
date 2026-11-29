@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$BaseDirectory,
     [Parameter(Mandatory = $true)][string]$PublishDirectory,
-    [string]$OutputDirectory = ''
+    [string]$OutputDirectory = '',
+    [ValidatePattern('^[a-f0-9]{64}$')][string]$TargetArchiveHash
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'release-info.ps1')
@@ -44,6 +45,14 @@ $nextRoot = [IO.Path]::GetFullPath($PublishDirectory)
 $previous = Read-DeltaInventory $baseRoot
 $next = Read-DeltaInventory $nextRoot
 if ([version]$previous.Info.version -ge [version]$next.Info.version) { throw 'Delta target must be newer than base' }
+if ([version]$next.Info.version -ge [version]'1.5.22.0' -and !$TargetArchiveHash) { throw 'TargetArchiveHash is required for file-delta releases' }
+# 纯素材发布复用同一程序构建身份；更换或移除二进制时必须重新构建程序。
+if ($previous.Info.program.commit -and $previous.Info.program.commit -ceq $next.Info.program.commit) {
+    foreach ($file in @($previous.Files.Keys) + @($next.Files.Keys)) {
+        if ($file -match '\.(dll|exe)$' -and $file -ne 'GGEA.ReleaseIdentity.dll' -and
+            $previous.Files[$file] -cne $next.Files[$file]) { throw "Content-only release changed a program binary: $file" }
+    }
+}
 $dist = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } else { Join-Path (Split-Path $PSScriptRoot) 'artifacts/dist' }
 Assert-DeltaDirectory $dist
 foreach ($sourceRoot in @($baseRoot, $nextRoot)) {
@@ -54,7 +63,6 @@ foreach ($sourceRoot in @($baseRoot, $nextRoot)) {
 }
 $name = "GGEA-v$($next.Info.version)-from-v$($previous.Info.version)-win-x64.delta.zip"
 $zipPath = Join-Path $dist $name
-if ((Test-Path -LiteralPath $zipPath) -or (Test-Path -LiteralPath "$zipPath.sha256")) { throw 'Delta output already exists; use a new output directory' }
 [IO.Directory]::CreateDirectory($dist) | Out-Null
 $temporary = Join-Path $dist ('.delta-' + [Guid]::NewGuid().ToString('N') + '.tmp')
 $checksumTemporary = "$temporary.sha256"
@@ -72,9 +80,13 @@ try {
             [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $nextRoot $relative), "$prefix$relative", [IO.Compression.CompressionLevel]::Optimal) | Out-Null
         }
         $entry = $zip.CreateEntry("${prefix}delta-info.json")
+        # 固定生成条目的时间，重试发布同一对正式包时得到同一摘要。
+        $entry.LastWriteTime = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
         $writer = [IO.StreamWriter]::new($entry.Open(), [Text.UTF8Encoding]::new($false))
         try {
-            $writer.Write(([ordered]@{ schemaVersion = 1; baseVersion = $previous.Info.version; baseManifestSha256 = $previous.Hash } | ConvertTo-Json))
+            $metadata = [ordered]@{ schemaVersion = 1; baseVersion = $previous.Info.version; baseManifestSha256 = $previous.Hash }
+            if ($TargetArchiveHash) { $metadata.targetArchiveSha256 = $TargetArchiveHash }
+            $writer.Write(($metadata | ConvertTo-Json -Compress))
         } finally { $writer.Dispose() }
     } finally { $zip.Dispose() }
     if ((Get-Item -LiteralPath $temporary).Length -gt 1GB) { throw 'Delta ZIP too large' }
@@ -97,11 +109,19 @@ try {
     if ($baseAfter.Hash -cne $previous.Hash -or $nextAfter.Hash -cne $next.Hash) { throw 'Release changed during delta packaging' }
     $hash = (Get-FileHash -LiteralPath $temporary -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash  $name" | Set-Content -LiteralPath $checksumTemporary -Encoding ASCII
+    if ((Test-Path -LiteralPath $zipPath) -or (Test-Path -LiteralPath "$zipPath.sha256")) {
+        if ((Get-FileHash -LiteralPath $zipPath).Hash -ine $hash -or
+            (Get-Content -LiteralPath "$zipPath.sha256" -Raw).Trim() -cne "$hash  $name") {
+            throw "Existing delta differs: $zipPath"
+        }
+        Write-Host "Verified existing delta: $zipPath"
+        return
+    }
     [IO.File]::Move($temporary, $zipPath)
     try { [IO.File]::Move($checksumTemporary, "$zipPath.sha256") }
     catch { [IO.File]::Delete($zipPath); throw }
     Write-Host "Verified delta: $zipPath ($($changed.Count) payload files)"
-    Write-Host 'Upload alongside the full ZIP and both checksum files; never publish a delta alone.'
+    Write-Host 'Delta ZIP and checksum destination: GundamCC/GGEA-Release.'
 } finally {
     # 只删除本次创建的随机临时文件，不递归删除输入或输出目录。
     if (Test-Path -LiteralPath $temporary) { [IO.File]::Delete($temporary) }

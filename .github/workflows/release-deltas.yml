@@ -1,0 +1,41 @@
+name: Publish file deltas
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published main repository tag (vA.B.C.D)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+concurrency:
+  group: file-deltas-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'GundamCC/GGEA-SD-Gundam-G-Generation-Eternal-Assistant' && !github.event.release.prerelease
+    runs-on: windows-2022
+    timeout-minutes: 40
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Build from published full packages
+        id: build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./tools/build-release-deltas.ps1 -Tag $env:RELEASE_TAG -OutputDirectory "$env:RUNNER_TEMP/ota"
+          if (Test-Path "$env:RUNNER_TEMP/ota/*.delta.zip") { 'ready=true' >> $env:GITHUB_OUTPUT }
+      - name: Publish matching pairs to GGEA-Release
+        if: steps.build.outputs.ready == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GGEA_RELEASE_TOKEN }}
+        run: ./tools/upload-release-deltas.ps1 -Tag $env:RELEASE_TAG -Directory "$env:RUNNER_TEMP/ota"

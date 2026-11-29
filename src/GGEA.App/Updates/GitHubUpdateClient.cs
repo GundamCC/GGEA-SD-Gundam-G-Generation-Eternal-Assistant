@@ -9,7 +9,8 @@ namespace GGEA.App.Updates;
 /// <summary>GitHub 正式 Release 更新源，匿名请求固定的官方仓库。</summary>
 public sealed class GitHubUpdateClient : IDisposable
 {
-    // 新版只信任源码仓库的正式附件；旧客户端由旧仓库中的过渡包完成迁移。
+    internal const string DeltaRepository = "GundamCC/GGEA-Release";
+    // 目标版本始终由源码仓库决定。增量仓库只查同标签，不参与选择最新版。
     public const string Repository = "GundamCC/GGEA-SD-Gundam-G-Generation-Eternal-Assistant";
     public const string ReleasesUrl = "https://github.com/" + Repository + "/releases";
     internal const string RepositoryApi = "https://api.github.com/repositories/1435670943";
@@ -50,8 +51,11 @@ public sealed class GitHubUpdateClient : IDisposable
         if (size <= 0 || size > UpdatePackage.MaximumPackageBytes) throw new InvalidDataException(L.Text("更新包大小超出支持范围。"));
         var notes = release.TryGetProperty("body", out var body) ? body.GetString() ?? "" : "";
         if (notes.Length > 12000) notes = notes[..12000] + L.Text("\n…更多内容请查看 GitHub 发布页。");
-        return new UpdateRelease(version, notes, name, AssetUri(zip, downloadRoot, name), size,
-            AssetUri(checksum, downloadRoot, name + ".sha256"), ReadDigest(zip))
+        var update = new UpdateRelease(version, notes, name, AssetUri(zip, downloadRoot, name), size,
+            AssetUri(checksum, downloadRoot, name + ".sha256"), ReadDigest(zip));
+        if (update.UsesFileDelta)
+            return update with { Delta = await ReadOfficialDeltaAsync(tag, version, current, size, cancellationToken) };
+        return update with
         {
             Delta = ReadDelta(assets, downloadRoot, version, current, size),
             Index = ReadIndex(assets, downloadRoot, name + ".index.json.br", brotli: true)
@@ -61,6 +65,25 @@ public sealed class GitHubUpdateClient : IDisposable
             Blocks = ReadBlocks(assets, downloadRoot, name + ".blocks"),
             UpdaterBlocks = ReadBlocks(assets, downloadRoot, name + ".updater.blocks")
         };
+    }
+
+    private async Task<UpdateDeltaRelease?> ReadOfficialDeltaAsync(string tag, Version version, Version current,
+        long fullSize, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        var uri = new Uri($"https://api.github.com/repos/{DeltaRepository}/releases/tags/{tag}");
+        string json;
+        try { json = await _http.ReadSmallAsync(uri, 1024 * 1024, UpdateHttpTransport.GitHubHosts, timeout.Token); }
+        catch (Exception ex) when (!token.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException)
+        { return null; } // 增量仓库未发布或暂不可达时，主仓库已经校验的完整包仍可用。
+        using var document = JsonDocument.Parse(json);
+        var release = document.RootElement;
+        if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean()) return null;
+        var root = $"https://github.com/{DeltaRepository}/releases";
+        if (release.GetProperty("tag_name").GetString() != tag || release.GetProperty("html_url").GetString() != $"{root}/tag/{tag}")
+            throw new InvalidDataException(L.Text("更新附件不属于官方发布仓库。"));
+        return ReadDelta(release.GetProperty("assets").EnumerateArray().ToArray(), $"{root}/download/{tag}", version, current, fullSize);
     }
 
     private static UpdateBlockAsset? ReadBlocks(JsonElement[] assets, string downloadRoot, string name)

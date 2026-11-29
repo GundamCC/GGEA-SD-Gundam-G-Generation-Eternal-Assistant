@@ -18,10 +18,13 @@ public sealed partial class OnlineUpdateTests
         using var temp = new TempDirectory();
         var previous = Path.Combine(temp.Path, "old");
         var next = Path.Combine(temp.Path, "next");
-        CreateDeltaFixtures(previous, next);
+        const string targetVersion = "1.5.23.0", baseVersion = "1.5.22.0";
+        CreateDeltaFixtures(previous, next, baseVersion, targetVersion);
+        var full = CreateArchive(temp.Path, next, targetVersion);
+        var fullHash = UpdateFiles.Hash(full);
         var script = FindDeltaScript();
         var start = new ProcessStartInfo("pwsh") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var arg in new[] { "-NoProfile", "-File", script, "-BaseDirectory", previous, "-PublishDirectory", next, "-OutputDirectory", Path.Combine(temp.Path, "dist") })
+        foreach (var arg in new[] { "-NoProfile", "-File", script, "-TargetArchiveHash", fullHash, "-BaseDirectory", previous, "-PublishDirectory", next, "-OutputDirectory", Path.Combine(temp.Path, "dist") })
             start.ArgumentList.Add(arg);
         using var process = Process.Start(start)!;
         var output = process.StandardOutput.ReadToEndAsync();
@@ -41,11 +44,36 @@ public sealed partial class OnlineUpdateTests
         File.WriteAllText(Path.Combine(previous, "config/ggea.config.json"), "user settings");
         Directory.CreateDirectory(Path.Combine(previous, "plugins/custom"));
         File.WriteAllText(Path.Combine(previous, "plugins/custom/plugin.json"), "user plugin");
-        var prepared = Path.Combine(temp.Path, "prepared");
-        UpdatePackage.ExtractDelta(archive, prepared, "1.1.10.0", previous, "1.1.9.1");
+        Assert.Throws<InvalidDataException>(() => UpdatePackage.ExtractDelta(archive, Path.Combine(temp.Path, "wrong"), targetVersion,
+            previous, baseVersion, targetArchiveHash: new string('0', 64)));
+        string tag = "v" + targetVersion, fullName = $"GGEA-{tag}-win-x64.zip", deltaName = Path.GetFileName(archive);
+        var deltaRoot = $"https://github.com/{GitHubUpdateClient.DeltaRepository}/releases";
+        var sum = File.ReadAllText(archive + ".sha256");
+        using var client = new GitHubUpdateClient(new ReplyHandler(request =>
+        {
+            var url = request.RequestUri!.AbsoluteUri;
+            if (url == GitHubUpdateClient.RepositoryApi + "/releases/latest")
+            {
+                var release = System.Text.Json.Nodes.JsonNode.Parse(ReleaseJson(targetVersion))!;
+                release["assets"]![0]!["size"] = new FileInfo(full).Length;
+                return JsonReply(release.ToJsonString());
+            }
+            if (url == $"https://api.github.com/repos/{GitHubUpdateClient.DeltaRepository}/releases/tags/{tag}")
+                return JsonReply(JsonSerializer.Serialize(new { tag_name = tag, html_url = $"{deltaRoot}/tag/{tag}", draft = false, prerelease = false,
+                    assets = new[] { deltaName, deltaName + ".sha256" }.Select(name => new { name, size = new FileInfo(archive).Length,
+                        state = "uploaded", browser_download_url = $"{deltaRoot}/download/{tag}/{name}" }) }));
+            if (url == $"https://github.com/{GitHubUpdateClient.Repository}/releases/download/{tag}/{fullName}.sha256")
+                return JsonReply($"{fullHash}  {fullName}");
+            if (url == $"{deltaRoot}/download/{tag}/{deltaName}.sha256") return JsonReply(sum);
+            Assert.Equal($"{deltaRoot}/download/{tag}/{deltaName}", url);
+            return new(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(archive)) };
+        }));
+        var update = await client.CheckAsync(Version.Parse(baseVersion), default);
+        Assert.NotNull(update!.Delta);
+        var prepared = await client.DownloadAsync(update, previous, new Progress<double>(), default);
         Assert.False(File.Exists(Path.Combine(prepared, UpdateDeltaPackage.MetadataName)));
         using var lockedUnchanged = new FileStream(Path.Combine(previous, "stable.dll"), FileMode.Open, FileAccess.Read, FileShare.Read);
-        var backup = UpdateInstaller.Install(previous, prepared, "1.1.10.0", _ => { });
+        var backup = UpdateInstaller.Install(previous, prepared, targetVersion, _ => { });
         Assert.Equal("new", File.ReadAllText(Path.Combine(previous, "GGEA.exe")));
         Assert.False(File.Exists(Path.Combine(previous, "old.dll")));
         Assert.False(File.Exists(Path.Combine(backup, "stable.dll")));
@@ -159,6 +187,38 @@ public sealed partial class OnlineUpdateTests
         Assert.Null((await client.CheckAsync(new(1, 1, 8, 0), default))!.Delta);
     }
 
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("draft")]
+    [InlineData("wrong-tag")]
+    [InlineData("other-repository")]
+    public async Task FileDelta_OptionalRepositoryCannotReplaceMainRelease(string scenario)
+    {
+        const string version = "1.5.22.0";
+        using var client = new GitHubUpdateClient(new ReplyHandler(request =>
+        {
+            if (request.RequestUri!.AbsoluteUri == GitHubUpdateClient.RepositoryApi + "/releases/latest")
+                return JsonReply(ReleaseJson(version));
+            Assert.Equal($"https://api.github.com/repos/{GitHubUpdateClient.DeltaRepository}/releases/tags/v{version}", request.RequestUri.AbsoluteUri);
+            if (scenario == "missing") return new(HttpStatusCode.NotFound);
+            return JsonReply(JsonSerializer.Serialize(new {
+                draft = scenario == "draft", prerelease = false, tag_name = scenario == "wrong-tag" ? "v9.9.9.9" : $"v{version}",
+                html_url = $"https://github.com/{(scenario == "other-repository" ? "owner/other" : GitHubUpdateClient.DeltaRepository)}/releases/tag/v{version}",
+                assets = Array.Empty<object>()
+            }));
+        }));
+        var check = client.CheckAsync(new Version(1, 5, 21, 0), default);
+        if (scenario is "wrong-tag" or "other-repository") await Assert.ThrowsAsync<InvalidDataException>(() => check);
+        else
+        {
+            var release = await check;
+            Assert.Null(release!.Delta);
+            Assert.False(release.IncrementalOnly);
+            Assert.Equal($"https://github.com/{GitHubUpdateClient.Repository}/releases/download/v{version}/{release.PackageName}",
+                release.PackageUrl.AbsoluteUri);
+        }
+    }
+
     /// <summary>重建包安装失败时恢复删除项和旧配置；新补入的默认配置必须撤销，恢复被占用阻断后仍可重试。</summary>
     [Theory]
     [InlineData(false)]
@@ -220,13 +280,16 @@ public sealed partial class OnlineUpdateTests
         Assert.True(File.Exists(UpdateFiles.SafePath(temp.Path, UpdateFiles.JournalName)));
     }
 
-    private static void CreateDeltaFixtures(string previous, string next)
+    private static void CreateDeltaFixtures(string previous, string next, string baseVersion = "1.1.9.1", string version = "1.1.10.0")
     {
-        CreatePackage(previous, "1.1.9.1", "old", "old.dll");
-        CreatePackage(next, "1.1.10.0", "new", "new.dll");
+        CreatePackage(previous, baseVersion, "old", "old.dll");
+        CreatePackage(next, version, "new", "new.dll");
+        // 文件不可压缩，使省略的共用内容足以抵消增量清单开销。
+        var stable = new byte[16384];
+        new Random(42).NextBytes(stable);
         foreach (var root in new[] { previous, next })
         {
-            File.WriteAllText(Path.Combine(root, "stable.dll"), new string('s', 1024));
+            File.WriteAllBytes(Path.Combine(root, "stable.dll"), stable);
             var manifest = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(File.ReadAllText(Path.Combine(root, "build-info.json")))!;
             var files = JsonSerializer.Deserialize<Dictionary<string, string>>(manifest["files"].GetRawText())!;
             files["stable.dll"] = UpdateFiles.Hash(Path.Combine(root, "stable.dll"));
