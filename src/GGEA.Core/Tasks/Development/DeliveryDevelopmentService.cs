@@ -66,7 +66,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         Func<bool>? reserveBulk = reserve;
         if (detail.Direct is { } direct)
         {
-            log.Info(L.Text("目标机体的执行开发已亮起，使用前置机体直接开发一台。"));
+            log.Info(L.Text("已识别目标机体的亮态执行开发按钮，准备核对本次开发资格。"));
             var result = await develop.ConfirmAsync(serial, guarded, reserve, ct, direct);
             if (result == DevelopResult.Completed) return true;
             if (result == DevelopResult.Unavailable)
