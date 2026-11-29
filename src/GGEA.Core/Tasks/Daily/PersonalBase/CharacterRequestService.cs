@@ -523,19 +523,20 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             {
                 if (reporting)
                 {
-                    if (MatchRewardTitle(_reward, frame, new(823, 29, 275, 122), ct) is not null)
+                    var claimTitle = MatchRewardTitle(_reward, frame, new(823, 29, 275, 122), ct);
+                    var weeklyTitle = MatchRewardTitle(_weeklyReward, frame, new(801, 329, 314, 103), ct);
+                    if (claimTitle is not null || weeklyTitle is not null)
                     {
-                        var ok = _ok.Match(_matcher, frame, .87, DialogOkArea, ct);
-                        return !closedReward && ok is not null ? new Arrival(ArrivalKind.Reward, Button: ok.Region) : null;
-                    }
-                    if (MatchRewardTitle(_weeklyReward, frame, new(801, 329, 314, 103), ct) is not null)
-                    {
-                        // 标题先于继续文字出现；闪烁或尚未出现时留在周奖励阶段。
-                        if (closedWeekly) return null;
-                        var next = _weeklyNext.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, WeeklyContinueArea, ct)
+                        var ok = claimTitle is null ? null : _ok.Match(_matcher, frame, .87, DialogOkArea, ct);
+                        var next = weeklyTitle is null ? null :
+                            _weeklyNext.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, WeeklyContinueArea, ct)
                             ?? automation.TapToNext.Recognize(frame, ct);
-                        return next is not null && WeeklyContinueArea.Contains(next.CenterX, next.CenterY)
-                            ? new Arrival(ArrivalKind.WeeklyReward, Button: next.Region) : null;
+                        var claimReady = !closedReward && ok is not null;
+                        var weeklyReady = !closedWeekly && next is not null && WeeklyContinueArea.Contains(next.CenterX, next.CenterY);
+                        // 同帧只能授权一个可见动作。过渡帧两组都完整或都不完整时，下一帧重新核对。
+                        if (claimReady == weeklyReady) return null;
+                        return claimReady ? new Arrival(ArrivalKind.Reward, Button: ok!.Region)
+                            : new Arrival(ArrivalKind.WeeklyReward, Button: next!.Region);
                     }
                     // 完成横幅可能遮在角色页标题之上，先推进结算再等待返回。
                     if ((delivering ? _deliveryComplete : _complete).Match(_matcher, frame, .90, new(765, 287, 390, 168), ct) is not null)
@@ -560,12 +561,13 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             if (state.Kind == ArrivalKind.Reward)
             {
                 await TapAsync(serial, state.Button, ct);
-                log.Info(L.Text("已确认领取结果标题并点击 OK，等待返回角色要求。"));
+                log.Info(L.Text("已确认领取结果并点击 OK。"));
                 closedReward = true;
             }
             else if (state.Kind == ArrivalKind.WeeklyReward)
             {
                 await TapAsync(serial, state.Button, ct);
+                log.Info(L.Text("已确认周奖励并点击 TAP TO NEXT。"));
                 closedWeekly = true;
             }
             else

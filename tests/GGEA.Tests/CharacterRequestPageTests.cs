@@ -163,9 +163,10 @@ public partial class CharacterRequestPageTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public async Task Funding_CompletesWithoutPortrait(bool alreadyAccepted, bool weekly)
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public async Task Funding_CompletesWithoutPortrait(bool alreadyAccepted, bool weekly, bool weeklyFirst)
     {
         // 新委托保留游戏的金额显示，已承接委托留空金额和币种，两者都按按钮亮态交付。
         var before = CreateList(true, false, true);
@@ -219,7 +220,10 @@ public partial class CharacterRequestPageTests
         Paste(reward, ok, 960 - okImage.Width / 2, 995 - okImage.Height / 2);
         var milestone = Empty();
         PasteTemplate(milestone, "title_weekly_reward.png", 821, 349);
+        // 周奖励按钮尚未出现时也可能残留领取结果标题。
+        PasteTemplate(milestone, "title_claim_result.png", 868, 60);
         var pendingMilestone = Encode(milestone);
+        if (weekly) PasteTemplate(reward, "title_weekly_reward.png", 821, 349);
         Paste(milestone, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/weekly_continue_mumu.png"), 806, 916);
 
         var steps = new List<(byte[] Screen, (int, int) Tap)> { (list, (427, 410)) };
@@ -234,9 +238,10 @@ public partial class CharacterRequestPageTests
         var interlude = Encode(Empty());
         steps.Add((interlude, (960, 675)));
         steps.Add((Encode(complete), (960, 675)));
-        steps.Add((Encode(reward), (960, 995)));
+        if (!weeklyFirst) steps.Add((Encode(reward), (960, 995)));
         var milestoneStep = steps.Count;
         if (weekly) steps.Add((Encode(milestone), (960, 950)));
+        if (weeklyFirst) steps.Add((Encode(reward), (960, 995)));
         steps.Add((interlude, (960, 675)));
         var adb = new FakeAdbService(list);
         var pendingFrames = 0;
