@@ -114,7 +114,8 @@ public partial class CharacterRequestPageTests
     [InlineData(true, true, true, false, true)]
     [InlineData(true, true, false, false, true)]
     [InlineData(true, true, true, false, true, true)]
-    public async Task Delivery_ReopensOriginalRoleAndOnlyRetriesInventoryOnce(bool made, bool eligible, bool obtain = false, bool firstDevelopmentRequired = false, bool special = false, bool needsAccept = false)
+    [InlineData(false, false, false, false, false, false, true)]
+    public async Task Delivery_ReopensOriginalRoleAndOnlyRetriesInventoryOnce(bool made, bool eligible, bool obtain = false, bool firstDevelopmentRequired = false, bool special = false, bool needsAccept = false, bool unreadableCard = false)
     {
         void Fix(ScreenImage f, string name, int x, int y) =>
             Paste(f, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/delivery_" + name + ".png"), x, y);
@@ -123,7 +124,7 @@ public partial class CharacterRequestPageTests
         {
             for (int y = 604; y < 678; y++) Array.Clear(cards.Bgra, (y * 1920 + 191 + 535 * slot) * 4, 166 * 4);
         }
-        if (!firstDevelopmentRequired) Complete(1);
+        if (!firstDevelopmentRequired && !unreadableCard) Complete(1);
         var list = Encode(cards);
         Complete(0);
         var finished = Encode(cards);
@@ -179,6 +180,16 @@ public partial class CharacterRequestPageTests
         var steps = obtain
             ? new List<byte[]> { list, unavailable, made && eligible ? detail : unavailable }
             : new List<byte[]> { list, detail, empty, detail, list, detail };
+        if (unreadableCard)
+        {
+            var bad = ImageCodec.DecodePng(available);
+            for (var y = 600; y < 779; y++)
+            {
+                Array.Clear(bad.Bgra, (y * 1920 + 680) * 4, 750 * 4);
+                if (y >= 710) Array.Clear(bad.Bgra, (y * 1920 + 541) * 4, 78 * 4);
+            }
+            steps = [list, detail, Encode(bad), detail];
+        }
         if (accept is not null) steps.Insert(1, accept);
         if (made && (!obtain || eligible))
         {
@@ -186,7 +197,7 @@ public partial class CharacterRequestPageTests
             if (eligible) steps.AddRange([selected, complete, Encode(frame)]);
             else steps.Add(detail);
         }
-        if (firstDevelopmentRequired)
+        if (firstDevelopmentRequired || unreadableCard)
         {
             var next = Empty();
             PasteTemplate(next, "title_character_requests.png", 216, 17);
@@ -234,7 +245,8 @@ public partial class CharacterRequestPageTests
             Assert.Contains("首次开发", Assert.Single(result.FailedRoles));
             Assert.Equal((962, 410), adb.Taps[^2]);
         }
-        Assert.Equal(1, calls);
+        if (unreadableCard) Assert.Contains("卡位", Assert.Single(result.FailedRoles));
+        Assert.Equal(unreadableCard ? 0 : 1, calls);
         Assert.Equal(eligible ? 1 : 0, result.Reported);
         Assert.Equal(eligible ? 0 : 1, result.FailedRoles.Count);
         Assert.Equal(steps.Count, adb.Taps.Count);
@@ -291,16 +303,16 @@ public partial class CharacterRequestPageTests
         Assert.Null(locked.Candidate);
         Assert.False(locked.UncertainCards);
 
-        // 可见卡的等级读不清时，禁止取消库存并把它当作无合格单位。
+        // 可见卡的等级读不清时，取消库存后单独报告未知，避免按空库存补开发。
         frame = ImageCodec.DecodePng(available);
         for (var y = 620; y < 655; y++)
             for (var x = 580; x <= 770; x += 190)
                 Array.Clear(frame.Bgra, (y * 1920 + x - 39) * 4, 78 * 4);
         var unreadable = new FakeAdbService(Encode(frame));
         using var guarded = new AutomationService(unreadable, new TemplateMatcher(), new TestLog());
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<DeliveryCardUnreadableException>(() =>
             new UnitDeliveryService(guarded, ocr, new(), 35).SubmitAsync("test", ReopenInventory, default));
-        Assert.Empty(unreadable.Taps);
+        Assert.InRange(Assert.Single(unreadable.Taps).X, 721, 829);
     }
 
     [Fact]

@@ -21,14 +21,23 @@ internal sealed class UnitDeliveryService(AutomationService automation, OnnxText
         }
 
         view = await ScrollToBottomAsync(serial, view, ct);
-        var unreadable = view.UncertainCards;
-        while (view.Candidate is null && !view.AtTop)
+        string? issue = null;
+        while (view.Candidate is null)
         {
+            if (view.UncertainCards)
+            {
+                view = await ObserveAsync(serial, ct, expectedCount: 0);
+                if (view.Candidate is not null) break;
+                issue ??= view.Issue;
+            }
+            if (view.AtTop) break;
             view = await ScrollAsync(serial, view, towardBottom: false, ct);
-            unreadable |= view.UncertainCards;
         }
-        if (view.Candidate is null && unreadable)
-            throw new InvalidOperationException(L.Text("已确认交付列表，存在无法核实卡框、等级或突破状态的机体，已停止选卡。"));
+        if (view.Candidate is null && issue is not null)
+        {
+            await CancelAsync(serial, view, ct);
+            throw new DeliveryCardUnreadableException(issue);
+        }
         if (view.Candidate is null && view.ThumbTop < 0)
         {
             var before = await automation.CaptureScreenAsync(serial, ct);
@@ -94,3 +103,5 @@ internal sealed class UnitDeliveryService(AutomationService automation, OnnxText
         return false;
     }
 }
+
+internal sealed class DeliveryCardUnreadableException(string issue) : InvalidOperationException(issue);

@@ -237,14 +237,23 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     detail = evidence.Detail;
                     if (evidence.Offer is { } delivery)
                     {
-                        var (remaining, failure) = await DeliverOrRestockAsync(serial, slot, detail, delivery, IsCurrent, ct);
-                        if (remaining is null)
+                        try
                         {
-                            await CollectAsync(slot, delivering: true);
-                            return;
+                            var (remaining, failure) = await DeliverOrRestockAsync(serial, slot, detail, delivery, IsCurrent, ct);
+                            if (remaining is null)
+                            {
+                                await CollectAsync(slot, delivering: true);
+                                return;
+                            }
+                            detail = remaining;
+                            Fail(failure!);
                         }
-                        detail = remaining;
-                        Fail(failure!);
+                        catch (DeliveryCardUnreadableException ex)
+                        {
+                            // 仅在取消后重新核对同一委托详情，才沿用本栏失败后的返回路径。
+                            detail = await WaitSameDeliveryAsync(serial, delivery, ct);
+                            Fail(L.Format($"「{delivery.Unit}」交付库存：{ex.Message}，继续下一栏。"));
+                        }
                     }
                     else
                         Fail(_catalog!.FailureReason ?? L.Text("交付委托未能与表格核对"));

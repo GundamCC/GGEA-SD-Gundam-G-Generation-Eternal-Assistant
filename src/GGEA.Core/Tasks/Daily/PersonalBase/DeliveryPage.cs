@@ -1,4 +1,5 @@
 using System.Globalization;
+using GGEA.App.Localization;
 using GGEA.App.Vision;
 
 namespace GGEA.App.Tasks;
@@ -20,8 +21,9 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
     {
         public int CenterY => Top + 78;
     }
-    internal sealed record View(int Count, int ThumbTop, int ThumbEnd, Card? Candidate, Roi? Submit, Roi Cancel, bool UncertainCards = false)
+    internal sealed record View(int Count, int ThumbTop, int ThumbEnd, Card? Candidate, Roi? Submit, Roi Cancel, string? Issue = null)
     {
+        public bool UncertainCards => Issue is not null;
         public bool AtBottom => ThumbEnd == -1 || ThumbEnd >= 846;
         public bool AtTop => ThumbTop == -1 || ThumbTop <= 503;
     }
@@ -58,9 +60,9 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
         return new(1, first, last, null, submit?.Region, cancel.Region);
     }
 
-    private Card? FindCard(ScreenImage frame, bool scrollable, CancellationToken ct, out bool uncertain)
+    private Card? FindCard(ScreenImage frame, bool scrollable, CancellationToken ct, out string? uncertain)
     {
-        uncertain = false;
+        uncertain = null;
         var cards = new List<Card>();
         for (var x = 580; x <= 1340; x += 190)
         {
@@ -82,11 +84,11 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
                 if (height is >= 156 and <= 180 && top >= 505 && top + 170 <= end)
                 {
                     var card = ReadCard(frame, x, top, ct, out var unreadable);
-                    uncertain |= unreadable;
+                    uncertain ??= unreadable;
                     if (card is not null) cards.Add(card);
                 }
                 else if (height >= 26 && !(scrollable && (top <= 503 || last >= end - 6)))
-                    uncertain = true;
+                    uncertain ??= L.Format($"卡位 ({x},{top}) 的卡框不完整");
                 top = -1;
             }
         }
@@ -108,9 +110,9 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
         return false;
     }
 
-    private Card? ReadCard(ScreenImage frame, int x, int top, CancellationToken ct, out bool uncertain)
+    private Card? ReadCard(ScreenImage frame, int x, int top, CancellationToken ct, out string? uncertain)
     {
-        uncertain = false;
+        uncertain = null;
         if (_lock.Match(_matcher, frame, .90, new(x + 23, top + 76, 62, 52), ct) is not null) return null;
         var levelArea = new Roi(x - 39, top + 115, 78, 37);
         bool TryReadLevel(Roi area, out int value)
@@ -121,46 +123,47 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
                 int.TryParse(label.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out value) &&
                 value is >= 1 and <= 100;
         }
-        // 720p 放大后的等级栏可能混入上方立绘和下方卡框。补读完整 LV 字行，沿用等级与对比度校验。
-        if (!TryReadLevel(levelArea, out var level) &&
-            !TryReadLevel(new(levelArea.X, levelArea.Y + 4, levelArea.Width, levelArea.Height - 8), out level))
+        var line = LocateLevelLine(frame, levelArea);
+        if (!(line is { } band && TryReadLevel(band, out var level)) && !TryReadLevel(levelArea, out level))
         {
-            uncertain = true;
+            uncertain = L.Format($"卡位 ({x},{top}) 的等级读不清");
             return null;
         }
-        if (level < minimumLevel || (protection.ProtectHighLevel && level >= 60)) return null;
+        if (!AcceptsLevel(level, minimumLevel, protection.ProtectHighLevel)) return null;
         if (!protection.ProtectLimitBreak) return new(x, top, level, null);
-        var stars = ReadStarsBelowLevel(frame, x, levelArea);
+        var stars = line is { } row ? ReadLimitBreaks(frame, x, row.Y + row.Height - 3 + 18) : null;
         if (stars is null)
         {
-            uncertain = true;
+            uncertain = L.Format($"卡位 ({x},{top}) 的突破星数读不清");
             return null;
         }
         return stars > 0 ? null : new(x, top, level, stars.Value);
     }
 
+    internal static bool AcceptsLevel(int level, int minimum, bool protectHighLevel) =>
+        level >= minimum && (!protectHighLevel || level < 60);
+
     // 星级采样带在 LV 白字底部下方 18 像素。按已识别的字行定位，避免卡面颜色或卡框偏移影响突破保护。
-    private static int? ReadStarsBelowLevel(ScreenImage frame, int x, Roi levelArea)
+    private static Roi? LocateLevelLine(ScreenImage frame, Roi area)
     {
-        int textBottom = -1;
-        for (int y = levelArea.Y + levelArea.Height - 1; y >= levelArea.Y; y--)
+        int bottom = -1;
+        for (int y = area.Y + area.Height - 1; y >= area.Y - 1; y--)
         {
-            int bright = 0;
-            for (int dx = 0; dx < levelArea.Width; dx++)
+            var bright = 0;
+            for (int x = area.X; y >= area.Y && x < area.X + area.Width; x++)
             {
-                int i = (y * frame.Width + levelArea.X + dx) * 4;
-                if (Math.Min(frame.Bgra[i], Math.Min(frame.Bgra[i + 1], frame.Bgra[i + 2])) >= 180)
-                    bright++;
+                var i = (y * frame.Width + x) * 4;
+                if (Math.Min(frame.Bgra[i], Math.Min(frame.Bgra[i + 1], frame.Bgra[i + 2])) >= 180) bright++;
             }
-            if (bright < 8)
+            if (bright >= 8)
             {
-                textBottom = -1;
+                if (bottom < 0) bottom = y;
                 continue;
             }
-            if (textBottom < 0) textBottom = y;
-            // 字形连续覆盖多行，忽略等级下方偶尔出现的高光。
-            if (textBottom - y >= 15)
-                return textBottom == levelArea.Y + levelArea.Height - 1 ? null : ReadLimitBreaks(frame, x, textBottom + 18);
+            // 完整白字笔画带上下各留两像素，OCR 与突破星使用同一行底边。
+            if (bottom - y >= 16 && bottom < area.Y + area.Height - 1 && y >= area.Y)
+                return new(area.X, y - 1, area.Width, bottom - y + 4);
+            bottom = -1;
         }
         return null;
     }

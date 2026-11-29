@@ -7,6 +7,13 @@ namespace GGEA.Tests;
 
 public class DeliveryPageTests
 {
+    [Theory]
+    [InlineData(59, true, true)]
+    [InlineData(60, true, false)]
+    [InlineData(60, false, true)]
+    public void HighLevelBoundary(int level, bool protect, bool allowed) =>
+        Assert.Equal(allowed, DeliveryPage.AcceptsLevel(level, 1, protect));
+
     [Fact]
     public void ReadsUnlockedReGzAt720p()
     {
