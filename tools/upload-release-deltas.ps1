@@ -26,6 +26,49 @@ function Read-DeltaRelease {
     $releaseInfo | Add-Member -NotePropertyName assets -NotePropertyValue (ConvertFrom-Json -NoEnumerate -InputObject ($assets -join [Environment]::NewLine))
     return $releaseInfo
 }
+
+function Confirm-PublicDelta($zipFile, $remoteZip, $remoteSum) {
+    # 已公开的 ZIP 可来自不同的压缩器。先校验实际下载，再逐项对照刚从正式包重建的内容。
+    if ($remoteZip.size -le 0 -or $remoteZip.size -gt 1GB -or $remoteSum.size -le 0 -or $remoteSum.size -gt 256) {
+        throw "Invalid public asset size: $($zipFile.Name)"
+    }
+    $temp = [IO.Directory]::CreateTempSubdirectory('ggea-public-delta-')
+    try {
+        gh release download $Tag --repo $repo --dir $temp.FullName --pattern $zipFile.Name --pattern $remoteSum.name
+        if ($LASTEXITCODE) { throw "Could not download published pair: $($zipFile.Name)" }
+        foreach ($asset in @($remoteZip, $remoteSum)) {
+            $path = Join-Path $temp.FullName $asset.name
+            $digest = 'sha256:' + (Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant()
+            if ($digest -cne $asset.digest -or (Get-Item -LiteralPath $path).Length -ne $asset.size) {
+                throw "Public asset digest or size mismatch: $($asset.name)"
+            }
+        }
+        $sum = (Get-Content -LiteralPath (Join-Path $temp.FullName $remoteSum.name) -Raw).TrimEnd([char]13, [char]10)
+        if ($sum -cne "$($remoteZip.digest.Substring(7))  $($zipFile.Name)") { throw 'Public checksum mismatch' }
+        $expected = [IO.Compression.ZipFile]::OpenRead($zipFile.FullName)
+        try {
+            $actual = [IO.Compression.ZipFile]::OpenRead((Join-Path $temp.FullName $zipFile.Name))
+            try {
+                if ($actual.Entries.Count -ne $expected.Entries.Count) { throw 'Public ZIP file set differs' }
+                foreach ($entry in $expected.Entries) {
+                    $other = $actual.GetEntry($entry.FullName)
+                    if (!$other -or $other.Length -ne $entry.Length) { throw "Public ZIP entry differs: $($entry.FullName)" }
+                    $left = $entry.Open()
+                    try {
+                        $right = $other.Open()
+                        try {
+                            if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($left)) -cne
+                                [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($right))) {
+                                throw "Public ZIP payload differs: $($entry.FullName)"
+                            }
+                        } finally { $right.Dispose() }
+                    } finally { $left.Dispose() }
+                }
+            } finally { $actual.Dispose() }
+        } finally { $expected.Dispose() }
+        Write-Host "Verified all entries and published checksum: $($zipFile.Name)"
+    } finally { $temp.Delete($true) }
+}
 $deadline = [DateTime]::UtcNow.AddMinutes(65)
 do {
     $existing = gh release view $Tag --repo $repo --json tagName,isDraft 2>&1
@@ -41,6 +84,19 @@ if ($missing) {
 }
 $release = Read-DeltaRelease
 if ($release.tagName -cne $Tag -or $release.isPrerelease -or ($VerifyOnly -and $release.isDraft)) { throw 'Unexpected delta release identity' }
+if (!$release.isDraft) {
+    if ($release.assets.Count -ne $hashes.Count) { throw 'Public release asset count mismatch' }
+    foreach ($file in $files | Where-Object Extension -ceq '.zip') {
+        $zip = @($release.assets | Where-Object name -ceq $file.Name)
+        $sum = @($release.assets | Where-Object name -ceq "$($file.Name).sha256")
+        if ($zip.Count -ne 1 -or $sum.Count -ne 1) { throw "Missing public pair: $($file.Name)" }
+        if ($zip[0].digest -cne $hashes[$file.Name] -or $sum[0].digest -cne $hashes[$sum[0].name]) {
+            Confirm-PublicDelta $file $zip[0] $sum[0]
+            $hashes[$file.Name] = $zip[0].digest
+            $hashes[$sum[0].name] = $sum[0].digest
+        }
+    }
+}
 foreach ($asset in $release.assets) {
     if (!$hashes.ContainsKey($asset.name) -or $hashes[$asset.name] -cne $asset.digest) {
         throw "Existing remote asset differs: $($asset.name)"
