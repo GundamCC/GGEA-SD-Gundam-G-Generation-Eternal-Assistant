@@ -11,7 +11,6 @@ internal sealed class CharacterRequestPage(OnnxTextRecognizer? sharedOcr) : IDis
     private readonly TemplateMatcher _matcher = new();
     private readonly TemplateImages _title = new(Directory + "title_character_requests.png", includeLowResolution: true);
     private readonly OnnxTextRecognizer _ocr = sharedOcr ?? new();
-    private readonly TemplateImages _refresh = new(Directory + "card_refresh.png", includeLowResolution: true);
     private readonly ScreenImage _slotLock = LoadSlotLock();
 
     // 每栏只向英文模型提交同一基线的四个紧邻字形，前缀长度和等级数字均不参与判断。
@@ -76,7 +75,7 @@ internal sealed class CharacterRequestPage(OnnxTextRecognizer? sharedOcr) : IDis
     internal ListState? ReadList(ScreenImage screen, CancellationToken ct)
     {
         if (!HasTitle(screen, ct)) return null;
-        var count = 0;
+        var count = 3;
         var mask = 0;
         for (var slot = 0; slot < 3; slot++)
         {
@@ -84,13 +83,37 @@ internal sealed class CharacterRequestPage(OnnxTextRecognizer? sharedOcr) : IDis
             var hasRank = ReadRank(screen, slot, ct) is not null;
             var locked = _matcher.Match(screen.Bgra, screen.Width, screen.Height, _slotLock.Bgra,
                 _slotLock.Width, _slotLock.Height, .93, new Roi(382 + dx, 284, 90, 92), ct: ct) is not null;
-            var completed = _refresh.Match(_matcher, screen, .93, new Roi(215 + dx, 598, 285, 122), ct) is not null;
-            if ((hasRank ? 1 : 0) + (completed ? 1 : 0) + (locked ? 1 : 0) != 1) return null;
-            if (locked) continue;
-            if (count != slot) return null;
-            count++;
-            if (hasRank) mask |= 1 << slot;
+            if (locked)
+            {
+                if (hasRank) return null;
+                count = Math.Min(slot, count);
+            }
+            if (!hasRank) continue;
+            if (slot >= count) return null;
+            mask |= 1 << slot;
         }
+        // 三栏均无 RANK 和锁时，列表与详情仍共用标题。只核对三张卡片两侧的边框以确认列表页。
+        if (mask == 0 && count == 3 && !HasListBorders(screen)) return null;
         return new(count, mask);
+    }
+
+    private static bool HasListBorders(ScreenImage screen)
+    {
+        bool HasEdge(int center, int y)
+        {
+            var min = 255;
+            var max = 0;
+            for (var x = center - 5; x <= center + 5; x++)
+            {
+                var green = screen.Bgra[(y * screen.Width + x) * 4 + 1];
+                min = Math.Min(min, green);
+                max = Math.Max(max, green);
+            }
+            return max - min >= 32;
+        }
+        for (var slot = 0; slot < 3; slot++)
+            foreach (var y in new[] { 677, 690 })
+                if (!HasEdge(188 + slot * 535, y) || !HasEdge(662 + slot * 535, y)) return false;
+        return true;
     }
 }

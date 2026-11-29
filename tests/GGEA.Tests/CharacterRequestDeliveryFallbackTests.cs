@@ -135,7 +135,6 @@ public partial class CharacterRequestPageTests
         void Complete(int slot)
         {
             for (int y = 604; y < 678; y++) Array.Clear(cards.Bgra, (y * 1920 + 191 + 535 * slot) * 4, 166 * 4);
-            PasteTemplate(cards, "card_refresh.png", 272 + 535 * slot, 644);
         }
         if (!firstDevelopmentRequired) Complete(1);
         var list = Encode(cards);

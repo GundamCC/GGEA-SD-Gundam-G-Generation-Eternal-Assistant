@@ -3343,16 +3343,6 @@
       "privacyReview": "thumbnail-no-obvious-account-id"
     },
     {
-      "path": "resources/zh-CN/templates/base/character_requests/card_refresh.png",
-      "sha256": "492981fae8040c87c691d14294b7a63e4f318be824e3aba5fe2e768c4909b150",
-      "width": 115,
-      "height": 44,
-      "category": "recognition-resource",
-      "source": "Game-derived appearance; MuMu zh-CN 1920x1080, crop (272,644,115,44)",
-      "redistribution": "pending-owner-confirmation",
-      "privacyReview": "thumbnail-no-obvious-account-id"
-    },
-    {
       "path": "resources/zh-CN/templates/base/character_requests/character_requests.png",
       "sha256": "6caa9c3054fa332503afad037a77e146c2a0134f8d4bc63a6e5d5188356df3a1",
       "width": 171,

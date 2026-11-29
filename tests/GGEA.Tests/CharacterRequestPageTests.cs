@@ -13,7 +13,7 @@ public partial class CharacterRequestPageTests
     [Theory]
     [InlineData(true, false, true, 2)]
     [InlineData(false, true, true, 3)]
-    [InlineData(false, false, true, null)]
+    [InlineData(false, false, true, 3)]
     [InlineData(true, true, true, null)]
     [InlineData(true, false, false, null)]
     public void SlotCount_RequiresPageAndUnambiguousCards(bool locked, bool thirdRank, bool hasTitle, int? expected)
@@ -35,14 +35,14 @@ public partial class CharacterRequestPageTests
         // 擦掉第二栏最后的 K，另外两栏的完整 RANK 不能替它确认状态。
         for (int y = 639; y < 664; y++)
             Array.Clear(frame.Bgra, (y * frame.Width + 348 + 535 + 52) * 4, 16 * 4);
-        Assert.Null(page.ReadList(frame, default));
+        Assert.Equal(new CharacterRequestPage.ListState(3, 5), page.ReadList(frame, default));
         // 填回同一行的 R 形成 RANR，四个形状齐全仍须通过完整单词核对。
         for (int y = 639; y < 664; y++)
         {
             var start = (y * frame.Width + 348 + 535) * 4;
             Buffer.BlockCopy(frame.Bgra, start, frame.Bgra, start + 53 * 4, 13 * 4);
         }
-        Assert.Null(page.ReadList(frame, default));
+        Assert.Equal(new CharacterRequestPage.ListState(3, 5), page.ReadList(frame, default));
     }
 
     // 初次锁定后即使后续回放显示第三张角色卡，也不扩大已确定的本轮上限。
@@ -121,7 +121,6 @@ public partial class CharacterRequestPageTests
         {
             for (var y = 604; y < 678; y++)
                 Array.Clear(finished.Bgra, (y * 1920 + 191 + slot * 535) * 4, 166 * 4);
-            PasteTemplate(finished, "card_refresh.png", 272 + slot * 535, 644);
         }
         var list = Encode(finished);
         var adb = new FakeAdbService(list);
@@ -142,16 +141,23 @@ public partial class CharacterRequestPageTests
         Assert.Equal(0, result.Reported);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ReportedSlot_RemainsUnlockedAndOnlyNextRoleIsActive(bool ld720)
+    [Fact]
+    public void EmptyListAndDetailWithSameTitleRemainDistinct()
+    {
+        var frame = Empty();
+        PasteTemplate(frame, "title_character_requests.png", 216, 17);
+        using var page = new CharacterRequestPage(null);
+        Assert.Null(page.ReadList(frame, default));
+        Paste(frame, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/list_card_edges.png"), 183, 677);
+        Assert.Equal(new CharacterRequestPage.ListState(3, 0), page.ReadList(frame, default));
+    }
+
+    [Fact]
+    public void MissingRank_SkipsOnlyThatSlot()
     {
         var frame = CreateList(true, false, true);
         for (var y = 604; y < 678; y++)
             Array.Clear(frame.Bgra, (y * 1920 + 191) * 4, 166 * 4);
-        if (ld720) Paste(frame, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/refresh_ld720.png"), 272, 644);
-        else PasteTemplate(frame, "card_refresh.png", 272, 644);
         using var page = new CharacterRequestPage(null);
         Assert.Equal(new CharacterRequestPage.ListState(2, 2), page.ReadList(frame, default));
     }
@@ -167,7 +173,6 @@ public partial class CharacterRequestPageTests
         {
             int dx = 535 * slot;
             for (int y = 604; y < 678; y++) Array.Clear(before.Bgra, (y * 1920 + 191 + dx) * 4, 166 * 4);
-            PasteTemplate(before, "card_refresh.png", 272 + dx, 644);
         }
         CompleteSlot(1);
         var list = Encode(before);
@@ -298,7 +303,6 @@ public partial class CharacterRequestPageTests
                 frames.AddRange([Encode(list), accept, deliver, confirm, claim]);
                 for (var y = 604; y < 678; y++)
                     Array.Clear(list.Bgra, (y * 1920 + 191 + 535 * slot) * 4, 166 * 4);
-                PasteTemplate(list, "card_refresh.png", 272 + 535 * slot, 644);
             }
             if (slots == 3) frames.Add(Encode(list));
             else if (expireAtOldDelivery)
@@ -336,7 +340,6 @@ public partial class CharacterRequestPageTests
         {
             int dx = 535 * slot;
             for (int y = 604; y < 678; y++) Array.Clear(list.Bgra, (y * 1920 + 191 + dx) * 4, 166 * 4);
-            PasteTemplate(list, "card_refresh.png", 272 + dx, 644);
         }
         MarkCompleted(1);
         var initial = Encode(list);
@@ -476,6 +479,7 @@ public partial class CharacterRequestPageTests
     private static ScreenImage CreateList(bool locked, bool thirdRank, bool hasTitle)
     {
         var screen = Empty();
+        Paste(screen, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/list_card_edges.png"), 183, 677);
         if (hasTitle) PasteTemplate(screen, "title_character_requests.png", 216, 17);
         for (var slot = 0; slot < (thirdRank ? 3 : 2); slot++)
             Paste(screen, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/rank_ld720.png"), 254 + slot * 535, 625);

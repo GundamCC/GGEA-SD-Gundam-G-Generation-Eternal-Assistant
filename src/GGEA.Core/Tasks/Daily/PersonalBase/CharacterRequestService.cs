@@ -102,7 +102,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                         if (slot >= limit) break;
                         if ((state.ActiveMask & (1 << slot)) == 0)
                         {
-                            log.Info(L.Format($"第 {slot + 1} 栏正在等待刷新。"));
+                            log.Info(L.Format($"第 {slot + 1} 栏没有可处理的角色要求。"));
                             continue;
                         }
                         RequireCurrent();
