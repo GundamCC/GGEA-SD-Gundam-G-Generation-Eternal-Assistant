@@ -34,7 +34,7 @@ GGEA 是 Windows 10/11 x64 桌面助手，通过 ADB 和受支持的设备截图
 - 产品版本唯一来源为 `src/GGEA.App/GGEA.App.csproj`。按项目版本规则在任务完成时更新一次，并同步 RELEASE.txt、使用说明.txt、CHANGELOG.md，执行 `Get-ReleaseVersion`。
 - 日常进行一次相关配置 Build；使用 `tools/test.ps1 -NoBuild -Filter 'FullyQualifiedName~相关测试'` 合并冒烟与定向验证。纯文档无需程序构建；失败必须保留并修复，不能关闭检查制造通过。
 - 使用现有 `tools/build-dev.ps1`、`tools/build-normal.ps1`、`tools/publish.ps1` 和 `tools/package-dist.ps1`，先阅读入口参数和产物规则。普通验收包、开发包与固定提交正式包不可混称。
-- Windows 发布使用 win-x64、自包含 .NET 与单文件主程序；OpenCV、ONNX、运行库安装脚本、配置、资源及许可仍需完整外置。自包含 .NET 不代表包含 VC++ 系统运行库。
+- Windows 发布使用 win-x64、自包含 .NET 与稳定的 Windows 启动器，业务程序集和运行依赖按文件发布；OpenCV、ONNX、运行库安装脚本、配置、资源及许可仍需完整外置。自包含 .NET 不代表包含 VC++ 系统运行库。
 - 打包改动检查真实发布输出、ZIP 文件清单与相关启动路径；正式发布保留源码身份、摘要、资源和 EXE 自检。
 - 完成必要验证、归属与敏感信息检查后显式暂存并本地 Commit；默认不 Push、不部署、不创建 Release。不提交缓存、凭证或用户数据。
 - 交付说明实际验证结果、未验证条件及各仓库影响，不将本地编译、提交与正式发布混为一谈。

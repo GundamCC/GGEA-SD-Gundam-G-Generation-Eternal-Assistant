@@ -19,10 +19,15 @@ public sealed partial class OnlineUpdateTests
         Assert.Equal(active, VersionStore.SelectedDirectory(temp.Path, true));
         Assert.Equal("old", File.ReadAllText(Path.Combine(temp.Path, "GGEA.exe")));
         Assert.Equal(temp.Path, VersionStore.RootOf(active));
-        var next = Stage(temp.Path, "1.4.26.2");
+        var next = Stage(temp.Path, "1.4.26.2", "GGEA.deps.json");
         Assert.Throws<IOException>(() => VersionStore.Publish(temp.Path, next, "1.4.26.2", _ => throw new IOException(), default));
         Assert.Equal(active, VersionStore.SelectedDirectory(temp.Path, true));
         var newer = VersionStore.Publish(temp.Path, next, "1.4.26.2", _ => { }, default);
+        var deps = Path.Combine(newer, "GGEA.deps.json");
+        File.Delete(deps);
+        Assert.Equal(active, VersionStore.SelectedDirectory(temp.Path, true));
+        File.WriteAllText(deps, "new");
+        Assert.Equal(newer, VersionStore.SelectedDirectory(temp.Path, true));
         File.WriteAllText(Path.Combine(newer, "GGEA.exe"), "corrupted");
         Assert.Equal(active, VersionStore.SelectedDirectory(temp.Path, true));
     }
@@ -43,10 +48,10 @@ public sealed partial class OnlineUpdateTests
         Assert.Equal(retried, VersionStore.SelectedDirectory(temp.Path));
     }
 
-    private static string Stage(string root, string version)
+    private static string Stage(string root, string version, string? extra = null)
     {
         var source = Path.Combine(root, ".ggea-update", "download-" + Guid.NewGuid().ToString("N"), "package");
-        CreatePackage(source, version, "new");
+        CreatePackage(source, version, "new", extra);
         return source;
     }
 }

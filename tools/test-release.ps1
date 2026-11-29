@@ -40,7 +40,21 @@ try {
     Move-Item -LiteralPath $native -Destination "$native.missing"
     Assert-Rejected { Assert-ReleaseInfo $work $version $SourceCommit } 'Release hash mismatch'
     Move-Item -LiteralPath "$native.missing" -Destination $native
-    # 即使有人修改清单版本，EXE 自身版本仍必须阻止旧程序套新版本号。
+    # 按实际恢复目录布局启动，确保独立进程只需要交接时复制的两个文件。
+    $runnerDir = Join-Path $work '.ggea-update/runner'
+    New-Item -ItemType Directory -Path $runnerDir -Force | Out-Null
+    foreach ($name in 'GGEA.Updater.exe', 'GGEA.Updater.Runner.dll') {
+        Copy-Item -LiteralPath (Join-Path $work $name) -Destination $runnerDir
+    }
+    $runner = Start-Process -FilePath (Join-Path $runnerDir 'GGEA.Updater.exe') -ArgumentList '--probe' -WorkingDirectory $runnerDir -PassThru -WindowStyle Hidden
+    try {
+        if (!$runner.WaitForExit(15000)) { $runner.Kill(); throw 'Recovery runner probe timed out' }
+        if ($runner.ExitCode -ne 0) { throw "Recovery runner probe failed: $($runner.ExitCode)" }
+    } finally { $runner.Dispose() }
+    foreach ($name in 'GGEA.Updater.exe', 'GGEA.Updater.Runner.dll') { [IO.File]::Delete((Join-Path $runnerDir $name)) }
+    [IO.Directory]::Delete($runnerDir)
+    [IO.Directory]::Delete((Join-Path $work '.ggea-update'))
+    # 即使有人修改清单版本，业务程序集版本仍必须阻止旧程序套新版本号。
     $infoPath = Join-Path $work 'build-info.json'
     $originalInfo = [IO.File]::ReadAllBytes($infoPath)
     $info = Get-Content -LiteralPath $infoPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -51,7 +65,7 @@ try {
     $info.commit = $SourceCommit
     $info.version = '99.0.0.0'
     $info | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $infoPath -Encoding UTF8
-    Assert-Rejected { Assert-ReleaseInfo $work '99.0.0.0' $SourceCommit } 'EXE version mismatch'
+    Assert-Rejected { Assert-ReleaseInfo $work '99.0.0.0' $SourceCommit } 'Program version mismatch'
     [IO.File]::WriteAllBytes($infoPath, $originalInfo)
     # 真实打包入口也须拒绝损坏文件，失败后不得出现 ZIP。
     [IO.File]::AppendAllText($config, ' ')

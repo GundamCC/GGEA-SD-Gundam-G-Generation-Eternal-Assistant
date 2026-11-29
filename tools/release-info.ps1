@@ -134,7 +134,7 @@ function Get-ProgramIdentity([string]$SourceRoot, [string]$Commit) {
     return [ordered]@{ commit = $cursor; version = $version }
 }
 
-# 清单最后生成；文件集合、资源版本和 EXE 文件/产品版本必须同时一致。
+# 清单最后生成；文件集合、资源版本和 业务程序集的文件/产品版本必须同时一致。
 function Write-ReleaseInfo([string]$Directory, [string]$Version, [string]$Commit, [string]$Runtime) {
     $files = Get-ReleaseInventory $Directory
     # 固定快照中的编译输入全部相同，才允许新版声明当前进程可直接采用模板变更。
@@ -147,7 +147,7 @@ function Write-ReleaseInfo([string]$Directory, [string]$Version, [string]$Commit
         foreach ($entry in $snapshot.files.PSObject.Properties) {
             $name = $entry.Name
             if ($name -notmatch '^src/' -and $name -notmatch '(^|/)(global.json|NuGet.config|.*\.(props|targets|sln|csproj)|packages.lock.json)$' -and
-                $name -notin @('tools/publish.ps1', 'tools/release-info.ps1')) { continue }
+                $name -notin @('tools/publish.ps1', 'tools/release-info.ps1', 'tools/HostResources.cs')) { continue }
             $inputs[$name] = $entry.Value
         }
         $project = 'src/GGEA.App/GGEA.App.csproj'
@@ -183,14 +183,14 @@ function Assert-ReleaseInfo([string]$Directory, [string]$Version, [string]$Expec
     foreach ($entry in $expected) {
         if (-not $files.Contains($entry.Name) -or $files[$entry.Name] -ne $entry.Value) { throw "Release hash mismatch: $($entry.Name)" }
     }
-    foreach ($required in @('DependencySetup_依赖库安装.bat', 'GGEA.exe', 'GGEA.Updater.exe', 'OpenCvSharpExtern.dll', 'onnxruntime.dll', 'resources/common/ocr/en_PP-OCRv5_rec_mobile.onnx', 'config/ggea.config.json', 'config/ap_consumption_profiles.json', 'config/update-sources.json', '使用说明.txt', 'RELEASE.txt')) {
+    foreach ($required in @('DependencySetup_依赖库安装.bat', 'GGEA.exe', 'GGEA.dll', 'GGEA.deps.json', 'GGEA.Updater.exe', 'GGEA.Updater.Runner.dll', 'OpenCvSharpExtern.dll', 'onnxruntime.dll', 'resources/common/ocr/en_PP-OCRv5_rec_mobile.onnx', 'config/ggea.config.json', 'config/ap_consumption_profiles.json', 'config/update-sources.json', '使用说明.txt', 'RELEASE.txt')) {
         if (-not $files.Contains($required)) { throw "Missing release file: $required" }
     }
-    $exe = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $Directory 'GGEA.exe'))
+    $app = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $Directory 'GGEA.dll'))
     $root = Split-Path -Parent $PSScriptRoot
     $binary = Get-ProgramIdentity $root $ExpectedCommit
     if ((Get-ReleaseVersion $root) -ne $Version -or $info.program.commit -cne $binary.commit -or
-        $info.program.version -cne $binary.version -or $exe.FileVersion -ne $binary.version -or $exe.ProductVersion -ne $binary.version) { throw 'EXE version mismatch' }
+        $info.program.version -cne $binary.version -or $app.FileVersion -ne $binary.version -or $app.ProductVersion -ne $binary.version) { throw 'Program version mismatch' }
     if ($info.resourcesVersion -ne (Get-ContentIdentity $files 'resources/') -or $info.configVersion -ne (Get-ContentIdentity $files 'config/')) { throw 'Resource identity mismatch' }
     Assert-ReleaseResources $Directory
 }

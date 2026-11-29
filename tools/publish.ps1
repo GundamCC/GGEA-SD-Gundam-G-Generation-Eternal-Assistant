@@ -54,12 +54,12 @@ if ($outputParent -ne $resolvedArtifacts -or [IO.Path]::GetFileName($resolvedOut
 # 编译前检查所有待替换文件，避免只检查 EXE 而漏掉旧助手的 DLL。
 Assert-PublishFilesAvailable -Directory $output -Exclude @("logs")
 
-Write-Host "Publishing GGEA ($Runtime, self-contained, single-file)..."
+Write-Host "Publishing GGEA ($Runtime, self-contained, split dependencies)..."
 
 $keepRollback = $false
 $backup = $null
 try {
-    # Follow agent.md section 10: Release + win-x64 + self-contained + single-file.
+    # 宿主保留独立启动所需的核心，其余依赖按文件分发。
     dotnet publish $project `
         -c Release `
         -r $Runtime `

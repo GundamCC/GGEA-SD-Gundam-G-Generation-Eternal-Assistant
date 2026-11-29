@@ -48,7 +48,8 @@ internal static class VersionStore
             !File.Exists(UpdateFiles.SafePath(dir, "GGEA.exe"))) return false;
         if (!verifyProgram) return true;
         var info = UpdateManifest.Read(dir);
-        return info.Files.Where(f => f.Key.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ||
+        return info.Files.Where(f => f.Key.Equals("GGEA.deps.json", StringComparison.OrdinalIgnoreCase) ||
+            f.Key.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ||
             f.Key.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)).All(f =>
         {
             var file = UpdateFiles.SafePath(dir, f.Key);

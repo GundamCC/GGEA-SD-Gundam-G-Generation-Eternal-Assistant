@@ -10,6 +10,8 @@ namespace GGEA.App.Updates;
 /// <summary>检查当前安装是否适合更新，并把安装所有权交给独立的自包含进程。</summary>
 public static class UpdateLauncher
 {
+    // 独立运行库和裁剪过的安装逻辑共同构成可脱离主目录工作的恢复程序。
+    private static readonly string[] RunnerFiles = ["GGEA.Updater.Runner.dll", "GGEA.Updater.exe"];
     private static UpdateManifest? _activeData;
     public static Version CurrentVersion => _activeData is null
         ? typeof(App).Assembly.GetName().Version! : Version.Parse(_activeData.Version);
@@ -71,7 +73,7 @@ public static class UpdateLauncher
             {
                 var local = UpdateManifest.ReadInstallation(root);
                 if (local.Version != CurrentVersion.ToString(4)) return L.Text("当前程序与发布清单不一致，请重新下载正式完整包。");
-                return File.Exists(UpdateFiles.SafePath(root, "GGEA.Updater.exe")) ? null
+                return RunnerFiles.All(name => File.Exists(UpdateFiles.SafePath(root, name))) ? null
                     : L.Text("更新器缺失或校验失败，请重新下载正式完整包。");
             }
             var manifest = UpdateManifest.Read(root);
@@ -79,8 +81,8 @@ public static class UpdateLauncher
                 .SingleOrDefault(a => a.Key == "GgeaReleaseCommit")?.Value;
             if (manifest.Version != CurrentVersion.ToString(4) || manifest.ProgramCommit != commit || manifest.ProgramVersion != typeof(App).Assembly.GetName().Version!.ToString(4))
                 return L.Text("当前程序与发布清单不一致，请重新下载正式完整包。");
-            if (!manifest.Files.TryGetValue("GGEA.Updater.exe", out var hash) ||
-                UpdateFiles.Hash(UpdateFiles.SafePath(root, "GGEA.Updater.exe")) != hash.ToLowerInvariant())
+            if (RunnerFiles.Any(name => !manifest.Files.TryGetValue(name, out var hash) ||
+                !string.Equals(UpdateFiles.Hash(UpdateFiles.SafePath(root, name)), hash, StringComparison.OrdinalIgnoreCase)))
                 return L.Text("更新器缺失或校验失败，请重新下载正式完整包。");
             return null;
         }
@@ -96,8 +98,10 @@ public static class UpdateLauncher
         {
             var reason = InstallationUnavailableReason(root);
             if (reason is not null) throw new InvalidOperationException(reason);
-            Directory.CreateDirectory(Path.GetDirectoryName(runner)!);
-            File.Copy(UpdateFiles.SafePath(root, "GGEA.Updater.exe"), runner, true);
+            var runnerDirectory = Path.GetDirectoryName(runner)!;
+            Directory.CreateDirectory(runnerDirectory);
+            foreach (var name in RunnerFiles)
+                UpdateFiles.CopyAtomically(UpdateFiles.SafePath(root, name), UpdateFiles.SafePath(runnerDirectory, name), root);
         }
         if (!File.Exists(runner)) throw new IOException(L.Text("独立恢复程序缺失，请保留 .ggea-update 中的备份并重新下载正式完整包。"));
         var request = new UpdateRequest(Path.GetFullPath(root), package, version, Environment.ProcessId,

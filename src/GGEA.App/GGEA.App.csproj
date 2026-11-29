@@ -11,11 +11,11 @@
     <!-- 程序图标：GGEA.exe 与窗口/任务栏共用该图标 -->
     <ApplicationIcon>app.ico</ApplicationIcon>
     <!-- 统一程序集、文件与产品版本号 -->
-    <Version>1.5.22.0</Version>
+    <Version>1.5.22.1</Version>
     <!-- Windows 产品版本保持为纯语义版本，不追加 Git 提交哈希 -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>GGEA</Product>
-    <!-- 单文件发布时压缩托管程序集，可显著缩小 EXE 体积（仅对 PublishSingleFile 生效） -->
+    <!-- 自包含宿主只压缩其中的核心程序集。 -->
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
 
@@ -26,13 +26,30 @@
     <ProjectReference Include="..\GGEA.Plugin.Abstractions\GGEA.Plugin.Abstractions.csproj" />
   </ItemGroup>
 
-  <!-- 交付时独立保存产品程序集。改动少量代码或版本号时，更新器可以直接复用其余字节。 -->
-  <Target Name="SeparateProductAssemblies" BeforeTargets="_ComputeFilesToBundle" DependsOnTargets="ComputeResolvedFilesToPublishList">
+  <!-- 旧客户端要求自包含宿主。只内嵌启动配置和 CoreCLR 初始化所需的核心程序集，其余运行库、依赖清单和业务程序集按文件更新。 -->
+  <Target Name="SeparateHostFiles" BeforeTargets="_ComputeFilesToBundle" DependsOnTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(PublishSingleFile)' == 'true'">
     <ItemGroup>
       <ResolvedFileToPublish Update="@(ResolvedFileToPublish)"
-          Condition="'%(ResolvedFileToPublish.RelativePath)' == 'GGEA.dll' Or '%(ResolvedFileToPublish.RelativePath)' == 'GGEA.Core.dll' Or '%(ResolvedFileToPublish.RelativePath)' == 'GGEA.Plugin.Abstractions.dll' Or '%(ResolvedFileToPublish.RelativePath)' == 'GGEA.Updater.dll'">
+          Condition="'%(ResolvedFileToPublish.RelativePath)' != 'GGEA.exe' And '%(ResolvedFileToPublish.RelativePath)' != 'GGEA.runtimeconfig.json' And '%(ResolvedFileToPublish.RelativePath)' != 'System.Private.CoreLib.dll'">
         <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
       </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+
+  <!-- SDK 默认从 GGEA.dll 复制 Win32 版本资源。宿主只取固定图标和自身描述，产品版本保留在业务 DLL。 -->
+  <Target Name="PrepareStableWindowsHost" AfterTargets="PrepareForBundle" Condition="'$(SelfContained)' == 'true' And '$(RuntimeIdentifier)' == 'win-x64' And '$(PublishSingleFile)' == 'true'">
+    <PropertyGroup>
+      <HostResources>$(IntermediateOutputPath)GGEA.HostResources.exe</HostResources>
+      <StableHost>$(IntermediateOutputPath)GGEA.stablehost.exe</StableHost>
+    </PropertyGroup>
+    <Csc Sources="$(MSBuildProjectDirectory)/../../tools/HostResources.cs" References="@(ReferencePath)"
+         TargetType="winexe" OutputAssembly="$(HostResources)" Win32Icon="$(ApplicationIcon)" Deterministic="true" />
+    <CreateAppHost AppHostSourcePath="$(SingleFileHostSourcePath)" AppHostDestinationPath="$(StableHost)"
+                   AppBinaryName="GGEA.dll" IntermediateAssembly="$(HostResources)" WindowsGraphicalUserInterface="true" />
+    <ItemGroup>
+      <FilesToBundle Remove="@(FilesToBundle)" Condition="'%(FilesToBundle.RelativePath)' == 'GGEA.exe'" />
+      <FilesToBundle Include="$(StableHost)" RelativePath="GGEA.exe" />
     </ItemGroup>
   </Target>
 
@@ -42,8 +59,9 @@
       <UpdaterPublishDirectory>$(MSBuildProjectDirectory)/obj/updater-publish/$(Configuration)</UpdaterPublishDirectory>
     </PropertyGroup>
     <!-- 只裁剪独立更新进程；主程序引用的共享程序集保持完整，WPF 不参与裁剪。 -->
-    <Exec Command="dotnet publish &quot;$(MSBuildProjectDirectory)\..\GGEA.Updater\GGEA.Updater.csproj&quot; -c $(Configuration) -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:ILLinkTreatWarningsAsErrors=true -o &quot;$(UpdaterPublishDirectory)&quot;" />
-    <Copy SourceFiles="$(UpdaterPublishDirectory)/GGEA.Updater.exe" DestinationFolder="$(PublishDir)" />
+    <Exec Command="dotnet publish &quot;$(MSBuildProjectDirectory)\..\GGEA.Updater\GGEA.Updater.csproj&quot; -c $(Configuration) -r win-x64 --self-contained true -p:PublishSingleFile=true -p:AssemblyName=GGEA.Updater.Runner -p:PublishTrimmed=true -p:ILLinkTreatWarningsAsErrors=true -o &quot;$(UpdaterPublishDirectory)&quot;" />
+    <Copy SourceFiles="$(UpdaterPublishDirectory)/GGEA.Updater.Runner.exe" DestinationFiles="$(PublishDir)GGEA.Updater.exe" />
+    <Copy SourceFiles="$(UpdaterPublishDirectory)/GGEA.Updater.Runner.dll" DestinationFolder="$(PublishDir)" />
   </Target>
 
   <ItemGroup>

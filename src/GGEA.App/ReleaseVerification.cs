@@ -31,7 +31,7 @@ internal static class ReleaseVerification
             if (identity.FileVersion != info.Version) throw new InvalidDataException("发行版本与 build-info 不一致。");
             if (identity.ProductVersion != info.Commit || string.IsNullOrEmpty(commit) || commit != info.ProgramCommit)
                 throw new InvalidDataException("程序构建提交与 build-info 不一致。");
-            // 语言资源已迁入核心程序集；单文件产物必须能通过真实核心类型读取嵌入资源。
+            // 语言资源已迁入核心程序集；发布产物必须能通过真实核心类型读取嵌入资源。
             if (Localization.L.Translate("设置", "ja") != "設定")
                 throw new InvalidDataException("发布包的核心日文资源缺失或不一致。");
             foreach (var directory in new[] { "config", "resources" })

@@ -1,8 +1,8 @@
-GGEA v1.5.22.0 使用说明 — 正式发布 / Release
+GGEA v1.5.22.1 使用说明 — 正式发布 / Release
 
 下载和首次设置
 
-1. 下载 Windows x64 完整 ZIP，解压到可写文件夹，保留 GGEA.exe、config、resources 和同目录的 DLL。运行 GGEA.exe。
+1. 下载 Windows x64 完整 ZIP，解压到可写文件夹，保留整个解压目录，包括 DLL、依赖清单、config 和 resources。运行 GGEA.exe。
 2. OCR 需要 Microsoft Visual C++ v14 x64 运行库。出现依赖提示时，可运行包内的 DependencySetup_依赖库安装.bat，按 1 安装或更新，按 2 修复。也可从微软下载安装：https://aka.ms/vc14/vc_redist.x64.exe 。安装后重新打开 GGEA。
 3. 打开装有游戏的模拟器，开启 ADB 调试。在模拟器里选一组横屏设置，然后按提示重启。
    1280×720（240 DPI）　1600×900（240 DPI）

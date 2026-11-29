@@ -13,4 +13,13 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
+  <!-- 独立恢复宿主保留裁剪过的运行库，安装逻辑作为小程序集随宿主复制。 -->
+  <Target Name="SeparateRunnerAssembly" BeforeTargets="_ComputeFilesToBundle" DependsOnTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(AssemblyName)' == 'GGEA.Updater.Runner' And '$(PublishSingleFile)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.RelativePath)' == '$(AssemblyName).dll'">
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>

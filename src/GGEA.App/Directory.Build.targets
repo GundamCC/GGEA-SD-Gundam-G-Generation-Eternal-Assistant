@@ -1,5 +1,5 @@
 <Project>
-  <!-- 单文件宿主内嵌 deps.json。纯数据发行沿用程序版本，确保宿主和程序集都逐字节复用。 -->
+  <!-- 纯数据发行沿用程序版本，业务程序集与依赖清单可逐字节复用。 -->
   <PropertyGroup Condition="'$(GgeaCodeVersion)' != ''">
     <Version>$(GgeaCodeVersion)</Version>
     <PackageVersion>$(GgeaCodeVersion)</PackageVersion>
