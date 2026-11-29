@@ -82,7 +82,7 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
     }
 
     private bool OnUnit(ScreenImage f, CancellationToken ct) =>
-        _unit.Match(_matcher, f, .93, new Roi(175, 0, 390, 108), ct) is not null;
+        _unit.Match(_matcher, f, .90, new Roi(175, 0, 390, 108), ct) is not null;
     private bool OnList(ScreenImage f, CancellationToken ct) =>
         _title.Match(_matcher, f, .85, RecognitionRegions.Resolve(RecognitionRegion.PageTitle, f.Width, f.Height), ct) is not null;
     private TemplateMatchResult? Back(ScreenImage f, CancellationToken ct) =>

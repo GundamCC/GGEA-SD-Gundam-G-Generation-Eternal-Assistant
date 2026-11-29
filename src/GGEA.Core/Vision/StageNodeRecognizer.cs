@@ -65,7 +65,7 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
     public static readonly Roi StageNodesRoi = new(0, 600, 1015, 380);
 
     // NEXT 悬浮于编号上方，BOSS 的标记可高至 y=456，不能只在原来的下方轨道中搜索。
-    private const double NextMarkerThreshold = 0.92;
+    private const double NextMarkerThreshold = 0.90;
 
     private const double LabelThreshold = 0.80;
     private const double StateThreshold = 0.80;

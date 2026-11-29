@@ -176,10 +176,10 @@ public partial class MainWindow
             WorkTapSettleMs = Math.Max(0, _config.StageWorkTapSettleMs),
             PageSettleMs = Math.Max(0, _config.StagePageSettleMs),
             ResetSearchMaxSwipes = Math.Max(0, _config.StageResetSearchMaxSwipes),
-            ResetAnchorThreshold = Math.Clamp(_config.StageResetAnchorThreshold, 0.5, 1.0),
+            ResetAnchorThreshold = Math.Clamp(_config.StageResetAnchorThreshold, 0.5, 0.90),
             WorkSelectTemplatePath = ConfigService.ResolvePath(_config.StageWorkSelectTemplate),
             WorkSelectClosedTemplatePath = ConfigService.ResolvePath(_config.StageWorkSelectCloseTemplate),
-            WorkSelectThreshold = Math.Clamp(_config.DefaultMatchThreshold, 0.5, 1.0),
+            WorkSelectThreshold = Math.Clamp(_config.DefaultMatchThreshold, 0.5, 0.90),
         };
         var ocr = GetTextOcr();
         var titleRecognizer = new OnnxStageTitleRecognizer(_adb, _logger, ocr);
@@ -230,8 +230,8 @@ public partial class MainWindow
                 // 强化培育不消耗 AP，不能接入 AP 检测或影响后续 AP 任务的停止信号。
                 ApRecoveryPromptTemplatePath = forUpgradeStages ? "" : ConfigService.ResolvePath("resources/templates/stage/skip/ap_recovery_title.png"),
                 ApRecoveryCloseTemplatePath = forUpgradeStages ? "" : ConfigService.ResolvePath(_config.ApRecoveryCloseTemplate),
-                SkipResultThreshold = Math.Clamp(_config.DefaultMatchThreshold, 0.5, 1.0),
-                SkipCountLimitThreshold = Math.Clamp(_config.DefaultMatchThreshold, 0.5, 1.0),
+                SkipResultThreshold = Math.Clamp(_config.DefaultMatchThreshold, 0.5, 0.90),
+                SkipCountLimitThreshold = Math.Clamp(_config.DefaultMatchThreshold, 0.5, 0.90),
             }, evidence: GetRecognitionEvidence(), // AP 消耗按队列完成统一通知；强敌略过仍即时报告 AP 不足。
                 apStopSignal: postSkipConfirmation is null || forUpgradeStages ? null : new ApStopSignal(ReportApInsufficient,
                 _logger ?? throw new InvalidOperationException(L.Text("日志服务尚未初始化"))));

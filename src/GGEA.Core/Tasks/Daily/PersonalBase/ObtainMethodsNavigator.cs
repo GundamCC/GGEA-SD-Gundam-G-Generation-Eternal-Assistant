@@ -18,10 +18,10 @@ internal sealed class ObtainMethodsNavigator(AutomationService automation)
     internal Panel? Read(ScreenImage frame, CancellationToken ct)
     {
         if (frame.Width != 1920 || frame.Height != 1080 ||
-            _title.Match(_matcher, frame, .94, new(780, 48, 364, 90), ct) is null) return null;
+            _title.Match(_matcher, frame, .90, new(780, 48, 364, 90), ct) is null) return null;
         var close = _close.Match(_matcher, frame, .90, new(700, 910, 520, 164), ct);
         if (close is null) return null;
-        var heading = _develop.Match(_matcher, frame, .95, new(752, 156, 144, 748), ct);
+        var heading = _develop.Match(_matcher, frame, .90, new(752, 156, 144, 748), ct);
         Roi? move = null;
         if (heading is not null)
         {

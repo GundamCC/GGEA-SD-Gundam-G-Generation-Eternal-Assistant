@@ -68,6 +68,32 @@ public sealed class RoadmapDragBoundaryTests
         Assert.Equal(0, RoadmapMotion.Measure(first, next, 0, 250));
     }
 
+    // 用雷电、蓝叠的实机节点裁片拼成两幅画布，分别复核同一组节点平移和不同节点出现在同一位置。
+    [Fact]
+    public void OverlapRequiresThreeConsistentRealPatches()
+    {
+        byte[] Canvas(string[] names, int shift)
+        {
+            var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+            for (int i = 0; i < names.Length; i++)
+            {
+                var path = Path.Combine(AppContext.BaseDirectory, "Fixtures/Roadmap", names[i] + ".png");
+                var tile = ImageCodec.DecodePng(File.ReadAllBytes(path));
+                int fromX = (tile.Width - 116) / 2, fromY = (tile.Height - 96) / 2;
+                int left = 540 + 350 * i + shift, top = 538;
+                for (int y = 0; y < 96; y++)
+                    Buffer.BlockCopy(tile.Bgra, ((fromY + y) * tile.Width + fromX) * 4,
+                        pixels, ((top + y) * 1920 + left) * 4, 116 * 4);
+            }
+            return ImageCodec.EncodePng(pixels, 1920, 1080);
+        }
+        string[] nodes = ["before", "target", "bluestacks_small"];
+        var original = Canvas(nodes, 0);
+        Assert.True(RoadmapMotion.OverlapsScannedView(original, Canvas(nodes, 24), 100, 0));
+        Assert.False(RoadmapMotion.OverlapsScannedView(original,
+            Canvas(["before", "target", "bluestacks_other_gundam"], 24), 100, 0));
+    }
+
     /// <summary>生成有明确色差、却几乎没有亮度差的节点，隔离边界比较的灰度缺陷。</summary>
     private static void PaintBlue(byte[] pixels, int left)
     {

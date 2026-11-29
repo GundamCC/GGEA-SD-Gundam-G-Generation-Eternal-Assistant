@@ -42,7 +42,7 @@ public partial class MainWindow
         BackButtonTemplatePath = ConfigService.ResolvePath(_config.DevelopBackTemplate),
         DevelopTitleTemplatePath = ConfigService.ResolvePath(_config.DevelopTitleTemplate),
         Threshold = _config.DevelopMsThreshold,
-        TitleThreshold = _config.DevelopTitleThreshold,
+        TitleThreshold = Math.Min(_config.DevelopTitleThreshold, 0.90),
         TitleWaitMs = _config.DevelopTitleWaitMs,
         RoadmapDisplaySettingsTitleTemplatePath = ConfigService.ResolvePath(_config.DevelopRoadmapDisplaySettingsTitleTemplate),
     };

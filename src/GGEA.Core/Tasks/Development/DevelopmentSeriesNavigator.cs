@@ -46,7 +46,7 @@ internal sealed class DevelopmentSeriesNavigator(AutomationService automation, I
         Func<CatalogView, bool>? accept = null) => await StableObservation.WaitAsync(async () =>
     {
         var frame = await automation.CaptureScreenAsync(serial, ct);
-        if (frame.Width != 1920 || frame.Height != 1080 || _list.Match(_matcher, frame, .94, new(647, 130, 389, 112), ct) is null) return null;
+        if (frame.Width != 1920 || frame.Height != 1080 || _list.Match(_matcher, frame, .90, new(647, 130, 389, 112), ct) is null) return null;
         int first = -1, last = -1;
         for (int y = 260; y < 895; y++)
         {
@@ -57,7 +57,7 @@ internal sealed class DevelopmentSeriesNavigator(AutomationService automation, I
         }
         var match = banner?.Find(frame, ct);
         var catalog = match is null && (last - first < 40 || banner?.FollowsUnitCatalog == true)
-            ? _unitCatalog.Match(_matcher, frame, .93, new(120, 249, 335, 145), ct) : null;
+            ? _unitCatalog.Match(_matcher, frame, .90, new(120, 249, 335, 145), ct) : null;
         if (last - first < 40)
         {
             // 不足一屏时没有滚动滑块。只在首张单位图鉴或目标作品确实可见时确认这个短列表。

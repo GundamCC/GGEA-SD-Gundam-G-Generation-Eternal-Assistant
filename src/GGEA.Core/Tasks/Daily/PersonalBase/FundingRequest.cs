@@ -28,7 +28,7 @@ internal sealed class FundingRequest
 
     internal Confirmation? ReadConfirmation(ScreenImage frame, CancellationToken ct)
     {
-        if (_confirmation.Match(_matcher, frame, .95, new(857, 201, 207, 75), ct) is null) return null;
+        if (_confirmation.Match(_matcher, frame, .90, new(857, 201, 207, 75), ct) is null) return null;
         var button = _submit.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(1086, 806, 130, 88), ct);
         return button is not null && StageEntryButtonRecognizer.HasEnabledBlueFill(frame, button)
             ? new(button.Region) : null;

@@ -116,6 +116,28 @@ public sealed class PlayerRankUpTests
         Assert.Equal(1, adb.ScreenshotCount);
     }
 
+    // 保留真实次数上限纹理，改变亮度以覆盖 93% 快判新接纳的区间。
+    [Theory]
+    [InlineData(12, true)]
+    [InlineData(24, false)]
+    public async Task FastReturn_UsesUpdatedCountThreshold(int offset, bool immediate)
+    {
+        var screen = ImageCodec.DecodePng(Screen(count: true));
+        var sample = ImageCodec.DecodePng(File.ReadAllBytes(Template("count_limit.png")));
+        for (int y = 680; y < 680 + sample.Height; y++)
+        for (int x = 1590; x < 1590 + sample.Width; x++)
+        for (int channel = 0; channel < 3; channel++)
+        {
+            int i = (y * screen.Width + x) * 4 + channel;
+            screen.Bgra[i] = (byte)Math.Min(255, screen.Bgra[i] + offset);
+        }
+        var adb = new FakeAdbService(ImageCodec.EncodePng(screen.Bgra, screen.Width, screen.Height));
+        adb.EnqueueScreenshots(Screen(count: true));
+        Assert.True(await Service(adb, checkDelay: 3000).ConfirmPostSkipAsync("serial", Layout));
+        Assert.Equal(immediate ? 1 : 2, adb.ScreenshotCount);
+        Assert.Empty(adb.Taps);
+    }
+
     /// <summary>动画等待期间页面可能已切换，不能点击等待前识别到的继续坐标。</summary>
     [Fact]
     public async Task AnimationWait_UsesFreshFrame()

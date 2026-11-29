@@ -101,7 +101,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
     private Task CancelAsync(string serial, TemplateImages page, Roi area, CancellationToken ct) =>
         TapOnPageAsync(serial, page, area, _cancel, new(665, 920, 225, 135), ct);
 
-    private bool Visible(TemplateImages image, ScreenImage frame, Roi area, CancellationToken ct, double threshold = .94) =>
+    private bool Visible(TemplateImages image, ScreenImage frame, Roi area, CancellationToken ct, double threshold = .90) =>
         frame.Width == 1920 && frame.Height == 1080 && image.Match(_matcher, frame, threshold, area, ct) is not null;
 
     private async Task RequirePageAsync(string serial, TemplateImages page, Roi area, CancellationToken ct)
@@ -120,7 +120,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
     }
 
     private async Task TapOnPageAsync(string serial, TemplateImages page, Roi area, TemplateImages button,
-        Roi buttonArea, CancellationToken ct, double threshold = .94, double? pageThreshold = null)
+        Roi buttonArea, CancellationToken ct, double threshold = .90, double? pageThreshold = null)
     {
         if (!await TryTapOnPageAsync(serial, page, area, button, buttonArea, ct, threshold, pageThreshold)) throw Unknown();
     }

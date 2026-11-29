@@ -15,7 +15,7 @@ internal sealed class CaptureRequestBudget(long refresh, int limit = AppConfig.D
     internal int RemainingAp { get; private set; } = limit;
 
     internal bool OffersCapture(ScreenImage frame, CancellationToken ct) =>
-        _stageLabel.Match(_matcher, frame, .95, new(1040, 738, 550, 58), ct) is not null;
+        _stageLabel.Match(_matcher, frame, .90, new(1040, 738, 550, 58), ct) is not null;
 
     internal bool TryReserve(int cost)
     {
@@ -40,7 +40,7 @@ internal sealed class CaptureRequestBudget(long refresh, int limit = AppConfig.D
             int blue = frame.Bgra[i], green = frame.Bgra[i + 1], red = frame.Bgra[i + 2];
             if (green - red > 45 && green - blue > 42)
             {
-                if (_rewardLabel.Match(_matcher, frame, .95, new(x + 27, y - 21, 88, 42), ct) is null)
+                if (_rewardLabel.Match(_matcher, frame, .90, new(x + 27, y - 21, 88, 42), ct) is null)
                     return null;
                 units++;
             }

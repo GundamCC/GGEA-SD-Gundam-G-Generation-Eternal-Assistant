@@ -66,7 +66,7 @@ internal sealed class CharacterRequestPage(OnnxTextRecognizer? sharedOcr) : IDis
     }
 
     internal bool HasTitle(ScreenImage screen, CancellationToken ct) =>
-        _title.Match(_matcher, screen, .93, new Roi(200, 5, 305, 95), ct) is not null;
+        _title.Match(_matcher, screen, .90, new Roi(200, 5, 305, 95), ct) is not null;
 
     /// <summary>按从左到右的解锁顺序取得本轮上限。缺失、矛盾的证据或转场都留给下一帧。</summary>
     internal int? ReadSlotCount(ScreenImage screen, CancellationToken ct) => ReadList(screen, ct)?.Count;
@@ -82,7 +82,7 @@ internal sealed class CharacterRequestPage(OnnxTextRecognizer? sharedOcr) : IDis
             var dx = slot * 535;
             var hasRank = ReadRank(screen, slot, ct) is not null;
             var locked = _matcher.Match(screen.Bgra, screen.Width, screen.Height, _slotLock.Bgra,
-                _slotLock.Width, _slotLock.Height, .93, new Roi(382 + dx, 284, 90, 92), ct: ct) is not null;
+                _slotLock.Width, _slotLock.Height, .90, new Roi(382 + dx, 284, 90, 92), ct: ct) is not null;
             if (locked)
             {
                 if (hasRank) return null;

@@ -134,18 +134,18 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
 
     private SubmissionPage? ReadSubmissionPage(ScreenImage frame, Observation observed, CancellationToken ct)
     {
-        if (_title.Match(_matcher, frame, .93, new Roi(850, 30, 220, 113), ct) is not null)
+        if (_title.Match(_matcher, frame, .90, new Roi(850, 30, 220, 113), ct) is not null)
         {
             observed.Page("强化材料窗口");
             return null;
         }
-        if (_result.Match(_matcher, frame, .93, new Roi(720, 215, 475, 158), ct) is not null)
+        if (_result.Match(_matcher, frame, .90, new Roi(720, 215, 475, 158), ct) is not null)
         {
             var next = automation.TapToNext.Recognize(frame, ct);
             observed.Page(next is null ? "LV UP 完成页，未识别继续提示" : "LV UP 完成页，已识别继续提示");
             return next is null ? null : new(true, next.Region);
         }
-        if (_unit.Match(_matcher, frame, .93, new Roi(175, 0, 390, 108), ct) is null)
+        if (_unit.Match(_matcher, frame, .90, new Roi(175, 0, 390, 108), ct) is null)
         {
             observed.Page("未识别页面");
             return null;
@@ -175,7 +175,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
 
     internal MaterialStack[]? ReadStacks(ScreenImage frame, CancellationToken ct, Action<string>? page = null)
     {
-        if (_title.Match(_matcher, frame, .93, new Roi(850, 30, 220, 113), ct) is null)
+        if (_title.Match(_matcher, frame, .90, new Roi(850, 30, 220, 113), ct) is null)
         {
             page?.Invoke("未识别强化材料窗口");
             return null;
@@ -184,7 +184,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         var stacks = new MaterialStack[3];
         for (var i = 0; i < 3; i++)
         {
-            if (!TemplateMatcher.MatchesFixedTexture(frame, _icons[i], IconAreas[i], .95)) return null;
+            if (!TemplateMatcher.MatchesFixedTexture(frame, _icons[i], IconAreas[i], .92)) return null;
             var text = UpgradeNumbers.Read(ocr, frame, new Roi(Center(i) - 70, 384, 140, 29), false, ct, out var contrast);
             if (!UpgradeNumbers.TryReadPair(text, out var selected, out var stock)) return null;
             if (contrast is > 60 and < 105) return null;

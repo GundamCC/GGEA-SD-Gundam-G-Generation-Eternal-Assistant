@@ -138,13 +138,13 @@ public sealed class PersonalBaseService
         {
             var frame = await _automation.CaptureScreenAsync(serial, ct);
             lastFrame = frame;
-            var mapTitle = map.Match(matcher, frame, .94, new(28, 4, 289, 89), ct);
+            var mapTitle = map.Match(matcher, frame, .90, new(28, 4, 289, 89), ct);
             if (mapTitle is not null)
             {
                 Page("个人基地地图");
                 return new BaseView(null);
             }
-            if (cruise.Match(matcher, frame, .94, new(199, 4, 309, 91), ct) is null)
+            if (cruise.Match(matcher, frame, .90, new(199, 4, 309, 91), ct) is null)
             {
                 Page("未识别巡航或基地标题");
                 return null;

@@ -82,7 +82,7 @@ public sealed partial class StageSkipService
                     var complete = returned?.Invoke(screen, ct) ?? (countMatch is not null);
                     if (!detectRank)
                         return (RankUp: false, Next: (TemplateMatchResult?)null, Complete: complete);
-                    if (countMatch is { Confidence: >= 0.98 } && !checkRank)
+                    if (countMatch is { Confidence: >= 0.93 } && !checkRank)
                         return (RankUp: false, Next: (TemplateMatchResult?)null, Complete: true);
                     if (!checkRank)
                         return (RankUp: false, Next: (TemplateMatchResult?)null, Complete: false);
@@ -193,7 +193,7 @@ public sealed partial class StageSkipService
                 if (scaled.Width > roi.Width || scaled.Height > roi.Height) continue;
                 Cv2.MatchTemplate(observed, scaled, scores, TemplateMatchModes.CCoeffNormed);
                 Cv2.MinMaxLoc(scores, out _, out double score, out _, out Point position);
-                if (double.IsFinite(score) && score >= .92)
+                if (double.IsFinite(score) && score >= .90)
                     return new TemplateMatchResult(new Roi(roi.X + position.X, roi.Y + position.Y,
                         scaled.Width, scaled.Height), score);
             }

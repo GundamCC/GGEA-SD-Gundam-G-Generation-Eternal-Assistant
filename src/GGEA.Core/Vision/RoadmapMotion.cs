@@ -29,7 +29,7 @@ internal static class RoadmapMotion
                 Math.Min(b.Height - top, (y-top)*2+patch.Height))];
             Cv2.MatchTemplate(around, patch, scores, TemplateMatchModes.CCoeffNormed);
             Cv2.MinMaxLoc(scores, out _, out var similarity, out _, out var at);
-            if (similarity < .985) continue;
+            if (similarity < .95) continue;
             var offset = new Point(left + at.X - x, top + at.Y - y);
             offsets.Add(offset);
             if (offsets.Count(o => Math.Abs(o.X-offset.X) <= 3 && Math.Abs(o.Y-offset.Y) <= 3) >= 3) return true;

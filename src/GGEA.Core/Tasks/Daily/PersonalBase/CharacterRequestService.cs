@@ -515,7 +515,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             {
                 if (reporting)
                 {
-                    if (_weeklyReward.Match(_matcher, frame, .94, new(801, 329, 314, 103), ct) is not null)
+                    if (_weeklyReward.Match(_matcher, frame, .90, new(801, 329, 314, 103), ct) is not null)
                     {
                         // 标题先于继续文字出现；闪烁或尚未出现时留在周奖励阶段。
                         if (closedWeekly) return null;
@@ -524,13 +524,13 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                         return next is not null && WeeklyContinueArea.Contains(next.CenterX, next.CenterY)
                             ? new Arrival(ArrivalKind.WeeklyReward, Button: next.Region) : null;
                     }
-                    if (_reward.Match(_matcher, frame, .93, new Roi(823, 29, 275, 122), ct) is not null)
+                    if (_reward.Match(_matcher, frame, .90, new Roi(823, 29, 275, 122), ct) is not null)
                     {
                         var ok = _ok.Match(_matcher, frame, .87, DialogOkArea, ct);
                         return !closedReward && ok is not null ? new Arrival(ArrivalKind.Reward, Button: ok.Region) : null;
                     }
                     // 完成横幅可能遮在角色页标题之上，先推进结算再等待返回。
-                    if ((delivering ? _deliveryComplete : _complete).Match(_matcher, frame, .93, new(765, 287, 390, 168), ct) is not null)
+                    if ((delivering ? _deliveryComplete : _complete).Match(_matcher, frame, .90, new(765, 287, 390, 168), ct) is not null)
                         return new Arrival(ArrivalKind.Advance, Settled: true);
                 }
                 if (_page.HasTitle(frame, ct))
@@ -601,7 +601,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     // 同帧标题决定后续流程。调度资金跳过立绘；强化、交付机体和开发按角色查表。
     internal Title ReadTitle(ScreenImage frame, CancellationToken ct)
     {
-        var badge = _specialLabel.Match(_matcher, frame, .93, new(1290, 150, 385, 75), ct);
+        var badge = _specialLabel.Match(_matcher, frame, .90, new(1290, 150, 385, 75), ct);
         var special = _specialTitle.Match(_matcher, frame, RequestTitleThreshold, new(1150, 230, 670, 76), ct);
         if (badge is not null || special is not null)
         {
@@ -644,7 +644,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             if (remaining <= 0) return null;
             var state = await WaitAsync<UnlockOrPage<T>>(serial, frame =>
             {
-                if (_unlockTitle.Match(_matcher, frame, .95, new Roi(820, 50, 280, 90), ct) is not null)
+                if (_unlockTitle.Match(_matcher, frame, .90, new Roi(820, 50, 280, 90), ct) is not null)
                 {
                     if (dismissed) return null;
                     var ok = _ok.Match(_matcher, frame, .87, DialogOkArea, ct);

@@ -29,7 +29,7 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
     internal View? Read(ScreenImage frame, CancellationToken ct)
     {
         if (frame.Width != 1920 || frame.Height != 1080 ||
-            _title.Match(_matcher, frame, .96, new(866, 62, 191, 66), ct) is null) return null;
+            _title.Match(_matcher, frame, .90, new(866, 62, 191, 66), ct) is null) return null;
         // 每次交付一台，只读取随选卡变化的选中数。
         var cancel = _cancel.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(721, 958, 108, 70), ct);
         var pair = UpgradeNumbers.Read(ocr, frame, new(1337, 799, 69, 44), true, ct, out _);
