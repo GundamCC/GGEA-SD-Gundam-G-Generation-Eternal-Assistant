@@ -11,11 +11,9 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
 {
     private const string Root = "resources/templates/develop/delivery/";
     private readonly TemplateMatcher _matcher = new();
-    private readonly TemplateImages _detail = new(Root + "unit_detail.png");
-    private readonly SelectStageTitleRecognizer _detailGlyphs = new(Root + "unit_detail.png");
     private readonly TemplateImages _preview = new(Root + "preview.png");
     private readonly TemplateImages _cancel = new(Root + "cancel.png");
-    private static readonly Roi DetailArea = new(0, 0, 650, 117), PreviewArea = new(840, 40, 242, 110);
+    private static readonly Roi PreviewArea = new(840, 40, 242, 110);
     private sealed record Button(Roi Area);
     private sealed record Preview(bool CanDevelop);
 
@@ -60,12 +58,16 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
     private async Task<bool> FromUnitDetailAsync(string serial, DevelopRequest request,
         DevelopService develop, Func<bool> reserve, CancellationToken ct)
     {
-        var bulk = new TemplateImages(request.DevelopAllTemplatePath);
-        if (!await TryTapOnPageAsync(serial, _detail, DetailArea, bulk, new(1510, 898, 390, 171), ct, .89))
+        var buttons = new DevelopmentDetailButtons(request.ExecuteDevelopTemplatePath, request.DevelopAllTemplatePath);
+        var detail = await WaitAsync(serial, frame => buttons.Read(frame, ct), ct)
+            ?? throw new InvalidOperationException(L.Text("补开发：未识别到执行开发或全部开发按钮。"));
+        if (detail.Bulk is not { } bulk)
         {
-            await CancelAsync(serial, _detail, DetailArea, ct);
+            log.Info(L.Text("已确认目标单位详情，未找到全部开发入口。"));
+            await CancelDetailAsync();
             return false;
         }
+        await TapAsync(serial, bulk, ct);
 
         // 批量从根节点制造，不选择库存前置。新打开的预览默认为 1，若记住了旧数量则先重置。
         await RequirePageAsync(serial, _preview, PreviewArea, ct);
@@ -85,8 +87,17 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
             if (result is not (DevelopResult.Unavailable or DevelopResult.UnitLimitReached or DevelopResult.InsufficientCoins)) throw Unknown();
         }
         await CancelAsync(serial, _preview, PreviewArea, ct);
-        await CancelAsync(serial, _detail, DetailArea, ct);
+        await CancelDetailAsync();
         return false;
+
+        async Task CancelDetailAsync()
+        {
+            var cancel = await WaitAsync(serial, frame =>
+                !Visible(_preview, frame, PreviewArea, ct) && buttons.Read(frame, ct) is not null &&
+                _cancel.Match(_matcher, frame, .90, new(665, 920, 225, 135), ct) is { } hit ? new Button(hit.Region) : null, ct);
+            if (cancel is null) throw new InvalidOperationException(L.Text("补开发：未能同时确认单位详情操作按钮和取消按钮。"));
+            await TapAsync(serial, cancel.Area, ct);
+        }
     }
 
     internal bool? ReadPreview(ScreenImage frame, CancellationToken ct)
@@ -104,8 +115,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
 
     private bool Visible(TemplateImages image, ScreenImage frame, Roi area, CancellationToken ct, double threshold = .90) =>
         frame.Width == 1920 && frame.Height == 1080 &&
-        (image.Match(_matcher, frame, threshold, area, ct) is not null ||
-         image == _detail && _detailGlyphs.Recognize(frame, DetailArea.Width, DetailArea.Height, ct));
+        image.Match(_matcher, frame, threshold, area, ct) is not null;
 
     private async Task RequirePageAsync(string serial, TemplateImages page, Roi area, CancellationToken ct)
     {
@@ -126,7 +136,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         Roi buttonArea, CancellationToken ct, double threshold = .90, double? pageThreshold = null)
     {
         if (!await TryTapOnPageAsync(serial, page, area, button, buttonArea, ct, threshold, pageThreshold))
-            throw new InvalidOperationException(page == _detail ? L.Text("补开发：未能同时确认开发目标单位信息和取消按钮。") : Unknown().Message);
+            throw Unknown();
     }
 
     private Task TapAsync(string serial, Roi area, CancellationToken ct) => automation.TapAsync(serial, area.CenterX, area.CenterY, ct);
