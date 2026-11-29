@@ -68,11 +68,12 @@ public sealed class PersonalBaseService
     public async Task<int> AcceptCharacterRequestsAsync(string serial, UiLayout mainLayout, CancellationToken ct = default) =>
         (await RunCharacterRequestsAsync(serial, mainLayout, null, ct)).Accepted;
 
-    public Task<CharacterRequestResult> RunCharacterRequestsAsync(string serial, UiLayout mainLayout, OnnxTextRecognizer? ocr, CancellationToken ct = default, DeliveryProtection? protection = null, DevelopRequest? development = null, SortieRequestService? sortie = null, bool fromHarvest = false) =>
+    public Task<CharacterRequestResult> RunCharacterRequestsAsync(string serial, UiLayout mainLayout, OnnxTextRecognizer? ocr, CancellationToken ct = default, DeliveryProtection? protection = null, DevelopRequest? development = null, SortieRequestService? sortie = null, bool fromHarvest = false, Action<string>? notifyManualRequest = null) =>
         Task.Run(async () =>
         {
             using var service = new CharacterRequestService(_automation, _log, ocr, protection, development)
             {
+                NotifyManualRequest = notifyManualRequest,
                 Sortie = sortie,
                 RestockFromMethods = development is null || ocr is null ? null : (device, offer, reserve, token) =>
                     new DeliveryDevelopmentService(_automation, _log, ocr)

@@ -105,7 +105,7 @@ public partial class UpdatePanel : UserControl
         if (_updateCancellation is not null || ShowAutomaticProgress() || _availableUpdate is null) return;
         if (_preparedPackage is not null) { await InstallPreparedUpdateAsync(); return; }
         using var cancellation = BeginUpdateOperation(L.Text("正在准备更新下载…"));
-        using var client = new OnlineUpdateClient(UpdateLauncher.ContentRoot, ReportSourceStatus);
+        using var client = new OnlineUpdateClient(UpdateLauncher.ContentRoot);
         var traffic = new UpdateDownloadTraffic();
         void ShowTraffic() => DownloadAmount.Text = traffic.Bytes < 1_000_000
             ? L.Format($"本次已下载 {traffic.Bytes / 1000d:F1} KB") : L.Format($"本次已下载 {traffic.Bytes / 1_000_000d:F2} MB");
@@ -121,6 +121,7 @@ public partial class UpdatePanel : UserControl
                 UpdateStatusText.Text = reason;
                 return;
             }
+            _log?.Info(L.Text("正在更新"));
             await _downloadSession.RunAsync(token => client.DownloadAsync(_availableUpdate, new Progress<double>(), token, traffic),
                 StartPreparedUpdateAsync, _autoInstallUpdates, cancellation.Token);
             if (!_updateClosed && _preparedPackage is not null && _availableUpdate is not null)
@@ -227,15 +228,6 @@ public partial class UpdatePanel : UserControl
         var count = new UpdateSourceStore(UpdateLauncher.UserRoot).Load().Length;
         SourceStatusText.Text = count == 0 ? L.Text("当前更新来源：GitHub。")
             : L.Format($"GitHub 优先 · 已有 {count} 个备用源，连接失败时自动尝试。");
-    }
-
-    /// <summary>切换来源独立于下载百分比显示；正常切换为 INFO，可恢复连接异常为 WARN。</summary>
-    private void ReportSourceStatus(UpdateSourceStatus status)
-    {
-        if (_updateClosed) return;
-
-        if (status.IsWarning) _log?.Warn(status.Message);
-        else _log?.Info(status.Message);
     }
 
     /// <summary>取消仅作用于检查、下载或交接，不会在替换文件过程中中断事务。</summary>

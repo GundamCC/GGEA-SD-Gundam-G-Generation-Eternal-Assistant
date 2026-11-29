@@ -14,6 +14,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     internal Func<string, DeliveryOffer, Func<bool>, CancellationToken, Task<ObtainResult>>? RestockFromMethods { get; init; }
     // 以整轮开始时的刷新期约束消费和报告；回放可重现跨点时刻。
     internal Func<long> ReadRefreshPeriod { get; init; } = () => RequestProductionAttempt.RefreshPeriod;
+    internal Action<string>? NotifyManualRequest { get; init; }
     internal SortieRequestService? Sortie { get; init; }
     private const string Root = "resources/templates/base/character_requests/";
     private static readonly Roi ActionLabelArea = new(1540, 800, 170, 110);
@@ -51,7 +52,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
 
     private enum Control { None, Accept, Challenge, Report, Deliver, Obtain }
     private enum ArrivalKind { List, Advance, Detail, Reward, WeeklyReward }
-    internal enum RequestKind { Unknown, DeferredSpecial, Funding, Strength, UnitDelivery, Development, Sortie, Capture }
+    internal enum RequestKind { Unknown, DeferredSpecial, ManualSpecialFive, Funding, Strength, UnitDelivery, Development, Sortie, Capture }
     internal readonly record struct Title(RequestKind Kind, Roi Region, DeliveryOffer? SpecialDelivery = null, string? SkipReason = null);
     private sealed record Detail(Control Action, Roi Back, Roi Button, Title Title);
     private sealed record UnlockOrPage<T>(Roi? Ok, T? Page) where T : class;
@@ -156,6 +157,14 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 if (detail.Title.Kind == RequestKind.Unknown)
                 {
                     Fail(detail.Title.SkipReason ?? L.Text("未识别到已支持的委托标题"));
+                    await TapAsync(serial, detail.Back, ct);
+                    return;
+                }
+                if (detail.Title.Kind == RequestKind.ManualSpecialFive)
+                {
+                    var message = L.Format($"第 {slot + 1} 栏「特殊委托 5」已跳过，请在游戏中手动处理。");
+                    log.Info(message);
+                    NotifyManualRequest?.Invoke(message);
                     await TapAsync(serial, detail.Back, ct);
                     return;
                 }
@@ -565,13 +574,15 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         if (next is null && _info.Match(_matcher, frame, .93, new(1610, 10, 310, 113), ct) is null) return null;
         var back = _back.Match(_matcher, frame, .90, new Roi(0, 0, 220, 130), ct);
         if (back is null) return null;
+        var title = ReadTitle(frame, ct);
+        if (title.Kind == RequestKind.ManualSpecialFive)
+            return new(Control.None, back.Region, default, title);
         var report = _report.Match(_matcher, frame, .93, ActionLabelArea, ct);
         var challenge = _challenge.Match(_matcher, frame, .93, ActionLabelArea, ct);
         var deliver = _deliver.Match(_matcher, frame, .95, ActionLabelArea, ct);
         var accept = _matcher.Match(frame.Bgra, frame.Width, frame.Height, _acceptLabel.Bgra,
             _acceptLabel.Width, _acceptLabel.Height, .93, ActionLabelArea, ct: ct);
         var obtain = _obtain.Match(_matcher, frame, .95, ActionLabelArea, ct);
-        var title = ReadTitle(frame, ct);
         // 活动与未核对的特殊条目只允许返回，不依赖它们是否具有普通委托的动作按钮。
         var actionCount = (obtain is null ? 0 : 1) + (accept is null ? 0 : 1) + (report is null ? 0 : 1) +
             (challenge is null ? 0 : 1) + (deliver is null ? 0 : 1);
@@ -595,11 +606,15 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         {
             if (badge is null || special is null)
                 return new(RequestKind.Unknown, default, SkipReason: L.Text("特殊要求标签与特殊委托标题未同时确认"));
-            var unnumbered = false;
-            if (_catalog?.ReadSpecialDelivery(frame, special.Region, ct, out unnumbered) is {} delivery)
+            if (_catalog is null) return new(RequestKind.Unknown, special.Region);
+            var number = _catalog.ReadSpecialNumber(frame, special.Region, ct);
+            if (number is null)
+                return new(RequestKind.DeferredSpecial, special.Region, SkipReason: L.Text("未读到特殊委托编号，无编号活动要求暂不处理"));
+            // 5 号委托留给玩家；仅识别编号即可返回，不进入立绘查表及任何交付或补开发路径。
+            if (number == 5) return new(RequestKind.ManualSpecialFive, special.Region);
+            if (_catalog.ReadSpecialDelivery(frame, number.Value, ct) is {} delivery)
                 return new(RequestKind.UnitDelivery, special.Region, delivery);
-            return new(unnumbered ? RequestKind.DeferredSpecial : RequestKind.Unknown, special.Region,
-                SkipReason: _catalog?.FailureReason ?? L.Text("未能核对带编号的特殊机体交付"));
+            return new(RequestKind.Unknown, special.Region, SkipReason: _catalog.FailureReason);
         }
         var area = new Roi(1340, 225, 300, 80);
         if (_fundingTitle.Match(_matcher, frame, .96, area, ct) is { } funds) return new(RequestKind.Funding, funds.Region);

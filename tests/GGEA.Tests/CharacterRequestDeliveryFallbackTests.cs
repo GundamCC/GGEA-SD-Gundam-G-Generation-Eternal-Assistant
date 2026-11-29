@@ -42,6 +42,47 @@ public partial class CharacterRequestPageTests
     }
 
     [Theory]
+    [InlineData(null, 0, 0)]
+    [InlineData("button_accept.png", 1440, 800)]
+    [InlineData("button_deliver.png", 1540, 801)]
+    [InlineData("button_obtain.png", 1554, 839)]
+    public async Task SpecialFive_AlertsOncePerSlotAndOnlyReturns(string? action, int x, int y)
+    {
+        var list = Encode(CreateList(true, false, true));
+        var frame = Empty();
+        PasteTemplate(frame, "title_character_requests.png", 216, 17);
+        PasteTemplate(frame, "button_next_character.png", 1869, 502);
+        PasteTemplate(frame, "label_special_request.png", 1423, 172);
+        PasteTemplate(frame, "title_special_request.png", 1472, 247);
+        if (action is not null) PasteTemplate(frame, action, x, y);
+        Paste(frame, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
+        using (var mat = OpenCvSharp.Mat.FromPixelData(frame.Height, frame.Width, OpenCvSharp.MatType.CV_8UC4, frame.Bgra))
+        {
+            using var digit = mat[new OpenCvSharp.Rect(1605, 245, 27, 38)];
+            digit.SetTo(OpenCvSharp.Scalar.White);
+            OpenCvSharp.Cv2.PutText(digit, "5", new(2, 30), OpenCvSharp.HersheyFonts.HersheySimplex,
+                1.0, OpenCvSharp.Scalar.Black, 2, OpenCvSharp.LineTypes.AntiAlias);
+        }
+        var detail = Encode(frame);
+        var adb = new FakeAdbService(list);
+        adb.ScreenshotProvider = () => adb.Taps.Count % 2 == 0 ? list : detail;
+        var log = new TestLog();
+        var reminders = new List<string>();
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        using var service = new CharacterRequestService(automation, log, ocr) { NotifyManualRequest = reminders.Add };
+        var result = await service.RunFromListAsync("test", default);
+        Assert.Equal(0, result.Accepted);
+        Assert.Equal(0, result.Reported);
+        Assert.Empty(result.FailedRoles);
+        Assert.Equal(2, reminders.Count);
+        Assert.Contains("第 1 栏", reminders[0]);
+        Assert.Contains("第 2 栏", reminders[1]);
+        Assert.All(reminders, text => Assert.Contains("手动处理", text));
+        Assert.Equal(new[] { (427, 410), (122, 51), (962, 410), (122, 51) }, adb.Taps);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]

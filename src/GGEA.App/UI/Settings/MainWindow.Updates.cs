@@ -11,8 +11,8 @@ public partial class MainWindow
 {
 
     // 每次检查独立持有客户端，窗口关闭时仍由任务生命周期取消。测试可注入受控的发布源响应。
-    internal Func<Action<UpdateSourceStatus>, OnlineUpdateClient> OpenUpdateClient { get; set; } =
-        report => new OnlineUpdateClient(UpdateLauncher.ContentRoot, report);
+    internal Func<OnlineUpdateClient> OpenUpdateClient { get; set; } =
+        () => new OnlineUpdateClient(UpdateLauncher.ContentRoot);
 
     private async Task MonitorUpdatesAsync()
     {
@@ -69,7 +69,6 @@ public partial class MainWindow
         InitializeTaskServices(_logger!);
         RefreshTemplateList();
         UpdateFooterText();
-        _logger?.Info(L.Format($"已应用 v{UpdateLauncher.CurrentVersion} 配置与素材。"));
     }
     private bool _startupUpdateAcknowledged;
     private UpdateRelease? _startupUpdate;
@@ -80,16 +79,11 @@ public partial class MainWindow
     private async Task CheckStartupUpdateAsync()
     {
         if (_logger is null || _windowTasks.IsStopping || ((App)Application.Current).HasUpdateForExit) return;
-        using var client = OpenUpdateClient(status =>
-        {
-            if (status.IsWarning) _logger.Warn(status.Message);
-            else _logger.Info(status.Message);
-        });
+        using var client = OpenUpdateClient();
         try
         {
             _startupUpdate = await client.CheckAsync(UpdateLauncher.CurrentVersion, _windowTasks.Token);
             if (_windowTasks.IsStopping || _startupUpdate is null) return;
-            _logger.Info(L.Format($"发现新版本 v{_startupUpdate.Version}，可在设置中下载更新。"));
             RefreshUpdateBadge();
             if (!_config.AutomaticUpdates || UpdateLauncher.InstallationUnavailableReason(UpdateLauncher.ContentRoot) is not null) return;
             if (((App)Application.Current).UpdateDownloadUnavailableReason() is { } reason)
@@ -104,6 +98,7 @@ public partial class MainWindow
             try
             {
                 // 下载、复用和重建暂存包不占用设备。只在交接独立更新器时持有窗口执行权。
+                _logger.Info(L.Text("正在更新"));
                 package = await Task.Run(() => client.DownloadAsync(update, new Progress<double>(), pending.Token), pending.Token);
                 while (_config.AutomaticUpdates)
                 {
@@ -117,7 +112,6 @@ public partial class MainWindow
                             break;
                         }
 
-                        _logger.Info(L.Format($"v{UpdateLauncher.PreparedVersion} 已安装，下次打开 GGEA 即可使用。"));
                         break;
                     }
                     _waitingForIdle = new(TaskCreationOptions.RunContinuationsAsynchronously);
