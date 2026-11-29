@@ -83,7 +83,7 @@ public partial class MainWindow
                     try
                     {
                         var result = await _personalBaseService!.RunCharacterRequestsAsync(serial, _mainLayout, GetTextOcr(), ct,
-                            new(_config.ProtectDeliveryLimitBreak, _config.ProtectDeliveryHighLevel), CreateDevelopRequest(),
+                            new(_config.ProtectDeliveryLimitBreak, _config.ProtectDeliveryHighLevel), CreateDevelopRequest() with { ProtectLockedDevelopment = _config.ProtectLockedDevelopment },
                             new SortieRequestService(_automation!, _stageService!, _stageSkipService!, _stageLayout, _hardStages,
                                 GetTextOcr(), _logger!) { CaptureApLimit = _config.CaptureApLimit }, continueAtBase,
                             message => Dispatcher.InvokeAsync(() => ShowWindowsNotification(message, L.Text("角色要求"), false)));

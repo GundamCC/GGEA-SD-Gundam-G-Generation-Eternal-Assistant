@@ -322,10 +322,24 @@ public sealed partial class DevelopService : IDevelopService
         };
         try
         {
-            var showcaseMatch = await _automation.WaitForTapToNextAsync(
-                serial,
-                showcaseWait,
-                ct);
+            TemplateMatchResult? showcaseMatch;
+            if (directButton is not null)
+            {
+                var warning = new LockedPrototypeWarning(executeConfirmTemplatePath);
+                var sawWarning = false;
+                var observed = await _automation.WaitForImageOrTapToNextAsync(serial, "开发结果", showcaseWait, ct,
+                    stopWhen: (frame, token) => Task.FromResult(sawWarning = warning.Visible(frame, token)),
+                    matchTarget: (frame, token) => Task.Run(() => _automation.TapToNext.Recognize(frame, token), token));
+                showcaseMatch = observed.Match;
+                if (sawWarning)
+                {
+                    var outcome = await warning.HandleAsync(_automation, serial, request, _log.Info, ct);
+                    if (outcome is { } result) return result;
+                    _log.Info("已点击上锁警告的执行按钮，正在核对开发结果。");
+                    showcaseMatch = await _automation.WaitForTapToNextAsync(serial, showcaseWait, ct);
+                }
+            }
+            else showcaseMatch = await _automation.WaitForTapToNextAsync(serial, showcaseWait, ct);
             if (showcaseMatch is null)
             {
                 if (await _automation.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } reason)

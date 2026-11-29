@@ -63,14 +63,23 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         var buttons = new DevelopmentDetailButtons(request.ExecuteDevelopTemplatePath, request.DevelopAllTemplatePath);
         var detail = await WaitAsync(serial, frame => buttons.Read(frame, ct), ct)
             ?? throw new InvalidOperationException(L.Text("补开发：未识别到执行开发或全部开发按钮。"));
+        Func<bool>? reserveBulk = reserve;
         if (detail.Direct is { } direct)
         {
             log.Info(L.Text("目标机体的执行开发已亮起，使用前置机体直接开发一台。"));
             var result = await develop.ConfirmAsync(serial, guarded, reserve, ct, direct);
             if (result == DevelopResult.Completed) return true;
-            if (result != DevelopResult.Unavailable) throw Unknown();
-            await CancelDetailAsync();
-            return false;
+            if (result == DevelopResult.Unavailable)
+            {
+                await CancelDetailAsync();
+                return false;
+            }
+            if (result != DevelopResult.LockedPrototypeCanceled) throw Unknown();
+            detail = await WaitAsync(serial, frame => buttons.Read(frame, ct), ct) ?? throw Unknown();
+            // 两层已确认取消，批量开发沿用本次已写入的尝试记录，仍逐次校验刷新期。
+            reserveBulk = null;
+            if (guarded.IsRequestCurrent() == false) throw Unknown();
+            log.Info(L.Text("已返回开发目标单位信息，改用全部开发。"));
         }
         if (detail.Bulk is not { } bulk)
         {
@@ -91,7 +100,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
             log.Info(L.Text("补开发预览未满足本次委托的开发条件。"));
         if (preview?.CanDevelop == true)
         {
-            var result = await develop.ConfirmAsync(serial, guarded, reserve, ct);
+            var result = await develop.ConfirmAsync(serial, guarded, reserveBulk, ct);
             if (result == DevelopResult.Completed) return true;
             if (result is not (DevelopResult.Unavailable or DevelopResult.UnitLimitReached or DevelopResult.InsufficientCoins)) throw Unknown();
         }

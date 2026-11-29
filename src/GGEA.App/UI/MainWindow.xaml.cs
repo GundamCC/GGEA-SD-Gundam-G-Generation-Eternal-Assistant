@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     {
         CaptureApLimitBox.SelectedItem = _config.CaptureApLimit;
         ProtectLimitBreak.IsChecked = _config.ProtectDeliveryLimitBreak;
+        ProtectLockedDevelopment.IsChecked = _config.ProtectLockedDevelopment;
         ProtectHighLevel.IsChecked = _config.ProtectDeliveryHighLevel;
     }
 
@@ -45,6 +46,7 @@ public partial class MainWindow : Window
             _config = new ConfigService(_logger).Update(ConfigService.ResolvePath(DefaultConfigFile), latest =>
             {
                 if (sender == ProtectLimitBreak) latest.ProtectDeliveryLimitBreak = ProtectLimitBreak.IsChecked == true;
+                if (sender == ProtectLockedDevelopment) latest.ProtectLockedDevelopment = ProtectLockedDevelopment.IsChecked == true;
                 if (sender == ProtectHighLevel) latest.ProtectDeliveryHighLevel = ProtectHighLevel.IsChecked == true;
             });
         }

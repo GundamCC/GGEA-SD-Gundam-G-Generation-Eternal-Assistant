@@ -1,5 +1,3 @@
-using System.IO;
-using GGEA.App.Config;
 using GGEA.App.Vision;
 
 namespace GGEA.App.Tasks;
@@ -8,9 +6,6 @@ namespace GGEA.App.Tasks;
 internal sealed class DevelopmentDetailButtons(string executePath, string bulkPath)
 {
     private readonly TemplateImages _enabled = new(executePath);
-    private const string DetailEnabledPath = "resources/templates/develop/button/button_detail_execute_enabled.png";
-    private readonly TemplateImages? _detailEnabled = File.Exists(ConfigService.ResolvePath(DetailEnabledPath))
-        ? new(DetailEnabledPath) : null;
     private readonly TemplateImages _disabled = new(DevelopExecutionButton.DisabledTemplate);
     private readonly TemplateImages _bulk = new(bulkPath);
     private readonly TemplateMatcher _matcher = new();
@@ -20,8 +15,7 @@ internal sealed class DevelopmentDetailButtons(string executePath, string bulkPa
     internal State? Read(ScreenImage frame, CancellationToken ct)
     {
         if (frame.Width != 1920 || frame.Height != 1080) return null;
-        var enabled = _detailEnabled?.Match(_matcher, frame, .87, ExecuteArea, ct)
-            ?? _enabled.Match(_matcher, frame, .87, ExecuteArea, ct);
+        var enabled = _enabled.Match(_matcher, frame, .87, ExecuteArea, ct);
         var disabled = _disabled.Match(_matcher, frame, .87, ExecuteArea, ct);
         var bulk = _bulk.Match(_matcher, frame, .89, new(1510, 898, 390, 171), ct);
         if (enabled is null && disabled is null && bulk is null) return null;

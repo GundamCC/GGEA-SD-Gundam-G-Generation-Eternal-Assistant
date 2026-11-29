@@ -164,7 +164,7 @@ public sealed class DevelopConfirmationTests
         => Assert.Equal(reason, result.GetBlockedReason());
 
     /// <summary>确认阶段不依赖导航布局；真实随包素材均在底部区域测试。</summary>
-    private static DevelopRequest Request() => new()
+    internal static DevelopRequest Request() => new()
     {
         MainLayout = new UiLayout(),
         DevelopLayout = new UiLayout(),

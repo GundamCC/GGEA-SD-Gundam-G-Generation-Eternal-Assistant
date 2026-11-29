@@ -223,6 +223,10 @@
                                                 <CheckBox x:Name="ProtectHighLevel" Content="{loc:Text Source='不交付高等级单位（LV60以上）'}"
                                                           Style="{StaticResource TaskOptionCheckRow}" IsChecked="True" Click="DeliveryOption_Click"/>
                                             </Border>
+                                            <Border Style="{StaticResource TaskOptionCheckSurface}" Margin="0,0,0,8">
+                                                <CheckBox x:Name="ProtectLockedDevelopment" Content="{loc:Text Source='不使用上锁机体进行开发'}"
+                                                          Style="{StaticResource TaskOptionCheckRow}" IsChecked="True" Click="DeliveryOption_Click"/>
+                                            </Border>
                                             <Border Style="{StaticResource TaskOptionSurface}" Padding="12,6">
                                                 <DockPanel>
                                                     <ComboBox x:Name="CaptureApLimitBox" DockPanel.Dock="Right" Width="96" MaxDropDownHeight="240"

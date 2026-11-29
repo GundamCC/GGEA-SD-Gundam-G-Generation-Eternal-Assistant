@@ -39,6 +39,8 @@ public sealed class AppConfig
     }
 
     public bool ProtectDeliveryLimitBreak { get; set; } = true;
+    public bool ProtectLockedDevelopment { get; set; } = true;
+
     public bool ProtectDeliveryHighLevel { get; set; } = true;
 
     /// <summary>固定每日任务按类型名保存，独立于界面语言；缺项沿用该任务的默认勾选。</summary>
