@@ -8,6 +8,8 @@ namespace GGEA.App.Tasks;
 
 public sealed partial class DevelopService
 {
+    private sealed class RoadmapPositionLostException : Exception { }
+
     /// <summary>
     /// 在已打开的路线图上搜索，返回连续两帧稳定目标但不点击，供实际画面验证复用。
     /// 官方单位先同帧检查两张放大立绘，另一单位命中时最多定向拖动两次，每次识别；未命中时对齐一侧边缘，逐行或逐列反向扫描。
@@ -131,6 +133,10 @@ public sealed partial class DevelopService
                 }
                 // 稀疏节点、加载或粒子容差可能掩盖真实变化；本帧必须识别后才能继续拖动。
                 if (await InspectAsync()) return (false, true);
+                // 首帧可能完全空白。相邻帧重新出现可追踪节点时，旧坐标仍未知，须从新视口重新覆盖。
+                if (attempt > 0 && !stationary &&
+                    RoadmapMotion.Measure(lastBefore, previous!, stepX, stepY, out _) != 0)
+                    throw new RoadmapPositionLostException();
                 if (stationary && ++staticGestures >= 2)
                 {
                     _log.Info("路线图已在两个手势起点复核画布静止，按当前边界换向或结束搜索");
@@ -267,47 +273,62 @@ public sealed partial class DevelopService
             _log.Warn("路线图扫描达到指定步数上限，未确认边界");
             return false;
         }
-        if (!await ReachEdgeAsync(-advance.X, -advance.Y) || result is not null) return await FinishSearchAsync();
+        async Task<TemplateMatchResult?> ScanAsync()
+        {
+            if (!await ReachEdgeAsync(-advance.X, -advance.Y) || result is not null) return await FinishSearchAsync();
 
-        byte[]? start = null;
-        if (preferLeftEdge)
-        {
-            // 角色委托先沿当前行找向左边界，再从左列开始覆盖其余画布。先往上看，再从顶端向下扫完这一列，避免横穿整图后才回到起点上方。
-            if (!await ReachEdgeAsync(0, -firstSweep.Y) || result is not null) return await FinishSearchAsync();
-        }
-        else
-        {
-            var probe = await MoveAsync(Math.Max(1, -firstSweep.X / 3), 0);
-            if (probe.Found || (probe.Moved && await InspectAsync())) return result;
-            start = probe.Moved ? previous : null;
-            (startX, startY) = (positionX, positionY);
-        }
-        var sweep = firstSweep;
-        for (var strip = 0; maxDragsPerDirection == 0 || strip < maxDragsPerDirection; strip++)
-        {
-            if (!await ReachEdgeAsync(sweep.X, sweep.Y) || result is not null) return await FinishSearchAsync();
-            var advanced = await MoveAsync(advance.X, advance.Y);
-            if (advanced.Found) return result;
-            if (!advanced.Moved)
+            byte[]? start = null;
+            if (preferLeftEdge)
             {
-                if (start is not null)
-                {
-                    // 唯一可能遗漏的是首排起点后方。其他排全部扫完才补这一段。
-                    // 沿当前所在侧直接回首排，避免为补查而横穿已经扫完的末排。
-                    if (strip > 0 && (!await ReachEdgeAsync(-advance.X, -advance.Y) || result is not null)) return await FinishSearchAsync();
-                    if (sweep == firstSweep)
-                        await ReachEdgeAsync(-firstSweep.X, -firstSweep.Y);
-                    else if (!previous!.AsSpan().SequenceEqual(start))
-                        await ReachEdgeAsync(firstSweep.X, firstSweep.Y, start);
-                }
-                return await FinishSearchAsync();
+                // 角色委托先沿当前行找向左边界，再从左列开始覆盖其余画布。先往上看，再从顶端向下扫完这一列，避免横穿整图后才回到起点上方。
+                if (!await ReachEdgeAsync(0, -firstSweep.Y) || result is not null) return await FinishSearchAsync();
             }
-            if (await InspectAsync()) return result;
-            sweep = (-sweep.X, -sweep.Y);
-            _log.Info($"路线图换至第 {strip + 2} {stripName}后反向扫描");
+            else
+            {
+                var probe = await MoveAsync(Math.Max(1, -firstSweep.X / 3), 0);
+                if (probe.Found || (probe.Moved && await InspectAsync())) return result;
+                start = probe.Moved ? previous : null;
+                (startX, startY) = (positionX, positionY);
+            }
+            var sweep = firstSweep;
+            for (var strip = 0; maxDragsPerDirection == 0 || strip < maxDragsPerDirection; strip++)
+            {
+                if (!await ReachEdgeAsync(sweep.X, sweep.Y) || result is not null) return await FinishSearchAsync();
+                var advanced = await MoveAsync(advance.X, advance.Y);
+                if (advanced.Found) return result;
+                if (!advanced.Moved)
+                {
+                    if (start is not null)
+                    {
+                        // 唯一可能遗漏的是首排起点后方。其他排全部扫完才补这一段。
+                        // 沿当前所在侧直接回首排，避免为补查而横穿已经扫完的末排。
+                        if (strip > 0 && (!await ReachEdgeAsync(-advance.X, -advance.Y) || result is not null)) return await FinishSearchAsync();
+                        if (sweep == firstSweep)
+                            await ReachEdgeAsync(-firstSweep.X, -firstSweep.Y);
+                        else if (!previous!.AsSpan().SequenceEqual(start))
+                            await ReachEdgeAsync(firstSweep.X, firstSweep.Y, start);
+                    }
+                    return await FinishSearchAsync();
+                }
+                if (await InspectAsync()) return result;
+                sweep = (-sweep.X, -sweep.Y);
+                _log.Info($"路线图换至第 {strip + 2} {stripName}后反向扫描");
+            }
+            _log.Warn("路线图搜索达到指定范围上限，未找到目标机体");
+            return await FinishSearchAsync();
         }
-        _log.Warn("路线图搜索达到指定范围上限，未找到目标机体");
-        return await FinishSearchAsync();
+
+        for (var restart = 0; ; restart++)
+        {
+            try { return await ScanAsync(); }
+            catch (RoadmapPositionLostException)
+            {
+                if (restart >= 2)
+                    throw new InvalidOperationException("路线图反复失去位移参照，本次未完成画布遍历");
+                positionX = positionY = startX = startY = 0;
+                _log.Info("空白视口后已从相邻帧确认位移，从当前节点重新对齐边界并扫描");
+            }
+        }
     }
 
     /// <summary>右/左指 ADB 手势方向：找原型高达向左，找铁球向右；仅官方路径使用该相邻关系。</summary>

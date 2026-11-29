@@ -22,6 +22,33 @@ public sealed class RoadmapDragBoundaryTests
         await SearchAsync(40, 30, 758, 398, 1);
     }
 
+    [Fact]
+    public async Task BlankOrigin_ReacquiresMovingNodeBeforeRestartingScan()
+    {
+        var temp = Directory.CreateTempSubdirectory("ggea-empty-roadmap-");
+        try
+        {
+            var template = Path.Combine(temp.FullName, "unit.png");
+            File.WriteAllBytes(template, ImageCodec.EncodePng(TestImageFactory.CreateBgra(40, 30, 240), 40, 30));
+            // 第一次手势后出现参照节点，第二次才有共同纹理。第三次手势在新的扫描中遇到目标。
+            var fake = new FakeAdbService([]);
+            fake.ScreenshotProvider = () =>
+            {
+                var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+                if (fake.Swipes.Count > 0) PaintBlue(pixels, fake.Swipes.Count == 1 ? 600 : 1200);
+                if (fake.Swipes.Count >= 3) TestImageFactory.PasteBlock(pixels, 1920, 40, 30, 810, 510, 240);
+                return ImageCodec.EncodePng(pixels, 1920, 1080);
+            };
+            var log = new TestLog();
+            using var automation = new AutomationService(fake, new TemplateMatcher(), log);
+            var service = new DevelopService(automation, log);
+            Assert.NotNull(await service.FindOnRoadmapAsync("test", template, "", preferLeftEdge: true));
+            Assert.Contains(log.Entries, e => e.Message.Contains("重新对齐边界"));
+            Assert.Empty(fake.Taps);
+        }
+        finally { temp.Delete(true); }
+    }
+
     /// <summary>用手势驱动截图，不用预排帧掩盖实际扫描方向；只清理测试自己的目录。</summary>
     private static async Task SearchAsync(int width, int height, int x, int y, int scansBeforeTarget)
     {

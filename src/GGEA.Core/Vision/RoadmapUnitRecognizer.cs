@@ -59,8 +59,7 @@ public sealed class RoadmapUnitRecognizer
             for (var width = Math.Max(32, seed.Width - 15); width <= seed.Width + 15; width++)
                 InspectWidth(width, seed);
         }
-        if (prepared.VariantColors is { } colors)
-            candidates.RemoveAll(c => !colors.Accepts(canvas, new Rect(c.X - bounds.X, c.Y - bounds.Y, c.Width, c.Height)));
+        candidates.RemoveAll(c => !prepared.AcceptsAppearance(canvas, new Rect(c.X - bounds.X, c.Y - bounds.Y, c.Width, c.Height)));
         if (candidates.Count == 0) return null;
         var best = candidates.MaxBy(candidate => candidate.Confidence)!;
         if (best.Confidence < threshold || candidates.Any(candidate =>
@@ -150,7 +149,7 @@ public sealed class RoadmapUnitRecognizer
                 ct.ThrowIfCancellationRequested();
                 Cv2.MinMaxLoc(scores, out _, out var score, out _, out var point);
                 if (!double.IsFinite(score) || score < threshold - AmbiguityMargin) break;
-                if (prepared.VariantColors?.Accepts(canvas, new Rect(point, image.Size())) != false)
+                if (prepared.AcceptsAppearance(canvas, new Rect(point, image.Size())))
                 {
                     candidates.Add(new TemplateMatchResult(new Roi(bounds.X + point.X, bounds.Y + point.Y,
                         image.Width, image.Height), Math.Clamp(score, 0, 1)));

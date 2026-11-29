@@ -22,6 +22,22 @@ public sealed class RoadmapUnitTests
     private static byte[] Template(string name = "ogk_g0070u00100") =>
         File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, $"resources/common/templates/develop/dev_unit/{name}.png"));
 
+    [Theory]
+    [InlineData("ogk_g2300u01200", true)]
+    [InlineData("ogk_g2300u05200", false)]
+    public void Daughtress_RejectsFlightVariant(string name, bool expected)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "resources/common/templates/develop/dev_unit/ogk_g2300u01200.png");
+        var target = RoadmapUnitTemplate.ForAsset(File.ReadAllBytes(path), path);
+        using var sprite = Cv2.ImDecode(Template(name), ImreadModes.Color);
+        using var scaled = sprite.Resize(new Size(), 1.3, 1.3);
+        using var frame = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(35, 27, 10));
+        using var region = frame[new Rect(700, 400, scaled.Width, scaled.Height)];
+        scaled.CopyTo(region);
+        var result = new RoadmapUnitRecognizer().Match(frame.ToBytes(".png"), target, .86, fixedScales: true);
+        Assert.Equal(expected, result is not null);
+    }
+
     /// <summary>将真实画面裁剪缩放后置于空画布，模拟进入路线图时保留的不同缩放比例。</summary>
     private static byte[] Frame(string name, double scale = 1)
     {
