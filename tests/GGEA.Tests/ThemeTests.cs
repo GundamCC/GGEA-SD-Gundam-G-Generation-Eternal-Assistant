@@ -35,6 +35,15 @@ public sealed class ThemeTests
                 Assert.True(request.IsChecked);
                 Assert.True(window.DailyView.DailySelectAllCheckBox.IsChecked);
                 RenderLocalizationPreview(window, 1064, 660, "character-request-daily");
+                window.CharacterRequestsTab.IsSelected = true;
+                var apRow = (DockPanel)window.CaptureApLimitBox.Parent;
+                window.DeliveryOptions.IsEnabled = false;
+                RenderLocalizationPreview(window, 1280, 780, "character-request-busy");
+                Assert.False(window.CaptureApLimitBox.IsEnabled);
+                Assert.Equal(0.4, apRow.Opacity);
+                window.DeliveryOptions.IsEnabled = true;
+                Assert.True(window.CaptureApLimitBox.IsEnabled);
+                Assert.Equal(1.0, apRow.Opacity);
                 request.IsChecked = false;
                 Assert.False(window.DailyView.DailySelectAllCheckBox.IsChecked);
                 Assert.Empty(GGEA.App.Tasks.DailyTaskPlanner.BuildExecutionPlan(new[] { request }));

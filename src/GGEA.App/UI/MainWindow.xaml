@@ -229,6 +229,15 @@
                                             </Border>
                                             <Border Style="{StaticResource TaskOptionSurface}" Padding="12,6">
                                                 <DockPanel>
+                                                    <DockPanel.Style>
+                                                        <Style TargetType="DockPanel">
+                                                            <Style.Triggers>
+                                                                <Trigger Property="IsEnabled" Value="False">
+                                                                    <Setter Property="Opacity" Value="0.4"/>
+                                                                </Trigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </DockPanel.Style>
                                                     <ComboBox x:Name="CaptureApLimitBox" DockPanel.Dock="Right" Width="96" MaxDropDownHeight="240"
                                                               Style="{StaticResource ComboBoxDark}" SelectionChanged="CaptureApLimit_Changed"
                                                               AutomationProperties.Name="{loc:Text Source='夺取单位任务最大可消耗 AP'}"/>
