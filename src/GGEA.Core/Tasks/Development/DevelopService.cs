@@ -243,10 +243,10 @@ public sealed partial class DevelopService : IDevelopService
 
     /// <summary>从已选定数量的开发详情页继续两层确认与立绘跳过；停在路线图，不返回主界面。</summary>
     public Task<DevelopResult> ConfirmAsync(string serial, DevelopRequest request, CancellationToken ct = default) =>
-        ConfirmAsync(serial, request, null, ct);
+        ConfirmAsync(serial, request, ct, null);
 
-    internal async Task<DevelopResult> ConfirmAsync(string serial, DevelopRequest request, Func<bool>? reserve,
-        CancellationToken ct, Roi? directButton = null)
+    internal async Task<DevelopResult> ConfirmAsync(string serial, DevelopRequest request,
+        CancellationToken ct, Roi? directButton)
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
@@ -284,7 +284,7 @@ public sealed partial class DevelopService : IDevelopService
             }
         }
 
-        if (request.IsRequestCurrent?.Invoke() == false || (reserve is not null && !reserve())) return DevelopResult.Unavailable;
+        if (request.IsRequestCurrent?.Invoke() == false) return DevelopResult.Unavailable;
         var area = executeMatch.Value;
         await _automation.TapAsync(serial, area.CenterX, area.CenterY, ct);
         _log.Info($"已点击执行开发: ({area.CenterX},{area.CenterY})");

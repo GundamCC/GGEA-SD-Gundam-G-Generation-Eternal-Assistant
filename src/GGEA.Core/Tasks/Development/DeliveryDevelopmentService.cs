@@ -17,7 +17,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
     private sealed record Button(Roi Area);
     private sealed record Preview(bool CanDevelop);
 
-    internal async Task<bool> TryProduceAsync(string serial, DevelopmentTarget target, DevelopRequest request, Func<bool> reserve, CancellationToken ct)
+    internal async Task<bool> TryProduceAsync(string serial, DevelopmentTarget target, DevelopRequest request, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.DevelopTitleTemplatePath))
             request = request with { DevelopTitleTemplatePath = ConfigService.ResolvePath("resources/templates/develop/title_develop.png") };
@@ -45,7 +45,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
             if (unit is not null)
             {
                 await automation.TapAsync(serial, unit.CenterX, unit.CenterY, ct);
-                made = await FromUnitDetailAsync(serial, request, develop, reserve, ct);
+                made = await FromUnitDetailAsync(serial, request, develop, ct);
             }
         }
         if (!await develop.WaitForRequestRoadmapAsync(serial, request, ct)) throw Unknown();
@@ -56,18 +56,15 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
     }
 
     private async Task<bool> FromUnitDetailAsync(string serial, DevelopRequest request,
-        DevelopService develop, Func<bool> reserve, CancellationToken ct)
+        DevelopService develop, CancellationToken ct)
     {
-        var period = RequestProductionAttempt.RefreshPeriod;
-        var guarded = request with { IsRequestCurrent = () => period == RequestProductionAttempt.RefreshPeriod && request.IsRequestCurrent?.Invoke() != false };
         var buttons = new DevelopmentDetailButtons(request.ExecuteDevelopTemplatePath, request.DevelopAllTemplatePath);
         var detail = await WaitAsync(serial, frame => buttons.Read(frame, ct), ct)
             ?? throw new InvalidOperationException(L.Text("补开发：未识别到执行开发或全部开发按钮。"));
-        Func<bool>? reserveBulk = reserve;
         if (detail.Direct is { } direct)
         {
             log.Info(L.Text("已识别目标机体的亮态执行开发按钮，准备核对本次开发资格。"));
-            var result = await develop.ConfirmAsync(serial, guarded, reserve, ct, direct);
+            var result = await develop.ConfirmAsync(serial, request, ct, direct);
             if (result == DevelopResult.Completed) return true;
             if (result == DevelopResult.Unavailable)
             {
@@ -76,9 +73,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
             }
             if (result != DevelopResult.LockedPrototypeCanceled) throw Unknown();
             detail = await WaitAsync(serial, frame => buttons.Read(frame, ct), ct) ?? throw Unknown();
-            // 两层已确认取消，批量开发沿用本次已写入的尝试记录，仍逐次校验刷新期。
-            reserveBulk = null;
-            if (guarded.IsRequestCurrent() == false) throw Unknown();
+            if (request.IsRequestCurrent?.Invoke() == false) throw Unknown();
             log.Info(L.Text("已返回开发目标单位信息，改用全部开发。"));
         }
         if (detail.Bulk is not { } bulk)
@@ -100,7 +95,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
             log.Info(L.Text("补开发预览未满足本次委托的开发条件。"));
         if (preview?.CanDevelop == true)
         {
-            var result = await develop.ConfirmAsync(serial, guarded, reserveBulk, ct);
+            var result = await develop.ConfirmAsync(serial, request, ct);
             if (result == DevelopResult.Completed) return true;
             if (result is not (DevelopResult.Unavailable or DevelopResult.UnitLimitReached or DevelopResult.InsufficientCoins)) throw Unknown();
         }

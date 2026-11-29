@@ -20,25 +20,12 @@ public partial class CharacterRequestPageTests
     }
 
     [Fact]
-    public void SpecialDelivery_KeepsOrdinaryAndSpecialRestockReservations()
+    public void SpecialDelivery_ResolvesConfiguredOffer()
     {
-        var temp = Directory.CreateTempSubdirectory("ggea-special-reserve-");
-        try
-        {
-            var special = Assert.IsType<DeliveryOffer>(DevelopmentRequestIndex.FindSpecialDelivery("1330000502", 1));
-            Assert.Equal(("2133000050201", "1330003300", 1), (special.SpecialOfferId, special.UnitId, special.MinimumLevel));
-            Assert.Null(DevelopmentRequestIndex.ForDelivery(special with { Number = 2 }, new()));
-            Assert.Null(DevelopmentRequestIndex.FindSpecialDelivery("2850000600", 1));
-            var ordinary = special with { SpecialOfferId = null };
-            var refresh = RequestProductionAttempt.RefreshPeriod;
-            var first = new RequestProductionAttempt("test", 0, ordinary, refresh, temp.FullName);
-            var second = new RequestProductionAttempt("test", 0, special, refresh, temp.FullName);
-            Assert.True(first.Reserve());
-            Assert.True(second.Reserve());
-            Assert.False(first.Reserve());
-            Assert.False(second.Reserve());
-        }
-        finally { temp.Delete(true); }
+        var special = Assert.IsType<DeliveryOffer>(DevelopmentRequestIndex.FindSpecialDelivery("1330000502", 1));
+        Assert.Equal(("2133000050201", "1330003300", 1), (special.SpecialOfferId, special.UnitId, special.MinimumLevel));
+        Assert.Null(DevelopmentRequestIndex.ForDelivery(special with { Number = 2 }, new()));
+        Assert.Null(DevelopmentRequestIndex.FindSpecialDelivery("2850000600", 1));
     }
 
     [Theory]
@@ -217,18 +204,22 @@ public partial class CharacterRequestPageTests
         int calls = 0;
         using var service = new CharacterRequestService(auto, log, ocr)
         {
-            RestockFromMethods = (_, offer, _, _) =>
+            RestockFromMethods = (_, offer, isCurrent, _) =>
             {
                 Assert.True(obtain);
                 Assert.Equal(special ? "1330003300" : "1080001600", offer.UnitId);
                 Assert.Equal(special ? "2133000050201" : null, offer.SpecialOfferId);
+                Assert.True(isCurrent());
+                Assert.True(isCurrent());
                 calls++;
                 return Task.FromResult(firstDevelopmentRequired ? ObtainResult.FirstDevelopmentRequired :
                     made ? ObtainResult.Produced : ObtainResult.Unavailable);
             },
-            RestockFromList = (_, target, _, _) =>
+            RestockFromList = (_, target, isCurrent, _) =>
             {
                 Assert.False(obtain);
+                Assert.True(isCurrent());
+                Assert.True(isCurrent());
                 calls++;
                 Assert.Equal(special ? ("1330003300", "3300", 1, 8500) : ("1080001600", "810", 2, 2000), (target.UnitId, target.Route.SeriesId, target.Route.Tab, target.Route.Capital));
                 return Task.FromResult(made);
@@ -325,21 +316,12 @@ public partial class CharacterRequestPageTests
     }
 
     [Fact]
-    public void Delivery_ValidatesCostLevelAndDuplicateProduction()
+    public void Delivery_ValidatesCostAndLevel()
     {
         var v = new DeliveryOffer("1175000100", "V高达", 1) { RoleId = "1175000100", Number = 5 };
         var route = Assert.IsType<DevelopmentTarget>(DevelopmentRequestIndex.ForDelivery(v, new())).Route;
         Assert.Equal(("1750", 55, 27000), (route.SeriesId, route.Level, route.Capital));
         Assert.Null(DevelopmentRequestIndex.ForDelivery(v with { MinimumLevel = 56 }, new()));
         Assert.Null(DevelopmentRequestIndex.ForDelivery(v with { UnitId = "0" }, new()));
-        var dir = Directory.CreateTempSubdirectory();
-        try
-        {
-            var period = RequestProductionAttempt.RefreshPeriod;
-            Assert.True(new RequestProductionAttempt("device", 1, v, period, dir.FullName).Reserve());
-            Assert.False(new RequestProductionAttempt("device", 1, v, period, dir.FullName).Reserve());
-            Assert.False(new RequestProductionAttempt("device", 0, v, period - 1, dir.FullName).Reserve());
-        }
-        finally { dir.Delete(true); }
     }
 }

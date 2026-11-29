@@ -19,7 +19,7 @@ internal sealed class CaptureRequestBudget(long refresh, int limit = AppConfig.D
 
     internal bool TryReserve(int cost)
     {
-        if (RequestProductionAttempt.RefreshPeriod != refresh) return false;
+        if (CharacterRequestService.RefreshPeriod != refresh) return false;
         if (cost <= 0 || cost > RemainingAp)
             throw new InvalidOperationException(L.Text("夺取委托已刷新或 AP 预算不足。"));
         RemainingAp -= cost;

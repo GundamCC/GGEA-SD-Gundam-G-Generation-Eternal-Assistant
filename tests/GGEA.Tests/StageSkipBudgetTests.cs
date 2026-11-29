@@ -52,7 +52,7 @@ public sealed class StageSkipBudgetTests
         var frame = new ScreenImage { Width = 1920, Height = 1080, Bgra = TestImageFactory.CreateBgra(1920, 1080, 0) };
         Paste(frame, Path.Combine(AppContext.BaseDirectory, $"Fixtures/Base/capture_reward_{sample}.png"), 0, 0);
         using var ocr = new OnnxTextRecognizer();
-        var budget = new CaptureRequestBudget(RequestProductionAttempt.RefreshPeriod);
+        var budget = new CaptureRequestBudget(CharacterRequestService.RefreshPeriod);
         Assert.Equal(captured, budget.ReadRewards(frame, skips, ocr, default));
         Assert.Null(budget.ReadRewards(frame, skips + 1, ocr, default));
         if (captured > 0)
@@ -106,7 +106,7 @@ public sealed class StageSkipBudgetTests
         var layout = new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json"));
         var work = new HardStageEntry { Id = 4, NormalCount = 5, HardCount = 3, Screenshot = "logo_l_series_1100.webp" };
         var task = new SortieRequestService(auto, nav, skip, layout, [work], ocr, log);
-        var budget = new CaptureRequestBudget(RequestProductionAttempt.RefreshPeriod);
+        var budget = new CaptureRequestBudget(CharacterRequestService.RefreshPeriod);
         budget.TryReserve(60);
         var order = new SortieOrder(new("1110000701", "夺取单位3", "1100", 3), 0);
         if (dragHasNoEffect)
@@ -160,7 +160,7 @@ public sealed class StageSkipBudgetTests
         var layout = new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json"));
         var work = new HardStageEntry { Id = 4, NormalCount = 10, HardCount = 3, Screenshot = "logo_l_series_1100.webp" };
         var task = new SortieRequestService(auto, nav, skip, layout, [work], ocr, log);
-        var budget = new CaptureRequestBudget(RequestProductionAttempt.RefreshPeriod, 120);
+        var budget = new CaptureRequestBudget(CharacterRequestService.RefreshPeriod, 120);
         budget.TryReserve(90);
         Assert.Equal(2, await task.RunAsync("replay", new(new("1110000701", "夺取单位3", "1100", 3), 0), default, budget));
         Assert.Equal(0, budget.RemainingAp);
@@ -175,7 +175,7 @@ public sealed class StageSkipBudgetTests
     [Fact]
     public void CaptureStopsBeforeSpendingPastLimitOrRefresh()
     {
-        var budget = new CaptureRequestBudget(RequestProductionAttempt.RefreshPeriod);
+        var budget = new CaptureRequestBudget(CharacterRequestService.RefreshPeriod);
         budget.TryReserve(60);
         Assert.Throws<InvalidOperationException>(() => budget.TryReserve(31));
         Assert.Equal(30, budget.RemainingAp);
@@ -296,7 +296,7 @@ public sealed class StageSkipBudgetTests
         var work = new HardStageEntry { Id = 3, NormalCount = 18, HardCount = 3, Screenshot = "logo_l_series_0950.webp" };
         var layout = new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json"));
         var task = new SortieRequestService(auto, nav, CreateSkip(auto, log), layout, [work], ocr, log);
-        var budget = new CaptureRequestBudget(RequestProductionAttempt.RefreshPeriod, 10);
+        var budget = new CaptureRequestBudget(CharacterRequestService.RefreshPeriod, 10);
         var order = new SortieOrder(Assert.IsType<SortieOffer>(DevelopmentRequestIndex.FindSortie("1095000201", 1, capture: true)), 0);
         if (wrongCost)
         {
@@ -334,7 +334,7 @@ public sealed class StageSkipBudgetTests
         var service = new SortieRequestService(auto, nav, CreateSkip(auto, log), layout, [work], ocr, log);
         var order = new SortieOrder(new("1095000201", "夺取单位1", "950", 1), 0);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.CaptureAsync("replay", order,
-            RequestProductionAttempt.RefreshPeriod, stop.Token));
+            CharacterRequestService.RefreshPeriod, stop.Token));
         Assert.Empty(adb.Taps);
         Assert.Empty(adb.Swipes);
     }

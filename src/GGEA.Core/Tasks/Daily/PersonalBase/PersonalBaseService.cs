@@ -75,13 +75,13 @@ public sealed class PersonalBaseService
             {
                 NotifyManualRequest = notifyManualRequest,
                 Sortie = sortie,
-                RestockFromMethods = development is null || ocr is null ? null : (device, offer, reserve, token) =>
+                RestockFromMethods = development is null || ocr is null ? null : (device, offer, isCurrent, token) =>
                     new DeliveryDevelopmentService(_automation, _log, ocr)
-                        .FromMethodsAsync(device, offer, protection ?? new(), development, reserve, token),
-                RestockFromList = development is null || ocr is null ? null : async (device, target, reserve, token) =>
+                        .FromMethodsAsync(device, offer, protection ?? new(), development with { IsRequestCurrent = isCurrent }, token),
+                RestockFromList = development is null || ocr is null ? null : async (device, target, isCurrent, token) =>
                 {
                     var production = new DeliveryDevelopmentService(_automation, _log, ocr);
-                    var made = await production.TryProduceAsync(device, target, development, reserve, token);
+                    var made = await production.TryProduceAsync(device, target, development with { IsRequestCurrent = isCurrent }, token);
                     await OpenRequestsAsync(device, mainLayout, token);
                     return made;
                 }

@@ -13,7 +13,8 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     internal Func<string, DevelopmentTarget, Func<bool>, CancellationToken, Task<bool>>? RestockFromList { get; init; }
     internal Func<string, DeliveryOffer, Func<bool>, CancellationToken, Task<ObtainResult>>? RestockFromMethods { get; init; }
     // 以整轮开始时的刷新期约束消费和报告；回放可重现跨点时刻。
-    internal Func<long> ReadRefreshPeriod { get; init; } = () => RequestProductionAttempt.RefreshPeriod;
+    internal static long RefreshPeriod => DateTimeOffset.UtcNow.ToUnixTimeSeconds() / (8 * 3600);
+    internal Func<long> ReadRefreshPeriod { get; init; } = () => RefreshPeriod;
     internal Action<string>? NotifyManualRequest { get; init; }
     internal SortieRequestService? Sortie { get; init; }
     private const double RequestTitleThreshold = .90;
@@ -236,7 +237,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     detail = evidence.Detail;
                     if (evidence.Offer is { } delivery)
                     {
-                        var (remaining, failure) = await DeliverOrRestockAsync(serial, slot, detail, delivery, period, IsCurrent, ct);
+                        var (remaining, failure) = await DeliverOrRestockAsync(serial, slot, detail, delivery, IsCurrent, ct);
                         if (remaining is null)
                         {
                             await CollectAsync(slot, delivering: true);
@@ -314,7 +315,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 }
                 else if (detail.Title.Kind == RequestKind.Strength)
                 {
-                    var (offer, failure) = await RunStrengthAsync(serial, slot, period, IsCurrent, ct);
+                    var (offer, failure) = await RunStrengthAsync(serial, slot, IsCurrent, ct);
                     detail = offer.Detail;
                     if (failure is not null)
                     {
@@ -341,12 +342,11 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             }
         }, ct);
 
-    private async Task<(OfferScreen Screen, string? Failure)> RunStrengthAsync(string serial, int slot, long refresh, Func<bool> isCurrent, CancellationToken ct)
+    private async Task<(OfferScreen Screen, string? Failure)> RunStrengthAsync(string serial, int slot, Func<bool> isCurrent, CancellationToken ct)
     {
         var screen = await WaitOfferAsync(serial, ct);
         if (screen.Request is not { } original)
             return (screen, _catalog!.FailureReason ?? L.Text("强化委托未能与表格核对"));
-        var restocked = false;
         while (screen.Detail.Action == Control.Challenge && screen.Request!.Progress < original.Offer.Amount)
         {
             if (!isCurrent()) throw Unknown();
@@ -358,21 +358,19 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             if (result == UpgradeOutcome.Applied) break;
             if (result == UpgradeOutcome.NoMaterials) return (screen, L.Format($"{original.Name}：可用强化材料不足"));
             if (screen.Detail.Action != Control.Challenge || screen.Request != original) throw Unknown();
-            if (restocked || RestockFromList is null || DevelopmentRequestIndex.ForStrength(original) is not { } target)
+            if (RestockFromList is null || DevelopmentRequestIndex.ForStrength(original) is not { } target)
                 return (screen, L.Format($"{original.Name}：首台已满级，无法继续强化"));
 
             // 从原栏位进入开发；回到列表后重新识别同一委托，才允许再次点击挑战。
             await TapAsync(serial, screen.Detail.Back, ct);
             await RequireActiveSlotAsync(serial, slot, ct);
             log.Info(L.Format($"升序首台已满级，准备补开发作品 {target.Route.SeriesId} 的基准机体 {target.UnitId}。"));
-            var attempt = RequestProductionAttempt.ForStrength(serial, slot, original, refresh);
-            var made = await RestockFromList(serial, target, attempt.Reserve, ct);
+            var made = await RestockFromList(serial, target, isCurrent, ct);
             await RequireActiveSlotAsync(serial, slot, ct);
             await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
             screen = await SameOfferAsync();
             if (screen.Detail.Action != Control.Challenge || screen.Request != original) throw Unknown();
             if (!made) return (screen, L.Format($"{original.Name}：未能补开发系列基准机体"));
-            restocked = true;
         }
         if (screen.Detail.Action != Control.Report || screen.Request!.Progress != original.Offer.Amount) throw Unknown();
         return (screen, null);
@@ -387,9 +385,8 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     }
 
     // 返回详情表示本栏仍未完成。只有确认交付已发送才进入领奖，补开发本身不计为完成。
-    private async Task<(Detail? Remaining, string? Failure)> DeliverOrRestockAsync(string serial, int slot, Detail detail, DeliveryOffer offer, long period, Func<bool> isCurrent, CancellationToken ct)
+    private async Task<(Detail? Remaining, string? Failure)> DeliverOrRestockAsync(string serial, int slot, Detail detail, DeliveryOffer offer, Func<bool> isCurrent, CancellationToken ct)
     {
-        var attempt = RequestProductionAttempt.Start(serial, slot, offer, period);
         var guards = protection ?? new DeliveryProtection();
         var inventory = new UnitDeliveryService(automation, ocr!, guards, offer.MinimumLevel);
         // 库存筛选返回详情后按钮可能变化，以下分支使用最新核对的状态。
@@ -400,19 +397,12 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             if (!isCurrent()) throw Unknown();
             detail = await WaitSameDeliveryAsync(serial, offer, ct);
         }
-        bool alreadyAttempted = false;
-        bool Reserve()
-        {
-            var reserved = attempt.Reserve();
-            alreadyAttempted = !reserved && isCurrent();
-            return reserved;
-        }
         bool made;
         if (detail.Action == Control.Obtain)
         {
             if (RestockFromMethods is null) return (detail, L.Format($"未配置「{offer.Unit}」的获取途径补开发入口。"));
             await TapAsync(serial, detail.Button, ct);
-            var result = await RestockFromMethods(serial, offer, Reserve, ct);
+            var result = await RestockFromMethods(serial, offer, isCurrent, ct);
             if (!isCurrent()) throw Unknown();
             detail = await WaitSameDeliveryAsync(serial, offer, ct);
             if (result == ObtainResult.FirstDevelopmentRequired) return (detail, L.Format($"目标机体「{offer.Unit}」尚未完成首次开发，继续下一栏。"));
@@ -424,14 +414,13 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             if (target is null || RestockFromList is null) return (detail, L.Format($"未找到可用于补开发「{offer.Unit}」的路线或入口。"));
             await TapAsync(serial, detail.Back, ct);
             await RequireActiveSlotAsync(serial, slot, ct);
-            made = await RestockFromList(serial, target, Reserve, ct);
+            made = await RestockFromList(serial, target, isCurrent, ct);
             if (!isCurrent()) throw Unknown();
             await RequireActiveSlotAsync(serial, slot, ct);
             if (!isCurrent()) throw Unknown();
             await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
             detail = await WaitSameDeliveryAsync(serial, offer, ct);
         }
-        if (alreadyAttempted) return (detail, L.Format($"本刷新期已尝试补开发「{offer.Unit}」，本次跳过重复开发。"));
         if (!made) return (detail, L.Format($"本轮未完成「{offer.Unit}」的补开发流程。"));
         if (detail.Action != Control.Deliver) return (detail, L.Format($"已离开开发结果页，但「{offer.Unit}」的委托仍显示获取途径，未确认入库。"));
         log.Info(L.Format($"已离开开发结果页，正在库存中核对可交付的「{offer.Unit}」。"));

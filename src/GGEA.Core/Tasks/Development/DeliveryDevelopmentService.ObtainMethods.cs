@@ -13,7 +13,7 @@ internal sealed partial class DeliveryDevelopmentService
 
     /// <summary>移动由游戏定位机体。只观察落点画面，保持游戏选中的分图和地图位置。</summary>
     internal async Task<ObtainResult> FromMethodsAsync(string serial, DeliveryOffer offer, DeliveryProtection protection,
-        DevelopRequest request, Func<bool> reserve, CancellationToken ct)
+        DevelopRequest request, CancellationToken ct)
     {
         if (!await new ObtainMethodsNavigator(automation).OpenDevelopmentAsync(serial, ct)) return ObtainResult.Unavailable;
         if (string.IsNullOrWhiteSpace(request.DevelopTitleTemplatePath))
@@ -36,7 +36,7 @@ internal sealed partial class DeliveryDevelopmentService
             if (target is not null)
             {
                 await TapAsync(serial, unit, ct);
-                if (await FromUnitDetailAsync(serial, request, develop, reserve, ct)) result = ObtainResult.Produced;
+                if (await FromUnitDetailAsync(serial, request, develop, ct)) result = ObtainResult.Produced;
             }
         }
         // 此入口的路线图返回键直接回到原委托。调用方再次核对角色、编号和操作按钮。
