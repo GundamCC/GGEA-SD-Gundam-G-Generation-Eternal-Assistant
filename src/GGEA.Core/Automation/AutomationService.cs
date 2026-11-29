@@ -206,6 +206,20 @@ public sealed partial class AutomationService : IDisposable
         }, ct, _resources), ct);
     }
 
+    // 扫描的相邻视口须能容纳整台机体；语言素材和通用补试素材取较大的边界。
+    internal (int Width, int Height) GetRoadmapScanFootprint(string templatePath)
+    {
+        int width = 0, height = 0;
+        foreach (var path in _resources.TemplateCandidates(templatePath))
+        {
+            var template = LoadTemplate(path);
+            var largeWidth = (int)Math.Round(template.Width * RoadmapUnitTemplate.LargeScale);
+            width = Math.Max(width, largeWidth);
+            height = Math.Max(height, (int)Math.Round(template.Height * (double)largeWidth / template.Width));
+        }
+        return (width, height);
+    }
+
     /// <summary>已有截图仅解码一次，两种素材在同帧使用相同阈值和搜索区域。</summary>
     public Task<TemplateMatchResult?> MatchImageAsync(byte[] png, string templatePath,
         WaitOptions wait, CancellationToken ct = default)

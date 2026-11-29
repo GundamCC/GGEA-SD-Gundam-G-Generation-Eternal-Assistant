@@ -1,5 +1,6 @@
 using GGEA.App.Automation;
 using GGEA.App.IO;
+using GGEA.App.Localization;
 using GGEA.App.Config;
 using GGEA.App.Vision;
 
@@ -21,7 +22,8 @@ public sealed partial class DevelopService
         if (!double.IsFinite(threshold) || threshold is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(threshold));
         if (dragDurationMs is < 100 or > 5000) dragDurationMs = Math.Clamp(dragDurationMs, 100, 5000);
         // 透明立绘使用 RGB 相关性，恢复原有 0.86 下限；同时拒绝分数接近的其它位置。
-        var wait = new WaitOptions { Threshold = Math.Max(0.86, threshold), Roi = new Roi(360, 240, 1520, 700), RoadmapFixedScales = _fixedUnitScales };
+        var searchArea = new Roi(360, 240, 1520, 700);
+        var wait = new WaitOptions { Threshold = Math.Max(0.86, threshold), Roi = searchArea, RoadmapFixedScales = _fixedUnitScales };
         // 五分钟看门狗限制无进展的等待；有效位移会续期，宽图或高图不因正常扫描耗时被截断。
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
@@ -99,12 +101,12 @@ public sealed partial class DevelopService
 
         // 截图相似只说明未观察到位移，不能用一次未生效的手势直接授权换行或结束扫描。
         long positionX = 0, positionY = 0, startX = 0, startY = 0;
-        async Task<(bool Moved, bool Found)> MoveAsync(int dx, int dy)
+        async Task<(bool Moved, bool Found)> DragAndMeasureAsync(int dx, int dy)
         {
+            var before = previous!;
             var staticGestures = 0;
             for (var attempt = 0; attempt < 3; attempt++)
             {
-                var before = previous!;
                 // 两次仍缺少对应点时改用短步，让稀疏节点在前后帧中保留更多重叠。
                 var stepX = attempt == 2 ? dx / 2 : dx;
                 var stepY = attempt == 2 ? dy / 2 : dy;
@@ -178,10 +180,54 @@ public sealed partial class DevelopService
                 _log.Info("两次快捷拖动后均未确认目标，从当前视口按实际边界扫描");
             }
         }
-        // 实机上 850px 手势可推进约 1300px，缩短扫描步幅以保留整台机体与下一帧的重叠区。
-        const int scanStepX = 490;
-        var advance = preferLeftEdge ? (X: -scanStepX, Y: 0) : (X: 0, Y: -250);
-        var firstSweep = preferLeftEdge ? (X: 0, Y: -250) : (X: -scanStepX, Y: 0);
+        var stepX = 490;
+        var stepY = 250;
+        int maxShiftX = int.MaxValue, maxShiftY = int.MaxValue;
+        if (_fixedUnitScales && string.IsNullOrEmpty(msLargeTemplatePath))
+        {
+            var size = _automation.GetRoadmapScanFootprint(msTemplatePath);
+            // 识别区减去最大显示档位的整图，再留位置误差。手势长度和实测画布位移分别限幅。
+            maxShiftX = Math.Max(1, searchArea.Width - size.Width - 8);
+            maxShiftY = Math.Max(1, searchArea.Height - size.Height - 8);
+            stepX = Math.Clamp((int)(maxShiftX / 1.6), 1, 720);
+            stepY = Math.Clamp((int)(maxShiftY / 1.25), 1, 350);
+        }
+
+        async Task<(bool Moved, bool Found)> MoveAsync(int dx, int dy)
+        {
+            bool horizontal = dx != 0;
+            int limit = horizontal ? maxShiftX : maxShiftY;
+            long origin = horizontal ? positionX : positionY;
+            int step = horizontal ? stepX : stepY;
+            int command = Math.Clamp(horizontal ? dx : dy, -step, step);
+            var moved = await DragAndMeasureAsync(horizontal ? command : 0, horizontal ? 0 : command);
+            if (!moved.Moved) return moved;
+            long offset = (horizontal ? positionX : positionY) - origin;
+            if (Math.Abs(offset) <= limit) return moved;
+            // 快速手势可能产生惯性。先检查落点，再回到与旧视口重叠的中间位置，从那里继续短步扫描。
+            double gain = Math.Abs((double)offset / command);
+            int shortStep = Math.Max(1, (int)(limit / gain / 2));
+            _log.Info($"路线图实际位移 {offset}px 超出可覆盖步长 {limit}px，回查中间区域，后续手势缩至 {shortStep}px");
+            if (horizontal) stepX = Math.Min(stepX, shortStep);
+            else stepY = Math.Min(stepY, shortStep);
+            for (var retry = 0; retry < 4; retry++)
+            {
+                if (await InspectAsync()) return (true, true);
+                // 以刚测得的增益估算修正量，而不是再次沿原方向拖动。
+                int correction = (int)Math.Round((Math.Sign(command) * limit * .5 - offset) / gain);
+                correction = Math.Clamp(correction, -Math.Abs(command), Math.Abs(command));
+                if (correction == 0) break;
+                var back = await DragAndMeasureAsync(horizontal ? correction : 0, horizontal ? 0 : correction);
+                if (back.Found) return back;
+                if (!back.Moved) break;
+                offset = (horizontal ? positionX : positionY) - origin;
+                if (Math.Sign(command) * offset > 0 && Math.Abs(offset) <= limit) return (true, false);
+            }
+            throw new InvalidOperationException(L.Text("路线图位移超过可覆盖范围，未能补查中间视口。"));
+        }
+
+        var advance = preferLeftEdge ? (X: -stepX, Y: 0) : (X: 0, Y: -stepY);
+        var firstSweep = preferLeftEdge ? (X: 0, Y: -stepY) : (X: -stepX, Y: 0);
         var stripName = preferLeftEdge ? "列" : "行";
 
         // 只向顶边（基准机体向左边）对齐。在当前横坐标开始首行，不再为了找角落先横穿整排。
@@ -199,11 +245,19 @@ public sealed partial class DevelopService
         }
         if (!await ReachEdgeAsync(-advance.X, -advance.Y) || result is not null) return result;
 
-        // 只用一个短手势检查首排另一侧是否已经到边，不沿该方向继续归位。
-        var probe = await MoveAsync(-firstSweep.X / 3, -firstSweep.Y / 3);
-        if (probe.Found || (probe.Moved && await InspectAsync())) return result;
-        var start = probe.Moved ? previous : null;
-        (startX, startY) = (positionX, positionY);
+        byte[]? start = null;
+        if (preferLeftEdge)
+        {
+            // 基准机体优先在左列找。先往上看，再从顶端向下扫完这一列，避免横穿整图后才回到起点上方。
+            if (!await ReachEdgeAsync(0, -firstSweep.Y) || result is not null) return result;
+        }
+        else
+        {
+            var probe = await MoveAsync(Math.Max(1, -firstSweep.X / 3), 0);
+            if (probe.Found || (probe.Moved && await InspectAsync())) return result;
+            start = probe.Moved ? previous : null;
+            (startX, startY) = (positionX, positionY);
+        }
         var sweep = firstSweep;
         for (var strip = 0; maxDragsPerDirection == 0 || strip < maxDragsPerDirection; strip++)
         {

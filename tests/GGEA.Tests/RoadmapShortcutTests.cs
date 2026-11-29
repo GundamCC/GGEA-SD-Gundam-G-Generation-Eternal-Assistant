@@ -8,7 +8,7 @@ using OpenCvSharp;
 namespace GGEA.Tests;
 
 /// <summary>真实原生素材合成画布，验证快捷方向、首次小图优先、失败回退和取消安全边界。</summary>
-public sealed class RoadmapShortcutTests
+public sealed class RoadmapShortcutTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private const string Prototype = "ogk_g0070u00100";
     private const string Ball = "ogk_g0010u00700";
@@ -34,6 +34,78 @@ public sealed class RoadmapShortcutTests
             color.CopyTo(region, alpha);
         }
         return screen.ToBytes(".png");
+    }
+
+    /// <summary>同一张可平移的地图按真实手势更新视口，检验左列优先与惯性跨过目标后的回查。</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task LeftColumnBase_FindsJeganBeforeChangingColumns(bool overshoot, bool horizontal)
+    {
+        const string jegan = "ogk_g1100u00300";
+        const int initialTop = 1250;
+        using var map = new Mat(2750, horizontal ? 3500 : 2820, MatType.CV_8UC3, Scalar.All(20));
+        // 不周期重复的纹理使位移测量走生产路径，能区分地图移动与触及边缘。
+        var random = new Random(89);
+        for (int i = 0; i < 7000; i++)
+        {
+            var center = new Point(random.Next(map.Width), random.Next(map.Height));
+            Cv2.Circle(map, center, random.Next(3, 10), Scalar.All(random.Next(40, 126)), -1);
+        }
+        using var sprite = Cv2.ImRead(Template(jegan), ImreadModes.Unchanged);
+        using var scaled = new Mat();
+        int width = (int)Math.Round(sprite.Width * 1.3);
+        Cv2.Resize(sprite, scaled, new Size(width, (int)Math.Round(sprite.Height * (double)width / sprite.Width)));
+        using var color = new Mat();
+        using var alpha = new Mat();
+        Cv2.CvtColor(scaled, color, ColorConversionCodes.BGRA2BGR);
+        Cv2.ExtractChannel(scaled, alpha, 3);
+        const int rightStart = 1450;
+        int targetLeft = horizontal ? rightStart + 315 : 720;
+        int targetTop = initialTop + (horizontal ? 435 : overshoot ? 160 : -420);
+        using var region = new Mat(map, new Rect(targetLeft, targetTop, width, scaled.Height));
+        color.CopyTo(region, alpha);
+
+        int processed = 0, left = horizontal ? rightStart : 0, top = initialTop;
+        var adb = new FakeAdbService([]);
+        var frames = new Dictionary<(int, int), byte[]>();
+        adb.ScreenshotProvider = () =>
+        {
+            while (processed < adb.Swipes.Count)
+            {
+                var swipe = adb.Swipes[processed++];
+                int dx = (int)Math.Round((horizontal ? 1.95 : 1) * (swipe.X2 - swipe.X1));
+                left = Math.Clamp(left - dx, 0, horizontal ? rightStart : 900);
+                int dy = (int)Math.Round((overshoot ? 1.8 : 1) * (swipe.Y2 - swipe.Y1));
+                top = Math.Clamp(top - dy, 200, 1650);
+            }
+            if (frames.TryGetValue((left, top), out var saved)) return saved;
+            using var screen = new Mat(map, new Rect(left, top, 1920, 1080));
+            return frames[(left, top)] = screen.ToBytes(".png");
+        };
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        var service = new DevelopService(automation, log, true);
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        var found = await service.FindOnRoadmapAsync("device", Template(jegan), "", preferLeftEdge: true);
+        output.WriteLine($"搜索耗时 {timer.Elapsed.TotalSeconds:F1}s，手势 {adb.Swipes.Count} 次。");
+        Assert.NotNull(found);
+        Assert.InRange(found.CenterX, targetLeft - left, targetLeft - left + width);
+        Assert.Empty(adb.Taps);
+        if (horizontal)
+        {
+            Assert.Equal(2, adb.Swipes.Count);
+            Assert.Equal(720, adb.Swipes[0].X2 - adb.Swipes[0].X1);
+            Assert.InRange(adb.Swipes[1].X2 - adb.Swipes[1].X1, -719, -1);
+            return;
+        }
+        Assert.Equal(4, adb.Swipes.Count);
+        Assert.All(adb.Swipes.Take(2), s => Assert.Equal(720, s.X2 - s.X1));
+        Assert.Equal(350, adb.Swipes[2].Y2 - adb.Swipes[2].Y1);
+        int last = adb.Swipes[3].Y2 - adb.Swipes[3].Y1;
+        if (overshoot) Assert.InRange(last, -349, -1);
+        else Assert.Equal(350, last);
     }
 
     [Theory]
@@ -125,7 +197,7 @@ public sealed class RoadmapShortcutTests
             : adb.Swipes.Skip(2).Any(s => s.X2 < s.X1) ? targetFrame : blank;
         var service = new DevelopService(new AutomationService(adb, new TemplateMatcher(), new TestLog()), new TestLog(), true);
         Assert.NotNull(await service.FindOnRoadmapAsync("device", Template(target), "", maxDragsPerDirection: 3));
-        Assert.Equal(new[] { (direction * 850, 0), (direction * 850, 0), (0, 250), (0, 250), (163, 0), (163, 0), (-490, 0) },
+        Assert.Equal(new[] { (direction * 850, 0), (direction * 850, 0), (0, 350), (0, 350), (240, 0), (240, 0), (-720, 0) },
             adb.Swipes.Select(s => (s.X2 - s.X1, s.Y2 - s.Y1)));
     }
 
@@ -163,7 +235,7 @@ public sealed class RoadmapShortcutTests
         var service = new DevelopService(new AutomationService(adb, new TemplateMatcher(), new TestLog()), new TestLog(), true);
         Assert.NotNull(await service.FindOnRoadmapAsync("device", Template(Prototype), "", maxDragsPerDirection: 3));
         Assert.Equal(0, adb.Swipes[0].X2 - adb.Swipes[0].X1);
-        Assert.Equal(250, adb.Swipes[0].Y2 - adb.Swipes[0].Y1);
+        Assert.Equal(350, adb.Swipes[0].Y2 - adb.Swipes[0].Y1);
     }
 
     /// <summary>辅助确认时出现目标小图，立即识别新帧，不按照过期方向继续拖动。</summary>
@@ -228,7 +300,7 @@ public sealed class RoadmapShortcutTests
                 return (drag.X2 - drag.X1, drag.Y2 - drag.Y1);
             }
             // 自定义目标在归位途中命中立即停，官方目标仍按另一单位提示水平搜索。
-            Assert.Equal((0, 250), await Search(custom));
+            Assert.Equal((0, 350), await Search(custom));
             Assert.Equal((target == Prototype ? -850 : 850, 0), await Search(Template(target)));
         }
         finally { directory.Delete(true); } // 仅清理本测试创建的唯一目录。

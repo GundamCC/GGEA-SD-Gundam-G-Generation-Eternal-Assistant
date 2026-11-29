@@ -422,8 +422,12 @@ public sealed class RoadmapUnitTests
             Assert.True(next > top);
             Assert.Equal((columns - 1, 0), positions[next - 1]);
             Assert.Equal((columns - 1, 1), positions[next]);
-            // 从靠右的中点出发，首行只允许一次反向探边，换行前不能绕到最左端。
-            Assert.All(positions.GetRange(top, next - top), v => Assert.True(v.X >= startX - 1));
+            var firstStrip = positions.GetRange(top, next - top);
+            // 基准搜索在换列前覆盖整条左列；普通逐行搜索仅短探起点后方。
+            if (columnsFirst)
+                Assert.Equal(Enumerable.Range(0, columns), firstStrip.Select(p => p.X).Distinct().Order());
+            else
+                Assert.All(firstStrip, v => Assert.True(v.X >= startX - 1));
             int lastStrip = positions.FindIndex(next, v => v.Y == rows - 1);
             var lastXs = positions.Skip(lastStrip).TakeWhile(v => v.Y == rows - 1).Select(v => v.X).ToArray();
             Assert.Equal(rows % 2 == 1 ? lastXs.Order() : lastXs.OrderDescending(), lastXs);
