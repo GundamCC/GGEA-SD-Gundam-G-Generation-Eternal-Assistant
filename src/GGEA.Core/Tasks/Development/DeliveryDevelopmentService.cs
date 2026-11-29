@@ -113,7 +113,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         Roi buttonArea, CancellationToken ct, double threshold, double? pageThreshold = null)
     {
         var match = await WaitAsync(serial, f => Visible(page, f, area, ct, pageThreshold ?? threshold)
-            && button.Match(_matcher, f, threshold, buttonArea, ct) is { } hit ? new Button(hit.Region) : null, ct);
+            && button.Match(_matcher, f, Math.Min(threshold, RecognitionRegions.MaximumButtonThreshold), buttonArea, ct) is { } hit ? new Button(hit.Region) : null, ct);
         if (match is null) return false;
         await TapAsync(serial, match.Area, ct);
         return true;

@@ -55,7 +55,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         var plan = Allocate(stacks, required);
         if (plan is null)
         {
-            await TapControlAsync("取消强化材料选择", _cancel, new(560, 920, 400, 150), .93);
+            await TapControlAsync("取消强化材料选择", _cancel, new(560, 920, 400, 150), RecognitionRegions.MaximumButtonThreshold);
             await RequireUnitAsync(observed, "取消后返回单位资料页", ct);
             return false;
         }
@@ -65,7 +65,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         {
             while (stacks[tier].Selected > plan[tier])
             {
-                await TapControlAsync("核对减少材料按钮", _minus, new(Center(tier) + 20, 260, 74, 60), .93);
+                await TapControlAsync("核对减少材料按钮", _minus, new(Center(tier) + 20, 260, 74, 60), RecognitionRegions.MaximumButtonThreshold);
                 stacks[tier] = stacks[tier] with { Selected = stacks[tier].Selected - 1 };
                 stacks = await WaitStacksAsync(observed, stacks, ct);
             }
@@ -92,11 +92,11 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         var submit = await observed.WaitAsync("提交前核对材料份数和强化按钮", frame =>
         {
             if (ReadStacks(frame, ct, observed.Page) is not { } seen || !SameAmounts(seen, stacks)) return null;
-            return _confirm.Match(_matcher, frame, .92, new Roi(1030, 930, 240, 120), ct);
+            return _confirm.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new Roi(1030, 930, 240, 120), ct);
         }, (a,b) => a.Region == b.Region);
         if (isCurrent?.Invoke() == false)
         {
-            await TapControlAsync("取消强化材料选择", _cancel, new(560, 920, 400, 150), .93);
+            await TapControlAsync("取消强化材料选择", _cancel, new(560, 920, 400, 150), RecognitionRegions.MaximumButtonThreshold);
             await RequireUnitAsync(observed, "取消后返回单位资料页", ct);
             return false;
         }

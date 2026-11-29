@@ -60,7 +60,7 @@ internal sealed partial class DeliveryDevelopmentService
             var png = await automation.ScreenshotAsync(serial, ct);
             var frame = ImageCodec.DecodePng(png);
             if (Visible(title, frame, new(200, 0, 370, 125), ct, titleThreshold) &&
-                Visible(_expand, frame, new(1754, 948, 126, 127), ct, .92))
+                Visible(_expand, frame, new(1754, 948, 126, 127), ct, RecognitionRegions.MaximumButtonThreshold))
             {
                 var match = await automation.MatchRoadmapImageAsync(png, path, wait, ct);
                 if (match is not null && previous?.Unit is {} prior &&

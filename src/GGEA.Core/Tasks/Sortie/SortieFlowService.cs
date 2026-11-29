@@ -29,7 +29,7 @@ public sealed partial class SortieFlowService
     private const int ContinueRetryDelayMs = 1500;
 
     /// <summary>再次出击关闭状态模板的匹配置信度阈值（高于普通阈值，避免误判 AP 不足）。</summary>
-    private const double AgainCloseMatchThreshold = 0.95;
+    private const double AgainCloseMatchThreshold = RecognitionRegions.MaximumButtonThreshold;
 
     /// <summary>出击流程普通模板的识别阈值；继续文字及 TAP TO NEXT 使用独立阈值。</summary>
     private const double StageSortieTemplateThreshold = 0.90;

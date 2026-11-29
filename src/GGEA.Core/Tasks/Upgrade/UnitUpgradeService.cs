@@ -53,7 +53,7 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
         if (!int.TryParse(current, NumberStyles.None, CultureInfo.InvariantCulture, out var level) ||
             !int.TryParse(maximum, NumberStyles.None, CultureInfo.InvariantCulture, out var cap) ||
             level <= 0 || level > cap) return null;
-        var button = level == cap ? Back(frame, ct) : _lvButton.Match(_matcher, frame, .93, new(1525, 292, 310, 115), ct);
+        var button = level == cap ? Back(frame, ct) : _lvButton.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(1525, 292, 310, 115), ct);
         return button is null ? null : new(level, cap, button.Region);
     }
 

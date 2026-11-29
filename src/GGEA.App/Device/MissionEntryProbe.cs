@@ -23,12 +23,12 @@ internal sealed class MissionEntryProbe(IAdbService adb, AutomationService autom
             ImageCodec.DecodePng(await adb.ScreenshotAsync(serial, ct));
 
         var roi = config.MainScreenButtonRoi;
-        var homeWait = new WaitOptions { Roi = new Roi(roi.X, roi.Y, roi.Width, roi.Height), Threshold = config.MainScreenThreshold };
+        var homeWait = new WaitOptions { Roi = new Roi(roi.X, roi.Y, roi.Width, roi.Height), Threshold = Math.Min(config.MainScreenThreshold, RecognitionRegions.MaximumButtonThreshold) };
         var homePath = ConfigService.ResolvePath(config.MainScreenActivatedTemplate);
         var enabled = ConfigService.ResolvePath(config.MissionClaimAllTemplate);
         var disabled = ConfigService.ResolvePath(config.MissionClaimAllDisabledTemplate);
-        var wait = new WaitOptions { Roi = claim.Roi, Threshold = config.DefaultMatchThreshold };
-        var dark = wait with { Threshold = Math.Clamp(wait.Threshold + .05, .5, .99) };
+        var wait = new WaitOptions { Roi = claim.Roi, Threshold = Math.Min(config.DefaultMatchThreshold, RecognitionRegions.MaximumButtonThreshold) };
+        var dark = wait with { Threshold = Math.Clamp(wait.Threshold + .05, .5, RecognitionRegions.MaximumButtonThreshold) };
         async Task<bool> HasClaimAsync(ScreenImage frame) =>
             await automation.MatchImageAsync(frame, enabled, wait, ct) is not null ||
             await automation.MatchImageAsync(frame, disabled, dark, ct) is not null;

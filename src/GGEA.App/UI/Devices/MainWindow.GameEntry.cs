@@ -173,7 +173,7 @@ public partial class MainWindow
         {
             TimeoutMs = _config.TapToStartTimeoutMs,
             PollIntervalMs = GameTiming.RecognitionIntervalMs,
-            Threshold = _config.DefaultMatchThreshold,
+            Threshold = Math.Min(_config.DefaultMatchThreshold, RecognitionRegions.MaximumButtonThreshold),
         };
         var alreadyHome = _mainScreenNavigator is not null && await _mainScreenNavigator.IsMainScreenAsync(serial, ct);
         var entered = alreadyHome || await _gameEntry.EnterGameAsync(

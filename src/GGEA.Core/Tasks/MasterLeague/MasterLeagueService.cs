@@ -63,7 +63,7 @@ public sealed partial class MasterLeagueService
         _downloadHintPath = ConfigService.ResolvePath(config.SortieDownloadTemplate);
         _downloadDialog = new DownloadDialogService(automation, new TemplateMatcher(), log,
             ConfigService.ResolvePath(config.DownloadTemplate), ConfigService.ResolvePath(config.DownloadCancelTemplate),
-            Math.Clamp(config.DefaultMatchThreshold, .5, 1));
+            Math.Clamp(config.DefaultMatchThreshold, .5, RecognitionRegions.MaximumButtonThreshold));
         // 仅复用弹窗步骤，不继承推图的系列/自由部队切换与出击权限。
         _formation = new AutoFormationService(automation, new TemplateMatcher(), log,
             AutoFormationTemplates.FromConfig(new AppConfig()), delay);

@@ -18,7 +18,7 @@ internal sealed class FundingRequest
         var button = await StableObservation.WaitAsync(async () =>
         {
             var frame = await automation.CaptureScreenAsync(serial, ct);
-            return ReadConfirmation(frame, ct) is null ? null : cancel.Match(_matcher, frame, .93, new(550, 765, 390, 175), ct);
+            return ReadConfirmation(frame, ct) is null ? null : cancel.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(550, 765, 390, 175), ct);
         }, (a, b) => a.Region == b.Region, GameTiming.RecognitionTimeoutMs, ct)
             ?? throw new InvalidOperationException(L.Text("未能确认交付窗口的取消按钮。"));
         await automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
@@ -29,7 +29,7 @@ internal sealed class FundingRequest
     internal Confirmation? ReadConfirmation(ScreenImage frame, CancellationToken ct)
     {
         if (_confirmation.Match(_matcher, frame, .95, new(857, 201, 207, 75), ct) is null) return null;
-        var button = _submit.Match(_matcher, frame, .94, new(1086, 806, 130, 88), ct);
+        var button = _submit.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(1086, 806, 130, 88), ct);
         return button is not null && StageEntryButtonRecognizer.HasEnabledBlueFill(frame, button)
             ? new(button.Region) : null;
     }

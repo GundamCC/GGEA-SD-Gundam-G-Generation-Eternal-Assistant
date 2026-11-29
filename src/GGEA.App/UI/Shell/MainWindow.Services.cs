@@ -116,7 +116,7 @@ public partial class MainWindow
             _logger,
             ConfigService.ResolvePath(_config.DownloadTemplate),
             ConfigService.ResolvePath(_config.DownloadCancelTemplate),
-            Math.Clamp(_config.DefaultMatchThreshold, 0.5, 1.0));
+            Math.Clamp(_config.DefaultMatchThreshold, 0.5, RecognitionRegions.MaximumButtonThreshold));
     }
 
     /// <summary>创建出击后流程服务（下载界面/TAP TO NEXT 并发识别 + 战斗图标配置）。</summary>
@@ -148,7 +148,7 @@ public partial class MainWindow
             ConfigService.ResolvePath(_config.PlayerLevelUpTemplate),
             ConfigService.ResolvePath(_config.RewardTemplate),
             ConfigService.ResolvePath(_config.TapToNextRewardTemplate),
-            Math.Clamp(_config.DefaultMatchThreshold, 0.5, 1.0),
+            Math.Clamp(_config.DefaultMatchThreshold, 0.5, RecognitionRegions.MaximumButtonThreshold),
             ConfigService.ResolvePath(_config.SortieTerrainTemplate),
             ConfigService.ResolvePath(_config.SortieDownloadTemplate),
             new ApStopSignal(ReportApInsufficient, _logger));
@@ -264,7 +264,7 @@ public partial class MainWindow
                 _config.MainScreenBackRoi.Y,
                 _config.MainScreenBackRoi.Width,
                 _config.MainScreenBackRoi.Height),
-            Math.Clamp(_config.MainScreenThreshold, 0.5, 1.0),
+            Math.Clamp(_config.MainScreenThreshold, 0.5, RecognitionRegions.MaximumButtonThreshold),
             Math.Max(1, _config.MainScreenConfirmationFrames),
             Math.Max(0, _config.MainScreenConfirmationIntervalMs));
         return new MainScreenDetector(_adb!, _matcher, _logger!, options, _connectionErrorDetector, _automation!.GlobalScreens);

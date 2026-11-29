@@ -14,7 +14,7 @@ public sealed class FierceEnemyNavigationService(AutomationService automation, I
     public const string SelectStageTemplate = "resources/templates/stage/event/button_select_stage.png";
     public const string HistoryTitleTemplate = "resources/templates/stage/event/title_history_battle.png";
     private static readonly Roi DetailPortrait = new(0, 110, 970, 700);
-    private WaitOptions HomeOptions => new() { Roi = FierceEnemyAssaultEntryService.ButtonRegion, Threshold = .92,
+    private WaitOptions HomeOptions => new() { Roi = FierceEnemyAssaultEntryService.ButtonRegion, Threshold = RecognitionRegions.MaximumButtonThreshold,
         TimeoutMs = timeoutMs, PollIntervalMs = pollIntervalMs, AllowGlobalContinuation = false };
     private WaitOptions HistoryOptions => new() { Region = RecognitionRegion.PageTitle, Threshold = .92,
         TimeoutMs = timeoutMs, PollIntervalMs = pollIntervalMs, AllowGlobalContinuation = false };

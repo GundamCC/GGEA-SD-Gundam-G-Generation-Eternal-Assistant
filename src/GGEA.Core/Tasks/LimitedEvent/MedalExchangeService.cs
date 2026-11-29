@@ -37,7 +37,7 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
         Complete = Event("medal_reset_complete_title", new(817, 175, 310, 115)),
         ResetMessage = Event("medal_reset_complete_message", new(760, 457, 406, 140));
     // 共享模板包含整个按钮，因此搜索区必须容纳其外框。
-    private static readonly Target ModalClose = new("common/close", new(733, 904, 460, 175), .91),
+    private static readonly Target ModalClose = new("common/close", new(733, 904, 460, 175), RecognitionRegions.MaximumButtonThreshold),
         ResultClose = new("common/close", new(1060, 902, 460, 175), .89),
         Ok = new("dialog/button_ok", new(727, 751, 465, 185), .89);
 

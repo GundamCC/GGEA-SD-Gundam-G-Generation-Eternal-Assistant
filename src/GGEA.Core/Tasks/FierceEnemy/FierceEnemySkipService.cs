@@ -87,7 +87,7 @@ public sealed class FierceEnemySkipService(AutomationService automation, IGgeaLo
     public async Task<(TemplateMatchResult? Button, bool IsUnavailable)> FindSkipButtonAsync(
         ScreenImage screen, Roi region, CancellationToken ct = default)
     {
-        var options = new WaitOptions { Roi = region, Threshold = .92 };
+        var options = new WaitOptions { Roi = region, Threshold = RecognitionRegions.MaximumButtonThreshold };
         var dark = await automation.MatchImageAsync(screen, ConfigService.ResolvePath(DarkSkipTemplate), options, ct);
         if (dark is not null) return (null, true);
         return (await automation.MatchImageAsync(screen, ConfigService.ResolvePath(SkipTemplate), options, ct), false);

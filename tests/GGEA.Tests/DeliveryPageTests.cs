@@ -29,7 +29,9 @@ public class DeliveryPageTests
         Fixture("delivery_empty_count", 1337, 799);
         Fixture("delivery_amount_one", 1000, 343);
         Label("title_confirm_delivery", 874, 71);
-        Label("button_cancel_delivery", 729, 967);
+        if (stars && level)
+            Fixture("delivery_cancel_720p", 721, 958);
+        else Label("button_cancel_delivery", 729, 967);
         for (var y = 654; y <= 848; y++) Array.Fill(frame.Bgra, (byte)245, (y * 1920 + 1440) * 4, 3);
         Assert.Equal(0, DeliveryPage.ReadLimitBreaks(frame, 580, 768));
         Assert.Equal(2, DeliveryPage.ReadLimitBreaks(frame, 770, 768));

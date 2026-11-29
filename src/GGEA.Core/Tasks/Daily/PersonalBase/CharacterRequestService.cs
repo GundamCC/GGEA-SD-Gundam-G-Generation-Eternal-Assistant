@@ -518,7 +518,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     {
                         // 标题先于继续文字出现；闪烁或尚未出现时留在周奖励阶段。
                         if (closedWeekly) return null;
-                        var next = _weeklyNext.Match(_matcher, frame, .94, WeeklyContinueArea, ct)
+                        var next = _weeklyNext.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, WeeklyContinueArea, ct)
                             ?? automation.TapToNext.Recognize(frame, ct);
                         return next is not null && WeeklyContinueArea.Contains(next.CenterX, next.CenterY)
                             ? new Arrival(ArrivalKind.WeeklyReward, Button: next.Region) : null;
@@ -570,19 +570,19 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     private Detail? ReadDetail(ScreenImage frame, CancellationToken ct)
     {
         if (!_page.HasTitle(frame, ct)) return null;
-        var next = _next.Match(_matcher, frame, .93, new(1830, 463, 90, 157), ct);
-        if (next is null && _info.Match(_matcher, frame, .93, new(1610, 10, 310, 113), ct) is null) return null;
+        var next = _next.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(1830, 463, 90, 157), ct);
+        if (next is null && _info.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(1610, 10, 310, 113), ct) is null) return null;
         var back = _back.Match(_matcher, frame, .90, new Roi(0, 0, 220, 130), ct);
         if (back is null) return null;
         var title = ReadTitle(frame, ct);
         if (title.Kind == RequestKind.ManualSpecialFive)
             return new(Control.None, back.Region, default, title);
-        var report = _report.Match(_matcher, frame, .93, ActionLabelArea, ct);
-        var challenge = _challenge.Match(_matcher, frame, .93, ActionLabelArea, ct);
-        var deliver = _deliver.Match(_matcher, frame, .95, ActionLabelArea, ct);
+        var report = _report.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, ActionLabelArea, ct);
+        var challenge = _challenge.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, ActionLabelArea, ct);
+        var deliver = _deliver.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, ActionLabelArea, ct);
         var accept = _matcher.Match(frame.Bgra, frame.Width, frame.Height, _acceptLabel.Bgra,
-            _acceptLabel.Width, _acceptLabel.Height, .93, ActionLabelArea, ct: ct);
-        var obtain = _obtain.Match(_matcher, frame, .95, ActionLabelArea, ct);
+            _acceptLabel.Width, _acceptLabel.Height, RecognitionRegions.MaximumButtonThreshold, ActionLabelArea, ct: ct);
+        var obtain = _obtain.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, ActionLabelArea, ct);
         // 活动与未核对的特殊条目只允许返回，不依赖它们是否具有普通委托的动作按钮。
         var actionCount = (obtain is null ? 0 : 1) + (accept is null ? 0 : 1) + (report is null ? 0 : 1) +
             (challenge is null ? 0 : 1) + (deliver is null ? 0 : 1);

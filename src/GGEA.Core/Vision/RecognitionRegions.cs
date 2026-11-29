@@ -35,7 +35,8 @@ public enum RecognitionRegion
 public static class RecognitionRegions
 {
     /// <summary>全宽底部搜索排除浅色背景误匹配；实机执行按钮约为 92%。</summary>
-    public const double BottomButtonThreshold = .90;
+    public const double MaximumButtonThreshold = .90;
+    public const double BottomButtonThreshold = MaximumButtonThreshold;
 
     /// <summary>以画面右边、底边为基准解析区域，防止模板更换后沿用窄文字区域。</summary>
     public static Roi Resolve(RecognitionRegion region, int width, int height) => region switch

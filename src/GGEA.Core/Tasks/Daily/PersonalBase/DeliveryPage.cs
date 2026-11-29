@@ -30,7 +30,8 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
     {
         if (frame.Width != 1920 || frame.Height != 1080 ||
             _title.Match(_matcher, frame, .96, new(866, 62, 191, 66), ct) is null) return null;
-        var cancel = _cancel.Match(_matcher, frame, .96, new(721, 958, 108, 70), ct);
+        // 720p 放大后的取消文字边缘较软；同时核对标题、交付数和选中数。
+        var cancel = _cancel.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(721, 958, 108, 70), ct);
         var amount = UpgradeNumbers.Read(ocr, frame, new(1000, 343, 37, 49), true, ct, out _);
         var pair = UpgradeNumbers.Read(ocr, frame, new(1337, 799, 69, 44), true, ct, out _);
         if (cancel is null || amount != "1" || pair is not ("0/1" or "1/1")) return null;
@@ -54,7 +55,7 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
             var candidate = FindCard(frame, first >= 0, ct, out var uncertain);
             return new(0, first, last, candidate, null, cancel.Region, uncertain);
         }
-        var submit = _submit.Match(_matcher, frame, .95, new(1096, 960, 111, 69), ct);
+        var submit = _submit.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(1096, 960, 111, 69), ct);
         return new(1, first, last, null, submit?.Region, cancel.Region);
     }
 

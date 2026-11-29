@@ -29,7 +29,7 @@ internal sealed class ObtainMethodsNavigator(AutomationService automation)
             int top = Math.Max(156, heading.Region.Y + 3);
             int height = Math.Min(905, heading.Region.Y + 111) - top;
             if (height >= _move.Primary.Height)
-                move = _move.Match(_matcher, frame, .94, new(1504, top, 304, height), ct)?.Region;
+                move = _move.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(1504, top, 304, height), ct)?.Region;
         }
         return new(close.Region, move, frame);
     }

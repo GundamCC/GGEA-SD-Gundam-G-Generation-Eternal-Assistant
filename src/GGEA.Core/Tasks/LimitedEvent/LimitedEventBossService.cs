@@ -111,10 +111,10 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
 
     private async Task<Observation?> DialogAction(ScreenImage frame, bool rare, CancellationToken ct)
     {
-        if (await Find(frame, Event + "ticket_dialog", new(725, 287, 480, 92), ct) is null ||
+        if (await Find(frame, Event + "ticket_dialog", new(725, 287, 480, 92), ct, .92) is null ||
             await Find(frame, "dialog/cancel", Cancel, ct) is not { } cancel) return null;
         if (DiamondSafetyChecker.CountRedPixels(frame.Bgra, frame.Width, RemainingTickets) >= DiamondSafetyChecker.DefaultRedPixelThreshold &&
-            await Find(frame, Event + "insufficient_execute", Execute, ct, .96) is not null) return new("cancel", cancel);
+            await Find(frame, Event + "insufficient_execute", Execute, ct, RecognitionRegions.MaximumButtonThreshold) is not null) return new("cancel", cancel);
         if (!rare && await Find(frame, Max, Quantity, ct) is { } max) return new("max", max);
         if (await Find(frame, Max + "_disabled", Quantity, ct) is null) return null;
         return await Find(frame, "dialog/execute", Execute, ct) is { } execute ? new("execute", execute) : null;
@@ -134,7 +134,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
     }
     private Task Tap(TemplateMatchResult button, CancellationToken ct) =>
         automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
-    private Task<TemplateMatchResult?> Find(ScreenImage frame, string key, Roi roi, CancellationToken ct, double threshold = .92) =>
+    private Task<TemplateMatchResult?> Find(ScreenImage frame, string key, Roi roi, CancellationToken ct, double threshold = RecognitionRegions.MaximumButtonThreshold) =>
         automation.MatchImageAsync(frame, ConfigService.ResolvePath($"resources/templates/{key}.png"),
             new WaitOptions { Roi = roi, Threshold = threshold }, ct);
     private static InvalidOperationException Unknown() => new(L.Text("未确认限时活动画面或可用按钮，已停止略过。"));

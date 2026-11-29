@@ -27,7 +27,7 @@ public sealed class FierceEnemyProgressService(AutomationService automation, IGg
             return new(false, 0, 0, L.Text("未确认前往事件按钮，停止强敌导航。"));
         // 原略过路径通过读取次数等待活动就绪；推图不读取次数，改为等待真实关卡选择按钮。
         var ready = await automation.WaitForImageAsync(serial, ConfigService.ResolvePath(FierceEnemyNavigationService.SelectStageTemplate),
-            new WaitOptions { Roi = FierceEnemyAssaultEntryService.ButtonRegion, Threshold = .92,
+            new WaitOptions { Roi = FierceEnemyAssaultEntryService.ButtonRegion, Threshold = RecognitionRegions.MaximumButtonThreshold,
                 TimeoutMs = GameTiming.ShortRecognitionTimeoutMs, AllowGlobalContinuation = false }, ct);
         if (ready is null || !await navigation.NavigateAsync(serial, unit, ct))
             return new(false, 0, 0, L.Format($"未确认 {target.Name} 的强敌关卡详情。"));

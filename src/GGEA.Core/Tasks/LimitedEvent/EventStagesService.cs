@@ -18,10 +18,10 @@ internal sealed class EventStagesService(AutomationService automation, string se
         Complete = E("event_stage_complete", new(1290, 510, 155, 90), .97),
         Skip = new("stage/event/button_skip", SkipArea, .90), Limit = new("stage/skip/count_limit", SkipArea, .90),
         ApDialog = E("event_skip_ap", new(750, 135, 420, 110)),
-        Daily = E("mission_daily_tab", DailyTabArea) with { BlueTab = true }, Total = E("mission_total_tab", TotalTabArea) with { BlueTab = true },
+        Daily = E("mission_daily_tab", DailyTabArea, RecognitionRegions.MaximumButtonThreshold) with { BlueTab = true }, Total = E("mission_total_tab", TotalTabArea, RecognitionRegions.MaximumButtonThreshold) with { BlueTab = true },
         TenFirstRow = E("mission_ten_row", new(850, 184, 215, 98)),
         TenSecondRow = E("mission_ten_row", new(850, 363, 215, 98)),
-        Claim = new("mission/button_claim_all", ClaimArea, .89), Claimed = new("mission/button_claim_all_disabled", ClaimArea, .91);
+        Claim = new("mission/button_claim_all", ClaimArea, .89), Claimed = new("mission/button_claim_all_disabled", ClaimArea, RecognitionRegions.MaximumButtonThreshold);
 
     internal static string PathFor(string name) => ConfigService.ResolvePath($"resources/templates/{Directory}{name}.png");
     private Task<TemplateMatchResult?> Match(ScreenImage frame, Target target, CancellationToken ct)
@@ -171,7 +171,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
     {
         var arrow = maximum ? "develop/button/set_max_button" : "develop/button/set_min_button";
         var area = maximum ? new Roi(1190, 310, 230, 175) : new Roi(533, 310, 210, 165);
-        var ready = new Target(arrow + "_disabled", area, .93);
+        var ready = new Target(arrow + "_disabled", area, RecognitionRegions.MaximumButtonThreshold);
         var selection = await Require(ApDialog, ct, ready, new Target(arrow, area, .90));
         if (selection.Target != ready)
         {
@@ -188,8 +188,8 @@ internal sealed class EventStagesService(AutomationService automation, string se
     }
     private async Task OpenMissionFromStory(CancellationToken ct)
     {
-        await Click(Story, E("mission_entry", new(1110, 820, 280, 118)), ct);
-        await SelectTab(Daily, E("mission_daily_inactive", DailyTabArea) with { BlueTab = false }, ct);
+        await Click(Story, E("mission_entry", new(1110, 820, 280, 118), RecognitionRegions.MaximumButtonThreshold), ct);
+        await SelectTab(Daily, E("mission_daily_inactive", DailyTabArea, RecognitionRegions.MaximumButtonThreshold) with { BlueTab = false }, ct);
     }
     private async Task SelectTab(Target active, Target inactive, CancellationToken ct)
     {
@@ -367,7 +367,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
     private async Task ClaimBothTabs(CancellationToken ct)
     {
         await ClaimTab(Daily, ct);
-        await SelectTab(Total, E("mission_total_inactive", TotalTabArea) with { BlueTab = false }, ct);
+        await SelectTab(Total, E("mission_total_inactive", TotalTabArea, RecognitionRegions.MaximumButtonThreshold) with { BlueTab = false }, ct);
         await ClaimTab(Total, ct);
     }
 }

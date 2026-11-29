@@ -72,7 +72,7 @@ public sealed class MissionRewardService
 
             var enabledWait = new WaitOptions
             {
-                Threshold = threshold,
+                Threshold = Math.Min(threshold, RecognitionRegions.MaximumButtonThreshold),
                 Roi = claimRegion,
             };
             var enabledMatch = await _automation.FindImageAsync(
@@ -88,7 +88,7 @@ public sealed class MissionRewardService
 
             var disabledWait = new WaitOptions
             {
-                Threshold = Math.Clamp(threshold + 0.05, 0.5, 0.99),
+                Threshold = Math.Clamp(threshold + 0.05, 0.5, RecognitionRegions.MaximumButtonThreshold),
                 Roi = claimRegion,
             };
             var disabledMatch = await _automation.FindImageAsync(
@@ -121,7 +121,7 @@ public sealed class MissionRewardService
         {
             TimeoutMs = waitTimeoutMs,
             PollIntervalMs = GameTiming.RecognitionIntervalMs,
-            Threshold = threshold,
+            Threshold = Math.Min(threshold, RecognitionRegions.MaximumButtonThreshold),
             // 完整 OK 模板共享底部识别区域，点击使用实际匹配中心。
             Roi = okRegion,
         };
