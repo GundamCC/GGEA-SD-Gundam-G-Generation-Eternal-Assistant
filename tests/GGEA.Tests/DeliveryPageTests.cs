@@ -27,7 +27,6 @@ public class DeliveryPageTests
         Fixture("delivery_bottom_row", 490, 600);
         Fixture("delivery_target", 503, 286);
         Fixture("delivery_empty_count", 1337, 799);
-        Fixture("delivery_amount_one", 1000, 343);
         Label("title_confirm_delivery", 874, 71);
         if (stars && level)
             Fixture("delivery_cancel_720p", 721, 958);

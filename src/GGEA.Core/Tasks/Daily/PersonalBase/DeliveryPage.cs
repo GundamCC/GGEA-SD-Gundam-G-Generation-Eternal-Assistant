@@ -30,11 +30,10 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
     {
         if (frame.Width != 1920 || frame.Height != 1080 ||
             _title.Match(_matcher, frame, .96, new(866, 62, 191, 66), ct) is null) return null;
-        // 720p 放大后的取消文字边缘较软；同时核对标题、交付数和选中数。
+        // 每次交付一台，只读取随选卡变化的选中数。
         var cancel = _cancel.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(721, 958, 108, 70), ct);
-        var amount = UpgradeNumbers.Read(ocr, frame, new(1000, 343, 37, 49), true, ct, out _);
         var pair = UpgradeNumbers.Read(ocr, frame, new(1337, 799, 69, 44), true, ct, out _);
-        if (cancel is null || amount != "1" || pair is not ("0/1" or "1/1")) return null;
+        if (cancel is null || pair is not ("0/1" or "1/1")) return null;
         var first = -1;
         var last = -1;
 
@@ -112,7 +111,7 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
     private Card? ReadCard(ScreenImage frame, int x, int top, CancellationToken ct, out bool uncertain)
     {
         uncertain = false;
-        if (_lock.Match(_matcher, frame, .93, new(x + 23, top + 76, 62, 52), ct) is not null) return null;
+        if (_lock.Match(_matcher, frame, .90, new(x + 23, top + 76, 62, 52), ct) is not null) return null;
         var levelArea = new Roi(x - 39, top + 115, 78, 37);
         var label = UpgradeNumbers.Read(ocr, frame, levelArea, false, ct, out var contrast);
         if (label is null || !label.StartsWith("LV", StringComparison.Ordinal) ||
