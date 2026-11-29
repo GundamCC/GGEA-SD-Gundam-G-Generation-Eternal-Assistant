@@ -145,9 +145,21 @@ public partial class MainWindow
             summary.SetInterruption(run.Current?.Name ?? L.Text("每日任务"), L.Text("每日任务已被用户中止"));
             _logger!.Warn(L.Text("每日任务已被用户中止"));
         }
+        catch (ConnectionErrorException ex)
+        {
+            var reason = ReportConnectionError(L.Text("每日"), ex.Message);
+            if (run.Current is not null && !run.ResultRecorded) summary.Record(run.Current.Name, false, reason);
+            summary.SetInterruption(run.Current?.Name ?? L.Text("每日任务"), reason);
+        }
         catch (Exception ex)
         {
             var reason = L.Format($"每日任务执行失败: {ex.Message}");
+            if (ex is not ScreenshotCaptureException && _automation is not null &&
+                await _automation.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } error)
+            {
+                _logger?.Warn(reason);
+                reason = ReportConnectionError(L.Text("每日"), error);
+            }
             if (run.Current is not null && !run.ResultRecorded) summary.Record(run.Current.Name, false, reason);
             summary.SetInterruption(run.Current?.Name ?? L.Text("每日任务"), reason);
             _logger?.Error(reason);
@@ -158,10 +170,6 @@ public partial class MainWindow
                 return;
             }
             AccountStatusText.Text = L.Text("每日任务执行失败");
-            if (await AbortTaskChainIfConnectionErrorAsync(serial, L.Text("每日"), ct))
-            {
-                AccountStatusText.Text = L.Text("检测到网络错误或游戏数据更新，每日任务链已中止");
-            }
         }
         finally
         {

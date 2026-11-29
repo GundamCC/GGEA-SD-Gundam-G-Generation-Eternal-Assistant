@@ -22,6 +22,16 @@ public partial class MainWindow
             return outcome;
         }
 
+        async Task<DailyQueueOutcome> DiagnoseAndStopAsync(DailyTaskItem task, string reason, DailyQueueOutcome outcome)
+        {
+            if (await _automation!.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } error)
+            {
+                _logger!.Warn(reason);
+                return StopDailyQueue(task, ReportConnectionError(L.Text("每日"), error), DailyQueueOutcome.Unsafe);
+            }
+            return StopDailyQueue(task, reason, outcome);
+        }
+
         var allowInitialAnnouncement = true;
         var atBaseAfterHarvest = false;
         foreach (var task in dailyPlan.Where(task => task.Kind != DailyTaskKind.ClaimMissionReward))
@@ -36,12 +46,7 @@ public partial class MainWindow
             if (!continueAtBase && task.Kind != DailyTaskKind.LimitedEvent && !await EnsureMainScreenAsync(serial, ct, allowAnnouncement))
             {
                 AccountStatusText.Text = L.Text("未能确认主界面，任务中止");
-                if (await AbortTaskChainIfConnectionErrorAsync(serial, L.Text("每日"), ct))
-                {
-                    AccountStatusText.Text = L.Text("检测到网络错误或游戏数据更新，每日任务链已中止");
-                    return StopDailyQueue(task, AccountStatusText.Text, DailyQueueOutcome.Unsafe);
-                }
-                return StopDailyQueue(task, AccountStatusText.Text, DailyQueueOutcome.Interrupted);
+                return await DiagnoseAndStopAsync(task, AccountStatusText.Text, DailyQueueOutcome.Interrupted);
             }
 
             AccountStatusText.Text = L.Format($"执行：{task.Name}…");
@@ -88,7 +93,7 @@ public partial class MainWindow
                     }
                     catch (InvalidOperationException ex)
                     {
-                        return StopDailyQueue(task, ex.Message, DailyQueueOutcome.Unsafe);
+                        return await DiagnoseAndStopAsync(task, ex.Message, DailyQueueOutcome.Unsafe);
                     }
                     break;
 
@@ -107,16 +112,10 @@ public partial class MainWindow
                     if (!shopOk)
                     {
                         // 商店可能仍停在购买弹窗；禁止交给通用导航空等或继续其他任务。
-                        run.Record(task, false, L.Text("商店未安全完成"));
                         // 仅失败后做只读弹窗诊断；网络/日期更新都不能授权购买或导航。
-                        if (await AbortTaskChainIfConnectionErrorAsync(serial, L.Text("每日"), ct))
-                        {
-                            AccountStatusText.Text = L.Text("检测到网络错误或游戏数据更新，每日任务链已中止");
-                            return StopDailyQueue(task, AccountStatusText.Text, DailyQueueOutcome.Unsafe);
-                        }
                         AccountStatusText.Text = L.Text("商店未完成，每日任务链已停止；请检查并手动关闭当前弹窗后重新开始");
                         _logger!.Warn(AccountStatusText.Text);
-                        return StopDailyQueue(task, AccountStatusText.Text, DailyQueueOutcome.Unsafe);
+                        return await DiagnoseAndStopAsync(task, AccountStatusText.Text, DailyQueueOutcome.Unsafe);
                     }
                     _logger!.Info(L.Text("商店购物: 完成或已安全略过"));
                     taskSucceeded = shopOk;
@@ -141,7 +140,7 @@ public partial class MainWindow
                         {
                             AccountStatusText.Text = L.Format($"{shortageReason}，取消或主界面恢复未完成，每日任务已停止。");
                             _logger!.Error(AccountStatusText.Text);
-                            return StopDailyQueue(task, AccountStatusText.Text, DailyQueueOutcome.Unsafe);
+                            return await DiagnoseAndStopAsync(task, AccountStatusText.Text, DailyQueueOutcome.Unsafe);
                         }
                         failedSubtasks.Add(L.Format($"{shortageReason}，已停止本项并继续后续任务"));
                         _logger!.Warn(L.Format($"{shortageReason}，停止开发&强化一次，继续后续每日任务"));
@@ -164,12 +163,7 @@ public partial class MainWindow
                     if (!upgradeResult.Success)
                     {
                         AccountStatusText.Text = L.Format($"强化培育关卡失败：{upgradeResult.Message}");
-                        if (await AbortTaskChainIfConnectionErrorAsync(serial, L.Text("每日"), ct))
-                        {
-                            AccountStatusText.Text = L.Text("检测到网络错误或游戏数据更新，每日任务链已中止");
-                            return StopDailyQueue(task, AccountStatusText.Text, DailyQueueOutcome.Unsafe);
-                        }
-                        return StopDailyQueue(task, AccountStatusText.Text, DailyQueueOutcome.Interrupted);
+                        return await DiagnoseAndStopAsync(task, AccountStatusText.Text, DailyQueueOutcome.Interrupted);
                     }
 
                     _logger!.Info(L.Text("强化培育关卡完成"));
@@ -191,7 +185,7 @@ public partial class MainWindow
                     }
                     catch (InvalidOperationException ex)
                     {
-                        return StopDailyQueue(task, ex.Message, DailyQueueOutcome.Interrupted);
+                        return await DiagnoseAndStopAsync(task, ex.Message, DailyQueueOutcome.Interrupted);
                     }
                     break;
 
@@ -212,7 +206,7 @@ public partial class MainWindow
                     if (!result.Success)
                     {
                         AccountStatusText.Text = result.Message;
-                        return StopDailyQueue(task, AccountStatusText.Text, DailyQueueOutcome.Interrupted);
+                        return await DiagnoseAndStopAsync(task, AccountStatusText.Text, DailyQueueOutcome.Interrupted);
                     }
                     taskSucceeded = true;
                     break;
@@ -235,9 +229,9 @@ public partial class MainWindow
                     if (apResult.IsInterrupted)
                     {
                         AccountStatusText.Text = L.Format($"AP消耗中断：{apResult.Message}");
-                        if (await AbortTaskChainIfConnectionErrorAsync(serial, L.Text("每日"), ct))
+                        if (await _automation!.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } error)
                         {
-                            AccountStatusText.Text = L.Text("检测到网络错误或游戏数据更新，每日任务链已中止");
+                            AccountStatusText.Text = ReportConnectionError(L.Text("每日"), error);
                             return StopDailyQueue(task, AccountStatusText.Text, DailyQueueOutcome.Unsafe);
                         }
                         if (!dailyPlan.Any(item => item.Kind == DailyTaskKind.ClaimMissionReward))
@@ -258,12 +252,12 @@ public partial class MainWindow
                     _logger?.Warn(L.Format($"未实现的每日任务类型: {task.Kind}"));
                     break;
             }
-            run.Record(task, taskSucceeded, string.Join("、", failedSubtasks));
-            if (!taskSucceeded && !developmentResourcesInsufficient && await AbortTaskChainIfConnectionErrorAsync(serial, L.Text("每日"), ct))
+            if (!taskSucceeded && !developmentResourcesInsufficient && await _automation!.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } failure)
             {
-                AccountStatusText.Text = L.Text("检测到网络错误或游戏数据更新，每日任务链已中止");
+                AccountStatusText.Text = ReportConnectionError(L.Text("每日"), failure);
                 return StopDailyQueue(task, AccountStatusText.Text, DailyQueueOutcome.Unsafe);
             }
+            run.Record(task, taskSucceeded, string.Join("、", failedSubtasks));
         }
 
         return DailyQueueOutcome.Completed;

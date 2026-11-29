@@ -26,7 +26,7 @@ public sealed class ConnectionErrorDetector
     /// </summary>
     public const double MatchThreshold = 0.90;
 
-    private readonly IAdbService _adb;
+    private readonly Func<string, CancellationToken, Task<byte[]>> _capture;
     private readonly TemplateMatcher _matcher;
     private readonly IGgeaLog _log;
     private readonly string _templatePath;
@@ -41,9 +41,10 @@ public sealed class ConnectionErrorDetector
         string templatePath,
         string? updateTitlePath = null,
         string? updateMessagePath = null,
-        DateUpdateDialogRecognizer? dateUpdate = null)
+        DateUpdateDialogRecognizer? dateUpdate = null,
+        Func<string, CancellationToken, Task<byte[]>>? capture = null)
     {
-        _adb = adb;
+        _capture = capture ?? adb.ScreenshotAsync;
         _matcher = matcher;
         _log = log;
         _templatePath = templatePath;
@@ -70,29 +71,37 @@ public sealed class ConnectionErrorDetector
     /// <summary>立即截取一帧，在顶部居中区域识别网络错误标题。</summary>
     public async Task<bool> IsVisibleAsync(string serial, CancellationToken ct = default)
     {
+        return await ReadReasonAsync(serial, ct) is not null;
+    }
+
+    internal async Task<string?> ReadReasonAsync(string serial, CancellationToken ct)
+    {
         try
         {
-            var screen = ImageCodec.DecodePng(await _adb.ScreenshotAsync(serial, ct));
-            return IsVisible(screen, ct);
+            var screen = ImageCodec.DecodePng(await _capture(serial, ct));
+            return ReadReason(screen, ct);
         }
         catch (OperationCanceledException)
         {
             throw;
         }
-        catch (ConnectionErrorException)
+        catch (ConnectionErrorException ex)
         {
             // 设备执行层已用同一诊断器确认错误，不能把全局拦截误报为“诊断失败、未发现错误”。
-            return true;
+            return ex.Message;
         }
         catch (Exception ex)
         {
             _log.Warn($"网络错误页面检测失败: {ex.Message}");
-            return false;
+            return null;
         }
     }
 
     /// <summary>复用异常入口提供的当前帧检查错误，不额外截图，也不授权任何恢复点击。</summary>
     public bool IsVisible(ScreenImage screen, CancellationToken ct = default)
+        => ReadReason(screen, ct) is not null;
+
+    internal string? ReadReason(ScreenImage screen, CancellationToken ct)
     {
         try
         {
@@ -101,7 +110,7 @@ public sealed class ConnectionErrorDetector
             if (_dateUpdate.Recognize(screen, ct) is not null)
             {
                 _log.Warn("检测到日期更新弹窗，按网络中断规则停止任务，等待用户处理。");
-                return true;
+                return "日期更新";
             }
             var match = TemplateFallback.Match(_templatePath, path =>
             {
@@ -116,16 +125,16 @@ public sealed class ConnectionErrorDetector
                 // “更新”二字不能单独决定中止，须同帧确认“数据更新、返回标题”的正文。
                 // 数据更新同样只中断任务，不授权任何弹窗按钮点击。
                 var title = MatchUpdatePart(screen, _updateTitlePath, CreateSearchRoi(screen.Width, screen.Height), ct);
-                if (title is null) return false;
+                if (title is null) return null;
                 var message = MatchUpdatePart(screen, _updateMessagePath,
                     new Roi(screen.Width / 4, screen.Height / 3, screen.Width / 2, screen.Height / 3), ct);
-                if (message is null) return false;
+                if (message is null) return null;
                 _log.Warn($"检测到游戏数据更新弹窗，要求返回标题；按网络中断规则停止任务，标题置信度 {title.Confidence:P1}，正文置信度 {message.Confidence:P1}");
-                return true;
+                return "游戏数据更新";
             }
 
             _log.Warn($"检测到网络错误弹窗，置信度 {match.Confidence:P1}");
-            return true;
+            return "连线错误";
         }
         catch (OperationCanceledException)
         {
@@ -135,7 +144,7 @@ public sealed class ConnectionErrorDetector
         {
             // 诊断失败不能覆盖原任务失败原因；记录后按“未确认网络错误”处理。
             _log.Warn($"网络错误页面检测失败: {ex.Message}");
-            return false;
+            return null;
         }
     }
 

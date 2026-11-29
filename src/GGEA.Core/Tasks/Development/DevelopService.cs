@@ -315,21 +315,29 @@ public sealed partial class DevelopService : IDevelopService
             Region = RecognitionRegion.BottomButtons,
             AllowGlobalContinuation = false,
         };
-        var showcaseMatch = await _automation.WaitForTapToNextAsync(
-            serial,
-            showcaseWait,
-            ct);
-        if (showcaseMatch is null)
+        try
         {
-            _log.Warn("未检测到机体立绘的 TAP TO NEXT，流程中断");
-            await RecognizePageTitleOnceAsync(serial, developTitleTemplatePath, titleThreshold, ct);
-            return DevelopResult.Failed;
+            var showcaseMatch = await _automation.WaitForTapToNextAsync(
+                serial,
+                showcaseWait,
+                ct);
+            if (showcaseMatch is null)
+            {
+                if (await _automation.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } reason)
+                    throw new ConnectionErrorException(reason);
+                _log.Warn("未检测到机体立绘的 TAP TO NEXT，流程中断");
+                await RecognizePageTitleOnceAsync(serial, developTitleTemplatePath, titleThreshold, ct);
+                return DevelopResult.Failed;
+            }
+
+            await _automation.TapAsync(serial, showcaseMatch.CenterX, showcaseMatch.CenterY, ct);
+            _log.Info($"已点击 TAP TO NEXT: ({showcaseMatch.CenterX},{showcaseMatch.CenterY})");
+            if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
         }
-
-        await _automation.TapAsync(serial, showcaseMatch.CenterX, showcaseMatch.CenterY, ct);
-        _log.Info($"已点击 TAP TO NEXT: ({showcaseMatch.CenterX},{showcaseMatch.CenterY})");
-        if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
-
+        catch (ConnectionErrorException ex)
+        {
+            throw new ConnectionErrorException($"{ex.Message}，开发结果待确认");
+        }
         return DevelopResult.Completed;
     }
 

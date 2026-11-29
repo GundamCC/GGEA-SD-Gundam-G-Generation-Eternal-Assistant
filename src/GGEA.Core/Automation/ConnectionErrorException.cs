@@ -4,6 +4,8 @@ namespace GGEA.App.Automation;
 public sealed class ConnectionErrorException : Exception
 {
     /// <summary>保留明确的错误类型，避免上层再次截图后丢失已经确认的错误。</summary>
+    public ConnectionErrorException(string message) : base(message) { }
+
     public ConnectionErrorException() : base("检测到网络错误、游戏数据更新或日期更新，自动化流程已停止")
     {
     }

@@ -276,5 +276,6 @@ public partial class MainWindow
             _adb!,
             _matcher,
             _logger!,
-            ConfigService.ResolvePath(_config.ConnectionErrorTemplate));
+            ConfigService.ResolvePath(_config.ConnectionErrorTemplate),
+            capture: _adb!.CaptureNormalizedAsync);
 }

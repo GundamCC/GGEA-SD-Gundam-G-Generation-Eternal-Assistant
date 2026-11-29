@@ -42,9 +42,9 @@ public partial class MainWindow
     }
 
     /// <summary>统一呈现已确认的网络错误并发送一次警告；不再截图或执行恢复动作。</summary>
-    private string ReportConnectionError(string taskChainName)
+    private string ReportConnectionError(string taskChainName, string? detail = null)
     {
-        var message = L.Format($"检测到网络错误或游戏数据更新，{taskChainName}任务链已中止");
+        var message = detail ?? L.Format($"检测到网络错误或游戏数据更新，{taskChainName}任务链已中止");
         ConnectionStateText.Text = message;
         _logger?.Error(message);
         _activeTaskEndNotification?.Suppress();

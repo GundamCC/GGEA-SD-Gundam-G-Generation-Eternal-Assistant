@@ -72,9 +72,16 @@ public sealed class GlobalScreenHandler : IDisposable
     {
         ct.ThrowIfCancellationRequested();
         if (_connectionErrorDetector is not null &&
-            await Task.Run(() => _connectionErrorDetector.IsVisible(screen, ct), ct))
-            throw new ConnectionErrorException();
+            await Task.Run(() => _connectionErrorDetector.ReadReason(screen, ct), ct) is { } reason)
+            throw new ConnectionErrorException(reason);
         ct.ThrowIfCancellationRequested();
+    }
+
+    public async Task<string?> DiagnoseFailureAsync(string serial, CancellationToken ct)
+    {
+        if (_connectionErrorDetector is null) return null;
+        await Task.Delay(ConnectionErrorDetector.FailureSettleDelayMs, ct);
+        return await _connectionErrorDetector.ReadReasonAsync(serial, ct);
     }
 
     /// <summary>失败后的延迟诊断仅解释失败原因，不授权继续任务；复用同一网络错误规则。</summary>
