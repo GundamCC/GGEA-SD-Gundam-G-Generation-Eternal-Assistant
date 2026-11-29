@@ -302,7 +302,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
             {
                 var selected = await navigation.SelectHardStageAsync(serial, eventLayout, [work], work.Id, hard, ct);
                 if (!selected.Success) throw new InvalidOperationException(selected.Message);
-                var result = await SkipSelected(true);
+                var result = await SkipSelected(hard);
                 if (result.IsApInsufficient) return await FinishWithoutAp();
                 if (!result.Success && !result.IsUnavailable) throw new InvalidOperationException(result.Message);
                 if (result.Success)
@@ -320,7 +320,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
                 var first = await navigation.SelectHardStageAsync(serial, eventLayout, [work], work.Id, 1, ct);
                 if (!first.Success) throw new InvalidOperationException(first.Message);
                 await navigation.SelectBeforeHardAsync(serial, eventLayout, work, ct);
-                var result = await SkipSelected(false);
+                var result = await SkipSelected();
                 if (result.IsApInsufficient) return await FinishWithoutAp();
                 if (!result.Success && !result.IsUnavailable) throw new InvalidOperationException(result.Message);
                 await OpenMission(ct);
@@ -343,9 +343,17 @@ internal sealed class EventStagesService(AutomationService automation, string se
         automation.Log.Warn(warning);
         return warning;
 
-        Task<StageSkipResult> SkipSelected(bool maximum) => settlement.SkipCurrentAsync(serial, eventLayout, ct,
-            token => ConfigureQuantity(maximum, token),
-            async token => (await Require(Stage, token, Limit, Skip)).Target == Skip);
+        Task<StageSkipResult> SkipSelected(int? hard = null) => settlement.SkipCurrentAsync(serial, eventLayout, ct,
+            token => ConfigureQuantity(hard.HasValue, token),
+            async token => (await Require(Stage, token, Limit, Skip)).Target == Skip,
+            hard is int stage ? (frame, token) =>
+            {
+                var count = UpgradeNumbers.Read(automation.GlobalScreens.TextOcr, frame, new(913, 330, 130, 102), true, token, out _);
+                if (int.TryParse(count, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int selected) && selected > 0)
+                    automation.Log.Info($"限时活动 HARD {stage}：执行前选中 {selected} 次略过。");
+                else
+                    automation.Log.Warn($"限时活动 HARD {stage}：执行前未能读出选中的略过次数。");
+            } : null);
 
         async Task<string> FinishWithoutAp()
         {

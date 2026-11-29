@@ -157,7 +157,7 @@ public class EventStagesDailyTests
             if (finalCount == 6 && i == 2)
                 selectedPage = "hard2limit";
             else
-                Execute(i == 1 ? "nativehard1" : $"hard{i}", "skip1");
+                Execute(i == 1 ? "nativehard1" : $"hard{i}", i == 2 ? "hardSkipOne" : "skip1");
         }
         steps.Add(("hard3done",122,48));
         Mission($"progress{finalCount}");
@@ -172,6 +172,18 @@ public class EventStagesDailyTests
         }
         byte[] Frame(string key)
         {
+            if (key == "hardSkipOne")
+            {
+                // 沿用 HARD 的确认弹窗，仅把次数区域换成普通关实录中的“1”。
+                var frame = ImageCodec.DecodePng(Frame("skip1"));
+                var one = ImageCodec.DecodePng(Frame("normal_skip"));
+                for (int y = 330; y < 432; y++)
+                {
+                    int offset = (y * frame.Width + 913) * 4;
+                    Buffer.BlockCopy(one.Bgra, offset, frame.Bgra, offset, 130 * 4);
+                }
+                return ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height);
+            }
             if (key == "hard2limit")
             {
                 var frame = ImageCodec.DecodePng(Frame("hard2done"));
@@ -214,6 +226,18 @@ public class EventStagesDailyTests
         });
         var message = await new EventStagesService(automation,"test").DailyAsync(settlement,
             new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json")), navigation, default, finalCount == 6);
+        var messages = log.Entries.Select(entry => entry.Message).ToList();
+        foreach (int hard in Enumerable.Range(1, 3))
+        {
+            int expectedCount = hard == 2 ? 1 : 3;
+            int indexOfCount = messages.IndexOf($"限时活动 HARD {hard}：执行前选中 {expectedCount} 次略过。");
+            if (finalCount == 6 && hard == 2) Assert.Equal(-1, indexOfCount);
+            else
+            {
+                Assert.True(indexOfCount >= 0);
+                Assert.StartsWith("点击执行", messages[indexOfCount + 1]);
+            }
+        }
         if (finalCount == 6) Assert.Contains("6/10", message);
         else Assert.Contains("完成", message);
         Assert.Equal(steps.Count,index);

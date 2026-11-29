@@ -84,9 +84,14 @@ public sealed partial class StageSkipService
         Func<CancellationToken, Task<bool>>? checkAvailability = null)
         => SkipCurrentCoreAsync(serial, stageLayout, ct, configureQuantity, checkAvailability);
 
+    internal Task<StageSkipResult> SkipCurrentAsync(string serial, UiLayout stageLayout, CancellationToken ct,
+        Func<CancellationToken, Task> configureQuantity, Func<CancellationToken, Task<bool>> checkAvailability,
+        Action<ScreenImage, CancellationToken>? beforeExecute)
+        => SkipCurrentCoreAsync(serial, stageLayout, ct, configureQuantity, checkAvailability, beforeExecute: beforeExecute);
+
     private async Task<StageSkipResult> SkipCurrentCoreAsync(string serial, UiLayout stageLayout, CancellationToken ct,
         Func<CancellationToken, Task>? configureQuantity = null, Func<CancellationToken, Task<bool>>? checkAvailability = null,
-        ScreenImage? dailyStage = null)
+        ScreenImage? dailyStage = null, Action<ScreenImage, CancellationToken>? beforeExecute = null)
     {
         // 先报告当前关卡的不可用状态；素材校验仍在所有消费动作之前完成。
         if (!(checkAvailability is null ? await IsSkipEnabledAsync(serial, stageLayout, dailyStage, ct) : await checkAvailability(ct)))
@@ -141,6 +146,7 @@ public sealed partial class StageSkipService
                         true, ct, null, originalDialog, daily: true);
             }
         }
+        if (originalDialog is not null) beforeExecute?.Invoke(originalDialog.Screen, ct);
         var executeX = originalDialog?.Execute.CenterX ?? execute.CenterX;
         var executeY = originalDialog?.Execute.CenterY ?? execute.CenterY;
         _log.Info($"点击执行: ({executeX},{executeY})");
