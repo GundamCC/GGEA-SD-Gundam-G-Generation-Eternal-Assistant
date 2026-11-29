@@ -311,28 +311,33 @@ internal sealed class EventStagesService(AutomationService automation, string se
                     if (!confirmed.Success) throw new InvalidOperationException(confirmed.Message);
                 }
             }
-            if (progress == 0)
+            await OpenMission(ct);
+            int? observed = await ReadMissionProgressAsync(ct);
+            while (observed is int before && before < 10)
             {
+                await Click(Mission, Back, ct);
+                await EnterAsync(false, ct);
                 var first = await navigation.SelectHardStageAsync(serial, eventLayout, [work], work.Id, 1, ct);
                 if (!first.Success) throw new InvalidOperationException(first.Message);
                 await navigation.SelectBeforeHardAsync(serial, eventLayout, work, ct);
                 var result = await SkipSelected(false);
                 if (result.IsApInsufficient) return await FinishWithoutAp();
                 if (!result.Success && !result.IsUnavailable) throw new InvalidOperationException(result.Message);
+                await OpenMission(ct);
+                observed = await ReadMissionProgressAsync(ct);
+                // 每次消耗 AP 后重新核实使命，只在计数确实增加时继续补刷。
+                if (result.IsUnavailable || observed <= before) break;
             }
-            // 公共结算已确认返回关卡页；此时以使命计数为准，避免等待普通节点的黄色光效。
-            await OpenMission(ct);
-            var finalCount = await ReadMissionProgressAsync(ct);
-            if (finalCount is null)
+            if (observed is null)
             {
                 var message = GGEA.App.Localization.L.Text("本轮略过已结束，未能确认最终使命进度。");
                 automation.Log.Warn(message);
-                await FinishMissionAsync(claimRewards, ct);
+                await FinishMissionAsync(false, ct);
                 return message;
             }
-            progress = finalCount.Value;
+            progress = observed.Value;
         }
-        await FinishMissionAsync(claimRewards, ct);
+        await FinishMissionAsync(claimRewards && progress == 10, ct);
         if (progress == 10) return GGEA.App.Localization.L.Text("事件每日关卡及使命领取完成。");
         var warning = GGEA.App.Localization.L.Format($"限时活动每日关卡为 {progress}/10，本轮略过已结束。");
         automation.Log.Warn(warning);
@@ -344,9 +349,10 @@ internal sealed class EventStagesService(AutomationService automation, string se
 
         async Task<string> FinishWithoutAp()
         {
-            // 公共结算已关闭回复与确认弹窗，返回故事事件后仍可执行领取、BOSS 和补给。
+            // 公共结算已关闭回复与确认弹窗，返回故事事件后核实使命后再收尾。
             await OpenMission(ct);
-            await FinishMissionAsync(claimRewards, ct);
+            var count = await ReadMissionProgressAsync(ct);
+            await FinishMissionAsync(claimRewards && count == 10, ct);
             return GGEA.App.Localization.L.Text("AP 不足，当前略过任务结束");
         }
     }

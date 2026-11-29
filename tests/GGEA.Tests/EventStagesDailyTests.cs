@@ -135,7 +135,7 @@ public class EventStagesDailyTests
 
     [Theory]
     [InlineData(0, 6)]
-    [InlineData(0, 9)]
+    [InlineData(3, 9)]
     [InlineData(0, 10)]
     [InlineData(9, 10)]
     public async Task FullDailyReplayChecksMissionAfterAllHardStages(int initialCount, int finalCount)
@@ -159,16 +159,17 @@ public class EventStagesDailyTests
             else
                 Execute(i == 1 ? "nativehard1" : $"hard{i}", "skip1");
         }
-        if (initialCount == 0)
+        steps.Add(("hard3done",122,48));
+        Mission($"progress{finalCount}");
+        if (finalCount < 10)
         {
+            Enter();
             steps.Add(("hard3done",220,394));
             steps.Add(("hard1done",30,458));
             Execute("normal_done","normal_skip");
+            steps.Add(("hard3done",122,48));
+            Mission(finalCount == 9 ? "progress10" : "progress6");
         }
-        // 结算后仅能确认关卡页，不要求仍选中普通末关。
-        steps.Add(("hard3done",122,48));
-        Mission($"progress{finalCount}");
-
         byte[] Frame(string key)
         {
             if (key == "hard2limit")
@@ -212,10 +213,11 @@ public class EventStagesDailyTests
             EventQuantityLayout=true, RecoverUnchangedExecutionDialog=true, SkipDialogWaitMs=0, SettleAfterOkMs=0
         });
         var message = await new EventStagesService(automation,"test").DailyAsync(settlement,
-            new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json")), navigation, default, false);
-        if (finalCount < 10) Assert.Contains($"{finalCount}/10", message);
+            new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json")), navigation, default, finalCount == 6);
+        if (finalCount == 6) Assert.Contains("6/10", message);
+        else Assert.Contains("完成", message);
         Assert.Equal(steps.Count,index);
-        Assert.Equal(initialCount == 0 ? 1 : 0, device.Swipes.Count(s => s == (180, 540, 420, 540, 650)));
+        Assert.Equal(finalCount < 10 ? 1 : 0, device.Swipes.Count(s => s == (180, 540, 420, 540, 650)));
     }
 
     [Theory]
