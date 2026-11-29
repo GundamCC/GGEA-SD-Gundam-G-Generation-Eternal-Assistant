@@ -12,6 +12,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
     private const string Root = "resources/templates/develop/delivery/";
     private readonly TemplateMatcher _matcher = new();
     private readonly TemplateImages _detail = new(Root + "unit_detail.png");
+    private readonly SelectStageTitleRecognizer _detailGlyphs = new(Root + "unit_detail.png");
     private readonly TemplateImages _preview = new(Root + "preview.png");
     private readonly TemplateImages _cancel = new(Root + "cancel.png");
     private static readonly Roi DetailArea = new(0, 0, 650, 117), PreviewArea = new(840, 40, 242, 110);
@@ -102,11 +103,13 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         TapOnPageAsync(serial, page, area, _cancel, new(665, 920, 225, 135), ct);
 
     private bool Visible(TemplateImages image, ScreenImage frame, Roi area, CancellationToken ct, double threshold = .90) =>
-        frame.Width == 1920 && frame.Height == 1080 && image.Match(_matcher, frame, threshold, area, ct) is not null;
+        frame.Width == 1920 && frame.Height == 1080 &&
+        (image.Match(_matcher, frame, threshold, area, ct) is not null ||
+         image == _detail && _detailGlyphs.Recognize(frame, DetailArea.Width, DetailArea.Height, ct));
 
     private async Task RequirePageAsync(string serial, TemplateImages page, Roi area, CancellationToken ct)
     {
-        if (await WaitAsync(serial, f => Visible(page, f, area, ct) ? "ok" : null, ct) is null) throw Unknown();
+        if (await WaitAsync(serial, f => Visible(page, f, area, ct) ? "ok" : null, ct) is null) throw new InvalidOperationException(L.Text("补开发：点击全部开发后未确认批量预览页面。"));
     }
 
     private async Task<bool> TryTapOnPageAsync(string serial, TemplateImages page, Roi area, TemplateImages button,
@@ -122,7 +125,8 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
     private async Task TapOnPageAsync(string serial, TemplateImages page, Roi area, TemplateImages button,
         Roi buttonArea, CancellationToken ct, double threshold = .90, double? pageThreshold = null)
     {
-        if (!await TryTapOnPageAsync(serial, page, area, button, buttonArea, ct, threshold, pageThreshold)) throw Unknown();
+        if (!await TryTapOnPageAsync(serial, page, area, button, buttonArea, ct, threshold, pageThreshold))
+            throw new InvalidOperationException(page == _detail ? L.Text("补开发：未能同时确认开发目标单位信息和取消按钮。") : Unknown().Message);
     }
 
     private Task TapAsync(string serial, Roi area, CancellationToken ct) => automation.TapAsync(serial, area.CenterX, area.CenterY, ct);

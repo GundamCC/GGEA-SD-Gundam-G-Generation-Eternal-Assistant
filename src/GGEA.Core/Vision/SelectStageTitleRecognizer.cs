@@ -38,14 +38,17 @@ public sealed class SelectStageTitleRecognizer
 
     /// <summary>仅在页首搜索完整标题；透明与不透明素材分别使用适合的匹配路径。</summary>
     public bool Recognize(ScreenImage screen, CancellationToken ct)
-        => RecognizeSingle(screen, ct) || (_fallback?.Value.RecognizeSingle(screen, ct) ?? false);
+        => Recognize(screen, 1000, 120, ct);
+
+    internal bool Recognize(ScreenImage screen, int width, int height, CancellationToken ct) =>
+        RecognizeSingle(screen, width, height, ct) || (_fallback?.Value.RecognizeSingle(screen, width, height, ct) ?? false);
 
     /// <summary>当前素材的完整识别，不跨候选组合证据。</summary>
-    private bool RecognizeSingle(ScreenImage screen, CancellationToken ct)
+    private bool RecognizeSingle(ScreenImage screen, int maxWidth, int maxHeight, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var width = Math.Min(1000, screen.Width);
-        var height = Math.Min(120, screen.Height);
+        var width = Math.Min(maxWidth, screen.Width);
+        var height = Math.Min(maxHeight, screen.Height);
         if (width < _template.Width || height < _template.Height) return false;
         if (_transparentMatcher is not null)
             return _transparentMatcher.Match(screen, new Roi(0, 0, width, height), .90, ct) is not null;
