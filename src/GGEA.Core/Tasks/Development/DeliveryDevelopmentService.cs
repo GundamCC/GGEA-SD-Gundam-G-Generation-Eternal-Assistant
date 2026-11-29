@@ -6,7 +6,7 @@ using GGEA.App.Vision;
 
 namespace GGEA.App.Tasks;
 
-/// <summary>从角色列表的底部导航进入指定作品。只在已识别的批量预览中开发一台，再退回开发作品列表。</summary>
+/// <summary>从角色列表的底部导航进入指定作品。在目标详情直接开发或通过批量预览开发一台，再退回开发作品列表。</summary>
 internal sealed partial class DeliveryDevelopmentService(AutomationService automation, IGgeaLog log, OnnxTextRecognizer ocr)
 {
     private const string Root = "resources/templates/develop/delivery/";
@@ -58,9 +58,20 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
     private async Task<bool> FromUnitDetailAsync(string serial, DevelopRequest request,
         DevelopService develop, Func<bool> reserve, CancellationToken ct)
     {
+        var period = RequestProductionAttempt.RefreshPeriod;
+        var guarded = request with { IsRequestCurrent = () => period == RequestProductionAttempt.RefreshPeriod && request.IsRequestCurrent?.Invoke() != false };
         var buttons = new DevelopmentDetailButtons(request.ExecuteDevelopTemplatePath, request.DevelopAllTemplatePath);
         var detail = await WaitAsync(serial, frame => buttons.Read(frame, ct), ct)
             ?? throw new InvalidOperationException(L.Text("补开发：未识别到执行开发或全部开发按钮。"));
+        if (detail.Direct is { } direct)
+        {
+            log.Info(L.Text("目标机体的执行开发已亮起，使用前置机体直接开发一台。"));
+            var result = await develop.ConfirmAsync(serial, guarded, reserve, ct, direct);
+            if (result == DevelopResult.Completed) return true;
+            if (result != DevelopResult.Unavailable) throw Unknown();
+            await CancelDetailAsync();
+            return false;
+        }
         if (detail.Bulk is not { } bulk)
         {
             log.Info(L.Text("已确认目标单位详情，未找到全部开发入口。"));
@@ -80,8 +91,6 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
             log.Info(L.Text("补开发预览未满足本次委托的开发条件。"));
         if (preview?.CanDevelop == true)
         {
-            var period = RequestProductionAttempt.RefreshPeriod;
-            var guarded = request with { IsRequestCurrent = () => period == RequestProductionAttempt.RefreshPeriod };
             var result = await develop.ConfirmAsync(serial, guarded, reserve, ct);
             if (result == DevelopResult.Completed) return true;
             if (result is not (DevelopResult.Unavailable or DevelopResult.UnitLimitReached or DevelopResult.InsufficientCoins)) throw Unknown();

@@ -7,6 +7,16 @@ namespace GGEA.Tests;
 
 public sealed class DevelopmentDetailButtonsTests
 {
+    [Fact]
+    public void DirectConfirmationMatchesExistingExecuteTemplate()
+    {
+        var frame = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Develop/mumu_direct_confirm.png")));
+        var button = new TemplateImages("resources/templates/develop/button/button_execute.png");
+        var hit = button.Match(new TemplateMatcher(), frame, .85, new Roi(0, 0, frame.Width, frame.Height));
+        Assert.NotNull(hit);
+        Assert.InRange(hit.CenterX + 950, 980, 1320);
+    }
+
     [Theory]
     [InlineData("enabled")]
     [InlineData("disabled")]
@@ -30,6 +40,7 @@ public sealed class DevelopmentDetailButtonsTests
         var state = reader.Read(frame, default);
         Assert.Equal(sample != "blank", state is not null);
         Assert.Equal(sample == "bulk", state?.Bulk is not null);
+        Assert.Equal(sample == "enabled", state?.Direct is not null);
         if (sample == "enabled") Assert.Equal(DevelopButtonState.Ready, state!.Execute);
         if (sample == "disabled") Assert.Equal(DevelopButtonState.Disabled, state!.Execute);
     }

@@ -246,7 +246,7 @@ public sealed partial class DevelopService : IDevelopService
         ConfirmAsync(serial, request, null, ct);
 
     internal async Task<DevelopResult> ConfirmAsync(string serial, DevelopRequest request, Func<bool>? reserve,
-        CancellationToken ct)
+        CancellationToken ct, Roi? directButton = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
@@ -262,32 +262,37 @@ public sealed partial class DevelopService : IDevelopService
         _automation.TapToNext.Validate(); // 消费前校验离线模型，避免执行后才发现 OCR 不可用。
         // 3. 确认弹窗中点击“执行开发”
         // 数量调整已结束，重新截图；两种任务共用暗态判定，不能沿用调整前的亮态证据。
-        var button = await DevelopExecutionButton.WaitAsync(_automation, serial,
-            executeDevelopTemplatePath, developWaitTimeoutMs, ct, classifyShortage: request.IsRequestCurrent is null);
-        if (button.State == DevelopButtonState.Disabled) return DevelopResult.Unavailable;
-        if (button.State is DevelopButtonState.UnitLimitReached or DevelopButtonState.InsufficientCoins)
-        {
-            var shortage = button.State == DevelopButtonState.InsufficientCoins
-                ? DevelopResult.InsufficientCoins : DevelopResult.UnitLimitReached;
-            _log.Warn(L.Text("执行开发按钮未亮起，未执行本批开发。"));
-            return shortage;
-        }
-        var executeMatch = button.Match;
+        var executeMatch = directButton;
         if (executeMatch is null)
         {
-            _log.Warn("未检测到执行开发按钮，流程中断");
-            await RecognizePageTitleOnceAsync(serial, developTitleTemplatePath, titleThreshold, ct);
-            return DevelopResult.Failed;
+            var button = await DevelopExecutionButton.WaitAsync(_automation, serial,
+                executeDevelopTemplatePath, developWaitTimeoutMs, ct, classifyShortage: request.IsRequestCurrent is null);
+            if (button.State == DevelopButtonState.Disabled) return DevelopResult.Unavailable;
+            if (button.State is DevelopButtonState.UnitLimitReached or DevelopButtonState.InsufficientCoins)
+            {
+                var shortage = button.State == DevelopButtonState.InsufficientCoins
+                    ? DevelopResult.InsufficientCoins : DevelopResult.UnitLimitReached;
+                _log.Warn(L.Text("执行开发按钮未亮起，未执行本批开发。"));
+                return shortage;
+            }
+            executeMatch = button.Match?.Region;
+            if (executeMatch is null)
+            {
+                _log.Warn("未检测到执行开发按钮，流程中断");
+                await RecognizePageTitleOnceAsync(serial, developTitleTemplatePath, titleThreshold, ct);
+                return DevelopResult.Failed;
+            }
         }
 
         if (request.IsRequestCurrent?.Invoke() == false || (reserve is not null && !reserve())) return DevelopResult.Unavailable;
-        await _automation.TapAsync(serial, executeMatch.CenterX, executeMatch.CenterY, ct);
-        _log.Info($"已点击执行开发: ({executeMatch.CenterX},{executeMatch.CenterY})");
+        var area = executeMatch.Value;
+        await _automation.TapAsync(serial, area.CenterX, area.CenterY, ct);
+        _log.Info($"已点击执行开发: ({area.CenterX},{area.CenterY})");
         if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
 
         // 4. 第二层确认弹窗“确认执行开发”中的“执行”按钮
         var executeConfirmMatch = await DevelopConfirmationWait.WaitAsync(_automation, serial,
-            executeDevelopTemplatePath, executeConfirmTemplatePath, developWaitTimeoutMs, _log.Info, ct);
+            executeDevelopTemplatePath, executeConfirmTemplatePath, developWaitTimeoutMs, _log.Info, ct, allowFirstRetry: directButton is null);
         if (executeConfirmMatch is null)
         {
             _log.Warn("未检测到第二层确认的执行按钮，流程中断");

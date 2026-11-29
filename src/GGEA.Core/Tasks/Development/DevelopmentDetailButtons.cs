@@ -15,7 +15,7 @@ internal sealed class DevelopmentDetailButtons(string executePath, string bulkPa
     private readonly TemplateImages _bulk = new(bulkPath);
     private readonly TemplateMatcher _matcher = new();
     private static readonly Roi ExecuteArea = new(915, 898, 480, 182);
-    internal sealed record State(DevelopButtonState Execute, Roi? Bulk);
+    internal sealed record State(DevelopButtonState Execute, Roi? Direct, Roi? Bulk);
 
     internal State? Read(ScreenImage frame, CancellationToken ct)
     {
@@ -27,6 +27,6 @@ internal sealed class DevelopmentDetailButtons(string executePath, string bulkPa
         if (enabled is null && disabled is null && bulk is null) return null;
         var execute = enabled is not null && (disabled is null || enabled.Confidence > disabled.Confidence)
             ? DevelopButtonState.Ready : disabled is not null ? DevelopButtonState.Disabled : DevelopButtonState.Unknown;
-        return new(execute, bulk?.Region);
+        return new(execute, execute == DevelopButtonState.Ready ? enabled!.Region : null, bulk?.Region);
     }
 }

@@ -9,10 +9,10 @@ public static class DevelopConfirmationWait
     /// <summary>先检查第二层，再检查第一层。出现未知页面或暗态后禁止补点，避免延迟响应导致重复输入。</summary>
     public static async Task<TemplateMatchResult?> WaitAsync(AutomationService automation, string serial,
         string firstTemplate, string secondTemplate, int timeoutMs, Action<string> report,
-        CancellationToken ct = default, int retryAfterMs = GameTiming.AnimationSettleMs, int pollMs = GameTiming.RecognitionIntervalMs)
+        CancellationToken ct = default, int retryAfterMs = GameTiming.AnimationSettleMs, int pollMs = GameTiming.RecognitionIntervalMs, bool allowFirstRetry = true)
     {
         var start = Environment.TickCount64;
-        var retryAllowed = true;
+        var retryAllowed = allowFirstRetry;
         TemplateMatchResult? previous = null;
         do
         {
