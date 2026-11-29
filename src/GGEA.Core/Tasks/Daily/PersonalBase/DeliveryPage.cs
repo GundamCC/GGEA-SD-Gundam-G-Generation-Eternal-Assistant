@@ -113,10 +113,17 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
         uncertain = false;
         if (_lock.Match(_matcher, frame, .90, new(x + 23, top + 76, 62, 52), ct) is not null) return null;
         var levelArea = new Roi(x - 39, top + 115, 78, 37);
-        var label = UpgradeNumbers.Read(ocr, frame, levelArea, false, ct, out var contrast);
-        if (label is null || !label.StartsWith("LV", StringComparison.Ordinal) ||
-            !int.TryParse(label.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out var level) ||
-            level is < 1 or > 100 || contrast < 90)
+        bool TryReadLevel(Roi area, out int value)
+        {
+            value = 0;
+            var label = UpgradeNumbers.Read(ocr, frame, area, false, ct, out var contrast);
+            return contrast >= 90 && label?.StartsWith("LV", StringComparison.Ordinal) == true &&
+                int.TryParse(label.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out value) &&
+                value is >= 1 and <= 100;
+        }
+        // 720p 放大后的等级栏可能混入上方立绘和下方卡框。补读完整 LV 字行，沿用等级与对比度校验。
+        if (!TryReadLevel(levelArea, out var level) &&
+            !TryReadLevel(new(levelArea.X, levelArea.Y + 4, levelArea.Width, levelArea.Height - 8), out level))
         {
             uncertain = true;
             return null;

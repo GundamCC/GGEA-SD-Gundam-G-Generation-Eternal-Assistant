@@ -7,6 +7,20 @@ namespace GGEA.Tests;
 
 public class DeliveryPageTests
 {
+    [Fact]
+    public void ReadsUnlockedReGzAt720p()
+    {
+        var png = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/delivery_regs_720p.png"));
+        var frame = ImageCodec.DecodePng(GameResolution.ReadPng(png).Normalize(png));
+        using var ocr = new OnnxTextRecognizer();
+        var view = new DeliveryPage(ocr, new(), 1).Read(frame, default);
+        Assert.NotNull(view?.Candidate);
+        Assert.Equal(0, view.Count);
+        Assert.Equal(770, view.Candidate.X);
+        Assert.Equal(0, view.Candidate.LimitBreaks);
+        Assert.Equal(55, view.Candidate.Level);
+    }
+
     // 使用实机的无突破、金星和彩星样本，并独立复核 LV60 边界的两个设置。
     [Theory]
     [InlineData(true, true, 580, 20)]

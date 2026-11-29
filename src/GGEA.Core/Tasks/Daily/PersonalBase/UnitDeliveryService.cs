@@ -27,7 +27,8 @@ internal sealed class UnitDeliveryService(AutomationService automation, OnnxText
             view = await ScrollAsync(serial, view, towardBottom: false, ct);
             unreadable |= view.UncertainCards;
         }
-        if (view.Candidate is null && unreadable) throw SelectionUnknown();
+        if (view.Candidate is null && unreadable)
+            throw new InvalidOperationException(L.Text("已确认交付列表，存在无法核实卡框、等级或突破状态的机体，已停止选卡。"));
         if (view.Candidate is null && view.ThumbTop < 0)
         {
             var before = await automation.CaptureScreenAsync(serial, ct);
