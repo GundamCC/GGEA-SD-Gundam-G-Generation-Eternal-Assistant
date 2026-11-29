@@ -11,7 +11,7 @@ internal sealed class CharacterRequestPage(OnnxTextRecognizer? sharedOcr) : IDis
     private readonly TemplateMatcher _matcher = new();
     private readonly TemplateImages _title = new(Directory + "title_character_requests.png", includeLowResolution: true);
     private readonly OnnxTextRecognizer _ocr = sharedOcr ?? new();
-    private readonly TemplateImages _refresh = new(Directory + "card_refresh.png");
+    private readonly TemplateImages _refresh = new(Directory + "card_refresh.png", includeLowResolution: true);
     private readonly ScreenImage _slotLock = LoadSlotLock();
 
     // 每栏只向英文模型提交同一基线的四个紧邻字形，前缀长度和等级数字均不参与判断。

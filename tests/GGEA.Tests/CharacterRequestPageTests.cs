@@ -142,13 +142,16 @@ public partial class CharacterRequestPageTests
         Assert.Equal(0, result.Reported);
     }
 
-    [Fact]
-    public void ReportedSlot_RemainsUnlockedAndOnlyNextRoleIsActive()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReportedSlot_RemainsUnlockedAndOnlyNextRoleIsActive(bool ld720)
     {
         var frame = CreateList(true, false, true);
         for (var y = 604; y < 678; y++)
             Array.Clear(frame.Bgra, (y * 1920 + 191) * 4, 166 * 4);
-        PasteTemplate(frame, "card_refresh.png", 272, 644);
+        if (ld720) Paste(frame, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/refresh_ld720.png"), 272, 644);
+        else PasteTemplate(frame, "card_refresh.png", 272, 644);
         using var page = new CharacterRequestPage(null);
         Assert.Equal(new CharacterRequestPage.ListState(2, 2), page.ReadList(frame, default));
     }
