@@ -35,14 +35,14 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         var map = DevelopmentMaps.Get(target.Route.SeriesId);
         var diagram = map.Diagrams.Single(g => g.Id == target.Route.DiagramId && g.Tab == target.Route.Tab);
         var ready = map.Diagrams.Length == 1 || await new DevelopmentTabNavigator(automation)
-            .SelectAsync(serial, diagram, request.DevelopTitleTemplatePath, ct);
+            .SelectAsync(serial, diagram, request.DevelopTitleTemplatePath, request.TitleThreshold, ct);
         var made = false;
         if (ready)
         {
             var unit = await develop.FindOnRoadmapAsync(serial, ConfigService.ResolvePath(target.Template), "",
                 request.MaxDragsPerDirection, request.DragDurationMs, request.Threshold,
                 request.DevelopTitleTemplatePath, request.TitleThreshold, ct,
-                preferLeftEdge: target.Route.Level is null);
+                preferLeftEdge: true);
             if (unit is not null)
             {
                 await automation.TapAsync(serial, unit.CenterX, unit.CenterY, ct);
@@ -51,7 +51,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         }
         if (!await develop.WaitForRequestRoadmapAsync(serial, request, ct)) throw Unknown();
         await TapOnPageAsync(serial, new(request.DevelopTitleTemplatePath), new(200, 0, 370, 125),
-            new(request.BackButtonTemplatePath), new(0, 0, 225, 120), ct, .87);
+            new(request.BackButtonTemplatePath), new(0, 0, 225, 120), ct, .87, pageThreshold: request.TitleThreshold);
         await navigator.ConfirmListAsync(serial, ct);
         return made;
     }
@@ -110,9 +110,9 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
     }
 
     private async Task<bool> TryTapOnPageAsync(string serial, TemplateImages page, Roi area, TemplateImages button,
-        Roi buttonArea, CancellationToken ct, double threshold)
+        Roi buttonArea, CancellationToken ct, double threshold, double? pageThreshold = null)
     {
-        var match = await WaitAsync(serial, f => Visible(page, f, area, ct, threshold)
+        var match = await WaitAsync(serial, f => Visible(page, f, area, ct, pageThreshold ?? threshold)
             && button.Match(_matcher, f, threshold, buttonArea, ct) is { } hit ? new Button(hit.Region) : null, ct);
         if (match is null) return false;
         await TapAsync(serial, match.Area, ct);
@@ -120,9 +120,9 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
     }
 
     private async Task TapOnPageAsync(string serial, TemplateImages page, Roi area, TemplateImages button,
-        Roi buttonArea, CancellationToken ct, double threshold = .94)
+        Roi buttonArea, CancellationToken ct, double threshold = .94, double? pageThreshold = null)
     {
-        if (!await TryTapOnPageAsync(serial, page, area, button, buttonArea, ct, threshold)) throw Unknown();
+        if (!await TryTapOnPageAsync(serial, page, area, button, buttonArea, ct, threshold, pageThreshold)) throw Unknown();
     }
 
     private Task TapAsync(string serial, Roi area, CancellationToken ct) => automation.TapAsync(serial, area.CenterX, area.CenterY, ct);

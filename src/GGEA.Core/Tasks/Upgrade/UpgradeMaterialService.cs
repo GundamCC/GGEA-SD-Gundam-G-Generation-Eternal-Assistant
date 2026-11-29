@@ -8,7 +8,7 @@ namespace GGEA.App.Tasks;
 internal readonly record struct MaterialStack(int Selected, int Stock, bool Available);
 
 /// <summary>按铜、银、金分配实际要消耗的材料份数，核实数量之后只提交一次。</summary>
-internal sealed class UpgradeMaterialService(AutomationService automation, OnnxTextRecognizer ocr)
+internal sealed class UpgradeMaterialService(AutomationService automation, OnnxTextRecognizer ocr, RecognitionEvidence? evidence = null)
 {
     private const string Root = "resources/templates/upgrade/";
     private readonly TemplateMatcher _matcher = new();
@@ -50,12 +50,13 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
     /// <summary>完成或缺料都返回单位资料页；未知画面和未确认的提交结果中止，不重发。</summary>
     internal async Task<bool> ApplyAsync(string serial, int required, CancellationToken ct, Func<bool>? isCurrent = null)
     {
-        var stacks = await WaitStacksAsync(serial, null, ct);
+        var observed = new Observation(automation, serial, evidence, ct);
+        var stacks = await WaitStacksAsync(observed, null, ct);
         var plan = Allocate(stacks, required);
         if (plan is null)
         {
-            await TapControlAsync(_cancel, new(560, 920, 400, 150), .93);
-            await RequireUnitAsync(serial, ct);
+            await TapControlAsync("取消强化材料选择", _cancel, new(560, 920, 400, 150), .93);
+            await RequireUnitAsync(observed, "取消后返回单位资料页", ct);
             return false;
         }
 
@@ -64,9 +65,9 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         {
             while (stacks[tier].Selected > plan[tier])
             {
-                await TapControlAsync(_minus, new(Center(tier) + 20, 260, 74, 60), .93);
+                await TapControlAsync("核对减少材料按钮", _minus, new(Center(tier) + 20, 260, 74, 60), .93);
                 stacks[tier] = stacks[tier] with { Selected = stacks[tier].Selected - 1 };
-                stacks = await WaitStacksAsync(serial, stacks, ct);
+                stacks = await WaitStacksAsync(observed, stacks, ct);
             }
         }
 
@@ -76,8 +77,8 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             var missing = plan[tier] - stacks[tier].Selected;
             if (missing == 0) continue;
             // 切换材料前重新确认上一档数量和当前可用状态，达到等级上限时会置灰。
-            if (pending) stacks = await WaitStacksAsync(serial, stacks, ct);
-            if (!stacks[tier].Available) throw Unknown();
+            if (pending) stacks = await WaitStacksAsync(observed, stacks, ct);
+            if (!stacks[tier].Available) throw await observed.FailureAsync("核对待选材料是否可用");
             for (var n = 0; n < missing; n++)
             {
                 ct.ThrowIfCancellationRequested();
@@ -88,30 +89,28 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         }
 
         // 最后一组点选的核对与提交前核对共用画面，即使漏点也不会消耗材料。
-        var submit = await StableObservation.WaitAsync(async () =>
+        var submit = await observed.WaitAsync("提交前核对材料份数和强化按钮", frame =>
         {
-            var frame = await automation.CaptureScreenAsync(serial, ct);
-            if (ReadStacks(frame, ct) is not { } seen || !SameAmounts(seen, stacks)) return null;
+            if (ReadStacks(frame, ct, observed.Page) is not { } seen || !SameAmounts(seen, stacks)) return null;
             return _confirm.Match(_matcher, frame, .92, new Roi(1030, 930, 240, 120), ct);
-        }, (a,b) => a.Region == b.Region, GameTiming.RecognitionTimeoutMs, ct) ?? throw Unknown();
+        }, (a,b) => a.Region == b.Region);
         if (isCurrent?.Invoke() == false)
         {
-            await TapControlAsync(_cancel, new(560, 920, 400, 150), .93);
-            await RequireUnitAsync(serial, ct);
+            await TapControlAsync("取消强化材料选择", _cancel, new(560, 920, 400, 150), .93);
+            await RequireUnitAsync(observed, "取消后返回单位资料页", ct);
             return false;
         }
         await automation.TapAsync(serial, submit.CenterX, submit.CenterY, ct);
-        await WaitAfterSubmitAsync(serial, ct);
+        await WaitAfterSubmitAsync(observed, serial, ct);
         return true;
 
-        async Task TapControlAsync(TemplateImages template, Roi roi, double threshold)
+        async Task TapControlAsync(string step, TemplateImages template, Roi roi, double threshold)
         {
-            var match = await StableObservation.WaitAsync(async () =>
+            var match = await observed.WaitAsync(step, frame =>
             {
-                var frame = await automation.CaptureScreenAsync(serial, ct);
-                if (ReadStacks(frame, ct) is not { } seen || !seen.SequenceEqual(stacks)) return null;
+                if (ReadStacks(frame, ct, observed.Page) is not { } seen || !seen.SequenceEqual(stacks)) return null;
                 return template.Match(_matcher, frame, threshold, roi, ct);
-            }, (a,b) => a.Region == b.Region, GameTiming.RecognitionTimeoutMs, ct) ?? throw Unknown();
+            }, (a,b) => a.Region == b.Region);
             await automation.TapAsync(serial, match.CenterX, match.CenterY, ct);
         }
     }
@@ -119,47 +118,69 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
     private sealed record SubmissionPage(bool LevelUp, Roi Control);
 
     // 材料可能只增加经验。单位资料页允许按原路返回，委托是否完成仍由原角色的进度和报告按钮确认。
-    private async Task WaitAfterSubmitAsync(string serial, CancellationToken ct)
+    private async Task WaitAfterSubmitAsync(Observation observed, string serial, CancellationToken ct)
     {
-        var page = await StableObservation.WaitAsync(async () => ReadSubmissionPage(
-            await automation.CaptureScreenAsync(serial, ct), ct), (a, b) => a == b,
-            GameTiming.RecognitionTimeoutMs, ct, isTapToNext: page => page.LevelUp) ?? throw Unknown();
+        var page = await observed.WaitAsync("确认提交强化后的页面", frame => ReadSubmissionPage(frame, observed, ct),
+            (a, b) => a == b, isTapToNext: page => page.LevelUp);
         if (!page.LevelUp) return;
 
-        await automation.TapAsync(serial, page.Control.CenterX, page.Control.CenterY, ct);
-        await RequireUnitAsync(serial, ct);
+        var x = page.Control.CenterX;
+        var y = page.Control.CenterY;
+        automation.Log.Info(L.Format($"强化结算：准备点击 TAP TO NEXT ({x},{y})"));
+        await automation.TapAsync(serial, x, y, ct);
+        automation.Log.Info(L.Format($"强化结算：已发送 TAP TO NEXT 点击 ({x},{y})，等待单位资料页"));
+        await RequireUnitAsync(observed, "点击 TAP TO NEXT 后确认单位资料页和返回按钮", ct);
     }
 
-    private SubmissionPage? ReadSubmissionPage(ScreenImage frame, CancellationToken ct)
+    private SubmissionPage? ReadSubmissionPage(ScreenImage frame, Observation observed, CancellationToken ct)
     {
-        if (_title.Match(_matcher, frame, .93, new Roi(850, 30, 220, 113), ct) is not null) return null;
-        if (_result.Match(_matcher, frame, .93, new Roi(720, 215, 475, 158), ct) is not null)
-            return automation.TapToNext.Recognize(frame, ct) is { } next ? new(true, next.Region) : null;
-        if (_unit.Match(_matcher, frame, .93, new Roi(175, 0, 390, 108), ct) is null) return null;
-        return _back.Match(_matcher, frame, .90, new Roi(0, 0, 220, 130), ct) is { } back ? new(false, back.Region) : null;
-    }
-
-    private async Task RequireUnitAsync(string serial, CancellationToken ct)
-    {
-        _ = await StableObservation.WaitAsync(async () => ReadSubmissionPage(await automation.CaptureScreenAsync(serial, ct), ct)
-            is { LevelUp: false } unit ? unit : null, (a,b) => a == b, GameTiming.RecognitionTimeoutMs, ct) ?? throw Unknown();
-    }
-
-    private async Task<MaterialStack[]> WaitStacksAsync(string serial, MaterialStack[]? expected, CancellationToken ct) =>
-        await StableObservation.WaitAsync(async () =>
+        if (_title.Match(_matcher, frame, .93, new Roi(850, 30, 220, 113), ct) is not null)
         {
-            var seen = ReadStacks(await automation.CaptureScreenAsync(serial, ct), ct);
+            observed.Page("强化材料窗口");
+            return null;
+        }
+        if (_result.Match(_matcher, frame, .93, new Roi(720, 215, 475, 158), ct) is not null)
+        {
+            var next = automation.TapToNext.Recognize(frame, ct);
+            observed.Page(next is null ? "LV UP 完成页，未识别继续提示" : "LV UP 完成页，已识别继续提示");
+            return next is null ? null : new(true, next.Region);
+        }
+        if (_unit.Match(_matcher, frame, .93, new Roi(175, 0, 390, 108), ct) is null)
+        {
+            observed.Page("未识别页面");
+            return null;
+        }
+        var back = _back.Match(_matcher, frame, .90, new Roi(0, 0, 220, 130), ct);
+        observed.Page(back is null ? "单位资料页，未识别返回按钮" : "单位资料页，已识别返回按钮");
+        return back is null ? null : new(false, back.Region);
+    }
+
+    private async Task RequireUnitAsync(Observation observed, string step, CancellationToken ct)
+    {
+        await observed.WaitAsync(step, frame => ReadSubmissionPage(frame, observed, ct) is { LevelUp: false } unit ? unit : null,
+            (a,b) => a == b);
+        automation.Log.Info(L.Format($"强化：{L.Text(step)}，已连续确认"));
+    }
+
+    private Task<MaterialStack[]> WaitStacksAsync(Observation observed, MaterialStack[]? expected, CancellationToken ct) =>
+        observed.WaitAsync(expected is null ? "读取材料库存和预选份数" : "核对调整后的材料份数", frame =>
+        {
+            var seen = ReadStacks(frame, ct, observed.Page);
             if (expected is null || seen is null) return seen;
-            // 预览达到等级上限时按钮状态可能变化，库存与本次加减仍须完全一致。
             return SameAmounts(seen, expected) ? seen : null;
-        }, (a,b) => a.SequenceEqual(b), GameTiming.RecognitionTimeoutMs, ct) ?? throw Unknown();
+        }, (a,b) => a.SequenceEqual(b));
 
     private static bool SameAmounts(MaterialStack[] seen, MaterialStack[] expected) =>
         seen.Select(s => (s.Stock, s.Selected)).SequenceEqual(expected.Select(s => (s.Stock, s.Selected)));
 
-    internal MaterialStack[]? ReadStacks(ScreenImage frame, CancellationToken ct)
+    internal MaterialStack[]? ReadStacks(ScreenImage frame, CancellationToken ct, Action<string>? page = null)
     {
-        if (_title.Match(_matcher, frame, .93, new Roi(850, 30, 220, 113), ct) is null) return null;
+        if (_title.Match(_matcher, frame, .93, new Roi(850, 30, 220, 113), ct) is null)
+        {
+            page?.Invoke("未识别强化材料窗口");
+            return null;
+        }
+        page?.Invoke("强化材料窗口");
         var stacks = new MaterialStack[3];
         for (var i = 0; i < 3; i++)
         {
@@ -172,5 +193,44 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         return stacks;
     }
 
-    private static InvalidOperationException Unknown() => new(L.Text("未能确认强化材料或操作结果，已停止本轮。"));
+    // 每次强化单独保留本阶段的最后一帧；成功、取消和并发设备不会复用失败截图。
+    private sealed class Observation(AutomationService automation, string serial, RecognitionEvidence? evidence, CancellationToken ct)
+    {
+        private ScreenImage? _frame;
+        private string? _page;
+        private string _step = "";
+
+        internal void Page(string page)
+        {
+            if (page == _page) return;
+            _page = page;
+            automation.Log.Info(L.Format($"强化：{L.Text(_step)}；当前画面：{L.Text(page)}"));
+        }
+
+        internal async Task<T> WaitAsync<T>(string step, Func<ScreenImage, T?> read, Func<T,T,bool> agrees,
+            Func<T,bool>? isTapToNext = null) where T : class
+        {
+            _step = step;
+            _frame = null;
+            _page = null;
+            var value = await StableObservation.WaitAsync(async () =>
+            {
+                _frame = await automation.CaptureScreenAsync(serial, ct);
+                return read(_frame);
+            }, agrees, GameTiming.RecognitionTimeoutMs, ct, isTapToNext: isTapToNext);
+            return value ?? throw await FailureAsync(step);
+        }
+
+        internal async Task<InvalidOperationException> FailureAsync(string step)
+        {
+            ct.ThrowIfCancellationRequested();
+            var page = _page ?? "未识别页面";
+            if (_frame is not null)
+            {
+                var store = evidence ?? automation.RecognitionEvidence;
+                await store.SaveContextAsync("upgrade-material", serial, _frame, new { step, page });
+            }
+            return new InvalidOperationException(L.Format($"强化未能确认步骤「{L.Text(step)}」，最后画面：{L.Text(page)}。"));
+        }
+    }
 }

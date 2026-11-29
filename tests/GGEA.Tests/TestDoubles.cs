@@ -255,6 +255,18 @@ public sealed class FakeStageNodeRecognizer : IStageNodeRecognizer
 /// </summary>
 public static class TestImageFactory
 {
+    // 用相同回放模拟设备物理像素，再走实际截图归一化入口。
+    internal static byte[] ThroughResolution(byte[] png, int width)
+    {
+        if (width == 1920) return png;
+        using var image = OpenCvSharp.Cv2.ImDecode(png, OpenCvSharp.ImreadModes.Color);
+        using var device = new OpenCvSharp.Mat();
+        var size = new GameResolution(width, width * 9 / 16);
+        OpenCvSharp.Cv2.Resize(image, device, new OpenCvSharp.Size(width, size.Height), interpolation:
+            width < 1920 ? OpenCvSharp.InterpolationFlags.Area : OpenCvSharp.InterpolationFlags.Linear);
+        return size.Normalize(device.ToBytes(".png"));
+    }
+
     /// <summary>生成带真实关卡菜单标题的合成截图，供入口与后续流程验证使用。</summary>
     public static byte[] CreateStageMenuPng(int titleX = 44, int titleY = 16)
     {

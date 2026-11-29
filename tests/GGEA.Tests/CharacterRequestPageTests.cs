@@ -368,6 +368,31 @@ public partial class CharacterRequestPageTests
         Assert.Equal((960, 995), adb.Taps[2]);
     }
 
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(1600)]
+    [InlineData(1920)]
+    [InlineData(2560)]
+    public void RequestTitles_ClassifyNormalizedDeviceFrames(int width)
+    {
+        var log = new TestLog();
+        using var automation = new AutomationService(new FakeAdbService([]), new TemplateMatcher(), log);
+        using var service = new CharacterRequestService(automation, log);
+        foreach (var (file, expected) in new[] {
+            ("capture_quess_order", CharacterRequestService.RequestKind.Capture),
+            ("sortie_shakti_order", CharacterRequestService.RequestKind.Sortie),
+            ("mumu_char_development", CharacterRequestService.RequestKind.Development),
+            ("cruise_header", CharacterRequestService.RequestKind.Unknown) })
+        {
+            var patch = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Base", file + ".png")));
+            var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+            for (var y = 0; y < patch.Height; y++)
+                Buffer.BlockCopy(patch.Bgra, y * patch.Width * 4, pixels, y * 1920 * 4, patch.Width * 4);
+            var frame = ImageCodec.DecodePng(TestImageFactory.ThroughResolution(ImageCodec.EncodePng(pixels, 1920, 1080), width));
+            Assert.Equal(expected, service.ReadTitle(frame, default).Kind);
+        }
+    }
+
     [Fact]
     public void MuMuCharDetail_MatchesCounterattackCharAtTheProjectedPosition()
     {

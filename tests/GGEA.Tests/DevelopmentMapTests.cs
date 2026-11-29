@@ -81,24 +81,44 @@ public class DevelopmentMapTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SecondDiagram_RequiresNativeTabAndSelectedBorder(bool alreadySelected)
+    [InlineData(false, 1280, false)]
+    [InlineData(false, 1920, true)]
+    [InlineData(true, 1920, false)]
+    public async Task SecondDiagram_RequiresNativeTabAndSelectedBorder(bool alreadySelected, int deviceWidth, bool marginalTitle)
     {
         var target = DevelopmentMaps.Get("1750").Diagrams.Single(d => d.Tab == 2);
         var title = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
         byte[] Frame(string fixture)
         {
             var frame = Canvas(fixture, 45, 309);
-            Paste(frame, ImageCodec.DecodePng(File.ReadAllBytes(title)), 219, 19);
-            return ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height);
+            var patch = ImageCodec.DecodePng(File.ReadAllBytes(title));
+            if (marginalTitle)
+            {
+                // 每像素的灰度偏差为 37，标题得分约为 85.5%，覆盖两道旧门槛之间的区间。
+                for (int i = 0; i < patch.Bgra.Length; i += 4)
+                {
+                    int gray = (299 * patch.Bgra[i + 2] + 587 * patch.Bgra[i + 1] + 114 * patch.Bgra[i]) / 1000;
+                    byte shifted = (byte)(gray < 128 ? gray + 37 : gray - 37);
+                    patch.Bgra[i] = patch.Bgra[i + 1] = patch.Bgra[i + 2] = shifted;
+                }
+            }
+            Paste(frame, patch, 219, 19);
+            return TestImageFactory.ThroughResolution(ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height), deviceWidth);
         }
         var idle = Frame("second_tab_idle");
         var selected = Frame("second_tab_selected");
+        if (marginalTitle)
+        {
+            var page = ImageCodec.DecodePng(idle);
+            var match = new TemplateImages(title).Match(new TemplateMatcher(), page, .85, new(200, 0, 650, 150));
+            Assert.NotNull(match);
+            Assert.InRange(match.Confidence, .85, .85999);
+            Assert.Null(new TemplateImages(title).Match(new TemplateMatcher(), page, .86, new(200, 0, 650, 150)));
+        }
         var adb = new FakeAdbService(idle);
         adb.ScreenshotProvider = () => alreadySelected || adb.Taps.Count > 0 ? selected : idle;
         using var auto = new AutomationService(adb, new TemplateMatcher(), new TestLog());
-        Assert.True(await new DevelopmentTabNavigator(auto).SelectAsync("test", target, title, default));
+        Assert.True(await new DevelopmentTabNavigator(auto).SelectAsync("test", target, title, .85, default));
         Assert.Equal(alreadySelected ? 0 : 1, adb.Taps.Count);
         Assert.All(adb.Taps, p => { Assert.InRange(p.X, 183, 213); Assert.InRange(p.Y, 390, 430); });
         var wrong = DevelopmentMaps.Get("1750").Diagrams.Single(d => d.Tab == 1) with { Tab = 2 };

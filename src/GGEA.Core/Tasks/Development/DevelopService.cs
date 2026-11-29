@@ -143,7 +143,7 @@ public sealed partial class DevelopService : IDevelopService
         var ms = await FindAndTapAsync(serial, request, ct);
         if (ms is null)
         {
-            _log.Warn("未找到目标机体，开发中止");
+            _log.Warn("未完成目标机体定位，开发中止");
             await RecognizePageTitleOnceAsync(serial, developTitleTemplatePath, titleThreshold, ct);
             return DevelopResult.Failed;
         }

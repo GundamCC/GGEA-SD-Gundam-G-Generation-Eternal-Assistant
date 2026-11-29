@@ -24,6 +24,7 @@ public sealed partial class AutomationService : IDisposable
     internal ResourceResolver Resources => _resources;
     private readonly IGgeaLog _log;
     internal IGgeaLog Log => _log;
+    internal RecognitionEvidence RecognitionEvidence => new(Path.Combine(ConfigService.UserDirectory, "logs", "recognition"), _log);
     /// <summary>会话共享的全局策略；异常入口复用弹窗诊断，所有任务共享继续动作状态。</summary>
     public GlobalScreenHandler GlobalScreens { get; }
     private readonly int _tapToNextCheckDelayMs;

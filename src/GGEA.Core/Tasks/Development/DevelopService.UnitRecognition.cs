@@ -118,7 +118,7 @@ public sealed partial class DevelopService
             var normal = map.Diagrams.Where(g => !g.Ultimate && (known is null || g.Id == known.DiagramId));
             foreach (var diagram in normal)
             {
-                if (map.Diagrams.Length > 1 && !await tabs.SelectAsync(serial, diagram, developTitleTemplatePath, ct))
+                if (map.Diagrams.Length > 1 && !await tabs.SelectAsync(serial, diagram, developTitleTemplatePath, titleThreshold, ct))
                     continue;
                 match = await SearchAsync();
                 if (match is not null) break;

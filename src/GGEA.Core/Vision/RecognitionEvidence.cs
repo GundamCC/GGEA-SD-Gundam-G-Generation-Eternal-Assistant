@@ -52,11 +52,10 @@ public sealed class RecognitionEvidence
     /// <summary>特征识别保留自己的计数与阶段，不把 SIFT 内点数伪装成模板置信度。</summary>
     internal Task SaveContextAsync(string kind, string serial, ScreenImage screen, object context,
         params RecognitionAttachment[] attachments)
-        => Task.Run(() => Save(kind, serial, ImageCodec.EncodePng(screen.Bgra, screen.Width, screen.Height),
-            screen, [], context, attachments));
+        => Task.Run(() => Save(kind, serial, null, screen, [], context, attachments));
 
     /// <summary>先在临时文件完成 ZIP，再替换自己的固定槽位，避免暴露半写入诊断包。</summary>
-    private void Save(string kind, string serial, byte[] png, ScreenImage screen, RecognitionCandidate[] candidates,
+    private void Save(string kind, string serial, byte[]? png, ScreenImage screen, RecognitionCandidate[] candidates,
         object? context = null, RecognitionAttachment[]? attachments = null)
     {
         lock (_state.Gate)
@@ -74,7 +73,7 @@ public sealed class RecognitionEvidence
                 using (var file = File.Create(temporary))
                 using (var zip = new ZipArchive(file, ZipArchiveMode.Create))
                 {
-                    Write(zip, "frame.png", png);
+                    Write(zip, "frame.png", png ?? ImageCodec.EncodePng(screen.Bgra, screen.Width, screen.Height));
                     for (var index = 0; index < candidates.Length; index++)
                         Write(zip, $"template-{index}.png", candidates[index].Png);
                     var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "frame.png", "diagnostic.json" };
@@ -94,7 +93,7 @@ public sealed class RecognitionEvidence
                         width = screen.Width, height = screen.Height,
                         note = context is null
                             ? "流程超时前的原始观察帧；小区域精确搜索，大区域未达阈值时执行原图复查。低分候选仅为已评估位置中的最佳结果，不保证全局最优，不用于点击；空候选表示无有效搜索结果。"
-                            : "失败阶段最后一次实际观察帧；context 记录阶段、目标及特征判定，附件保留首页观察帧和实际使用的单位素材。诊断内容不授权点击。",
+                            : "失败阶段最后一次实际观察帧；context 记录本流程的判定信息。诊断内容不授权点击。",
                         context,
                         candidates = candidates.Select((c, i) => new { c.Name, templateFile = $"template-{i}.png", c.Width, c.Height, configuredRoi = c.Roi, c.Threshold, best = c.Best,
                             accepted = c.Best is not null && c.Best.Confidence >= c.Threshold })

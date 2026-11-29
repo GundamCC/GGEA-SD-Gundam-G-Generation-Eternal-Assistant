@@ -51,19 +51,38 @@ internal sealed class DevelopmentTabNavigator(AutomationService automation)
         return new(bounds, false);
     }
 
-    internal async Task<bool> SelectAsync(string serial, DevelopmentDiagram diagram, string titlePath, CancellationToken ct)
+    internal async Task<bool> SelectAsync(string serial, DevelopmentDiagram diagram, string titlePath, double titleThreshold, CancellationToken ct)
     {
         var title = new TemplateImages(string.IsNullOrWhiteSpace(titlePath)
             ? ConfigService.ResolvePath("resources/templates/develop/title_develop.png") : titlePath);
         var matcher = new TemplateMatcher();
-        Task<TabView?> Observe(bool requireSelected) => StableObservation.WaitAsync(async () =>
+        ScreenImage? lastFrame = null;
+        var reason = "";
+        async Task<TabView?> Observe(bool requireSelected)
         {
-            var f = await automation.CaptureScreenAsync(serial, ct);
-            if (title.Match(matcher, f, .86, new(200, 0, 650, 150), ct) is null) return null;
-            var tab = Read(f, diagram, ct);
-            return requireSelected && tab is not { Selected: true } ? null : tab;
-        }, (a, b) => a.Selected == b.Selected && Math.Abs(a.Bounds.X - b.Bounds.X) <= 3 &&
-            Math.Abs(a.Bounds.Y - b.Bounds.Y) <= 3, GameTiming.ShortRecognitionTimeoutMs, ct);
+            var result = await StableObservation.WaitAsync(async () =>
+            {
+                var f = lastFrame = await automation.CaptureScreenAsync(serial, ct);
+                if (title.Match(matcher, f, titleThreshold, new(200, 0, 650, 150), ct) is null)
+                {
+                    reason = $"开发页标题未达到 {titleThreshold:P1}";
+                    return null;
+                }
+                var tab = Read(f, diagram, ct);
+                reason = tab is null ? "未确认目标分图纹理与颜色" : tab.Selected ? "已观察到选中边框" : "未观察到选中边框";
+                return requireSelected && tab is not { Selected: true } ? null : tab;
+            }, (a, b) => a.Selected == b.Selected && Math.Abs(a.Bounds.X - b.Bounds.X) <= 3 &&
+                Math.Abs(a.Bounds.Y - b.Bounds.Y) <= 3, GameTiming.ShortRecognitionTimeoutMs, ct);
+            if (result is null && lastFrame is not null)
+            {
+                ct.ThrowIfCancellationRequested();
+                var step = requireSelected ? "点击后确认分图选中" : "定位目标分图";
+                automation.Log.Warn($"开发分图 {diagram.Tab}：{step}失败，{reason}，尚未在该分图搜索机体");
+                await automation.RecognitionEvidence.SaveContextAsync("development-tab", serial, lastFrame,
+                    new { step, reason, diagram.Id, diagram.Tab, titleThreshold });
+            }
+            return result;
+        }
         var current = await Observe(false);
         if (current is null) return false;
         if (current.Selected) return true;

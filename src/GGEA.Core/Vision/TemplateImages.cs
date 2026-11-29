@@ -1,4 +1,6 @@
 using System.IO;
+using System.Runtime.InteropServices;
+using OpenCvSharp;
 using GGEA.App.Config;
 
 namespace GGEA.App.Vision;
@@ -9,11 +11,32 @@ internal sealed class TemplateImages
     private readonly Lazy<ScreenImage>[] _images;
 
     /// <summary>固定当前语言视图，缓存两份物理文件，不把后续解析重新指回语言素材。</summary>
-    public TemplateImages(string path)
+    public TemplateImages(string path, bool includeLowResolution = false)
     {
         _images = ConfigService.Resources.TemplateCandidates(path)
             .Select(file => new Lazy<ScreenImage>(() => ImageCodec.DecodePng(File.ReadAllBytes(file)))).ToArray();
+        if (includeLowResolution)
+        {
+            var originals = _images;
+            _images = [.. originals, .. originals.Select(image => new Lazy<ScreenImage>(() => From720p(image.Value)))];
+        }
         _ = Primary;
+    }
+
+    // 模拟低分辨率采样后归一化到 1080p 的笔画边缘，保留原模板尺寸、ROI 和业务阈值。
+    private static ScreenImage From720p(ScreenImage original)
+    {
+        using var source = Mat.FromPixelData(original.Height, original.Width, MatType.CV_8UC4, original.Bgra);
+        using var small = new Mat();
+        using var restored = new Mat();
+        Cv2.Resize(source, small, new Size(), 2.0 / 3, 2.0 / 3, InterpolationFlags.Area);
+        Cv2.Resize(small, restored, source.Size(), interpolation: InterpolationFlags.Linear);
+        var pixels = new byte[original.Bgra.Length];
+        Marshal.Copy(restored.Data, pixels, 0, pixels.Length);
+        // 透明遮罩周围混入背景的插值像素不参与匹配。
+        for (var i = 3; i < pixels.Length; i += 4)
+            if (pixels[i] != 255 || original.Bgra[i] != 255) pixels[i] = 0;
+        return new ScreenImage { Width = original.Width, Height = original.Height, Bgra = pixels };
     }
 
     public ScreenImage Primary => _images[0].Value;

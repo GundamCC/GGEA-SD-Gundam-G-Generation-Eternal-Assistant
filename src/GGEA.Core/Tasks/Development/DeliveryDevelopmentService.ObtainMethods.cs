@@ -22,7 +22,7 @@ internal sealed partial class DeliveryDevelopmentService
         if (!await develop.WaitForRequestRoadmapAsync(serial, request, ct)) throw Unknown();
         var title = new TemplateImages(request.DevelopTitleTemplatePath);
         var landing = await ObserveLandingAsync(serial, title, DevelopmentRequestIndex.DeliveryTemplate(offer.UnitId),
-            request.Threshold, ct);
+            request.Threshold, request.TitleThreshold, ct);
         var result = ObtainResult.FirstDevelopmentRequired;
         if (landing.Unit is {} unit)
         {
@@ -41,12 +41,12 @@ internal sealed partial class DeliveryDevelopmentService
         }
         // 此入口的路线图返回键直接回到原委托。调用方再次核对角色、编号和操作按钮。
         await TapOnPageAsync(serial, title, new(200, 0, 370, 125),
-            new(request.BackButtonTemplatePath), new(0, 0, 225, 120), ct, .87);
+            new(request.BackButtonTemplatePath), new(0, 0, 225, 120), ct, .87, pageThreshold: request.TitleThreshold);
         return result;
     }
 
     internal async Task<Landing> ObserveLandingAsync(string serial, TemplateImages title, string template, double threshold,
-        CancellationToken ct)
+        double titleThreshold, CancellationToken ct)
     {
         var wait = new WaitOptions { Threshold = Math.Max(.86, threshold), Roi = new(360, 240, 1520, 700), RoadmapFixedScales = true };
         var path = ConfigService.ResolvePath(template);
@@ -59,7 +59,7 @@ internal sealed partial class DeliveryDevelopmentService
             ct.ThrowIfCancellationRequested();
             var png = await automation.ScreenshotAsync(serial, ct);
             var frame = ImageCodec.DecodePng(png);
-            if (Visible(title, frame, new(200, 0, 370, 125), ct, .87) &&
+            if (Visible(title, frame, new(200, 0, 370, 125), ct, titleThreshold) &&
                 Visible(_expand, frame, new(1754, 948, 126, 127), ct, .92))
             {
                 var match = await automation.MatchRoadmapImageAsync(png, path, wait, ct);

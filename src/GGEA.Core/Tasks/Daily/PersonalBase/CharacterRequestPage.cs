@@ -9,7 +9,7 @@ internal sealed class CharacterRequestPage(OnnxTextRecognizer? sharedOcr) : IDis
 {
     private const string Directory = "resources/templates/base/character_requests/";
     private readonly TemplateMatcher _matcher = new();
-    private readonly TemplateImages _title = new(Directory + "title_character_requests.png");
+    private readonly TemplateImages _title = new(Directory + "title_character_requests.png", includeLowResolution: true);
     private readonly OnnxTextRecognizer _ocr = sharedOcr ?? new();
     private readonly TemplateImages _refresh = new(Directory + "card_refresh.png");
     private readonly ScreenImage _slotLock = LoadSlotLock();

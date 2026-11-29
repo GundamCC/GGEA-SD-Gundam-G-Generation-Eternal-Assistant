@@ -164,6 +164,19 @@ public sealed class RoadmapUnitTests
         Assert.InRange(match.CenterY, 300, 580);
     }
 
+    [Fact]
+    public void DailyDevelopment_720pRecognizesDefaultUnitAndRejectsOtherUnit()
+    {
+        var target = new RoadmapUnitTemplate(Template());
+        var matcher = new RoadmapUnitRecognizer();
+        foreach (var name in new[] { "mumu_large", "mumu_small", "mumu_small_glow", "mumu_initial_other" })
+        {
+            var frame = TestImageFactory.ThroughResolution(Frame(name), 1280);
+            var hit = matcher.Match(frame, target, .86, fixedScales: true);
+            Assert.Equal(name != "mumu_initial_other", hit is not null);
+        }
+    }
+
     /// <summary>MuMu 首次进入的真实小单位须命中，普通高达及重复目标仍拒绝。</summary>
     [Fact]
     public void NativeArtwork_InitialMuMuSmall_RecognizesAndRejectsUnsafeCandidates()

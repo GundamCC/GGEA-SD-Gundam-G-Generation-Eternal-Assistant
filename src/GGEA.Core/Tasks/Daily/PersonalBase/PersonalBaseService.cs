@@ -121,19 +121,36 @@ public sealed class PersonalBaseService
         if (!System.IO.File.Exists(GGEA.App.Config.ConfigService.ResolvePath(mapPath)) ||
             !System.IO.File.Exists(GGEA.App.Config.ConfigService.ResolvePath(cruisePath)))
             throw new InvalidOperationException(L.Text("未能确认个人基地的角色要求入口。"));
-        var map = new TemplateImages(mapPath);
-        var cruise = new TemplateImages(cruisePath);
-        var back = new TemplateImages("resources/templates/stage/history_back.png");
+        var map = new TemplateImages(mapPath, includeLowResolution: true);
+        var cruise = new TemplateImages(cruisePath, includeLowResolution: true);
+        var back = new TemplateImages("resources/templates/stage/history_back.png", includeLowResolution: true);
         var matcher = new TemplateMatcher();
+        ScreenImage? lastFrame = null;
+        string lastPage = "";
+        void Page(string page)
+        {
+            if (page == lastPage) return;
+            lastPage = page;
+            _log.Info($"战舰返回基地：{page}");
+        }
         async Task<BaseView?> Observe(bool allowCruise)
         {
             var frame = await _automation.CaptureScreenAsync(serial, ct);
+            lastFrame = frame;
             var mapTitle = map.Match(matcher, frame, .94, new(28, 4, 289, 89), ct);
-            if (mapTitle is not null) return new BaseView(null);
-            if (!allowCruise || cruise.Match(matcher, frame, .94, new(199, 4, 309, 91), ct) is null)
+            if (mapTitle is not null)
+            {
+                Page("个人基地地图");
+                return new BaseView(null);
+            }
+            if (cruise.Match(matcher, frame, .94, new(199, 4, 309, 91), ct) is null)
+            {
+                Page("未识别巡航或基地标题");
                 return null;
+            }
             var button = back.Match(matcher, frame, .90, new(0, 0, 205, 110), ct);
-            return button is null ? null : new BaseView(button.Region);
+            Page(button is null ? "战舰巡航详情，未识别返回按钮" : "战舰巡航详情，已识别返回按钮");
+            return !allowCruise || button is null ? null : new BaseView(button.Region);
         }
         Task<BaseView?> Wait(bool allowCruise) => StableObservation.WaitAsync(
             () => Observe(allowCruise), (a, b) => a == b, GameTiming.RecognitionTimeoutMs, ct);
@@ -143,8 +160,14 @@ public sealed class PersonalBaseService
             if (initial.Back is not { } button) return;
             _log.Info("已确认战舰巡航详情，点击返回并等待个人基地地图");
             await _automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
+            _log.Info($"战舰巡航：已发送返回点击 ({button.CenterX},{button.CenterY})");
+            lastPage = "";
             if (await Wait(false) is not null) return;
         }
+        ct.ThrowIfCancellationRequested();
+        if (lastFrame is not null)
+            await _automation.RecognitionEvidence.SaveContextAsync("character-request-cruise", serial, lastFrame,
+                new { step = initial is null ? "确认巡航详情和返回按钮或基地地图" : "返回后确认个人基地地图", page = lastPage });
         throw new InvalidOperationException(L.Text("未能确认战舰巡航已返回个人基地。"));
     }
 

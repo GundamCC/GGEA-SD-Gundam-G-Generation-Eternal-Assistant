@@ -44,10 +44,13 @@ public class PersonalBaseServiceTests
     }
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    public async Task RequestsAfterHarvest_ConfirmsMapBeforeOneEastwardPan(bool inCruise, bool alreadyVisible)
+    [InlineData(true, false, 1280)]
+    [InlineData(true, false, 1600)]
+    [InlineData(true, false, 1920)]
+    [InlineData(true, false, 2560)]
+    [InlineData(false, false, 1920)]
+    [InlineData(false, true, 1920)]
+    public async Task RequestsAfterHarvest_ConfirmsMapBeforeOneEastwardPan(bool inCruise, bool alreadyVisible, int deviceWidth)
     {
         byte[] Frame(string header, bool visible = false)
         {
@@ -63,7 +66,7 @@ public class PersonalBaseServiceTests
             }
             Paste(header, 0, 0);
             if (visible) Paste("character_requests_and_training", 800, 200);
-            return ImageCodec.EncodePng(pixels, width, height);
+            return TestImageFactory.ThroughResolution(ImageCodec.EncodePng(pixels, width, height), deviceWidth);
         }
 
         var cruise = Frame("cruise_header");

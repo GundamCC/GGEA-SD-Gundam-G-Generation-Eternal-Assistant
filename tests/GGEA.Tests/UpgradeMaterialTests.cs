@@ -29,14 +29,16 @@ public class UpgradeMaterialTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Apply_SubmitsOnceAndOnlyAdvancesTheLevelUpScreen(bool levelUp)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Apply_SubmitsOnceAndOnlyAdvancesTheLevelUpScreen(bool levelUp, bool missingBack)
     {
         var preview = FiveSilverPreview();
         var initial = FiveSilverPreview(emptySilver: true);
         var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
         DismantleEntryTests.Paste(pixels, "resources/templates/upgrade/title_unit_info.png", 220, 25);
+        var unitWithoutBack = ImageCodec.EncodePng(pixels, 1920, 1080);
         DismantleEntryTests.Paste(pixels, "resources/templates/common/back.png", 10, 10);
         var unit = ImageCodec.EncodePng(pixels, 1920, 1080);
         DismantleEntryTests.Paste(pixels, "resources/templates/upgrade/title_lv_up_complete.png", 810, 240);
@@ -52,11 +54,40 @@ public class UpgradeMaterialTests
             Assert.True(adb.Taps.Count >= 5);
             if (adb.Taps.Count == 5 || remainingPreviewFrames-- > 0) return preview;
             if (levelUp && adb.Taps.Count == 6 && ++resultFrames == 1) return result;
-            return unit;
+            return missingBack ? unitWithoutBack : unit;
         };
         using var ocr = new OnnxTextRecognizer();
-        using var automation = new AutomationService(adb, new TemplateMatcher(), new TestLog(), textOcr: ocr);
-        Assert.True(await new UpgradeMaterialService(automation, ocr).ApplyAsync("test", 5, default));
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
+        var directory = Directory.CreateTempSubdirectory("ggea-upgrade-observation-");
+        try
+        {
+            var materials = new UpgradeMaterialService(automation, ocr, new RecognitionEvidence(directory.FullName, log));
+            if (missingBack)
+            {
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() => materials.ApplyAsync("test", 5, default));
+                Assert.Contains("点击 TAP TO NEXT 后确认单位资料页和返回按钮", error.Message);
+                Assert.Contains("单位资料页，未识别返回按钮", error.Message);
+                using var zip = System.IO.Compression.ZipFile.OpenRead(Assert.Single(directory.GetFiles("*.zip")).FullName);
+                using var frame = zip.GetEntry("frame.png")!.Open();
+                using var copy = new MemoryStream();
+                frame.CopyTo(copy);
+                Assert.Equal(ImageCodec.DecodePng(unitWithoutBack).Bgra, ImageCodec.DecodePng(copy.ToArray()).Bgra);
+                using var metadata = zip.GetEntry("diagnostic.json")!.Open();
+                using var json = System.Text.Json.JsonDocument.Parse(metadata);
+                var context = json.RootElement.GetProperty("context");
+                Assert.Equal("单位资料页，未识别返回按钮", context.GetProperty("page").GetString());
+                Assert.Contains("点击 TAP TO NEXT 后", context.GetProperty("step").GetString());
+            }
+            else
+            {
+                Assert.True(await materials.ApplyAsync("test", 5, default));
+                Assert.Empty(directory.GetFiles());
+            }
+            Assert.Equal(levelUp ? 1 : 0, log.Entries.Count(e => e.Message.Contains("已发送 TAP TO NEXT 点击")));
+            Assert.Contains(log.Entries, e => e.Message.Contains(missingBack ? "单位资料页，未识别返回按钮" : "单位资料页，已识别返回按钮"));
+        }
+        finally { directory.Delete(recursive: true); }
         Assert.Equal(levelUp ? 7 : 6, adb.Taps.Count);
         Assert.All(adb.Taps.Take(5), tap => Assert.Equal((770, 345), tap));
         Assert.InRange(adb.Taps[5].X, 1030, 1270);

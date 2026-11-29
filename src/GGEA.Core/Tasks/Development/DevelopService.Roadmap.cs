@@ -105,6 +105,7 @@ public sealed partial class DevelopService
         {
             var before = previous!;
             var staticGestures = 0;
+            var direction = dx > 0 ? "左" : dx < 0 ? "右" : dy > 0 ? "上" : "下";
             for (var attempt = 0; attempt < 3; attempt++)
             {
                 // 两次仍缺少对应点时改用短步，让稀疏节点在前后帧中保留更多重叠。
@@ -113,7 +114,8 @@ public sealed partial class DevelopService
                 // 换一个画布内的起点复核同一方向，避开原起点可能覆盖的节点/控件；不改变游戏缩放。
                 var sx = dx == 0 ? 1550 - attempt * 80 : 1140 - stepX / 2;
                 var sy = dy == 0 ? 840 - attempt * 50 : 590 - stepY / 2;
-                _log.Info($"路线图精确拖动: ({sx},{sy}) → ({sx + stepX},{sy + stepY})");
+                var lastBefore = previous!;
+                _log.Info($"路线图精确拖动: ({sx},{sy}) → ({sx + stepX},{sy + stepY})，查看地图{direction}侧");
                 await _automation.DragAsync(serial, sx, sy, sx + stepX, sy + stepY, dragDurationMs, token);
                 // DragAsync 已等待抬手。短暂等待后按新帧确认页面和移动，不在每个网格额外等五秒。
                 await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
@@ -133,6 +135,14 @@ public sealed partial class DevelopService
                 {
                     _log.Info("路线图已在两个手势起点复核画布静止，按当前边界换向或结束搜索");
                     return (false, false);
+                }
+                if (attempt == 2)
+                {
+                    token.ThrowIfCancellationRequested();
+                    await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-motion", serial,
+                        ImageCodec.DecodePng(previous!), new { step = "确认画布位移或边界", direction,
+                            target = Path.GetFileName(msTemplatePath), sx, sy, dx = stepX, dy = stepY, stationary },
+                        new RecognitionAttachment("before.png", lastBefore));
                 }
                 if (attempt < 2) _log.Info(stationary ? "路线图静止，换起点复核当前边界" : "路线图位移证据不足，复核同一方向");
             }
@@ -226,11 +236,25 @@ public sealed partial class DevelopService
             throw new InvalidOperationException(L.Text("路线图位移超过可覆盖范围，未能补查中间视口。"));
         }
 
+        if (preferLeftEdge) _log.Info("角色委托：从当前行向地图左侧搜索，到左边界后再纵向扫描");
         var advance = preferLeftEdge ? (X: -stepX, Y: 0) : (X: 0, Y: -stepY);
         var firstSweep = preferLeftEdge ? (X: 0, Y: -stepY) : (X: -stepX, Y: 0);
         var stripName = preferLeftEdge ? "列" : "行";
 
-        // 只向顶边（基准机体向左边）对齐。在当前横坐标开始首行，不再为了找角落先横穿整排。
+        async Task<TemplateMatchResult?> FinishSearchAsync()
+        {
+            if (result is null && previous is not null)
+            {
+                token.ThrowIfCancellationRequested();
+                _log.Warn($"路线图搜索结束，未稳定识别目标机体 {Path.GetFileName(msTemplatePath)}");
+                await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-unit", serial,
+                    ImageCodec.DecodePng(previous), new { step = "在路线图确认目标机体", target = Path.GetFileName(msTemplatePath),
+                        threshold = wait.Threshold, preferLeftEdge });
+            }
+            return result;
+        }
+
+        // 只向顶边（角色委托向左边）对齐。在当前横坐标开始首行，不再为了找角落先横穿整排。
         async Task<bool> ReachEdgeAsync(int dx, int dy, byte[]? rejoin = null)
         {
             for (var step = 0; maxDragsPerDirection == 0 || step < maxDragsPerDirection; step++)
@@ -243,13 +267,13 @@ public sealed partial class DevelopService
             _log.Warn("路线图扫描达到指定步数上限，未确认边界");
             return false;
         }
-        if (!await ReachEdgeAsync(-advance.X, -advance.Y) || result is not null) return result;
+        if (!await ReachEdgeAsync(-advance.X, -advance.Y) || result is not null) return await FinishSearchAsync();
 
         byte[]? start = null;
         if (preferLeftEdge)
         {
-            // 基准机体优先在左列找。先往上看，再从顶端向下扫完这一列，避免横穿整图后才回到起点上方。
-            if (!await ReachEdgeAsync(0, -firstSweep.Y) || result is not null) return result;
+            // 角色委托先沿当前行找向左边界，再从左列开始覆盖其余画布。先往上看，再从顶端向下扫完这一列，避免横穿整图后才回到起点上方。
+            if (!await ReachEdgeAsync(0, -firstSweep.Y) || result is not null) return await FinishSearchAsync();
         }
         else
         {
@@ -261,7 +285,7 @@ public sealed partial class DevelopService
         var sweep = firstSweep;
         for (var strip = 0; maxDragsPerDirection == 0 || strip < maxDragsPerDirection; strip++)
         {
-            if (!await ReachEdgeAsync(sweep.X, sweep.Y) || result is not null) return result;
+            if (!await ReachEdgeAsync(sweep.X, sweep.Y) || result is not null) return await FinishSearchAsync();
             var advanced = await MoveAsync(advance.X, advance.Y);
             if (advanced.Found) return result;
             if (!advanced.Moved)
@@ -270,20 +294,20 @@ public sealed partial class DevelopService
                 {
                     // 唯一可能遗漏的是首排起点后方。其他排全部扫完才补这一段。
                     // 沿当前所在侧直接回首排，避免为补查而横穿已经扫完的末排。
-                    if (strip > 0 && (!await ReachEdgeAsync(-advance.X, -advance.Y) || result is not null)) return result;
+                    if (strip > 0 && (!await ReachEdgeAsync(-advance.X, -advance.Y) || result is not null)) return await FinishSearchAsync();
                     if (sweep == firstSweep)
                         await ReachEdgeAsync(-firstSweep.X, -firstSweep.Y);
                     else if (!previous!.AsSpan().SequenceEqual(start))
                         await ReachEdgeAsync(firstSweep.X, firstSweep.Y, start);
                 }
-                return result;
+                return await FinishSearchAsync();
             }
             if (await InspectAsync()) return result;
             sweep = (-sweep.X, -sweep.Y);
             _log.Info($"路线图换至第 {strip + 2} {stripName}后反向扫描");
         }
         _log.Warn("路线图搜索达到指定范围上限，未找到目标机体");
-        return null;
+        return await FinishSearchAsync();
     }
 
     /// <summary>右/左指 ADB 手势方向：找原型高达向左，找铁球向右；仅官方路径使用该相邻关系。</summary>

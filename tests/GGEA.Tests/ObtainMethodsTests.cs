@@ -45,7 +45,7 @@ public partial class CharacterRequestPageTests
         using var auto = new AutomationService(adb, new TemplateMatcher(), new TestLog());
         using var ocr = new OnnxTextRecognizer();
         var landing = await new DeliveryDevelopmentService(auto, new TestLog(), ocr)
-            .ObserveLandingAsync("device", new(title), DevelopmentRequestIndex.DeliveryTemplate("1210001700"), .86, default);
+            .ObserveLandingAsync("device", new(title), DevelopmentRequestIndex.DeliveryTemplate("1210001700"), .86, .85, default);
         if (developed)
         {
             Assert.InRange(landing.Unit!.Value.CenterX, 1040, 1085);

@@ -35,14 +35,14 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     private readonly TemplateImages _info = new(Root + "button_request_info.png");
     private readonly TemplateImages _deliver = new(Root + "button_deliver.png");
     private readonly TemplateImages _obtain = new(Root + "button_obtain.png");
-    private readonly TemplateImages _developmentTitle = new(Root + "title_development.png");
-    private readonly TemplateImages _specialLabel = new(Root + "label_special_request.png");
-    private readonly TemplateImages _specialTitle = new(Root + "title_special_request.png");
-    private readonly TemplateImages _captureTitle = new(Root + "title_capture_unit.png");
-    private readonly TemplateImages _sortieTitle = new(Root + "title_sortie_request.png");
-    private readonly TemplateImages _strengthTitle = new(Root + "title_strengthen_troops.png");
-    private readonly TemplateImages _unitTitle = new(Root + "title_deliver_unit.png");
-    private readonly TemplateImages _fundingTitle = new(Root + "title_funding.png");
+    private readonly TemplateImages _developmentTitle = new(Root + "title_development.png", includeLowResolution: true);
+    private readonly TemplateImages _specialLabel = new(Root + "label_special_request.png", includeLowResolution: true);
+    private readonly TemplateImages _specialTitle = new(Root + "title_special_request.png", includeLowResolution: true);
+    private readonly TemplateImages _captureTitle = new(Root + "title_capture_unit.png", includeLowResolution: true);
+    private readonly TemplateImages _sortieTitle = new(Root + "title_sortie_request.png", includeLowResolution: true);
+    private readonly TemplateImages _strengthTitle = new(Root + "title_strengthen_troops.png", includeLowResolution: true);
+    private readonly TemplateImages _unitTitle = new(Root + "title_deliver_unit.png", includeLowResolution: true);
+    private readonly TemplateImages _fundingTitle = new(Root + "title_funding.png", includeLowResolution: true);
     private readonly TemplateImages _weeklyReward = new(Root + "title_weekly_reward.png");
     private static readonly Roi WeeklyContinueArea = new(806, 916, 307, 82);
     private readonly TemplateImages _weeklyNext = new(Root + "weekly_tap_to_next.png");
@@ -51,8 +51,8 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
 
     private enum Control { None, Accept, Challenge, Report, Deliver, Obtain }
     private enum ArrivalKind { List, Advance, Detail, Reward, WeeklyReward }
-    private enum RequestKind { Unknown, DeferredSpecial, Funding, Strength, UnitDelivery, Development, Sortie, Capture }
-    private readonly record struct Title(RequestKind Kind, Roi Region, DeliveryOffer? SpecialDelivery = null, string? SkipReason = null);
+    internal enum RequestKind { Unknown, DeferredSpecial, Funding, Strength, UnitDelivery, Development, Sortie, Capture }
+    internal readonly record struct Title(RequestKind Kind, Roi Region, DeliveryOffer? SpecialDelivery = null, string? SkipReason = null);
     private sealed record Detail(Control Action, Roi Back, Roi Button, Title Title);
     private sealed record UnlockOrPage<T>(Roi? Ok, T? Page) where T : class;
     private sealed record Arrival(ArrivalKind Kind, Detail? Detail = null, Roi Button = default, bool Settled = false);
@@ -141,7 +141,17 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             async Task ProcessSlotAsync(int slot)
             {
                 await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
-                var detail = await WaitAsync(serial, f => ReadDetail(f, ct), ct) ?? throw Unknown();
+                ScreenImage? detailFrame = null;
+                var detail = await WaitAsync(serial, f => ReadDetail(detailFrame = f, ct), ct);
+                if (detail is null || detail.Title.Kind == RequestKind.Unknown)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (detailFrame is not null)
+                        await automation.RecognitionEvidence.SaveContextAsync($"character-request-slot-{slot + 1}", serial, detailFrame,
+                            new { slot = slot + 1, step = detail is null ? "确认角色要求详情页" : "识别委托标题", reason = detail?.Title.SkipReason });
+                    if (detail is null) throw Unknown();
+                }
+                detailFrame = null;
                 RequireCurrent();
                 if (detail.Title.Kind == RequestKind.Unknown)
                 {
@@ -577,7 +587,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     }
 
     // 同帧标题决定后续流程。调度资金跳过立绘；强化、交付机体和开发按角色查表。
-    private Title ReadTitle(ScreenImage frame, CancellationToken ct)
+    internal Title ReadTitle(ScreenImage frame, CancellationToken ct)
     {
         var badge = _specialLabel.Match(_matcher, frame, .93, new(1290, 150, 385, 75), ct);
         var special = _specialTitle.Match(_matcher, frame, .93, new(1150, 230, 670, 76), ct);
