@@ -17,7 +17,7 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
     private readonly TemplateImages _unit = new("resources/templates/upgrade/title_unit_info.png");
     private readonly TemplateImages _lvButton = new("resources/templates/upgrade/button_lv_upgrade.png");
     private static readonly Roi FirstLevel = new(381, 417, 95, 34);
-    private readonly TemplateImages _first = new("resources/templates/upgrade/first_card_lv.png");
+    private readonly TemplateImages _first = new("resources/templates/upgrade/first_card_lv.png", includeLowResolution: true);
     private readonly TemplateImages _back = new("resources/templates/common/back.png");
 
     internal async Task<UpgradeOutcome> ApplyFromFilteredListAsync(string serial, int amount, CancellationToken ct, Func<bool>? isCurrent = null)
