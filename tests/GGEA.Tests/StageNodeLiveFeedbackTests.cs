@@ -14,6 +14,35 @@ public sealed class StageNodeLiveFeedbackTests : IDisposable
     private static readonly HardStageEntry Work = new() { Id = 20, Work = "Mobile Suit Victory Gundam", NormalCount = 20, HardCount = 3 };
     private readonly OnnxStageNumberRecognizer _numbers = new(TapToNextOcrSamples.SharedOcr);
 
+    /// <summary>事件轨道切到困难关后只接受连续一致的新节点；持续来回切换时返回未知。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EventTransition_RequiresStableHardOne(bool settles)
+    {
+        byte[] Track(string file, int top)
+        {
+            var rail = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/StageNodes", file)));
+            var pixels = TestImageFactory.CreateBgra(1920, 1080, 0);
+            for (int y = 0; y < rail.Height; y++)
+                Buffer.BlockCopy(rail.Bgra, y * rail.Width * 4, pixels, (top + y) * 1920 * 4, rail.Width * 4);
+            return ImageCodec.EncodePng(pixels, 1920, 1080);
+        }
+
+        var normal = Track("normal11-mumu5558.png", 300);
+        var hard = Track("event-hard1-unlocked-rail.png", 160);
+        var adb = new FakeAdbService(normal);
+        adb.EnqueueScreenshots(hard, settles ? hard : normal, hard, normal);
+        using var recognizer = new StageNodeRecognizer(adb, new TemplateMatcher(), new TestLog(), Templates,
+            (_, ct) => Task.CompletedTask, _numbers, layout: StageNodeLayout.History);
+        var work = new HardStageEntry { NormalCount = 11, HardCount = 2, InferFinalBoss = false };
+        var selected = await recognizer.RecognizeSelectedAsync("test", work);
+        if (settles) Assert.Equal(new WorkStagePosition(WorkStageKind.Hard, 1, 12), selected?.Position);
+        else Assert.Null(selected);
+        Assert.Equal(settles ? 3 : 5, adb.ScreenshotCount);
+        Assert.Empty(adb.Taps);
+    }
+
     [Fact]
     public async Task EventHardTwo_StackedArcsIdentifyOneSelectedNode()
     {
