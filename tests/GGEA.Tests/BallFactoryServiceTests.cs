@@ -91,9 +91,7 @@ public sealed class BallFactoryServiceTests
     [InlineData(.832)]
     public async Task Locate_RealBallArtwork_UsesProductionSearchAndStops(double scale)
     {
-        using var temp = new TempDirectory();
-        var roadmap = Path.Combine(temp.Path, "roadmap.png");
-        File.WriteAllBytes(roadmap, ImageCodec.EncodePng(TestImageFactory.CreateBgra(200, 100, 200), 200, 100));
+        var roadmap = ConfigService.ResolvePath("resources/templates/develop/dev_0079.png");
         using var source = Cv2.ImRead(ConfigService.ResolvePath(BallFactoryService.UnitTemplate), ImreadModes.Unchanged);
         using var scaled = new Mat();
         Cv2.Resize(source, scaled, new Size((int)Math.Round(source.Width * scale), (int)Math.Round(source.Height * scale)));
@@ -103,15 +101,26 @@ public sealed class BallFactoryServiceTests
         Cv2.ExtractChannel(scaled, alpha, 3);
         using var screen = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(20, 20, 20));
         using (var region = new Mat(screen, new Rect(800, 400, scaled.Width, scaled.Height))) color.CopyTo(region, alpha);
-        using (var region = new Mat(screen, new Rect(500, 250, 200, 100))) region.SetTo(new Scalar(200, 200, 200));
-        var adb = new FakeAdbService(screen.ToBytes(".png"));
+        using var title = Cv2.ImRead(ConfigService.ResolvePath("resources/templates/develop/title_develop.png"));
+        using (var region = new Mat(screen, new Rect(219, 19, title.Width, title.Height))) title.CopyTo(region);
+        using var list = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.Black);
+        using var card = Cv2.ImRead(roadmap);
+        using (var region = new Mat(list, new Rect(500, 250, card.Width, card.Height))) card.CopyTo(region);
+        var listPng = list.ToBytes(".png");
+        var mapPng = screen.ToBytes(".png");
+        var adb = new FakeAdbService(listPng);
+        adb.ScreenshotProvider = () => adb.Taps.Count < 2 ? listPng : mapPng;
         var log = new TestLog();
         IDevelopService develop = new DevelopService(new AutomationService(adb, new TemplateMatcher(), log), log, true);
         var factory = new BallFactoryService(develop, (_, _) => Task.FromResult(true));
-        Assert.Equal(BallFactoryLocateResult.TargetSelected, await factory.LocateAsync("selected-device", Request(roadmap), _ => { }));
+        var request = Request(roadmap);
+
+        var layout = new UiLayout { Anchors = [new() { Name = "firstRoadmap", X = 500, Y = 250, Width = card.Width, Height = card.Height }] };
+        Assert.Equal(BallFactoryLocateResult.TargetSelected, await factory.LocateAsync("selected-device",
+            request with { DevelopLayout = layout }, _ => { }));
         Assert.Equal(3, adb.Taps.Count);
         Assert.Equal((720, 970), adb.Taps[0]);
-        Assert.Equal((600, 300), adb.Taps[1]);
+        Assert.Equal((500 + card.Width / 2, 250 + card.Height / 2), adb.Taps[1]);
         Assert.InRange(adb.Taps[2].X, 800, 800 + scaled.Width);
         Assert.InRange(adb.Taps[2].Y, 400, 400 + scaled.Height);
         Assert.True(adb.ScreenshotCount >= 3);

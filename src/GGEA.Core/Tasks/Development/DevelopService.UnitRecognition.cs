@@ -55,14 +55,17 @@ public sealed partial class DevelopService
         // 2. 内置配置识别目标作品卡；自定义入口沿用配置的模板与布局。
         var builtin = string.Equals(ConfigService.ResolvePath(roadmapFirstTemplatePath),
             ConfigService.ResolvePath("resources/templates/develop/dev_0079.png"), GGEA.App.IO.FileSystemPaths.Comparison);
-        var known = builtin ? DevelopmentRequestIndex.RouteForTemplate(msTemplatePath) : null;
+        // 铁球固定在 0079 首张路线图。保留原入口点击后的切页等待，避免在过渡画面选分图。
+        var useSeriesNavigation = builtin && !string.Equals(ConfigService.ResolvePath(msTemplatePath),
+            ConfigService.ResolvePath(BallFactoryService.UnitTemplate), GGEA.App.IO.FileSystemPaths.Comparison);
+        if (builtin && string.IsNullOrWhiteSpace(developTitleTemplatePath))
+            developTitleTemplatePath = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
+        var known = useSeriesNavigation ? DevelopmentRequestIndex.RouteForTemplate(msTemplatePath) : null;
         var seriesId = known?.SeriesId ?? "10";
-        if (builtin)
+        if (useSeriesNavigation)
         {
             var navigator = new DevelopmentSeriesNavigator(_automation, _log);
             if (!await navigator.OpenAsync(serial, seriesId, ct)) return null;
-            if (string.IsNullOrWhiteSpace(developTitleTemplatePath))
-                developTitleTemplatePath = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
         }
         else
         {
@@ -111,7 +114,7 @@ public sealed partial class DevelopService
         }
 
         TemplateMatchResult? match = null;
-        if (builtin)
+        if (useSeriesNavigation)
         {
             var map = DevelopmentMaps.Get(seriesId);
             var tabs = new DevelopmentTabNavigator(_automation);
