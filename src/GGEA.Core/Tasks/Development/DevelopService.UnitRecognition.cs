@@ -56,8 +56,9 @@ public sealed partial class DevelopService
         var builtin = string.Equals(ConfigService.ResolvePath(roadmapFirstTemplatePath),
             ConfigService.ResolvePath("resources/templates/develop/dev_0079.png"), GGEA.App.IO.FileSystemPaths.Comparison);
         // 铁球固定在 0079 首张路线图。保留原入口点击后的切页等待，避免在过渡画面选分图。
-        var useSeriesNavigation = builtin && !string.Equals(ConfigService.ResolvePath(msTemplatePath),
+        var isBall = string.Equals(ConfigService.ResolvePath(msTemplatePath),
             ConfigService.ResolvePath(BallFactoryService.UnitTemplate), GGEA.App.IO.FileSystemPaths.Comparison);
+        var useSeriesNavigation = builtin && !isBall;
         if (builtin && string.IsNullOrWhiteSpace(developTitleTemplatePath))
             developTitleTemplatePath = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
         var known = useSeriesNavigation ? DevelopmentRequestIndex.RouteForTemplate(msTemplatePath) : null;
@@ -130,7 +131,8 @@ public sealed partial class DevelopService
         else match = await SearchAsync();
 
         Task<TemplateMatchResult?> SearchAsync() => FindOnRoadmapAsync(serial, msTemplatePath, msLargeTemplatePath,
-            maxDragsPerDirection, dragDurationMs, threshold, developTitleTemplatePath, titleThreshold, ct);
+            // 铁球路线图已在入口确认。搜索由铁球立绘定位，不再以左上角标题决定是否继续。
+            maxDragsPerDirection, dragDurationMs, threshold, isBall ? "" : developTitleTemplatePath, titleThreshold, ct);
         if (match is not null)
         {
             await _automation.TapAsync(serial, match.CenterX, match.CenterY, ct);

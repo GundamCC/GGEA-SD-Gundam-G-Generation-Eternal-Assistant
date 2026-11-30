@@ -101,6 +101,7 @@ public sealed class BallFactoryServiceTests
         Cv2.ExtractChannel(scaled, alpha, 3);
         using var screen = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(20, 20, 20));
         using (var region = new Mat(screen, new Rect(800, 400, scaled.Width, scaled.Height))) color.CopyTo(region, alpha);
+        var ballWithoutTitle = screen.ToBytes(".png");
         using var title = Cv2.ImRead(ConfigService.ResolvePath("resources/templates/develop/title_develop.png"));
         using (var region = new Mat(screen, new Rect(219, 19, title.Width, title.Height))) title.CopyTo(region);
         using var list = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.Black);
@@ -109,7 +110,8 @@ public sealed class BallFactoryServiceTests
         var listPng = list.ToBytes(".png");
         var mapPng = screen.ToBytes(".png");
         var adb = new FakeAdbService(listPng);
-        adb.ScreenshotProvider = () => adb.Taps.Count < 2 ? listPng : mapPng;
+        var mapFrames = 0;
+        adb.ScreenshotProvider = () => adb.Taps.Count < 2 ? listPng : ++mapFrames == 1 ? mapPng : ballWithoutTitle;
         var log = new TestLog();
         IDevelopService develop = new DevelopService(new AutomationService(adb, new TemplateMatcher(), log), log, true);
         var factory = new BallFactoryService(develop, (_, _) => Task.FromResult(true));
