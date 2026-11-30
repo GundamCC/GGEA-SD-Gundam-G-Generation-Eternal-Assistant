@@ -8,6 +8,12 @@
 | OK 按钮 | `resources/templates/dialog/button_ok.png` | 先确认弹窗标题及操作含义，再匹配 OK |
 | 仅在活动中出现的简体中文标题 | `resources/templates/stage/event/limited_time_event/medal_supply_title.png` | 采集到 `resources/zh-CN/templates/stage/event/limited_time_event/` |
 
+## 限时活动入口与换期配置
+
+事件列表使用作品的大 Logo。在 1920×1080 的左栏区域 (0,105,398,871) 内，《失落的连接》的未选中卡片按原图宽、高的 0.298、0.296 匹配，选中卡片按 0.32 匹配。点击后在右侧确认同一作品的大海报和「前往事件」。其他作品保留已有的缩放候选。
+
+在主仓库运行 `tools/sync-study-events.py` 可预览 study 最新批次，追加 `--apply` 写入配置和素材。原始增量批次使用本机 ggea-octo-export 的 Python 环境；也可通过 `--old 旧快照 --new 新快照 --date YYYY-MM-DD` 读取已解析的业务表。日期按 JST。脚本沿任务清单补齐未变的表，用事件入口的可玩日程识别故事事件与强敌来袭，并显示入口编号和起止时间。沿用旧编号、上一期已结束的入口按复开处理。强敌通过同期开启的组关联机体；多个入口无法区分或缺少关键素材时会报告原因。新机体缺英文名时可补 `--unit-name "机体ID=英文名"`，作品可补 `--series-name "作品ID=英文名"`。
+
 ## 目录与回退
 
 业务代码引用 `resources/templates/…` 逻辑路径，通过项目的资源解析和匹配入口读取。资源语言取自游戏语言设置。对同一相对路径，解析器优先选择当前语言，模板匹配可继续尝试 common 候选。其他语言目录不参与回退。

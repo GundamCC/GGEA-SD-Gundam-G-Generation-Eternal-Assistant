@@ -18,10 +18,14 @@ def generate(directory):
     if len(events) != 1 or events[0][2] != 290:
         raise ValueError("未找到本期活动与作品 0290 的唯一对应记录。")
 
+    return generate_entry(table("m_scenario_stage"), 290, 2, "Mobile Suit Gundam Side Story: Missing Link")
+
+
+def generate_entry(stage_rows, series, config_id, work):
     counts = Counter()
     groups = {(1, 0): "normalCount", (7, 0): "sideStories",
               (2, 0): "hardCount", (2, 1): "specialHardCount"}
-    stages = [row for row in table("m_scenario_stage") if row[1] == 290]
+    stages = [row for row in stage_rows if row[1] == series]
     if len({row[0] for row in stages}) != len(stages):
         raise ValueError("作品关卡编号重复。")
     for row in stages:
@@ -32,9 +36,9 @@ def generate(directory):
         counts[category] += 1
     if not counts["normalCount"] or not counts["hardCount"]:
         raise ValueError("本期普通或困难关卡缺失。")
-    return {"id": 2, "work": "Mobile Suit Gundam Side Story: Missing Link",
+    return {"id": config_id, "work": work,
             **{field: counts[field] for field in groups.values()},
-            "screenshot": "logo_l_series_0290"}
+            "screenshot": f"logo_l_series_{series:04d}"}
 
 
 if __name__ == "__main__":
