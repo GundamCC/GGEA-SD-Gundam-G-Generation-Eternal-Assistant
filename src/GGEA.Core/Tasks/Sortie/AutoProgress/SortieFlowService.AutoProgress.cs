@@ -76,10 +76,15 @@ public sealed partial class SortieFlowService
             await Task.Delay(Math.Max(1, actionDelayMs), ct);
         }
 
+        ScreenImage? pendingFrame = null;
+        int recoveryFramesLeft = 0;
+        bool recoverySawEnemy = false;
         while (Environment.TickCount64 < deadline)
         {
             ct.ThrowIfCancellationRequested();
-            var screen = await CaptureProgressScreenAsync(serial, ct);
+            controls.BeginFrame();
+            var screen = pendingFrame ?? await CaptureProgressScreenAsync(serial, ct);
+            pendingFrame = null;
             // 共享截图保留网络错误保护；失败/AP 不足优先于故事、菜单及自动按钮。
             if (await HandleTerminalStateAsync(serial, screen, ct) is { } terminal) return terminal;
 
@@ -98,11 +103,35 @@ public sealed partial class SortieFlowService
             var preparationVisible = (returnEvidence || skippedEndingStory) && confirmPreparation is not null &&
                 await confirmPreparation(screen, ct);
 
-            if (watchdog.TryInspect())
+            if (recoveryFramesLeft > 0 || watchdog.TryInspect())
             {
-                _log.Info("自动推图连续 2 分钟无阶段进展，重新检测当前画面以恢复运行。");
+                if (recoveryFramesLeft == 0)
+                {
+                    recoveryFramesLeft = 3;
+                    recoverySawEnemy = false;
+                    _log.Info("自动推图连续 2 分钟无阶段进展，重新检测当前画面以恢复运行。");
+                }
                 var observed = await InspectProgressRecoveryAsync(screen, templates, progressVision,
                     autoRecognizer, returnEvidence, confirmHome, confirmPreparation, ct, confirmSelectedNode);
+                // 一次巡查最多观察三帧；每帧仍走终止与弹窗优先级，不把重采样算作下一次巡查。
+                while (--recoveryFramesLeft > 0 && (observed.Page == SortiePage.Unknown ||
+                    observed.Auto == AutoButtonState.Unknown ||
+                    observed.Auto == AutoButtonState.Enemy && !recoverySawEnemy))
+                {
+                    recoverySawEnemy = observed.Auto == AutoButtonState.Enemy;
+                    await Task.Delay(Math.Max(1, Math.Min(pollIntervalMs, GameTiming.ConfirmationIntervalMs)), ct);
+                    var fresh = await CaptureProgressScreenAsync(serial, ct);
+                    if (!screen.Bgra.AsSpan().SequenceEqual(fresh.Bgra))
+                    {
+                        pendingFrame = fresh;
+                        break; // 新画面从主循环重新检查终止、弹窗和剧情优先级。
+                    }
+                    screen = fresh;
+                }
+                if (pendingFrame is not null) continue;
+                if (observed.Auto == AutoButtonState.Enemy && !recoverySawEnemy)
+                    observed = new(SortiePage.Unknown);
+                recoveryFramesLeft = 0;
                 watchdog.ObserveDuringInspection(observed.Page);
                 if (observed.Page == SortiePage.Battle && !observed.HealthyBattle &&
                     watchdog.Attempts < SortieStallWatchdog.MaximumAttempts)
@@ -111,6 +140,7 @@ public sealed partial class SortieFlowService
                     var configured = await EnsureAllAutoAsync(serial, screen, autoRecognizer, actionDelayMs, ct);
                     if (configured.Terminal is { } autoTerminal) return autoTerminal;
                     if (configured.Confirmed) watchdog.ConfirmProgress();
+                    if (configured.Acted || configured.Confirmed) controls.RecordAutoConfirmation(configured.Confirmed);
                     if (configured.Acted)
                     {
                         controls.AutoToggleAttempts = configured.Confirmed ? 0 : 3;
@@ -121,6 +151,7 @@ public sealed partial class SortieFlowService
                 {
                     // 战斗长于两分钟是正常情况；不退出战斗、不重复出击，也不重置整关总时限。
                     watchdog.ConfirmProgress();
+                    controls.RecordAutoConfirmation(true);
                     _log.Info("恢复检测确认战斗仍为全部自动，保持当前战斗并继续等待结算。");
                 }
                 else if (watchdog.Attempts >= SortieStallWatchdog.MaximumAttempts)
@@ -382,7 +413,11 @@ public sealed partial class SortieFlowService
 
             // 字形确认按钮存在，颜色只来自按钮内部；外框背景或青色亮光不能把全部自动误判成关闭。
             var auto = autoRecognizer.Recognize(screen, AutoToggleRoi, ct);
-            if (await controls.TryConfigureAsync(screen, auto, menu is not null, ct)) continue;
+            if (await controls.TryConfigureAsync(screen, auto, menu is not null, ct))
+            {
+                pendingFrame = controls.ChangedFrame;
+                continue;
+            }
 
             // 略过优先于 TAP TO NEXT；故事后的剧情仍可能有开场提示，继续使用真实文字识别。
             var tap = await MatchTapToNextAsync(screen, ct, forAutoProgress: true);

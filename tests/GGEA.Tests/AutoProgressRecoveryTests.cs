@@ -4,6 +4,43 @@ namespace GGEA.Tests;
 
 public sealed partial class AutoProgressFlowTests
 {
+    [Fact]
+    public async Task ConfirmedBlueThenRedDuringStory_DoesNotToggle()
+    {
+        using var scene = new Scene();
+        var blue = scene.Frame(("auto_all", 1425, 10));
+        var red = scene.Frame(("auto_enemy", 1425, 10));
+        var story = scene.Frame(("story", 1500, 930));
+        var stage = scene.Frame(("title", 200, 20));
+        int frames = 0;
+        scene.Adb.ScreenshotProvider = () => scene.Adb.Taps.Count > 0 ? stage :
+            ++frames == 1 ? blue : frames <= 3 ? red : story;
+        Assert.Equal(SortieFlowResult.ProgressStageCompleted, await scene.Run(detectHome: false));
+        Assert.Equal(new[] { scene.Center("story", 1500, 930) }, scene.Adb.Taps);
+    }
+
+    [Fact]
+    public async Task UnknownInspectionThenVisibleOff_RecoversBeforeNextInterval()
+    {
+        using var scene = new Scene();
+        using var stop = new CancellationTokenSource();
+        var clock = new ManualProgressTime();
+        var unknown = scene.Frame();
+        var off = scene.OffAutoFixtureFrame();
+        var blue = scene.Frame(("auto_all", 1425, 10));
+        int frames = 0;
+        scene.Adb.ScreenshotProvider = () =>
+        {
+            if (++frames == 1) { clock.Advance(120); return unknown; }
+            if (scene.Log.Entries.Any(e => e.Message.Contains("已确认蓝色 AUTO"))) stop.Cancel();
+            return scene.Adb.Taps.Count == 0 ? off : blue;
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            scene.Run(ct: stop.Token, recoveryTime: clock, detectHome: false));
+        Assert.Equal(new[] { (1508, 50) }, scene.Adb.Taps);
+        Assert.Single(scene.Log.Entries, e => e.Message.Contains("连续 2 分钟"));
+    }
+
     /// <summary>推图前几次点击未生效时，满两分钟重新检查并逐帧纠正；不能把发出点击当作蓝色确认。</summary>
     [Fact]
     public async Task ProgressRecovery_AutoAtTwoMinutes_RechecksUntilBlue()

@@ -1,3 +1,4 @@
+using GGEA.App.Automation;
 using GGEA.App.Vision;
 
 namespace GGEA.App.Tasks;
@@ -11,6 +12,12 @@ public sealed partial class SortieFlowService
         private long _nextAutoClick;
         private long _nextSpeedClick;
         private long? _unknownAutoSince;
+        private long _frame;
+        private long _lastEnemyFrame = -2;
+        private bool _allConfirmed;
+        public ScreenImage? ChangedFrame { get; private set; }
+        public void BeginFrame() { _frame++; ChangedFrame = null; }
+        public void RecordAutoConfirmation(bool all) => _allConfirmed = all;
         public int AutoToggleAttempts { get; set; }
 
         // 返回 true 表示本帧已处理或正在等候复核，调用方应重新截图。
@@ -18,6 +25,7 @@ public sealed partial class SortieFlowService
         {
             if (auto?.State == AutoButtonState.All)
             {
+                _allConfirmed = true;
                 AutoToggleAttempts = 0;
                 // 每次常规轮询的健康证据都有效，避免两分钟检查恰逢动画隐藏控件时误停长战斗。
                 // 只续期无进展检测，不改变本关总截止时间，也不提供通关证据。
@@ -35,6 +43,25 @@ public sealed partial class SortieFlowService
             if (auto is not null && (auto.State is AutoButtonState.Close or AutoButtonState.Enemy) &&
                 Environment.TickCount64 >= _nextAutoClick)
             {
+                if (auto.State == AutoButtonState.Enemy)
+                {
+                    // 已确认蓝色后，战斗中的红色画面交给停滞恢复复核，不打断仍在推进的回合。
+                    var consecutive = _lastEnemyFrame == _frame - 1;
+                    _lastEnemyFrame = _frame;
+                    if (_allConfirmed) return false;
+                    if (!consecutive)
+                    {
+                        await Task.Delay(Math.Max(1, Math.Min(pollIntervalMs, GameTiming.ConfirmationIntervalMs)), ct);
+                        var fresh = await flow.CaptureProgressScreenAsync(serial, ct);
+                        // 完全相同的新帧沿用本轮已检查的弹窗/剧情优先级；画面变化时交还主循环重新判断。
+                        if (!screen.Bgra.AsSpan().SequenceEqual(fresh.Bgra))
+                        {
+                            ChangedFrame = fresh;
+                            return true;
+                        }
+                        screen = fresh;
+                    }
+                }
                 // 敌军→关闭→全部自动最多两次；额外一次用于未生效点击，仍失败则明确停止。
                 if (AutoToggleAttempts >= 3)
                 {
@@ -44,6 +71,8 @@ public sealed partial class SortieFlowService
                 flow.SaveAutoToggleEvidence(screen, auto);
                 await flow._automation.TapAsync(serial, AutoButtonCenter.X, AutoButtonCenter.Y, ct);
                 watchdog.Observe(SortiePage.Battle);
+                _allConfirmed = false;
+                _lastEnemyFrame = -2;
                 AutoToggleAttempts++;
                 flow._log.Info($"自动推图识别 AUTO 状态为 {auto.State}（字形 {auto.Match.Confidence:P1}，区域 {auto.Match.Region}），切换一次并在下一帧复查。");
                 _nextAutoClick = Environment.TickCount64 + Math.Max(1, actionDelayMs);
