@@ -2,6 +2,10 @@
 
 本文件保存完整更新历史。以后新增版本时，请在顶部添加唯一版本章节，并同步 RELEASE.txt；发布流程会校验两者一致。GitHub Release 更新内容会汇总上一个已发布稳定版本之后、本版本及之前的所有章节；程序包中的 RELEASE.txt 仍仅包含当前版本摘要。
 
+## v1.5.31.0 — 正式发布 / Release
+
+「失落的连接」共有 11 个普通关、2 个困难关，支线和特殊困难关均为 0。强敌来袭新增可选机体「Destiny Impulse Gundam R」（命运型脉冲高达R）。
+
 ## v1.5.30.0 — 正式发布 / Release
 
 限时活动更新为「失落的连接」（Mobile Suit Gundam Side Story: Missing Link），从事件列表选择该作品后进入活动。
