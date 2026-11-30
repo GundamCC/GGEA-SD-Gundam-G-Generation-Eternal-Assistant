@@ -5,6 +5,8 @@ namespace GGEA.App.Vision;
 /// <summary>按原生或自定义立绘的透明掩码匹配单位；背景、光圈与星级不参与评分。</summary>
 public sealed class RoadmapUnitRecognizer
 {
+    private const double CommissionSmallThreshold = .70;
+
     /// <summary>不同位置分数过近时不点击，避免把相似机体当作目标。</summary>
     private const double AmbiguityMargin = 0.035;
 
@@ -35,14 +37,15 @@ public sealed class RoadmapUnitRecognizer
             bounds.X + bounds.Width > screen.Width || bounds.Y + bounds.Height > screen.Height)
             throw new ArgumentOutOfRangeException(nameof(roi));
         using var canvas = new Mat(screen, new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height));
+        var refineSmall = fixedScales && adaptiveSmall && !largeOnly;
+        var smallThreshold = refineSmall ? Math.Min(threshold, CommissionSmallThreshold) : threshold;
         var fixedCandidates = new List<TemplateMatchResult>();
         if (fixedScales || largeOnly)
         {
-            MatchFixedScales(canvas, bounds, prepared, threshold, ct, largeOnly, fixedCandidates);
+            MatchFixedScales(canvas, bounds, prepared, smallThreshold, ct, largeOnly, fixedCandidates);
             var fixedHit = BestDistinctMatch(fixedCandidates, threshold);
             if (fixedHit is not null || largeOnly || !adaptiveSmall) return fixedHit;
         }
-        var refineSmall = fixedScales && adaptiveSmall;
         using var preview = new Mat();
         Cv2.Resize(canvas, preview, new Size(), 0.5, 0.5, InterpolationFlags.Area);
         using var edgeKernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(3, 3));
@@ -56,11 +59,11 @@ public sealed class RoadmapUnitRecognizer
             : new[] { template.Width }.Concat(Enumerable.Range(0, 44).Select(i => 85 + i * 8));
         foreach (var width in widths)
             InspectWidth(width, null);
-        if (candidates.Count == 0) return null;
+        if (candidates.Count == 0 && fixedCandidates.Count == 0) return null;
         // 缩图只提出候选，不用于最终评分。保留不同位置，防止优化后丢失相似机体歧义检查。
         var seeds = new List<TemplateMatchResult>();
         foreach (var candidate in candidates.OrderByDescending(c => c.Confidence))
-            if (candidate.Confidence >= threshold - 0.12 && !seeds.Any(seed => SameUnit(seed, candidate)))
+            if (candidate.Confidence >= smallThreshold - 0.12 && !seeds.Any(seed => SameUnit(seed, candidate)))
                 seeds.Add(candidate);
         candidates.Clear();
         foreach (var seed in seeds)
@@ -72,7 +75,10 @@ public sealed class RoadmapUnitRecognizer
         }
         candidates.RemoveAll(c => !prepared.AcceptsAppearance(canvas, new Rect(c.X - bounds.X, c.Y - bounds.Y, c.Width, c.Height)));
         candidates.AddRange(fixedCandidates);
-        var best = BestDistinctMatch(candidates, threshold);
+        var best = BestDistinctMatch(candidates, smallThreshold);
+        // 大尺寸候选参与分差比较，但不能凭小单位阈值获选。
+        if (best is not null && best.Confidence < threshold &&
+            best.Width > Math.Round(template.Width * RoadmapUnitTemplate.SmallScale)) return null;
         if (!refineSmall || best is null) return best;
         // 相似配色的其它机体也可能取得较高 RGB 相关性。用同一位置的内部明暗结构复核远景候选。
         using var region = canvas[new Rect(best.X - bounds.X, best.Y - bounds.Y, best.Width, best.Height)];
