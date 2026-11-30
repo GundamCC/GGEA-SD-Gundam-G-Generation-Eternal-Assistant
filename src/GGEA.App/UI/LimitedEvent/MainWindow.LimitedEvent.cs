@@ -75,9 +75,12 @@ public partial class MainWindow
         }
     }
 
+    private EventStagesService CreateEventStages(string serial, LimitedEventDefinition activity) =>
+        new(_automation!, serial, activity, _downloadDialogService ?? CreateDownloadDialogService(), _config.AllowGgeaDownload);
+
     private Task NavigateLimitedAsync(string serial, LimitedEventDefinition activity, EventStagesService.Destination destination,
         CancellationToken ct, bool allowAnnouncement = true, bool verifyActivity = false)
-        => new EventStagesService(_automation!, serial, activity).NavigateAsync(destination, async token =>
+        => CreateEventStages(serial, activity).NavigateAsync(destination, async token =>
         {
             if (!await EnsureMainScreenAsync(serial, token, allowAnnouncement))
                 throw new InvalidOperationException(L.Text("未能确认主界面，任务中止"));
@@ -93,7 +96,7 @@ public partial class MainWindow
         using var nodes = CreateEventNodeRecognizer();
         var titles = new OnnxStageTitleRecognizer(_adb!, _logger!, GetTextOcr(), eventSuffix: true);
         var navigation = _stageService!.ForEndAlignedTrack(nodes, titles);
-        return await new EventStagesService(_automation!, serial, activity ?? SelectedActivity).DailyAsync(settlement, _stageLayout, navigation, ct, claimRewards);
+        return await CreateEventStages(serial, activity ?? SelectedActivity).DailyAsync(settlement, _stageLayout, navigation, ct, claimRewards);
     }
 
     private StageNodeRecognizer CreateEventNodeRecognizer() =>
@@ -116,7 +119,7 @@ public partial class MainWindow
         AutoProgressSettings settings, Action<string> report, CancellationToken ct)
     {
         await NavigateLimitedAsync(serial, activity, EventStagesService.Destination.Stages, ct, verifyActivity: _limitedActivities.Length > 1);
-        var stages = new EventStagesService(_automation!, serial, activity);
+        var stages = CreateEventStages(serial, activity);
         if (!await stages.EnterAsync(true, ct)) return new(true, 1, 0, L.Text("事件关卡攻略度已达 100%。"));
         var work = activity.CreateWork();
         using var nodes = CreateEventNodeRecognizer();

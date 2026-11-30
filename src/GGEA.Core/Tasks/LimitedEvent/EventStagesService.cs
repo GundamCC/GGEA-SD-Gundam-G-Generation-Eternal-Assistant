@@ -1,3 +1,4 @@
+using GGEA.App.Localization;
 using GGEA.App.Automation;
 using GGEA.App.Config;
 using GGEA.App.UI;
@@ -6,7 +7,8 @@ using GGEA.App.Vision;
 namespace GGEA.App.Tasks;
 
 /// <summary>事件专属导航只负责选关、确认次数与领取；消耗 AP 后交给共用 HARD 略过结算流程。</summary>
-internal sealed class EventStagesService(AutomationService automation, string serial, LimitedEventDefinition? activity = null)
+internal sealed class EventStagesService(AutomationService automation, string serial, LimitedEventDefinition? activity = null,
+    DownloadDialogService? downloadDialog = null, bool allowDownload = false)
 {
     internal const string Directory = "stage/event/limited_time_event/";
     private static readonly Roi Header = new(190, 0, 470, 105), SkipArea = new(1505, 645, 345, 140),
@@ -142,21 +144,50 @@ internal sealed class EventStagesService(AutomationService automation, string se
     {
         var deadline = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
         var limit = deadline + 120_000;
+        var capacity = new DownloadCapacityWatch(automation, automation.Log);
+        var downloading = false;
         var stable = false;
         while (Environment.TickCount64 < deadline)
         {
             var png = await automation.ScreenshotAsync(serial, ct);
             var screen = ImageCodec.DecodePng(png);
+            // 下载窗口可透出后台的关卡标题，先处理弹窗，再累计目标页的连续命中。
+            if (title == Stage && downloadDialog is not null)
+            {
+                await capacity.CheckAsync(serial, screen, ct);
+                var buttons = downloadDialog.RecognizeForNavigation(screen);
+                if (buttons.Download is { } button)
+                {
+                    stable = false;
+                    if (!allowDownload)
+                    {
+                        if (buttons.Cancel is { } cancel)
+                            await automation.TapAsync(serial, cancel.CenterX, cancel.CenterY, ct);
+                        throw new InvalidOperationException(L.Text("未允许下载游戏数据，已停止进入事件关卡。"));
+                    }
+                    if (!downloading)
+                    {
+                        await automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
+                        downloading = true;
+                        capacity.Start();
+                        deadline = Environment.TickCount64 + 600_000;
+                        automation.Log.Info(L.Text("事件关卡已点击下载，最多等待十分钟确认关卡列表。"));
+                    }
+                    await Task.Delay(GameTiming.RecognitionIntervalMs, ct);
+                    continue;
+                }
+            }
             var found = await Match(screen, title, ct) is not null;
             if (found && stable) return;
             stable = found;
             if (!found && await automation.GlobalScreens.HandleContinuationAsync(serial, png, ct,
                 allowSkip: false, tapRegion: RecognitionRegion.ProgressTapToNext) == GlobalScreenResult.ActionSent)
             {
-                deadline = Math.Min(limit, Environment.TickCount64 + GameTiming.RecognitionTimeoutMs);
+                if (!downloading) deadline = Math.Min(limit, Environment.TickCount64 + GameTiming.RecognitionTimeoutMs);
             }
             await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
         }
+        if (downloading) throw new InvalidOperationException(L.Text("事件关卡下载后等待关卡列表超过十分钟，已停止。"));
         throw new InvalidOperationException($"活动入场：等待 {title.Key} 超时，未确认已进入目标页。");
     }
 

@@ -87,7 +87,7 @@ public partial class MainWindow
     {
         var activity = choice.ActivityId is int id ? _limitedActivities.FirstOrDefault(e => e.Id == id) : _limitedActivities.FirstOrDefault();
         if (activity is null) throw new InvalidOperationException(L.Text("所选限时活动已不在配置中，请重新添加每日任务。"));
-        var stages = new EventStagesService(_automation!, serial, activity);
+        var stages = CreateEventStages(serial, activity);
         var destination = choice.Stages ? EventStagesService.Destination.Stages : choice.ClaimRewards ? EventStagesService.Destination.Story :
             choice.Boss ? EventStagesService.Destination.Boss : EventStagesService.Destination.Supply;
         await NavigateLimitedAsync(serial, activity, destination, ct, allowAnnouncement);
