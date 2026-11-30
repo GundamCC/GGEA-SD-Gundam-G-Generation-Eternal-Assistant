@@ -206,21 +206,28 @@ public sealed class AdbService : IAdbService
         }
     }
 
+    internal Func<(ulong Available, ulong Total)?> ReadHostMemory { get; set; } = EnvironmentDiagnostics.ReadPhysicalMemory;
+
     private async Task<string?> ReadLowMemoryWarningAsync(string serial, CancellationToken ct)
     {
         // 截图总预算已经用尽。只给同一实例的只读诊断一个独立短预算，失败时保留原截图异常。
         using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct);
         probe.CancelAfter(1500);
+        string? hostWarning = null;
+        const ulong mib = 1024 * 1024;
+        if (ReadHostMemory() is { } pc && pc.Total > 0 && pc.Available <= 1024 * mib && pc.Available <= pc.Total / 20)
+            hostWarning = " " + L.Format($"PC 物理内存不足：Windows 可用 {pc.Available / mib} MiB，总计 {pc.Total / mib} MiB。请关闭占用较高的 Windows 程序后重试。");
         try
         {
             var info = await DeviceTextAsync(["-s", serial, "shell", "cat", "/proc/meminfo"], 1500, probe.Token);
             ct.ThrowIfCancellationRequested();
-            return LowMemoryWarning(info);
+            var guestWarning = LowMemoryWarning(info);
+            return guestWarning is null ? hostWarning : guestWarning + hostWarning;
         }
         catch (Exception ex) when (ex is AdbException or OperationCanceledException or TimeoutException)
         {
             ct.ThrowIfCancellationRequested();
-            return null;
+            return hostWarning;
         }
     }
 

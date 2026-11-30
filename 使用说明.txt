@@ -1,4 +1,4 @@
-GGEA v1.5.35.0 使用说明 — 正式发布 / Release
+GGEA v1.5.36.0 使用说明 — 正式发布 / Release
 
 下载和首次设置
 
@@ -97,7 +97,7 @@ config/ 保存设置和 AP 方案，resources/ 保存识别素材。备份自己
 若更新中断导致程序无法启动，可运行安装目录里的 .ggea-update/runner/GGEA.Updater.exe 恢复。保留 .ggea-update 目录直到恢复完成。
 手动安装时，从正式发布页下载完整 ZIP 和同名 .zip.sha256，用 PowerShell 的 Get-FileHash -Algorithm SHA256 检查 ZIP 摘要与校验文件第一列一致后，再解压到新目录。build-info.json 记录安装包的提交和文件摘要，本版改动见 RELEASE.txt。
 
-截图超时时，若提示模拟器内存不足，可查看提示中的可用和总内存，关闭模拟器内其他应用后重试。
+截图超时时会分别检查模拟器和 PC 的可用物理内存。提示模拟器内存不足时，关闭模拟器内其他应用；提示 PC 物理内存不足时，关闭占用较高的 Windows 程序。两端都偏低时会同时列出。
 
 官网　https://www.gundamc.com/ggea/
 中文使用文档　https://www.gundamc.com/ggea/docs/guide/install/

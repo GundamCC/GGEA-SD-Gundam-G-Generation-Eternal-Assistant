@@ -18,12 +18,15 @@ public sealed class AdbScreenshotDiagnosticsTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ScreenshotTimeoutReportsOnlyConfirmedLowMemory(bool probeResponds)
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task ScreenshotTimeoutReportsOnlyConfirmedLowMemory(bool probeResponds, bool pcLow)
     {
         var log = new TestLog();
         var adb = new AdbService("adb.exe", log, screenshotTimeoutMs: 25);
+        adb.ReadHostMemory = () => (pcLow ? 512UL << 20 : 4UL << 30, 16UL << 30);
         adb.DeviceBytesAsync = async (_, _, token) =>
         {
             await Task.Delay(Timeout.Infinite, token);
@@ -40,6 +43,7 @@ public sealed class AdbScreenshotDiagnosticsTests
         var error = await Assert.ThrowsAsync<GGEA.App.Automation.ScreenshotCaptureException>(
             () => capture.CaptureAsync("test-device"));
         Assert.Contains("连续截图捕获失败", error.Message);
+        Assert.Equal(pcLow, error.Message.Contains("PC 物理内存不足"));
         Assert.Equal(probeResponds, error.Message.Contains("46 MiB"));
         Assert.Equal(probeResponds, log.Entries.Any(e => e.Level == "WARN" && e.Message.Contains("46 MiB")));
     }

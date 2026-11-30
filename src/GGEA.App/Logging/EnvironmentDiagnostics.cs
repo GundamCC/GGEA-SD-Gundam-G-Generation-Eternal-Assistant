@@ -93,8 +93,7 @@ public sealed class EnvironmentDiagnostics
         Read("processMemory", () => { using var process = Process.GetCurrentProcess(); return new { workingSetBytes = process.WorkingSet64, privateBytes = process.PrivateMemorySize64, handles = process.HandleCount }; });
         Read("systemMemory", () =>
         {
-            var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
-            if (!GlobalMemoryStatusEx(ref memory)) throw new System.ComponentModel.Win32Exception();
+            var memory = ReadMemoryStatus() ?? throw new System.ComponentModel.Win32Exception();
             return new { loadPercent = memory.Load, totalPhysicalBytes = memory.TotalPhysical, availablePhysicalBytes = memory.AvailablePhysical,
                 commitLimitBytes = memory.TotalPageFile, availableCommitBytes = memory.AvailablePageFile };
         });
@@ -142,6 +141,15 @@ public sealed class EnvironmentDiagnostics
         if (!string.IsNullOrEmpty(profile)) path = path.Replace(profile, "<USERPROFILE>", StringComparison.OrdinalIgnoreCase);
         return System.Text.RegularExpressions.Regex.Replace(path, @"(?i)([a-z]:[\\/]Users[\\/])[^\\/]+", "$1<USER>");
     }
+
+    private static MemoryStatus? ReadMemoryStatus()
+    {
+        var status = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
+        return GlobalMemoryStatusEx(ref status) ? status : null;
+    }
+
+    internal static (ulong Available, ulong Total)? ReadPhysicalMemory()
+        => ReadMemoryStatus() is { } status ? (status.AvailablePhysical, status.TotalPhysical) : null;
 
     /// <summary>Windows MEMORYSTATUSEX 布局，所有容量单位均为字节。</summary>
     [StructLayout(LayoutKind.Sequential)]
