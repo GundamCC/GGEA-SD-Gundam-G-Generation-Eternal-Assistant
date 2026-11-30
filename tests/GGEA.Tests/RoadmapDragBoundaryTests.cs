@@ -25,7 +25,7 @@ public sealed class RoadmapDragBoundaryTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task BlankOrigin_ReanchorsAfterLocalMotionOrTwoStationaryGestures(bool nodeMoves)
+    public async Task InitialAlignment_UsesLocalMotionOrConfirmedEdgeWithoutRestart(bool nodeMoves)
     {
         var temp = Directory.CreateTempSubdirectory("ggea-empty-roadmap-");
         try
@@ -45,7 +45,9 @@ public sealed class RoadmapDragBoundaryTests
             using var automation = new AutomationService(fake, new TemplateMatcher(), log);
             var service = new DevelopService(automation, log);
             Assert.NotNull(await service.FindOnRoadmapAsync("test", template, "", preferLeftEdge: true));
-            Assert.Contains(log.Entries, e => e.Message.Contains("重新对齐边界"));
+            Assert.Contains(log.Entries, e => e.Message.Contains(nodeMoves ? "初始定位已确认同向移动" : "初始定位已连续两次确认静止"));
+            Assert.DoesNotContain(log.Entries, e => e.Message.Contains("重新对齐边界"));
+            Assert.Equal(!nodeMoves, fake.Swipes.Last().Y2 != fake.Swipes.Last().Y1);
             Assert.Empty(fake.Taps);
         }
         finally { temp.Delete(true); }

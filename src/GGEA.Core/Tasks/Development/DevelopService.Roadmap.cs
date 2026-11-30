@@ -8,7 +8,11 @@ namespace GGEA.App.Tasks;
 
 public sealed partial class DevelopService
 {
-    private sealed class RoadmapPositionLostException : Exception { }
+    private sealed class RoadmapPositionLostException(bool atEdge, bool horizontal) : Exception
+    {
+        internal bool AtEdge => atEdge;
+        internal bool Horizontal => horizontal;
+    }
 
     /// <summary>
     /// 在已打开的路线图上搜索，返回连续两帧稳定目标但不点击，供实际画面验证复用。
@@ -138,13 +142,13 @@ public sealed partial class DevelopService
                 if (attempt > 0)
                 {
                     var localShift = RoadmapMotion.Measure(lastBefore, previous!, stepX, stepY, out gestureStationary);
-                    if (localShift != 0) throw new RoadmapPositionLostException();
+                    if (localShift != 0) throw new RoadmapPositionLostException(false, dx != 0);
                 }
                 staticGestures = gestureStationary ? staticGestures + 1 : 0;
                 if (staticGestures >= 2)
                 {
                     // 当前边界可信，但从旧视口到边界的距离未知时不能沿用旧列的覆盖记录。
-                    if (!stationary) throw new RoadmapPositionLostException();
+                    if (!stationary) throw new RoadmapPositionLostException(true, dx != 0);
                     _log.Info("路线图已在两个手势起点复核画布静止，按当前边界换向或结束搜索");
                     return (false, false);
                 }
@@ -215,7 +219,7 @@ public sealed partial class DevelopService
             stepY = Math.Clamp((int)(maxShiftY / 1.25), 1, 350);
         }
 
-        async Task<(bool Moved, bool Found)> MoveAsync(int dx, int dy)
+        async Task<(bool Moved, bool Found)> MoveAsync(int dx, int dy, bool aligning = false)
         {
             bool horizontal = dx != 0;
             int limit = horizontal ? maxShiftX : maxShiftY;
@@ -223,7 +227,8 @@ public sealed partial class DevelopService
             int step = horizontal ? stepX : stepY;
             int command = Math.Clamp(horizontal ? dx : dy, -step, step);
             var moved = await DragAndMeasureAsync(horizontal ? command : 0, horizontal ? 0 : command);
-            if (!moved.Moved) return moved;
+            // 初始归位只朝一个方向移动，落点由 ReachEdgeAsync 检索；覆盖扫描再核对相邻视口的重叠。
+            if (!moved.Moved || aligning) return moved;
             long offset = (horizontal ? positionX : positionY) - origin;
             if (Math.Abs(offset) <= limit) return moved;
             // 快速手势可能产生惯性。先检查落点，再回到与旧视口重叠的中间位置，从那里继续短步扫描。
@@ -267,11 +272,22 @@ public sealed partial class DevelopService
         }
 
         // 只向顶边（角色委托向左边）对齐。在当前横坐标开始首行，不再为了找角落先横穿整排。
-        async Task<bool> ReachEdgeAsync(int dx, int dy, byte[]? rejoin = null)
+        async Task<bool> ReachEdgeAsync(int dx, int dy, byte[]? rejoin = null, bool aligning = false)
         {
             for (var step = 0; maxDragsPerDirection == 0 || step < maxDragsPerDirection; step++)
             {
-                var move = await MoveAsync(dx, dy);
+                (bool Moved, bool Found) move;
+                try { move = await MoveAsync(dx, dy, aligning); }
+                catch (RoadmapPositionLostException lost) when (aligning)
+                {
+                    // 起始边界之外尚无覆盖记录。单向归位只需要端点，沿该轴的旧坐标可直接舍弃。
+                    if (lost.Horizontal) positionX = 0;
+                    else positionY = 0;
+                    _log.Info(lost.AtEdge ? "初始定位已连续两次确认静止，从当前边界开始扫描" :
+                        "初始定位已确认同向移动，继续寻找该侧边界");
+                    if (lost.AtEdge) return true;
+                    continue;
+                }
                 if (move.Found || !move.Moved || await InspectAsync()) return true;
                 if (rejoin is not null && Math.Abs(positionX-startX) < 310 && Math.Abs(positionY-startY) < 160 &&
                     RoadmapMotion.OverlapsScannedView(rejoin, previous!, dx, dy)) return true;
@@ -281,13 +297,13 @@ public sealed partial class DevelopService
         }
         async Task<TemplateMatchResult?> ScanAsync()
         {
-            if (!await ReachEdgeAsync(-advance.X, -advance.Y) || result is not null) return await FinishSearchAsync();
+            if (!await ReachEdgeAsync(-advance.X, -advance.Y, aligning: true) || result is not null) return await FinishSearchAsync();
 
             byte[]? start = null;
             if (preferLeftEdge)
             {
                 // 角色委托先沿当前行找向左边界，再从左列开始覆盖其余画布。先往上看，再从顶端向下扫完这一列，避免横穿整图后才回到起点上方。
-                if (!await ReachEdgeAsync(0, -firstSweep.Y) || result is not null) return await FinishSearchAsync();
+                if (!await ReachEdgeAsync(0, -firstSweep.Y, aligning: true) || result is not null) return await FinishSearchAsync();
             }
             else
             {
@@ -327,10 +343,12 @@ public sealed partial class DevelopService
         for (var restart = 0; ; restart++)
         {
             try { return await ScanAsync(); }
-            catch (RoadmapPositionLostException)
+            catch (RoadmapPositionLostException lost)
             {
                 if (restart >= 2)
                     throw new InvalidOperationException("路线图反复失去位移参照，本次未完成画布遍历");
+                if (lost.Horizontal) stepX = Math.Max(1, stepX / 2);
+                else stepY = Math.Max(1, stepY / 2);
                 positionX = positionY = startX = startY = 0;
                 _log.Info("已确认相邻画面状态，但累计位移未知，从当前视口重新对齐边界并扫描");
             }
