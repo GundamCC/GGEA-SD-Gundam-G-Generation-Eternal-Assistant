@@ -111,12 +111,12 @@ public sealed partial class SortieFlowService
             // 等待首次结算也需要两分钟 AUTO 健康检查，蓝色继续等；未知动画不授权切换。
             var recoveryResult = await RecoverFarmIfStalledAsync(serial, fresh, recovery, FarmRecoveryStage.Battle, ct);
             if (recoveryResult.Terminal is { } recoveryTerminal) return recoveryTerminal;
-            if (recoveryResult.ObservedAutoBattle)
+            if (recoveryResult.ObservedAutoBattle is { } autoFrame)
             {
                 // 仅在两次低频检查均确认全部自动、速度控件且场景确实变化时续等。静止 HUD 不能无限续期。
-                if (previousAutoBattle is not null && ExecutionStallMonitor.HasSceneChange(previousAutoBattle, fresh))
+                if (previousAutoBattle is not null && ExecutionStallMonitor.HasSceneChange(previousAutoBattle, autoFrame))
                     lastBattleProgress = recovery.Clock.GetTimestamp();
-                previousAutoBattle = fresh;
+                previousAutoBattle = autoFrame;
             }
             if (recoveryResult.Acted) continue;
             await Task.Delay(Math.Max(1, continuePollIntervalMs), ct);

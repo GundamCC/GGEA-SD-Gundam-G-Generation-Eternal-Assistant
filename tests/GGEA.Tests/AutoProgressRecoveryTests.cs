@@ -74,6 +74,33 @@ public sealed partial class AutoProgressFlowTests
         Assert.Contains(scene.Log.Entries, e => e.Message.Contains("已确认蓝色 AUTO"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FarmInspection_SingleEnemyThenBlue_DoesNotToggle(bool startsHidden)
+    {
+        using var scene = new Scene();
+        using var stop = new CancellationTokenSource();
+        var clock = new ManualProgressTime();
+        var opening = scene.Frame(("tap", 818, 940));
+        var blank = scene.Frame();
+        var red = scene.Frame(("auto_enemy", 1420, 10));
+        var blue = scene.Frame(("auto_all", 1420, 10));
+        int observations = 0;
+        scene.Adb.ScreenshotProvider = () =>
+        {
+            if (scene.Adb.Taps.Count == 0) return opening;
+            if (scene.Log.Entries.Any(e => e.Message.Contains("已确认蓝色 AUTO"))) stop.Cancel();
+            if (++observations == 1) clock.Advance(119);
+            if (observations == 3) clock.Advance(1);
+            if (startsHidden && observations == 3) return blank;
+            return observations == (startsHidden ? 4 : 3) ? red : blue;
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scene.RunFarmNext(clock, stop.Token));
+        Assert.Single(scene.Log.Entries, e => e.Message.Contains("检查 AUTO 是否为蓝色全部自动"));
+        Assert.Equal(new[] { scene.Center("tap", 818, 940) }, scene.Adb.Taps);
+    }
+
     /// <summary>刷本等待首次结算满两分钟才检查 AUTO；敌军→关闭→蓝色逐帧确认，之后仍等待真实结算。</summary>
     [Theory]
     [InlineData(false)]

@@ -709,6 +709,7 @@ public class SortieFlowServiceTests
         adb.EnqueueScreenshots(
             CreateTapToNextScreen(),
             CreateIconsScreen(AutoRed, 70),
+            CreateIconsScreen(AutoRed, 70), // 新帧仍为敌军自动才允许切换
             CreateIconsScreen(AutoGray, 70),
             CreateIconsScreen(AutoBlue, 70),
             CreateContinueScreen(), CreateContinueScreen(), CreateRewardScreen(), CreateContinueScreen(),

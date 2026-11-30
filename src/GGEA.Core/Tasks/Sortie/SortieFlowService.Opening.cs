@@ -139,7 +139,7 @@ public sealed partial class SortieFlowService
         if (stopAtSettlement && IsSettlementPage(screen)) return (screen, null);
 
         // 统一使用字形与颜色证据，每次点击后重新截图；未确认蓝色时不能声称已开启自动。
-        var configuredAuto = await EnsureAllAutoAsync(serial, screen, BattleAutoRecognizer(), iconClickIntervalMs, ct);
+        var configuredAuto = await EnsureAllAutoAsync(serial, screen, BattleAutoRecognizer(), iconClickIntervalMs, ct, AutoObservation.FarmOpening);
         if (configuredAuto.Terminal is { } autoTerminal) return (configuredAuto.Screen, autoTerminal);
         if (IsSettlementPage(configuredAuto.Screen)) return (configuredAuto.Screen, null);
         // AUTO 已操作时复用刚取得的确认帧；未操作时按原间隔取新帧，避免额外等待使证据变旧。

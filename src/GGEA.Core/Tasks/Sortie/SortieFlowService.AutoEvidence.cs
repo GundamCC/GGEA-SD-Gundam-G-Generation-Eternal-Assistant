@@ -21,13 +21,19 @@ public sealed partial class SortieFlowService
     private sealed record AutoConfiguration(ScreenImage Screen, bool Confirmed, bool Acted,
         SortieFlowResult? Terminal = null);
 
+    private enum AutoObservation { Progress, FarmOpening, FarmRecovery }
+
     /// <summary>逐帧纠正 AUTO，最多三次点击；每次操作后先复查，未知、结算或终止画面均不继续切换。</summary>
     private async Task<AutoConfiguration> EnsureAllAutoAsync(string serial, ScreenImage screen,
-        AutoButtonRecognizer recognizer, int intervalMs, CancellationToken ct)
+        AutoButtonRecognizer recognizer, int intervalMs, CancellationToken ct,
+        AutoObservation observation = AutoObservation.Progress)
     {
         var acted = false;
         AutoButtonState? previous = null;
-        for (var clicks = 0; ; clicks++)
+        bool sawEnemy = false;
+        int extraFrames = 0;
+        int clicks = 0;
+        while (true)
         {
             ct.ThrowIfCancellationRequested();
             if (await HandleTerminalStateAsync(serial, screen, ct) is { } terminal)
@@ -38,6 +44,19 @@ public sealed partial class SortieFlowService
             {
                 _log.Info("已确认蓝色 AUTO（全部自动），无需继续切换。");
                 return new(screen, true, acted);
+            }
+            // 刷本开场与恢复均不凭首张红色画面点击。恢复首帧可能是动画，允许本次再看两帧。
+            var enemy = auto?.State == AutoButtonState.Enemy;
+            var unknown = auto is null || auto.State == AutoButtonState.Unknown;
+            if (observation != AutoObservation.Progress && enemy && !sawEnemy ||
+                observation == AutoObservation.FarmRecovery && unknown)
+            {
+                if (extraFrames >= 2) return new(screen, false, acted);
+                sawEnemy = enemy;
+                extraFrames++;
+                await Task.Delay(Math.Clamp(intervalMs, 1, GGEA.App.Automation.GameTiming.ConfirmationIntervalMs), ct);
+                screen = await _automation.CaptureScreenAsync(serial, ct);
+                continue;
             }
             if (auto is null || auto.State == AutoButtonState.Unknown)
             {
@@ -55,6 +74,9 @@ public sealed partial class SortieFlowService
                 _log.Warn("AUTO 有限切换后仍未确认蓝色全部自动，保留当前画面，等待停滞检查，不继续连点。");
                 return new(screen, false, acted);
             }
+            clicks++;
+            sawEnemy = false;
+            extraFrames = 0;
             SaveAutoToggleEvidence(screen, auto);
             previous = auto.State;
             await _automation.TapAsync(serial, AutoButtonCenter.X, AutoButtonCenter.Y, ct);
