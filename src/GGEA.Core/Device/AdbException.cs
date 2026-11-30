@@ -5,6 +5,8 @@ namespace GGEA.App.Device;
 /// </summary>
 public sealed class AdbException : Exception
 {
+    public string? MemoryWarning { get; init; }
+
     public AdbException(string message) : base(message)
     {
     }

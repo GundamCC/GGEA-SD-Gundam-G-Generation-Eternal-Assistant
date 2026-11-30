@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using GGEA.App.Logging;
+using GGEA.App.Localization;
 
 namespace GGEA.App.Device;
 
@@ -188,17 +189,54 @@ public sealed class AdbService : IAdbService
         }
         catch (OperationCanceledException) when (!requestToken.IsCancellationRequested)
         {
-            throw new AdbException($"截图准备超过总时限（{_screenshotTimeoutMs}ms），阶段={stage}；本次截图停止");
+            var warning = await ReadLowMemoryWarningAsync(serial, requestToken);
+            var message = $"截图准备超过总时限（{_screenshotTimeoutMs}ms），阶段={stage}；本次截图停止";
+            throw new AdbException(message + warning) { MemoryWarning = warning };
         }
         catch (AdbException ex)
         {
             timer.Stop(); // 命令耗时不包含环境日志采集时间。
             var environment = _diagnostics is null ? "environment=disabled"
                 : await _diagnostics.CaptureAsync("screenshot-failure", _adbPath, _emulatorPath, serial, stage);
+            var warning = ex.GetBaseException() is TimeoutException
+                ? await ReadLowMemoryWarningAsync(serial, requestToken) : null;
             throw new AdbException(
                 $"截图失败 [serial={serial}, adb={_adbPath}, command={command}, " +
-                $"{environment}, stage={stage}, elapsedMs={timer.ElapsedMilliseconds}, timeoutMs={_screenshotTimeoutMs}]: {ex.Message}", ex);
+                $"{environment}, stage={stage}, elapsedMs={timer.ElapsedMilliseconds}, timeoutMs={_screenshotTimeoutMs}]: {ex.Message}{warning}", ex) { MemoryWarning = warning };
         }
+    }
+
+    private async Task<string?> ReadLowMemoryWarningAsync(string serial, CancellationToken ct)
+    {
+        // 截图总预算已经用尽。只给同一实例的只读诊断一个独立短预算，失败时保留原截图异常。
+        using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        probe.CancelAfter(1500);
+        try
+        {
+            var info = await DeviceTextAsync(["-s", serial, "shell", "cat", "/proc/meminfo"], 1500, probe.Token);
+            ct.ThrowIfCancellationRequested();
+            return LowMemoryWarning(info);
+        }
+        catch (Exception ex) when (ex is AdbException or OperationCanceledException or TimeoutException)
+        {
+            ct.ThrowIfCancellationRequested();
+            return null;
+        }
+    }
+
+    internal static string? LowMemoryWarning(string info)
+    {
+        long? available = null, total = null;
+        foreach (var line in info.Split('\n'))
+        {
+            var fields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (fields.Length != 3 || fields[2] != "kB" ||
+                !long.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out var kb)) continue;
+            if (fields[0] == "MemAvailable:") available = kb;
+            if (fields[0] == "MemTotal:") total = kb;
+        }
+        if (available is not long free || total is not > 0 || free > 128 * 1024 || free > total / 20) return null;
+        return " " + L.Format($"模拟器内存不足：可用 {free / 1024} MiB，总计 {total / 1024} MiB。请关闭模拟器内其他应用，释放内存后重试。");
     }
 
     /// <summary>校验完整签名并仅记录结构特征，不将未知输出文本或截图内容写入日志。</summary>

@@ -5,6 +5,45 @@ namespace GGEA.Tests;
 /// <summary>验证截图结构诊断能够区分故障且不泄露未知输出内容。</summary>
 public sealed class AdbScreenshotDiagnosticsTests
 {
+    [Theory]
+    [InlineData("MemAvailable: 47892 kB", true)]
+    [InlineData("MemAvailable: 204800 kB", false)]
+    [InlineData("MemFree: 47892 kB", false)]
+    [InlineData("MemAvailable: 47 MB", false)]
+    public void ScreenshotMemoryWarningRequiresLowAvailableMemory(string sample, bool expected)
+    {
+        var warning = AdbService.LowMemoryWarning($"MemTotal: 6086724 kB\n{sample}\n");
+        if (expected) Assert.Contains("46 MiB", warning);
+        else Assert.Null(warning);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ScreenshotTimeoutReportsOnlyConfirmedLowMemory(bool probeResponds)
+    {
+        var log = new TestLog();
+        var adb = new AdbService("adb.exe", log, screenshotTimeoutMs: 25);
+        adb.DeviceBytesAsync = async (_, _, token) =>
+        {
+            await Task.Delay(Timeout.Infinite, token);
+            return [];
+        };
+        adb.DeviceTextAsync = (args, _, _) =>
+        {
+            if (args[^1] != "/proc/meminfo") return Task.FromResult("");
+            Assert.Equal("test-device", args[1]);
+            if (!probeResponds) throw new AdbException("设备无响应");
+            return Task.FromResult("MemTotal: 6086724 kB\nMemAvailable: 47892 kB");
+        };
+        var capture = new GGEA.App.Automation.ScreenshotCapture(adb, log);
+        var error = await Assert.ThrowsAsync<GGEA.App.Automation.ScreenshotCaptureException>(
+            () => capture.CaptureAsync("test-device"));
+        Assert.Contains("连续截图捕获失败", error.Message);
+        Assert.Equal(probeResponds, error.Message.Contains("46 MiB"));
+        Assert.Equal(probeResponds, log.Entries.Any(e => e.Level == "WARN" && e.Message.Contains("46 MiB")));
+    }
+
     /// <summary>完整签名保持原样；后四字节损坏不能再误判为 PNG。</summary>
     [Fact]
     public void Signature_RequiresAllEightBytes()

@@ -52,6 +52,7 @@ public sealed class ScreenshotCapture(IAdbService adb, IGgeaLog log)
                     var message = retryOnFailure
                         ? "连续截图捕获失败，已停止自动化识别，无法判断页面状态"
                         : "截图捕获失败，本次取证未完成，无法判断页面状态";
+                    if (ex is AdbException { MemoryWarning: { } warning }) message += warning;
                     // 普通识别重试耗尽才确认无法继续；单帧安全取证失败由任务层决定停止范围。
                     if (retryOnFailure) log.Error(message);
                     else log.Warn(message);

@@ -95,7 +95,8 @@ public partial class MainWindow
             // 捕获失败不能进入页面恢复流程；没有有效画面时立即停止控制动作。
             if (ex is ScreenshotCaptureException)
             {
-                AutoFarmView.AutoFarmStatusText.Text = L.Text("截图捕获失败，自动刷本已停止。");
+                AutoFarmView.AutoFarmStatusText.Text = L.Text("截图捕获失败，自动刷本已停止。") +
+                    (ex.InnerException as GGEA.App.Device.AdbException)?.MemoryWarning;
                 return;
             }
             await ReportAutoFarmFailureAsync(serial, L.Text("执行失败，请查看日志。"), ct);
