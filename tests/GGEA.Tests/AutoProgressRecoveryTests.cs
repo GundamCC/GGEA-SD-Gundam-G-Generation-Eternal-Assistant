@@ -322,8 +322,19 @@ public sealed partial class AutoProgressFlowTests
     {
         using var scene = new Scene();
         var clock = new ManualProgressTime();
-        scene.Steps(scene.Frame(("story", 1500, 930)), scene.Frame(("menu", 1700, 10)), scene.Frame(("menu", 1700, 10)),
-            scene.Frame(("skip", 1700, 380)), scene.Frame(("title", 200, 20)));
+        var menu = GGEA.App.Vision.ImageCodec.DecodePng(scene.Frame(("menu", 1700, 10), ("auto_close", 1425, 10)));
+        // 保留 AUTO 字形，模拟颜色证据不足的暖色帧。
+        for (int y = 15; y < 85; y++)
+        for (int x = 1448; x < 1568; x++)
+        {
+            int i = (menu.Width * y + x) * 4;
+            menu.Bgra[i] = (byte)Math.Max(0, menu.Bgra[i] - 22);
+            menu.Bgra[i + 1] = (byte)Math.Max(0, menu.Bgra[i + 1] - 22);
+            menu.Bgra[i + 2] = (byte)Math.Min(255, menu.Bgra[i + 2] + 45);
+        }
+        var retry = GGEA.App.Vision.ImageCodec.EncodePng(menu.Bgra, menu.Width, menu.Height);
+        scene.Steps(scene.Frame(("story", 1500, 930)), scene.Frame(("menu", 1700, 10)), retry,
+            scene.Frame(("skip", 1700, 380), ("auto_close", 1425, 10)), scene.Frame(("title", 200, 20)));
         scene.Adb.BeforeScreenshotAsync = (count, _) =>
         { if (count == 3) clock.Advance(120); return Task.CompletedTask; };
         Assert.Equal(SortieFlowResult.ProgressStageCompleted, await scene.Run(recoveryTime: clock));

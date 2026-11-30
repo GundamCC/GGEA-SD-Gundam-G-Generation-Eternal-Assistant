@@ -46,9 +46,10 @@ public sealed partial class SortieFlowService
         if (Match(screen, _playerLevelUpTemplatePath, PlayerLevelUpRoi(screen)) is not null) return new(SortiePage.LevelUp);
         if (Find(templates.Skip, ProgressSkipRoi) is not null) return new(SortiePage.Skip);
         if (await MatchTapToNextAsync(screen, ct, forAutoProgress: true) is not null) return new(SortiePage.TapToNext);
-        var auto = autoRecognizer.Recognize(screen, AutoToggleRoi, ct);
-        if (auto is not null) return new(SortiePage.Battle, auto.State);
+        // 与常规轮询保持相同顺序：剧情菜单后的 AUTO 字形不能阻止重新打开 MENU。
         if (Find(templates.Menu, ProgressMenuRoi) is not null) return new(SortiePage.Menu);
+        var auto = autoRecognizer.Recognize(screen, AutoToggleRoi, ct);
+        if (auto is { State: not AutoButtonState.Unknown }) return new(SortiePage.Battle, auto.State);
         if (confirmHome is not null && await confirmHome(ct)) return new(SortiePage.Home);
         ct.ThrowIfCancellationRequested();
         return new(SortiePage.Unknown);

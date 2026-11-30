@@ -428,7 +428,7 @@ public sealed partial class SortieFlowService
                 menuAttempted = false;
                 continue;
             }
-            if (auto is not null) watchdog.Observe(SortiePage.Battle);
+            if (auto is { State: not AutoButtonState.Unknown }) watchdog.Observe(SortiePage.Battle);
             await Task.Delay(Math.Max(1, pollIntervalMs), ct);
         }
         _log.Warn(requireSeriesCompleteClose && seriesCloseAttempts == 0
