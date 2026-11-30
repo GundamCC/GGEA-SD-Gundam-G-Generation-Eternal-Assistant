@@ -13,7 +13,6 @@ public static class DevelopConfirmationWait
     {
         var start = Environment.TickCount64;
         var retryAllowed = allowFirstRetry;
-        TemplateMatchResult? previous = null;
         do
         {
             ct.ThrowIfCancellationRequested();
@@ -31,14 +30,12 @@ public static class DevelopConfirmationWait
                 if (first.State != DevelopButtonState.Ready || first.Match is null) retryAllowed = false;
                 else
                 {
-                    if (previous is not null && Math.Abs(previous.CenterX - first.Match.CenterX) <= 8 &&
-                        Math.Abs(previous.CenterY - first.Match.CenterY) <= 8 && Environment.TickCount64 - start >= retryAfterMs)
+                    if (Environment.TickCount64 - start >= retryAfterMs)
                     {
                         retryAllowed = false; // 先消耗唯一补点机会；异常也不能触发第二次补点。
-                        report("连续确认仍在第一层且执行开发可用，补点一次执行开发；不会重新制造整批。");
+                        report("确认仍在第一层且执行开发可用，补点一次执行开发；不会重新制造整批。");
                         await automation.TapAsync(serial, first.Match.CenterX, first.Match.CenterY, ct);
                     }
-                    previous = first.Match;
                 }
             }
             await Task.Delay(pollMs, ct);

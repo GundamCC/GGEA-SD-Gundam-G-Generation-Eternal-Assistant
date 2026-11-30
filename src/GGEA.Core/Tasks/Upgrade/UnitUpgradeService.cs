@@ -23,8 +23,8 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
     internal async Task<UpgradeOutcome> ApplyFromFilteredListAsync(string serial, int amount, CancellationToken ct, Func<bool>? isCurrent = null)
     {
         await SelectFirstUnitAsync(serial, ct);
-        var unit = await StableObservation.WaitAsync(async () => ReadUnit(await automation.CaptureScreenAsync(serial, ct), ct),
-            (a, b) => a == b, GameTiming.RecognitionTimeoutMs, ct)
+        var unit = await StableObservation.FirstAsync(async () => ReadUnit(await automation.CaptureScreenAsync(serial, ct), ct),
+            GameTiming.RecognitionTimeoutMs, ct)
             ?? throw new InvalidOperationException(L.Text("未能核对单位资料的当前等级、等级上限及按钮。"));
         UpgradeOutcome outcome;
         if (unit.Current == unit.Maximum)
@@ -90,8 +90,7 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
 
     private async Task TapWhenAsync(string serial, Func<ScreenImage, TemplateMatchResult?> observe, string failure, CancellationToken ct)
     {
-        var match = await StableObservation.WaitAsync(async () => observe(await automation.CaptureScreenAsync(serial, ct)),
-            (a,b) => a.Region == b.Region, GameTiming.RecognitionTimeoutMs, ct) ?? throw new InvalidOperationException(L.Text(failure));
+        var match = await StableObservation.FirstAsync(async () => observe(await automation.CaptureScreenAsync(serial, ct)), GameTiming.RecognitionTimeoutMs, ct) ?? throw new InvalidOperationException(L.Text(failure));
         await automation.TapAsync(serial, match.CenterX, match.CenterY, ct);
     }
 }

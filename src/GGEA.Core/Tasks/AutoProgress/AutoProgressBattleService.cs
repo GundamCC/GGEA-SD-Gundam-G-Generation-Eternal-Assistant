@@ -85,7 +85,6 @@ public sealed class AutoProgressBattleService
         if (!preparationAlreadyOpened)
         {
             var hardPreparation = kind == WorkStageKind.Hard && _watchTemplate is not null;
-            var stableEntry = new StableStageEntry();
             report(L.Text("正在确认本关入口…"));
             var entry = await _automation.WaitForImageAsync(serial, L.Text("出击准备、出击或观看入口"), wait, ct,
                 matchTarget: async (screen, token) =>
@@ -104,17 +103,17 @@ public sealed class AutoProgressBattleService
                         if (Math.Abs(preparation.CenterX - direct.CenterX) > 20 ||
                             Math.Abs(preparation.CenterY - direct.CenterY) > 20 ||
                             Math.Abs(preparation.Confidence - direct.Confidence) < 0.03)
-                            return stableEntry.Observe(null, "unknown");
-                        if (preparation.Confidence > direct.Confidence) return stableEntry.Observe(preparation, "preparation", hardPreparation ? 2 : 3);
+                            return null;
+                        if (preparation.Confidence > direct.Confidence) return preparation;
                     }
                     directEntry = direct is not null;
                     if ((direct ?? preparation) is { } preferred)
-                        return stableEntry.Observe(preferred, directEntry ? "direct" : "preparation", hardPreparation && !directEntry ? 2 : 3);
+                        return preferred;
                     // 两个常规入口均未命中后才检测观看；常规入口歧义也不能改成观看点击。
                     var watch = _watchTemplate is null ? null : await MatchEntryAsync(screen, _watchTemplate, wait, token);
                     watchEntry = watch is not null;
-                    return stableEntry.Observe(watch, "watch");
-                }, nextPollIntervalMs: () => stableEntry.HasCandidate ? GameTiming.ConfirmationIntervalMs : wait.PollIntervalMs);
+                    return watch;
+                });
             if (entry is null) return new(false, L.Text("关卡入口尚未就绪或画面仍在变化，已停止本关，请检查游戏画面。"));
             report(watchEntry ? L.Text("已识别观看入口，点击观看并等待底部执行按钮…")
                 : directEntry ? L.Text("已识别关卡直接出击入口，点击出击并检查执行确认…") : L.Text("已识别出击准备入口，进入准备页检查部队…"));

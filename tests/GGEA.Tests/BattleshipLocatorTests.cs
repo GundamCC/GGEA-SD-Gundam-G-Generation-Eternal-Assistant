@@ -92,7 +92,7 @@ public class BattleshipLocatorTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task ObscuredMapButton_RestartsConfirmationWithoutDragging(bool requests)
+    public async Task MapButtonVisibleOnce_UsesFirstMatchWithoutDragging(bool requests)
     {
         string path = requests ? "resources/templates/base/character_requests/character_requests.png"
             : new GGEA.App.Config.AppConfig().BattleshipTemplate;
@@ -109,12 +109,12 @@ public class BattleshipLocatorTests
         var early = Frame(80);
         var clear = Frame(300);
         var adb = new FakeAdbService(early);
-        adb.EnqueueScreenshots(early, Frame(null), clear, clear, clear);
+        adb.EnqueueScreenshots(Frame(null), clear);
         var locator = new BattleshipLocator(adb, new TemplateMatcher(), new TestLog());
         var result = requests ? await locator.FindCharacterRequestsWithPanAsync("serial", maxDrags: 0)
             : await locator.FindWithPanAsync("serial", path, null, maxDrags: 0);
-        Assert.Equal(300, result?.X);
-        Assert.Equal(6, adb.ScreenshotCount);
+        Assert.Equal(80, result?.X);
+        Assert.Equal(1, adb.ScreenshotCount);
         Assert.Empty(adb.Swipes);
     }
 

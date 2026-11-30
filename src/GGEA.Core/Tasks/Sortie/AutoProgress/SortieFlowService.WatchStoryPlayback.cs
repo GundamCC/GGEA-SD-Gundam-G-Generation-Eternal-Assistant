@@ -46,7 +46,7 @@ public sealed partial class SortieFlowService
         public async Task<bool> AdvanceAsync(ScreenImage screen, ProgressTemplateMatcher vision, string skipTemplate,
             Func<TemplateMatchResult, string, SortiePage, Task> click, CancellationToken ct)
         {
-            var skip = _checkSkip ? vision.Match(screen, skipTemplate, ProgressSkipRoi, StageSortieTemplateThreshold, ct) : null;
+            var skip = _checkSkip ? FindProgressSkip(vision, screen, skipTemplate, ct) : null;
             if (skip is not null)
             {
                 await click(skip, "SKIP，略过观看剧情", SortiePage.Skip);

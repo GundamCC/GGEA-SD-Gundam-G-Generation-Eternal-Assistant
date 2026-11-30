@@ -45,6 +45,13 @@ public sealed partial class SortieFlowService
     private static readonly Roi ProgressMenuRoi = new(1595, 0, 325, 100);
     // 标准 1920×1080 画面的右上四分之一；正常轮询与超时恢复共用此区域。
     private static readonly Roi ProgressSkipRoi = new(960, 0, 960, 540);
+    // 雷电 720p 菜单放大后细笔画会变软；在展开菜单的 SKIP 行用文字、箭头与邻近暗底补认。
+    private static TemplateMatchResult? FindProgressSkip(ProgressTemplateMatcher vision, ScreenImage frame,
+        string path, CancellationToken ct) =>
+        vision.Match(frame, path, ProgressSkipRoi, StageSortieTemplateThreshold, ct) ??
+        vision.Match(frame, ConfigService.ResolvePath("resources/templates/stage/sortie/skip_menu_720p.png"),
+            new Roi(1660, 365, 255, 130), StageSortieTemplateThreshold, ct);
+
     // 系列完成奖励包正文标题位于画面上部居中，不使用普通页面的左上角标题区域。
     private static readonly Roi SeriesCompleteTitleRoi = new(536, 100, 850, 150);
 

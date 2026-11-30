@@ -45,18 +45,14 @@ public sealed class HistoryStageNavigationService
             // 作品首页与具体节点页都保留左下 Logo，最多返回两层；每次返回都重新确认身份及箭头。
             for (var depth = 0; depth < 2 && state.DetailWorkId is not null && state.Back is not null; depth++)
             {
-                var back = state.Back;
-                var next = await Observe();
-                if (next.DetailWorkId != state.DetailWorkId || !Stable(back, next.Back))
-                    return Fail(L.Text("作品关卡页状态发生变化，未返回或继续点击。"));
-                await Tap(next.Back!);
+                await Tap(state.Back);
                 state = await Wait(s => s.Page is HistoryPageKind.Overview or HistoryPageKind.List);
                 if (state.Page == HistoryPageKind.Overview && state.DetailWorkId == target.Id && await DetailConfirmed(state)) return Success();
             }
             if (!state.HistoryTitle && (state.Entry is not null || state.MainStageTitle))
             {
-                var next = await Observe();
-                if (Stable(state.Entry, next.Entry))
+                var next = state.Entry is null ? await Observe() : state;
+                if (!next.HistoryTitle && next.Entry is not null)
                     await Tap(next.Entry!);
                 else if (state.MainStageTitle && next.MainStageTitle && !next.HistoryTitle && next.Entry is null)
                 {
@@ -140,13 +136,15 @@ public sealed class HistoryStageNavigationService
                     await _tap(second.CenterX, second.CenterY, token); await _delay(GameTiming.RecognitionIntervalMs, token);
                     current = await Wait(s => IsList(s) && s.SelectedWorkId is not null);
                 }
-                if (!IsList(current) || current.SelectedWorkId != target.Id)
+                if (!current.HistoryTitle || current.DetailWorkId is not null || current.SelectedWorkId != target.Id)
                 { _log.Info("候选选中后未通过完整 Logo/副标题复核，撤销进入授权。"); return false; }
+
+                // 再核对作品身份，前往按钮仅取最新帧。
                 await _delay(GameTiming.ConfirmationIntervalMs, token);
                 var confirmed = await Observe();
-                if (!IsList(confirmed) || confirmed.SelectedWorkId != target.Id || !Stable(current.Go, confirmed.Go)) return false;
-                _log.Info($"已连续确认历史作品 {target.Work}，点击前往关卡后复核左下 Logo。");
-                await Tap(confirmed.Go!);
+                if (!IsList(confirmed) || confirmed.SelectedWorkId != target.Id || confirmed.Go is null) return false;
+                _log.Info($"已确认历史作品 {target.Work}，点击前往关卡后复核左下 Logo。");
+                await Tap(confirmed.Go);
                 return true;
             }
             async Task<StageNavigationResult> Finish()
@@ -163,9 +161,7 @@ public sealed class HistoryStageNavigationService
         { return Fail(L.Text("历史作品导航超过 90 秒，已停止操作。")); }
     }
 
-    private static bool IsList(HistoryStageObservation state) => state.HistoryTitle && state.Go is not null && state.DetailWorkId is null;
-    private static bool Stable(TemplateMatchResult? first, TemplateMatchResult? second)
-        => first is not null && second is not null && Math.Abs(first.CenterX - second.CenterX) <= 8 && Math.Abs(first.CenterY - second.CenterY) <= 8;
+    private static bool IsList(HistoryStageObservation state) => state.HistoryTitle && (state.Go is not null || state.SelectedWorkId is not null) && state.DetailWorkId is null;
     /// <summary>识别证据不足作为可解释的导航失败交给调用方，不修改阈值或继续尝试出击。</summary>
     private StageNavigationResult Fail(string message)
     { _log.Warn(message); return StageNavigationResult.Fail(StageNavigationFailure.TitleNotRecognized, message); }

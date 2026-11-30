@@ -53,8 +53,7 @@ internal sealed class ObtainMethodsNavigator(AutomationService automation)
         int stationary = 0;
         for (int pass = 0; ; pass++)
         {
-            var panel = await StableObservation.WaitAsync(async () => Read(await automation.CaptureScreenAsync(serial, ct), ct),
-                (a, b) => a.Close == b.Close && a.Move == b.Move && SameRows(a.Frame, b.Frame),
+            var panel = await StableObservation.FirstAsync(async () => Read(await automation.CaptureScreenAsync(serial, ct), ct),
                 GameTiming.RecognitionTimeoutMs, ct) ?? throw new InvalidOperationException(L.Text("未能确认主要获得方式页面。"));
             if (panel.Move is {} move)
             {

@@ -34,6 +34,30 @@ public sealed class MedalExchangeReplayTests
         return Encode(frame);
     }
 
+    [Fact]
+    public async Task SettingsButtonVisibleOnce_OpensOnThatFrame()
+    {
+        var visible = Encode(Scene("supply"));
+        var screen = ImageCodec.DecodePng(visible);
+        for (int y = 795; y < 925; y++)
+            Array.Clear(screen.Bgra, (y * screen.Width + 625) * 4, 360 * 4);
+        var hidden = Encode(screen);
+        var device = new FakeAdbService(hidden);
+        int frames = 0;
+        device.ScreenshotProvider = () => ++frames == 3 ? visible : hidden;
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        device.TapFailure = (x, y) => { stop.Cancel(); return null; };
+        var log = new TestLog();
+        using var automation = new AutomationService(device, new TemplateMatcher(), log);
+        using var ocr = new OnnxTextRecognizer();
+        var service = new MedalExchangeService(automation, ocr, log, "replay");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.RunAsync(stop.Token));
+        var click = Assert.Single(device.Taps);
+        Assert.InRange(click.X, 670, 949);
+        Assert.InRange(click.Y, 810, 920);
+        Assert.Equal(3, frames);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -95,7 +119,7 @@ public sealed class MedalExchangeReplayTests
     }
 
     [Fact]
-    public async Task Settled69RewardsAt345MedalsFinishOnTwoDisabledFramesWithoutBalanceOcr()
+    public async Task Settled69RewardsAt345MedalsFinishOnFirstDisabledFrameWithoutBalanceOcr()
     {
         var empty = Scene("exhausted-69");
         var disabled = Encode(empty);
@@ -112,7 +136,7 @@ public sealed class MedalExchangeReplayTests
         var after = new MedalPool(new(0, 0), new(869, 1212));
         int cost = after.GainSince(before, 69) * 5;
         Assert.Equal(0, await service.SubmitFromSupply(345 - cost, after.Remaining, default, cost));
-        Assert.Equal(4, frames);
+        Assert.Equal(1, frames);
         Assert.Empty(device.Taps);
         Assert.Contains(log.Entries, e => e.Message.Contains("上一批实际费用 345 枚") && e.Message.Contains("当前预计余额 0 枚"));
     }

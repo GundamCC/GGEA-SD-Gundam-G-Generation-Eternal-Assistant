@@ -44,11 +44,11 @@ public sealed class FierceEnemyAssaultEntryService(AutomationService automation,
         Func<ScreenImage,CancellationToken,Task<bool>> identity, CancellationToken ct)
     {
         var buttonPath = ConfigService.ResolvePath(ButtonTemplate);
-        var match = await StableObservation.WaitAsync(async () =>
+        var match = await StableObservation.FirstAsync(async () =>
         {
             var screen = await automation.CaptureScreenAsync(serial, ct);
             return await identity(screen, ct) ? await automation.MatchImageAsync(screen, buttonPath, options, ct) : null;
-        }, (a,b) => Math.Abs(a.CenterX-b.CenterX) <= 4 && Math.Abs(a.CenterY-b.CenterY) <= 4, options.TimeoutMs, ct);
+        }, options.TimeoutMs, ct);
         if (match is null)
             return false;
         await automation.TapAsync(serial, match.CenterX, match.CenterY, ct);

@@ -36,11 +36,11 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
             int done = capture is null
                 ? await RunSortieStagesAsync(serial, work, needed, ct, isRequestCurrent)
                 : await CaptureStagesAsync(serial, work, needed, capture, ct, isRequestCurrent);
-            var back = await StableObservation.WaitAsync(async () =>
+            var back = await StableObservation.FirstAsync(async () =>
             {
                 var frame = await automation.CaptureScreenAsync(serial, ct);
                 return _budget.OnStage(frame, ct) ? _back.Match(_matcher, frame, .90, new(0, 0, 220, 130), ct) : null;
-            }, (a, b) => a.Region == b.Region, GameTiming.RecognitionTimeoutMs, ct)
+            }, GameTiming.RecognitionTimeoutMs, ct)
                 ?? throw new InvalidOperationException(L.Format($"{order.Offer.Title}：返回委托前未找到选关页的返回按钮。"));
             await automation.TapAsync(serial, back.CenterX, back.CenterY, ct);
             if (capture is null) log.Info(L.Format($"请求出击本轮完成 {done} 次。"));

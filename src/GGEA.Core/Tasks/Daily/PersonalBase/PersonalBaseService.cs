@@ -104,7 +104,7 @@ public sealed class PersonalBaseService
             maxDrags: fromHarvest ? 1 : 16, ct: ct, fromHarvest: fromHarvest);
         if (entry is not null)
         {
-            // 定位器已经在当前视野连续三帧确认入口。
+            // 定位器已经在当前视野确认入口。
             await _automation.TapAsync(serial, entry.CenterX, entry.CenterY, ct);
             return;
         }
@@ -153,8 +153,8 @@ public sealed class PersonalBaseService
             Page(button is null ? "战舰巡航详情，未识别返回按钮" : "战舰巡航详情，已识别返回按钮");
             return !allowCruise || button is null ? null : new BaseView(button.Region);
         }
-        Task<BaseView?> Wait(bool allowCruise) => StableObservation.WaitAsync(
-            () => Observe(allowCruise), (a, b) => a == b, GameTiming.RecognitionTimeoutMs, ct);
+        Task<BaseView?> Wait(bool allowCruise) => StableObservation.FirstAsync(
+            () => Observe(allowCruise), GameTiming.RecognitionTimeoutMs, ct);
         var initial = await Wait(true);
         if (initial is not null)
         {

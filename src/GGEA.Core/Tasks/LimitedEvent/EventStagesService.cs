@@ -47,15 +47,14 @@ internal sealed class EventStagesService(AutomationService automation, string se
     private sealed record Seen(Target Target, TemplateMatchResult Match);
     private async Task<Seen?> Observe(Target? page, Target[] choices, CancellationToken ct, int budget = GameTiming.RecognitionTimeoutMs)
     {
-        return await StableObservation.WaitAsync<Seen>(async () =>
+        return await StableObservation.FirstAsync<Seen>(async () =>
         {
             var frame = await automation.CaptureScreenAsync(serial, ct);
             if (page is null || await Match(frame, page, ct) is not null)
                 foreach (var t in choices)
                     if (await Match(frame, t, ct) is { } hit) return new(t, hit);
             return null;
-        }, (a,b) => a.Target == b.Target && Math.Abs(a.Match.CenterX-b.Match.CenterX) <= 4 &&
-            Math.Abs(a.Match.CenterY-b.Match.CenterY) <= 4, budget, ct);
+        }, budget, ct);
     }
     private async Task<Seen> Require(Target? page, CancellationToken ct, params Target[] choices) =>
         await Observe(page, choices, ct) ?? throw new InvalidOperationException($"事件关卡：未确认 {string.Join(" / ", choices.Select(t => t.Key))}。");

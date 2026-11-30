@@ -8,7 +8,7 @@ namespace GGEA.App.Tasks;
 /// <summary>
 /// 商店服务：目前实现“每日任务 - 于任一商店购物”。
 /// 流程：主界面 → 商店 → 高级商店（带红点入口）→ 购买免费培育包 → 确认购买 → 关闭结果弹窗。
-/// 商品价格与按钮在固定 ROI 内同帧确认，连续两帧通过后才允许点击实际命中的购买位置。
+/// 商品价格与按钮在固定 ROI 内同帧确认，通过后才允许点击实际命中的购买位置。
 /// </summary>
 public sealed class ShopService
 {
@@ -73,30 +73,27 @@ public sealed class ShopService
         await _automation.TapAsync(serial, premiumTab.CenterX, premiumTab.CenterY, ct);
         await Task.Delay(stepDelayMs, ct);
 
-        // 3. 价格和购买按钮共享截图；连续两帧确认，避免列表重排后沿用旧的免费结果。
+        // 3. 价格和购买按钮共享截图；只用同帧的免费价格和对应商品按钮授权。
         var recognizer = new ShopFreePurchaseRecognizer(
             freeTextTemplatePath, freeBuyTemplatePath);
-        TemplateMatchResult? previous = null;
+        bool previouslyFree = false;
         TemplateMatchResult? authorizedBuy = null;
-        // 免费商品检测使用完整等待预算，容纳慢加载与双帧确认；结果弹窗沿用同一上限，最终授权只重取完整校验通过但过期的帧。
+        // 免费商品检测使用完整等待预算，容纳慢加载；结果弹窗沿用同一上限，最终授权只重取完整校验通过但过期的帧。
         var detectionTimeoutMs = Math.Max(0, waitTimeoutMs);
         var deadline = Environment.TickCount64 + detectionTimeoutMs;
         while (Environment.TickCount64 < deadline)
         {
             ct.ThrowIfCancellationRequested();
             var png = await _automation.ScreenshotAsync(serial, ct);
-            var match = await Task.Run(() => recognizer.Find(png, freePriceRegion.Roi, freeBuy.Roi, threshold), ct);
+            var observed = await Task.Run(() => recognizer.Observe(png, freePriceRegion.Roi, freeBuy.Roi, threshold), ct);
             ct.ThrowIfCancellationRequested();
-            // 截图在截止前已开始；MuMu 原生通道单帧可能耗时数秒，仍须评估刚返回的有效帧，
-            // 否则第二帧即使再次确认免费也会因截图完成越过截止时间而被丢弃。
-            if (match is not null && previous is not null &&
-                Math.Abs(match.CenterX - previous.CenterX) <= 2 && Math.Abs(match.CenterY - previous.CenterY) <= 2)
+            if (previouslyFree && observed.Button is { } match)
             {
                 authorizedBuy = match;
                 break;
             }
-            previous = match;
-            await Task.Delay((int)Math.Clamp(deadline - Environment.TickCount64, 0, previous is not null ? GameTiming.ConfirmationIntervalMs : GameTiming.RecognitionIntervalMs), ct);
+            previouslyFree = observed.Free;
+            await Task.Delay((int)Math.Clamp(deadline - Environment.TickCount64, 0, previouslyFree ? GameTiming.ConfirmationIntervalMs : GameTiming.RecognitionIntervalMs), ct);
         }
         if (authorizedBuy is null)
         {
@@ -110,9 +107,9 @@ public sealed class ShopService
         _log.Info($"已确认钻石价格为免费，点击购买: ({authorizedBuy.CenterX},{authorizedBuy.CenterY})");
         await Task.Delay(networkSettleDelayMs, ct);
 
-        // 最终授权独立于前置商品免费识别；仅过期允许有限重取，且清空连续帧证据。
+        // 最终授权独立于前置商品免费识别；仅过期允许有限重取。
         var finalRecognizer = new ShopConfirmationRecognizer(_diamondChecker);
-        PurchaseEvidence? previousEvidence = null;
+        bool priceVerified = false;
         const int maxConfirmationFrames = 6;
         for (var frame = 0; frame < maxConfirmationFrames; frame++)
         {
@@ -125,7 +122,7 @@ public sealed class ShopService
                 png = await _automation.ScreenshotAsync(serial, ct, retryOnFailure: false);
                 captureFinished = Environment.TickCount64;
                 evidence = await Task.Run(() => finalRecognizer.Evaluate(png, captureStarted,
-                    shopLayout, confirmBuyTemplatePath, diamondIconTemplatePath), ct);
+                    shopLayout, confirmBuyTemplatePath, diamondIconTemplatePath, priceOnly: !priceVerified), ct);
             }
             catch (OperationCanceledException) { throw; }
             catch (ConnectionErrorException) { throw; }
@@ -136,13 +133,25 @@ public sealed class ShopService
             }
             ct.ThrowIfCancellationRequested();
             _log.Info($"商店最终确认取证 {frame + 1}/{maxConfirmationFrames}：截图及解码 {captureFinished - captureStarted}ms，购买安全识别及调度 {Environment.TickCount64 - captureFinished}ms，有效期 {PurchaseEvidence.LifetimeMs}ms");
+            if (!priceVerified && evidence.Safety == PurchaseSafety.SafeFree &&
+                Environment.TickCount64 - captureStarted <= PurchaseEvidence.LifetimeMs)
+            {
+                if (frame == maxConfirmationFrames - 1)
+                {
+                    SaveRejectedEvidence(png, evidence with { Safety = PurchaseSafety.Unknown, Reason = "取证已达上限，仅确认价格，尚未取得购买授权" });
+                    return false;
+                }
+                priceVerified = true;
+                await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
+                continue;
+            }
             if (!evidence.CanConfirm(Environment.TickCount64))
             {
                 if ((evidence.Expired || evidence.Safety == PurchaseSafety.SafeFree) &&
                     frame < maxConfirmationFrames - 1)
                 {
-                    previousEvidence = null;
-                    _log.Warn("商店最终确认截图证据过期，丢弃连续帧证据并重新截图；未执行购买");
+                    priceVerified = false;
+                    _log.Warn("商店最终确认截图证据过期，丢弃过期证据并重新截图；未执行购买");
                     continue;
                 }
                 SaveRejectedEvidence(png, evidence with
@@ -153,26 +162,10 @@ public sealed class ShopService
                 // 停在当前页面，不再盲点导航坐标；弹窗变化后导航位置也可能成为购买按钮。
                 return false;
             }
-            if (previousEvidence is not null)
-            {
-                if (evidence.Button!.Region != previousEvidence.Button!.Region)
-                {
-                    SaveRejectedEvidence(png, evidence with { Safety = PurchaseSafety.Unknown, Reason = "最终按钮在两帧间移动" });
-                    return false;
-                }
-                // 授权与点击之间不再截图、等待或执行其他 UI 操作，只使用最新一帧命中的坐标。
-                await _automation.TapAsync(serial, evidence.Button.CenterX, evidence.Button.CenterY, ct);
-                _log.Info($"已按 SafeFree 证据点击确认购买: ({evidence.Button.CenterX},{evidence.Button.CenterY})");
-                break;
-            }
-            if (frame == maxConfirmationFrames - 1)
-            {
-                SaveRejectedEvidence(png, evidence with { Safety = PurchaseSafety.Unknown,
-                    Reason = "最终确认取证次数已达上限，未取得连续两帧有效证据" });
-                return false;
-            }
-            previousEvidence = evidence;
-            await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
+            var button = evidence.Button!;
+            await _automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
+            _log.Info($"已按 SafeFree 证据点击确认购买: ({button.CenterX},{button.CenterY})");
+            break;
         }
         await Task.Delay(networkSettleDelayMs, ct);
 

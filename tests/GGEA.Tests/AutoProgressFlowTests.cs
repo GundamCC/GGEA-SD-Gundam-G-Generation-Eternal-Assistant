@@ -167,6 +167,23 @@ public sealed partial class AutoProgressFlowTests
             scene.Center("story", 1500, 930), scene.Center("menu", 1700, 10),
             scene.Center("skip", 1700, 380) }, scene.Adb.Taps);
     }
+    [Fact]
+    public async Task Expanded720pMenu_SkipsOnFirstFrame()
+    {
+        using var scene = new Scene();
+        var menu = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,
+            "Fixtures/Sortie/expanded-menu-ld720.png")));
+        var pixels = TestImageFactory.CreateBgra(1280, 720, 0);
+        for (var y = 0; y < menu.Height; y++)
+            Buffer.BlockCopy(menu.Bgra, y * menu.Width * 4, pixels, (y * 1280 + 1120) * 4, menu.Width * 4);
+        var first = ImageCodec.EncodePng(pixels, 1280, 720);
+        scene.Steps(new GameResolution(1280, 720).Normalize(first), scene.Frame(("story", 1500, 930)), scene.Frame(("title", 200, 20)));
+        Assert.Equal(SortieFlowResult.ProgressStageCompleted, await scene.Run());
+        Assert.InRange(scene.Adb.Taps[0].X, 1785, 1810);
+        Assert.InRange(scene.Adb.Taps[0].Y, 415, 445);
+        Assert.Equal(2, scene.Adb.Taps.Count);
+    }
+
     /// <summary>无需本轮点击 MENU 即可处理 SKIP；两者同帧出现时只点击 SKIP。</summary>
     [Theory]
     [InlineData(false)]

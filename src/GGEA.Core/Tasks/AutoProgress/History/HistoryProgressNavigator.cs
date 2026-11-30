@@ -80,13 +80,7 @@ public sealed class HistoryProgressNavigator(AutomationService automation, Histo
                 throw new MissingPageEvidenceException(L.Text("未确认本作品的节点或 BOSS 页，未点击返回。"));
             if (first.DetailWorkId != work.Id || first.Page is not (HistoryPageKind.StageNodes or HistoryPageKind.Boss) || first.Back is null)
                 throw new InvalidOperationException(L.Text("未确认本作品的节点或 BOSS 页，未点击返回。"));
-            await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
-            var next = await ObserveAsync(ct);
-            Require(next, first.Page);
-            if (next.Back is null || Math.Abs(next.Back.CenterX - first.Back.CenterX) > 8 ||
-                Math.Abs(next.Back.CenterY - first.Back.CenterY) > 8)
-                throw new InvalidOperationException(L.Text("返回按钮未连续确认，停止历史作品推进。"));
-            return next.Back;
+            return first.Back;
         }, ct);
         if (back is null) return await ReadOverviewAsync(ct);
         await automation.TapAsync(serial, back.CenterX, back.CenterY, ct);

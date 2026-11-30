@@ -31,7 +31,7 @@ public sealed class UpgradeListService(AutomationService automation)
         return new ScreenImage { Bgra = pixels, Width = 72, Height = height };
     }
 
-    /// <summary>连续两帧确认当前方向。至多点击一次，再以目标方向的两帧图像确认切换。</summary>
+    /// <summary>使用当前方向决定是否点击。至多点击一次，再从新截图确认目标方向。</summary>
     public async Task<bool> EnsureDirectionAsync(string serial, UpgradeSortDirection target, CancellationToken ct = default)
     {
         if (!Enum.IsDefined(target)) throw new ArgumentOutOfRangeException(nameof(target));
@@ -43,11 +43,11 @@ public sealed class UpgradeListService(AutomationService automation)
     }
 
     private Task<DirectionButton?> WaitAsync(string serial, UpgradeSortDirection? target, CancellationToken ct) =>
-        StableObservation.WaitAsync(async () =>
+        StableObservation.FirstAsync(async () =>
         {
             var button = Read(await automation.CaptureScreenAsync(serial, ct), ct);
             return target is null || button?.Direction == target ? button : null;
-        }, (a, b) => a == b, GameTiming.RecognitionTimeoutMs, ct);
+        }, GameTiming.RecognitionTimeoutMs, ct);
 
     /// <summary>在同一帧校验强化标题与唯一命中的方向图标，排除弹窗和转场。</summary>
     private DirectionButton? Read(ScreenImage screen, CancellationToken ct)

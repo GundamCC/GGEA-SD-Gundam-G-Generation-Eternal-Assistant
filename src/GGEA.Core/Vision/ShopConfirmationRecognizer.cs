@@ -34,7 +34,7 @@ public sealed class ShopConfirmationRecognizer
 
     /// <summary>所有信号必须出自本帧；缺文件、布局不合法、解码失败统一返回 Unknown。</summary>
     public PurchaseEvidence Evaluate(byte[] png, long captureStarted, UiLayout layout,
-        string buttonPath, string diamondPath)
+        string buttonPath, string diamondPath, bool priceOnly = false)
     {
         PurchaseEvidence Unknown(string reason) => new(PurchaseSafety.Unknown, reason, null, captureStarted);
         try
@@ -67,6 +67,9 @@ public sealed class ShopConfirmationRecognizer
                     return Unknown($"最终弹窗证据不匹配：{name}");
             }
 
+            // 先独立核对商品和价格。此结果没有按钮坐标，只能用于下次新截图的金额复核。
+            if (priceOnly)
+                return new(PurchaseSafety.SafeFree, "已确认免费商品和零钻石价格", null, captureStarted);
             var button = Required(layout, "confirmBuy", screen);
             var match = TemplateFallback.Match(buttonPath, path =>
             {

@@ -30,11 +30,16 @@ public sealed class ShopFreePurchaseRecognizer
     /// <summary>只接受同帧同卡片的价格和按钮，数字价格、其他卡片及底部免费提示均不能授权购买。</summary>
     public TemplateMatchResult? Find(byte[] png, Roi priceRoi, Roi buyRoi, double threshold)
     {
+        return Observe(png, priceRoi, buyRoi, threshold).Button;
+    }
+
+    internal (bool Free, TemplateMatchResult? Button) Observe(byte[] png, Roi priceRoi, Roi buyRoi, double threshold)
+    {
         var screen = ImageCodec.DecodePng(png);
         if (screen.Width != 1920 || screen.Height != 1080 || priceRoi.Width < 160 ||
             buyRoi.X < priceRoi.X || buyRoi.X + buyRoi.Width > priceRoi.X + priceRoi.Width ||
             buyRoi.Y < priceRoi.Y + priceRoi.Height)
-            return null;
+            return (false, null);
         var price = _prices.Match(template =>
         {
             var (diamond, free) = Features(template);
@@ -46,7 +51,7 @@ public sealed class ShopFreePurchaseRecognizer
             return MatchPrice(screen, diamond, iconRoi, Math.Max(0.92, threshold)) is not null &&
                 MatchPrice(screen, free, textRoi, Math.Max(0.92, threshold)) is not null ? candidate : null;
         });
-        return price is null ? null : _buys.Match(_matcher, screen, threshold, buyRoi);
+        return price is null ? (false, null) : (true, _buys.Match(_matcher, screen, threshold, buyRoi));
     }
 
     /// <summary>从唯一的免费价格素材生成内存特征，不依赖已删除的文字模板或额外图片文件。</summary>

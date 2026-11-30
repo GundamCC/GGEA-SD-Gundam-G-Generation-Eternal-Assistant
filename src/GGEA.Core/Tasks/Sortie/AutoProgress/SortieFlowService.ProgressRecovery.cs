@@ -44,7 +44,7 @@ public sealed partial class SortieFlowService
         if (TryRecognizeResultPageBeforeContinue(screen, continuation, out _, out _, true)) return new(SortiePage.Result);
         if (continuation is not null) return new(ReferenceEquals(continuation, story) ? SortiePage.Story : SortiePage.Continue);
         if (Match(screen, _playerLevelUpTemplatePath, PlayerLevelUpRoi(screen)) is not null) return new(SortiePage.LevelUp);
-        if (Find(templates.Skip, ProgressSkipRoi) is not null) return new(SortiePage.Skip);
+        if (FindProgressSkip(vision, screen, templates.Skip, ct) is not null) return new(SortiePage.Skip);
         if (await MatchTapToNextAsync(screen, ct, forAutoProgress: true) is not null) return new(SortiePage.TapToNext);
         // 与常规轮询保持相同顺序：剧情菜单后的 AUTO 字形不能阻止重新打开 MENU。
         if (Find(templates.Menu, ProgressMenuRoi) is not null) return new(SortiePage.Menu);

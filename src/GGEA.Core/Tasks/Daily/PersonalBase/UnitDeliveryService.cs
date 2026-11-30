@@ -89,12 +89,12 @@ internal sealed class UnitDeliveryService(AutomationService automation, OnnxText
 
     private async Task<DeliveryPage.View> ObserveAsync(string serial, CancellationToken ct, int? expectedCount = null,
         Func<DeliveryPage.View, bool>? accept = null) =>
-        await StableObservation.WaitAsync(async () =>
+        await StableObservation.FirstAsync(async () =>
         {
             var view = _page.Read(await automation.CaptureScreenAsync(serial, ct), ct);
             return view is not null && (!expectedCount.HasValue || view.Count == expectedCount) &&
                 (accept is null || accept(view)) ? view : null;
-        }, (a, b) => a == b, GameTiming.RecognitionTimeoutMs, ct)
+        }, GameTiming.RecognitionTimeoutMs, ct)
         ?? throw new InvalidOperationException(L.Text("无法确认交付列表或选中状态，已停止本轮。"));
 
     private static bool InventoryUnmoved(ScreenImage before, ScreenImage after)

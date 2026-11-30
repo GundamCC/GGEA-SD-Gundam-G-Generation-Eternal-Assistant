@@ -6,22 +6,6 @@ namespace GGEA.Tests;
 /// <summary>验证真实五秒轮询能容纳慢加载，且用户取消不必等待完整间隔。</summary>
 public sealed class GameTimingTests
 {
-    /// <summary>已有候选时使用短间隔复核三帧；不再被默认五秒检测间隔拖到十秒。</summary>
-    [Fact]
-    public async Task CandidatePolling_ConfirmsThreeFreshFramesWithoutLongSleep()
-    {
-        var adb = new FakeAdbService(ImageCodec.EncodePng(TestImageFactory.CreateBgra(1920, 1080, 20), 1920, 1080));
-        using var automation = new AutomationService(adb, new TemplateMatcher(), new TestLog());
-        var gate = new StableStageEntry();
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var result = await automation.WaitForImageAsync("test", "candidate", new WaitOptions { AllowGlobalContinuation = false },
-            deadline.Token, (_, _) => Task.FromResult(gate.Observe(new(new Roi(100, 100, 50, 50), .99), "entry")),
-            () => gate.HasCandidate ? GameTiming.ConfirmationIntervalMs : GameTiming.RecognitionIntervalMs);
-        Assert.NotNull(result);
-        Assert.Equal(3, adb.ScreenshotCount);
-        Assert.Empty(adb.Taps);
-    }
-
     /// <summary>画布移动撤销此前稳定证据；重新连续三帧停稳后才允许返回。</summary>
     [Fact]
     public void CanvasMotion_ResetsOnMovement()

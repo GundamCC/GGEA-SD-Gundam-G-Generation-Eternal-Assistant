@@ -44,8 +44,7 @@ internal sealed class LockedPrototypeWarning(string confirmPath)
     {
         async Task<bool> TapAsync(Func<ScreenImage, TemplateMatchResult?> read, bool requireCurrent = false)
         {
-            var area = await StableObservation.WaitAsync(async () => read(await automation.CaptureScreenAsync(serial, ct)) is { } hit ? new Button(hit.Region) : null,
-                (a,b) => a == b, request.DevelopWaitTimeoutMs, ct);
+            var area = await StableObservation.FirstAsync(async () => read(await automation.CaptureScreenAsync(serial, ct)) is { } hit ? new Button(hit.Region) : null, request.DevelopWaitTimeoutMs, ct);
             if (area is null || (requireCurrent && request.IsRequestCurrent?.Invoke() == false)) return false;
             await automation.TapAsync(serial, area.Area.CenterX, area.Area.CenterY, ct);
             return true;

@@ -9,7 +9,6 @@ public sealed partial class SortieFlowService
     internal sealed class EventAttemptDialog(string? hint)
     {
         internal string? Hint = hint;
-        internal readonly StableStageEntry Button = new();
         internal bool Submitted;
         internal bool Visible;
     }
@@ -20,7 +19,6 @@ public sealed partial class SortieFlowService
         dialog.Visible = Match(screen, dialog.Hint, new Roi(740, 400, 450, 95), StageSortieTemplateThreshold) is not null;
         if (!dialog.Visible)
         {
-            dialog.Button.Observe(null, "sortie");
             if (dialog.Submitted) dialog.Hint = null;
             return false;
         }
@@ -28,7 +26,7 @@ public sealed partial class SortieFlowService
         {
             var button = _progressButtons.MatchBlueLabel(screen, _emptySlotSortieTemplatePath,
                 new Roi(945, 765, 415, 170), StageSortieTemplateThreshold, ct);
-            if (dialog.Button.Observe(button, "sortie", 2) is { } confirmed)
+            if (button is { } confirmed)
             {
                 await _automation.TapAsync(serial, confirmed.CenterX, confirmed.CenterY, ct);
                 dialog.Submitted = true;

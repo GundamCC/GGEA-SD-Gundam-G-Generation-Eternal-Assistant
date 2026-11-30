@@ -74,11 +74,11 @@ public sealed class FierceEnemyAssaultService
     internal static async Task<bool> SelectEventBannerAsync(AutomationService automation, string serial,
         string title, WaitOptions options, Func<ScreenImage,CancellationToken,Task<TemplateMatchResult?>> recognize, CancellationToken ct)
     {
-        var entry = await StableObservation.WaitAsync(async () =>
+        var entry = await StableObservation.FirstAsync(async () =>
         {
             var frame = await automation.CaptureScreenAsync(serial, ct);
             return await automation.MatchImageAsync(frame, title, options, ct) is null ? null : await recognize(frame, ct);
-        }, (a,b) => Math.Abs(a.CenterX-b.CenterX) <= 4 && Math.Abs(a.CenterY-b.CenterY) <= 4, options.TimeoutMs, ct);
+        }, options.TimeoutMs, ct);
         if (entry is null) return false;
         await automation.TapAsync(serial, entry.CenterX, entry.CenterY, ct);
         automation.Log.Info($"已点击事件列表活动：({entry.CenterX},{entry.CenterY})，置信度 {entry.Confidence:P1}");

@@ -60,7 +60,7 @@ internal sealed class DevelopmentTabNavigator(AutomationService automation)
         var reason = "";
         async Task<TabView?> Observe(bool requireSelected)
         {
-            var result = await StableObservation.WaitAsync(async () =>
+            var result = await StableObservation.FirstAsync(async () =>
             {
                 var f = lastFrame = await automation.CaptureScreenAsync(serial, ct);
                 if (title.Match(matcher, f, titleThreshold, new(200, 0, 650, 150), ct) is null)
@@ -71,8 +71,7 @@ internal sealed class DevelopmentTabNavigator(AutomationService automation)
                 var tab = Read(f, diagram, ct);
                 reason = tab is null ? "未确认目标分图纹理与颜色" : tab.Selected ? "已观察到选中边框" : "未观察到选中边框";
                 return requireSelected && tab is not { Selected: true } ? null : tab;
-            }, (a, b) => a.Selected == b.Selected && Math.Abs(a.Bounds.X - b.Bounds.X) <= 3 &&
-                Math.Abs(a.Bounds.Y - b.Bounds.Y) <= 3, GameTiming.ShortRecognitionTimeoutMs, ct);
+            }, GameTiming.ShortRecognitionTimeoutMs, ct);
             if (result is null && lastFrame is not null)
             {
                 ct.ThrowIfCancellationRequested();

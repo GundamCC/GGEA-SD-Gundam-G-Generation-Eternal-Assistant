@@ -113,7 +113,7 @@ public sealed partial class StageSkipService
 
         if (configureQuantity is not null) await configureQuantity(ct);
 
-        // 原确认页是本次消费的身份依据；两帧稳定后再执行，不能仅凭固定等待盲点。
+        // 原确认页是本次消费的身份依据；同帧识别执行和取消控件，不能仅凭固定等待盲点。
         SkipExecutionDialog? originalDialog = null;
         if (_executionDialog is not null)
         {
@@ -124,13 +124,13 @@ public sealed partial class StageSkipService
                 var observed = await Task.Run(() => _executionDialog.Recognize(screen, ct), ct);
                 if (observed is not null)
                 {
-                    originalDialog = await ConfirmExecutionDialogAsync(serial, observed, ct);
-                    if (originalDialog is not null) break;
+                    originalDialog = observed;
+                    break;
                 }
                 await DelayWithinBudgetAsync(dialogDeadline, GameTiming.ConfirmationIntervalMs, ct);
             }
             if (originalDialog is null)
-                return StageSkipResult.Fail(L.Text("未连续确认略过执行弹窗及 AP/次数，未发送执行，请检查当前画面。"));
+                return StageSkipResult.Fail(L.Text("未确认略过执行弹窗及 AP/次数，未发送执行，请检查当前画面。"));
         }
         if (dailyStage is not null && originalDialog is not null)
         {
@@ -163,17 +163,12 @@ public sealed partial class StageSkipService
         return await ExecuteBudgetedDialogAsync(serial, stageLayout, fallback, stage, stage.Ap / stage.Cost, true, ct, null, daily: true, rejected: true);
     }
 
-    /// <summary>动作前使用两张新帧复核原选择；取消令牌与公共截图失败原样传播，不复用超时截图点击。</summary>
+    /// <summary>动作前使用当前新帧复核原选择；取消令牌与公共截图失败原样传播，不复用超时截图点击。</summary>
     private async Task<SkipExecutionDialog?> ConfirmExecutionDialogAsync(string serial, SkipExecutionDialog original, CancellationToken ct)
     {
-        SkipExecutionDialog? current = null;
-        for (var sample = 0; sample < 2; sample++)
-        {
-            if (sample > 0) await GameTiming.DelayIfPositiveAsync(GameTiming.ConfirmationIntervalMs, ct);
-            var screen = await _automation.CaptureScreenAsync(serial, ct);
-            current = await Task.Run(() => _executionDialog!.Recognize(screen, ct), ct);
-            if (current is null || !await Task.Run(() => _executionDialog!.IsSameSelection(original, current, ct), ct)) return null;
-        }
+        var screen = await _automation.CaptureScreenAsync(serial, ct);
+        var current = await Task.Run(() => _executionDialog!.Recognize(screen, ct), ct);
+        if (current is null || !_executionDialog!.IsSameSelection(original, current, ct)) return null;
         return current;
     }
 

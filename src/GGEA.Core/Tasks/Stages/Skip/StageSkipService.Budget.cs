@@ -46,13 +46,13 @@ public sealed partial class StageSkipService
         CaptureRequestBudget? capture, SkipExecutionDialog? openDialog = null, bool daily = false, bool rejected = false, Func<bool>? isRequestCurrent = null)
     {
         var dialogReader = _executionDialog ?? new SkipExecutionDialogRecognizer();
-        Task<SkipExecutionDialog?> Observe(int? expected) => StableObservation.WaitAsync(async () =>
+        Task<SkipExecutionDialog?> Observe(int? expected) => StableObservation.FirstAsync(async () =>
         {
             var screen = await _automation.CaptureScreenAsync(serial, ct);
             var dialog = dialogReader.Recognize(screen, ct);
             var value = dialog is null ? null : budget.Selected(screen, ct);
             return value is > 0 && (expected is null || value == expected) ? dialog : null;
-        }, (a, b) => dialogReader.IsSameSelection(a, b, ct), GameTiming.RecognitionTimeoutMs, ct);
+        }, GameTiming.RecognitionTimeoutMs, ct);
 
         var current = openDialog ?? await Observe(null);
         if (current is null) return StageSkipResult.Fail(L.Text("未能确认略过次数和执行弹窗。"));

@@ -146,7 +146,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             {
                 await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
                 ScreenImage? detailFrame = null;
-                var detail = await WaitAsync(serial, f => ReadDetail(detailFrame = f, ct), ct);
+                var detail = await FirstAsync(serial, f => ReadDetail(detailFrame = f, ct), ct);
                 if (detail is null || detail.Title.Kind == RequestKind.Unknown)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -197,7 +197,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                             return;
                         }
                         await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
-                        detail = await WaitAsync(serial, f => ReadDetail(f, ct), ct) ?? throw Unknown();
+                        detail = await FirstAsync(serial, f => ReadDetail(f, ct), ct) ?? throw Unknown();
                     }
                     else detail = arrival.Detail!;
                     if (initialSpecial != detail.Title.SpecialDelivery) throw Unknown();
@@ -215,7 +215,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 if (detail.Title.Kind == RequestKind.Funding && detail.Action == Control.Deliver)
                 {
                     await TapAsync(serial, detail.Button, ct);
-                    var confirmation = await WaitAsync(serial, frame => _funding.ReadConfirmation(frame, ct), ct)
+                    var confirmation = await FirstAsync(serial, frame => _funding.ReadConfirmation(frame, ct), ct)
                         ?? throw new InvalidOperationException(L.Text("未能确认调度资金交付窗口或可用的交付按钮，已停止本轮。"));
                     if (!IsCurrent())
                     {
@@ -228,7 +228,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 }
                 if (detail.Title.Kind == RequestKind.UnitDelivery && detail.Action is Control.Deliver or Control.Obtain)
                 {
-                    var evidence = await WaitAsync(serial, frame =>
+                    var evidence = await FirstAsync(serial, frame =>
                     {
                         if (ReadDetail(frame, ct) is not { Action: Control.Deliver or Control.Obtain, Title.Kind: RequestKind.UnitDelivery } current ||
                             current.Title.SpecialDelivery != detail.Title.SpecialDelivery)
@@ -470,7 +470,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     }
 
     private async Task<Detail> WaitSameDeliveryAsync(string serial, DeliveryOffer expected, CancellationToken ct) =>
-        await WaitAsync(serial, frame =>
+        await FirstAsync(serial, frame =>
         {
             var detail = ReadDetail(frame, ct);
             return detail is { Action: Control.Deliver or Control.Obtain, Title.Kind: RequestKind.UnitDelivery } &&
@@ -478,11 +478,11 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         }, ct) ?? throw Unknown();
 
     private async Task<SortieScreen> WaitSortieAsync(string serial, RequestKind kind, CancellationToken ct) =>
-        await WaitAsync(serial, f => ReadDetail(f, ct) is { Action: Control.Challenge or Control.Report } detail && detail.Title.Kind == kind
+        await FirstAsync(serial, f => ReadDetail(f, ct) is { Action: Control.Challenge or Control.Report } detail && detail.Title.Kind == kind
             ? new SortieScreen(detail, _catalog!.ReadSortie(f, detail.Title.Region, ct, kind == RequestKind.Capture)) : null, ct) ?? throw Unknown();
 
     private async Task<DevelopmentScreen> WaitForDevelopmentAsync(string serial, CancellationToken ct) =>
-        await WaitAsync(serial, frame =>
+        await FirstAsync(serial, frame =>
         {
             var detail = ReadDetail(frame, ct);
             if (detail is not { Title.Kind: RequestKind.Development, Action: Control.Challenge or Control.Report }) return null;
@@ -490,7 +490,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         }, ct) ?? throw Unknown();
 
     private async Task<OfferScreen> WaitOfferAsync(string serial, CancellationToken ct) =>
-        await WaitAsync(serial, frame =>
+        await FirstAsync(serial, frame =>
         {
             var detail = ReadDetail(frame, ct);
             if (detail is not { Title.Kind: RequestKind.Strength, Action: Control.Challenge or Control.Report }) return null;
@@ -679,13 +679,16 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     return ok is null ? null : new(ok.Region, null);
                 }
                 return observe(frame) is { } page ? new(null, page) : null;
-            }, ct, remaining, state => state.Page is { } page && isTapToNext?.Invoke(page) == true);
+            }, ct, remaining, state => state.Ok is not null || (state.Page is { } page && isTapToNext?.Invoke(page) == true));
             if (state?.Ok is not { } button) return state?.Page;
             await TapAsync(serial, button, ct);
             log.Info(L.Text("已点击新角色解放提示的 OK，继续检查角色要求。"));
             dismissed = true;
         }
     }
+    private Task<T?> FirstAsync<T>(string serial, Func<ScreenImage, T?> observe, CancellationToken ct) where T : class =>
+        StableObservation.FirstAsync(async () => observe(await automation.CaptureScreenAsync(serial, ct)), GameTiming.RecognitionTimeoutMs, ct);
+
     private Task<T?> WaitAsync<T>(string serial, Func<ScreenImage, T?> observe, CancellationToken ct,
         int timeoutMs = GameTiming.RecognitionTimeoutMs, Func<T, bool>? isTapToNext = null) where T : class =>
         StableObservation.WaitAsync(async () => observe(await automation.CaptureScreenAsync(serial, ct)),

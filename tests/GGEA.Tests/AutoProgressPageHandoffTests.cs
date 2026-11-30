@@ -147,7 +147,7 @@ public sealed partial class AutoProgressFlowTests
     }
 
     [Fact]
-    public void HardPreparation_UsesBlueLabelAndTwoFreshFrames()
+    public void HardPreparation_UsesEnabledBlueLabel()
     {
         var area = new Roi(1470, 754, 450, 326);
         var image = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,
@@ -156,19 +156,15 @@ public sealed partial class AutoProgressFlowTests
         var matcher = new StageEntryButtonRecognizer();
         var local = new Roi(0, 0, area.Width, area.Height);
         TemplateMatchResult? Read() => matcher.MatchBlueLabel(image, path, local, .90, default);
-        var gate = new StableStageEntry();
-        Assert.Null(gate.Observe(Read(), "preparation", 2));
-        Assert.True(gate.HasCandidate);
+        Assert.NotNull(Read());
         var disabled = ImageCodec.DecodePng(ImageCodec.EncodePng(image.Bgra, image.Width, image.Height));
         for (var i = 0; i < disabled.Bgra.Length; i += 4)
             disabled.Bgra[i] = disabled.Bgra[i + 1] = disabled.Bgra[i + 2];
-        Assert.Null(gate.Observe(matcher.MatchBlueLabel(disabled, path, local, .90, default), "preparation", 2));
-        Assert.False(gate.HasCandidate);
-        Assert.Null(gate.Observe(Read(), "preparation", 2));
+        Assert.Null(matcher.MatchBlueLabel(disabled, path, local, .90, default));
         // 移除整行剩余次数，第二帧仍须从上行重新定位。
         for (int y = 893; y < 926; y++)
             Array.Clear(image.Bgra, ((y - area.Y) * area.Width + 1580 - area.X) * 4, 195 * 4);
-        var hit = gate.Observe(Read(), "preparation", 2);
+        var hit = Read();
         Assert.NotNull(hit);
         Assert.InRange(hit.CenterX + area.X, 1664, 1688);
         Assert.InRange(hit.CenterY + area.Y, 850, 910);
@@ -261,34 +257,4 @@ public sealed partial class AutoProgressFlowTests
         Assert.Equal(2, scene.Adb.Taps.Count);
     }
 
-    /// <summary>连续三帧确认就绪；消失、移动、尺寸和类型变化均撤销授权，不再依赖固定秒数。</summary>
-    [Fact]
-    public void FeedbackEntryAnimation_RequiresContinuousStability()
-    {
-        var gate = new StableStageEntry();
-        var button = new TemplateMatchResult(new Roi(1494, 834, 365, 115), .99);
-        Assert.Null(gate.Observe(button, "preparation"));
-        Assert.True(gate.HasCandidate);
-        Assert.Null(gate.Observe(button, "preparation"));
-        Assert.Null(gate.Observe(null, "preparation"));
-        Assert.False(gate.HasCandidate);
-        Assert.Null(gate.Observe(button, "preparation"));
-        var moved = button with { Region = new Roi(1500, 834, 365, 115) };
-        Assert.Null(gate.Observe(moved, "preparation"));
-        Assert.Null(gate.Observe(moved, "watch"));
-        var resized = moved with { Region = new Roi(1500, 834, 367, 115) };
-        Assert.Null(gate.Observe(resized, "watch"));
-        Assert.Null(gate.Observe(resized, "watch"));
-        var fresh = resized with { Confidence = .98 };
-        Assert.Same(fresh, gate.Observe(fresh, "watch"));
-    }
-
-    /// <summary>每帧微移必须相对首帧累计检查，不能靠逐帧小位移提前点击。</summary>
-    [Fact]
-    public void EntrySlowDrift_DoesNotCountAsStable()
-    {
-        var gate = new StableStageEntry();
-        for (var x = 1494; x < 1510; x += 2)
-            Assert.Null(gate.Observe(new(new Roi(x, 834, 365, 115), .99), "preparation"));
-    }
 }

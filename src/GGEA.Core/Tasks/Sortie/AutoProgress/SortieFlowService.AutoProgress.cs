@@ -377,7 +377,7 @@ public sealed partial class SortieFlowService
             }
 
             // SKIP 独立识别且优先于 MENU，兼容菜单已经打开或上一次点击后继续运行的画面。
-            var skip = Find(screen, templates.Skip, ProgressSkipRoi);
+            var skip = FindProgressSkip(progressVision, screen, templates.Skip, ct);
             if (skip is not null)
             {
                 await Click(skip, "SKIP，略过当前剧情", SortiePage.Skip);

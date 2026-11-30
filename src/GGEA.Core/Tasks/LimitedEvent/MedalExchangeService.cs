@@ -88,7 +88,7 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
         var attempts = new Dictionary<Target,int>();
         while (true)
         {
-            var state = await StableObservation.WaitAsync<ExitPage>(async () =>
+            var state = await StableObservation.FirstAsync<ExitPage>(async () =>
             {
                 var frame = await Capture(ct);
                 foreach (var (page, button) in new[] { (Status, ModalClose), (Results, ResultClose), (Supply, SupplyStatus) })
@@ -98,8 +98,7 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
                     return hit is null ? null : new ExitPage(page, hit);
                 }
                 return null;
-            }, (a,b) => a.Page == b.Page && Math.Abs(a.Button.CenterX-b.Button.CenterX) <= 4 &&
-                Math.Abs(a.Button.CenterY-b.Button.CenterY) <= 4, GameTiming.RecognitionTimeoutMs, ct);
+            }, GameTiming.RecognitionTimeoutMs, ct);
             if (state is null) throw Failure("退出状况后确认当前界面");
             if (state.Page == Supply) return;
             int count = attempts.GetValueOrDefault(state.Page);
@@ -179,11 +178,10 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
         }
     }
 
-    /// <summary>每轮关闭结果后从补给页重新报价。两帧的余额、按钮状态与费用一致才提交一次。</summary>
+    /// <summary>每轮关闭结果后从补给页重新报价。同帧核对余额、按钮状态与费用才提交一次。</summary>
     internal async Task<int> SubmitFromSupply(int expectedBalance, int remaining, CancellationToken ct, int? lastSettledCost = null)
     {
         var deadline = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
-        int? previous = null;
         do
         {
             var frame = await Capture(ct);
@@ -195,7 +193,7 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
             if (await Match(frame, Supply, ct) is not null)
             {
                 var observed = ReadSupplyBalance(frame, ct);
-                // 上一批由奖池增量证明实际扣款。仅在不足一份时，允许灰态双帧补足余额漏读。
+                // 上一批由奖池增量证明实际扣款。仅在不足一份时，允许灰态按钮补足余额漏读。
                 bool settledBelowMinimum = lastSettledCost.HasValue && expectedBalance is >= 0 and < MedalCost;
                 if ((observed == expectedBalance || (observed is null && settledBelowMinimum)) &&
                     await Match(frame, DarkBulk, ct) is not null)
@@ -213,12 +211,12 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
                     }
                 }
             }
-            if (count is int quantity && count == previous)
+            if (count is int quantity)
             {
                 if (quantity == 0)
                 {
                     string previousCost = lastSettledCost is int paid ? $"上一批实际费用 {paid} 枚；" : "";
-                    log.Info($"奖章兑换正常完成：{previousCost}当前预计余额 {expectedBalance} 枚，补给页余额 OCR：{readings["补给余额"]}。已连续两帧确认批量交换按钮置灰。");
+                    log.Info($"奖章兑换正常完成：{previousCost}当前预计余额 {expectedBalance} 枚，补给页余额 OCR：{readings["补给余额"]}。已确认批量交换按钮置灰。");
                     return 0;
                 }
                 log.Info($"奖章机体补给：余额 {expectedBalance}，补给页本批 {quantity} 次。");
@@ -226,7 +224,6 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
                 await Tap(action!, ct);
                 return Math.Min(quantity, remaining);
             }
-            previous = count;
             await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
         } while (Environment.TickCount64 < deadline);
         throw Failure($"核对补给页余额、批量按钮与费用，预期余额 {expectedBalance}");
@@ -250,14 +247,11 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
                 if (yes is not null && (no is null || yes.Confidence > no.Confidence)) return new(true, yes);
                 return no is null ? null : new(false, no);
             }
-            var state = await StableObservation.WaitAsync(Observe,
-                (a,b) => a.Desired == b.Desired && Math.Abs(a.Button.CenterX-b.Button.CenterX) <= 4 &&
-                    Math.Abs(a.Button.CenterY-b.Button.CenterY) <= 4, GameTiming.RecognitionTimeoutMs, ct)
+            var state = await StableObservation.FirstAsync(Observe, GameTiming.RecognitionTimeoutMs, ct)
                 ?? throw Failure($"辨别交换设定 {desired.Key} / {other.Key}");
             if (state.Desired) return;
             await Tap(state.Button, ct);
-            var confirmed = await StableObservation.WaitAsync(async () => await Observe() is { Desired: true } value ? value : null,
-                (a,b) => a.Desired == b.Desired, GameTiming.RecognitionTimeoutMs, ct);
+            var confirmed = await StableObservation.FirstAsync(async () => await Observe() is { Desired: true } value ? value : null, GameTiming.RecognitionTimeoutMs, ct);
             if (confirmed is null) throw Failure($"点击后复核交换设定 {desired.Key}");
         }
     }
@@ -270,7 +264,6 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
         var deadline = Environment.TickCount64 + 90000;
         var attempts = 0;
         long nextAttempt = 0;
-        TemplateMatchResult? lastButton = null;
         int? lastBalance = null;
         long nextRewardTap = 0;
         do
@@ -308,17 +301,13 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
                     ? before - n is >= MedalCost and <= 100 * MedalCost && (before - n) % MedalCost == 0
                     : visible == Results;
             }
-            if (button is not null && fresh && lastButton is not null && current == lastBalance &&
-                Math.Abs(button.CenterX - lastButton.CenterX) <= 3 && Math.Abs(button.CenterY - lastButton.CenterY) <= 3 &&
-                Environment.TickCount64 >= nextAttempt && attempts < 3)
+            if (button is not null && fresh && Environment.TickCount64 >= nextAttempt && attempts < 3)
             {
                 attempts++;
-                log.Info($"奖章兑换：已连续确认{(visible == Results ? "交换结果" : "补给页")}与状况按钮，打开目前获得状况（{attempts}/3）。");
+                log.Info($"奖章兑换：已确认{(visible == Results ? "交换结果" : "补给页")}与状况按钮，打开目前获得状况（{attempts}/3）。");
                 await Tap(button, ct);
                 nextAttempt = Environment.TickCount64 + 3500;
-                lastButton = null;
             }
-            else lastButton = fresh ? button : null;
             lastBalance = current;
             await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
         } while (Environment.TickCount64 < deadline);
@@ -341,15 +330,15 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
     private async Task<Target> CloseResetReceipt(CancellationToken ct)
     {
         // 完成提示的蓝色按钮会发光。先核对标题和正文，再用同一通用 OK 素材的字形与蓝色亮态复核。
-        var ok = await StableObservation.WaitAsync(async () =>
+        var ok = await StableObservation.FirstAsync(async () =>
         {
             var frame = await Capture(ct);
             if (!await IsResetReceipt(frame, ct)) return null;
             return await Match(frame, Ok, ct) ?? buttons.MatchBlueLabel(frame,
                 ConfigService.ResolvePath($"resources/templates/{Ok.Key}.png"), Ok.Area, .90, ct);
-        }, (a,b) => Math.Abs(a.CenterX-b.CenterX) <= 4 && Math.Abs(a.CenterY-b.CenterY) <= 4,
+        },
             GameTiming.RecognitionTimeoutMs, ct);
-        if (ok is null) throw Failure("连续确认重置完成提示与 OK 按钮");
+        if (ok is null) throw Failure("确认重置完成提示与 OK 按钮");
         log.Info($"奖章兑换：已确认重置完成，点击 OK ({ok.CenterX},{ok.CenterY})。");
         await Tap(ok, ct);
         return await WaitParent(ct);
@@ -372,7 +361,7 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
         var stable = await StableObservation.WaitAsync(async () =>
         {
             var frame = await Capture(ct);
-            return await Match(frame, Supply, ct) is not null && await Match(frame, SupplyStatus, ct) is not null &&
+            return await Match(frame, Supply, ct) is not null &&
                 ReadSupplyBalance(frame, ct) is int balance ? new BalanceReading(balance) : null;
         }, (a,b) => a == b, GameTiming.RecognitionTimeoutMs, ct);
         if (stable is null) throw Failure("连续读取补给页初始余额");
@@ -448,15 +437,14 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
     private Task<ScreenImage> WaitPage(Target page, CancellationToken ct) => WaitPair(page, null, ct);
     private async Task<ScreenImage> WaitPair(Target page, Target? control, CancellationToken ct)
     {
-        var stable = await StableObservation.WaitAsync(async () =>
+        var stable = await StableObservation.FirstAsync(async () =>
         {
             var frame = await Capture(ct);
             var hit = await Match(frame, page, ct);
             if (hit is null) return null;
             if (control is not null) hit = await Match(frame, control, ct);
             return hit is null ? null : new MatchedFrame(frame, hit);
-        }, (a,b) => Math.Abs(a.Match.CenterX-b.Match.CenterX) <= 4 &&
-            Math.Abs(a.Match.CenterY-b.Match.CenterY) <= 4, GameTiming.RecognitionTimeoutMs, ct);
+        }, GameTiming.RecognitionTimeoutMs, ct);
         if (stable is not null) return stable.Frame;
         log.Warn($"奖章兑换等待超时：{page.Key} / {control?.Key}，搜索区 {control?.Area ?? page.Area}。");
         throw Failure($"等待 {page.Key} / {control?.Key ?? "标题"}，搜索区 {control?.Area ?? page.Area}");

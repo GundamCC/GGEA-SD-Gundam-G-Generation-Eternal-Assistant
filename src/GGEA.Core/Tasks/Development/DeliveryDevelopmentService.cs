@@ -59,7 +59,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         DevelopService develop, CancellationToken ct)
     {
         var buttons = new DevelopmentDetailButtons(request.ExecuteDevelopTemplatePath, request.DevelopAllTemplatePath);
-        var detail = await WaitAsync(serial, frame => buttons.Read(frame, ct), ct)
+        var detail = await FirstAsync(serial, frame => buttons.Read(frame, ct), ct)
             ?? throw new InvalidOperationException(L.Text("补开发：未识别到执行开发或全部开发按钮。"));
         if (detail.Direct is { } direct)
         {
@@ -72,7 +72,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
                 return false;
             }
             if (result != DevelopResult.LockedPrototypeCanceled) throw Unknown();
-            detail = await WaitAsync(serial, frame => buttons.Read(frame, ct), ct) ?? throw Unknown();
+            detail = await FirstAsync(serial, frame => buttons.Read(frame, ct), ct) ?? throw Unknown();
             if (request.IsRequestCurrent?.Invoke() == false) throw Unknown();
             log.Info(L.Text("已返回开发目标单位信息，改用全部开发。"));
         }
@@ -105,7 +105,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
 
         async Task CancelDetailAsync()
         {
-            var cancel = await WaitAsync(serial, frame =>
+            var cancel = await FirstAsync(serial, frame =>
                 !Visible(_preview, frame, PreviewArea, ct) && buttons.Read(frame, ct) is not null &&
                 _cancel.Match(_matcher, frame, .90, new(665, 920, 225, 135), ct) is { } hit ? new Button(hit.Region) : null, ct);
             if (cancel is null) throw new InvalidOperationException(L.Text("补开发：未能同时确认单位详情操作按钮和取消按钮。"));
@@ -138,7 +138,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
     private async Task<bool> TryTapOnPageAsync(string serial, TemplateImages page, Roi area, TemplateImages button,
         Roi buttonArea, CancellationToken ct, double threshold, double? pageThreshold = null)
     {
-        var match = await WaitAsync(serial, f => Visible(page, f, area, ct, pageThreshold ?? threshold)
+        var match = await FirstAsync(serial, f => Visible(page, f, area, ct, pageThreshold ?? threshold)
             && button.Match(_matcher, f, Math.Min(threshold, RecognitionRegions.MaximumButtonThreshold), buttonArea, ct) is { } hit ? new Button(hit.Region) : null, ct);
         if (match is null) return false;
         await TapAsync(serial, match.Area, ct);
@@ -153,6 +153,9 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
     }
 
     private Task TapAsync(string serial, Roi area, CancellationToken ct) => automation.TapAsync(serial, area.CenterX, area.CenterY, ct);
+
+    private Task<T?> FirstAsync<T>(string serial, Func<ScreenImage, T?> read, CancellationToken ct) where T : class =>
+        StableObservation.FirstAsync(async () => read(await automation.CaptureScreenAsync(serial, ct)), GameTiming.RecognitionTimeoutMs, ct);
 
     private Task<T?> WaitAsync<T>(string serial, Func<ScreenImage, T?> read, CancellationToken ct) where T : class =>
         StableObservation.WaitAsync(async () => read(await automation.CaptureScreenAsync(serial, ct)),

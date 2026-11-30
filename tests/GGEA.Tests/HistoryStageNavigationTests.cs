@@ -66,7 +66,7 @@ public sealed class HistoryStageNavigationTests
         Assert.Throws<InvalidOperationException>(() => vision.Inspect(small, 9, default));
     }
 
-    /// <summary>所选作品、按钮和进入后的 Logo 都需两帧；成功路径只点击一次“前往关卡”。</summary>
+    /// <summary>复核所选作品与进入后的 Logo，前往按钮使用当前帧；成功路径只点击一次“前往关卡”。</summary>
     [Fact]
     public async Task ConfirmedSelectionAndDetail_CompletesWithoutBattleClicks()
     {
@@ -76,7 +76,7 @@ public sealed class HistoryStageNavigationTests
         Assert.Equal(0, test.Scrolls);
     }
 
-    /// <summary>主要关卡入口也需两帧，只有历史标题与可用按钮到达后才进行作品复核。</summary>
+    /// <summary>主要关卡入口当帧命中即可点击，只有历史标题与可用按钮到达后才进行作品复核。</summary>
     [Fact]
     public async Task MainStageEntry_RequiresFreshHistoryList()
     {

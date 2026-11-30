@@ -92,14 +92,12 @@ public sealed class BattleshipLocator
         {
             ct.ThrowIfCancellationRequested();
 
-            // 每个视野先原地等遮挡移开。最后一个视野留足动画时间，命中仍需连续三帧位置一致。
+            // 每个视野先原地等遮挡移开。最后一个视野留足动画时间。
             int timeout = attempt == maxDrags ? GameTiming.RecognitionTimeoutMs : GameTiming.RecognitionIntervalMs;
-            var match = await StableObservation.WaitAsync(Observe,
-                (a, b) => Math.Abs(a.CenterX - b.CenterX) <= 3 && Math.Abs(a.CenterY - b.CenterY) <= 3,
-                timeout, ct, requiredFrames: 3);
+            var match = await StableObservation.FirstAsync(Observe, timeout, ct);
             if (match is not null)
             {
-                _log.Info($"连续三帧找到{buttonName}: ({match.CenterX},{match.CenterY})");
+                _log.Info($"找到{buttonName}: ({match.CenterX},{match.CenterY})");
                 return match;
             }
 
