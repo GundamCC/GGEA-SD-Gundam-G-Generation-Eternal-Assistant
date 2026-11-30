@@ -129,13 +129,13 @@ public partial class CharacterRequestPageTests
         adb.ScreenshotProvider = () =>
         {
             if (adb.Taps.Count > 0) return ++afterTap <= 3 ? unlock : list;
-            return ++read switch { <= 2 => onlyOk, <= 4 => onlyTitle, _ => unlock };
+            return ++read switch { <= 2 => onlyOk, <= 4 => onlyTitle, 5 => unlock, _ => onlyTitle };
         };
         var log = new TestLog();
         using var automation = new AutomationService(adb, new TemplateMatcher(), log);
         using var service = new CharacterRequestService(automation, log);
         var result = await service.RunFromListAsync("serial");
-        Assert.True(read >= 6);
+        Assert.Equal(5, read);
         Assert.Equal(new[] { (960, 995) }, adb.Taps);
         Assert.Equal(0, result.Accepted);
         Assert.Equal(0, result.Reported);

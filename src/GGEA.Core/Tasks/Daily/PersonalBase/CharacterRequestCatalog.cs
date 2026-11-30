@@ -176,6 +176,6 @@ internal sealed class CharacterRequestCatalog(OnnxTextRecognizer ocr)
             if (similarity > first) { second = first; first = similarity; best = role; }
             else second = Math.Max(second, similarity);
         }
-        return first >= .90 && first - second >= .04 ? best : null;
+        return first >= .85 && first - second >= .04 ? best : null;
     }
 }
