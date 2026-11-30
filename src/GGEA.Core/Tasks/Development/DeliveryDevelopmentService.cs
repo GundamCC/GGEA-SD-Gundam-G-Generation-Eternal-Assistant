@@ -59,8 +59,12 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         DevelopService develop, CancellationToken ct)
     {
         var buttons = new DevelopmentDetailButtons(request.ExecuteDevelopTemplatePath, request.DevelopAllTemplatePath);
-        var detail = await FirstAsync(serial, frame => buttons.Read(frame, ct), ct)
+        Task<DevelopmentDetailButtons.State?> WaitForActionAsync(bool bulkOnly) =>
+            buttons.WaitForActionAsync(() => automation.CaptureScreenAsync(serial, ct), bulkOnly,
+                GameTiming.RecognitionTimeoutMs, ct);
+        var detail = await WaitForActionAsync(bulkOnly: false)
             ?? throw new InvalidOperationException(L.Text("补开发：未识别到执行开发或全部开发按钮。"));
+        if (request.IsRequestCurrent?.Invoke() == false) throw Unknown();
         if (detail.Direct is { } direct)
         {
             log.Info(L.Text("已识别目标机体的亮态执行开发按钮，准备核对本次开发资格。"));
@@ -72,7 +76,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
                 return false;
             }
             if (result != DevelopResult.LockedPrototypeCanceled) throw Unknown();
-            detail = await FirstAsync(serial, frame => buttons.Read(frame, ct), ct) ?? throw Unknown();
+            detail = await WaitForActionAsync(bulkOnly: true) ?? throw Unknown();
             if (request.IsRequestCurrent?.Invoke() == false) throw Unknown();
             log.Info(L.Text("已返回开发目标单位信息，改用全部开发。"));
         }

@@ -1,3 +1,4 @@
+using GGEA.App.Automation;
 using GGEA.App.Vision;
 
 namespace GGEA.App.Tasks;
@@ -11,6 +12,22 @@ internal sealed class DevelopmentDetailButtons(string executePath, string bulkPa
     private readonly TemplateMatcher _matcher = new();
     private static readonly Roi ExecuteArea = new(915, 898, 480, 182);
     internal sealed record State(DevelopButtonState Execute, Roi? Direct, Roi? Bulk);
+
+    // 灰态可确认详情已打开，但不能授权操作。只有整段等待结束后才用它决定是否取消详情。
+    internal async Task<State?> WaitForActionAsync(Func<Task<ScreenImage>> capture, bool bulkOnly,
+        int timeoutMs, CancellationToken ct)
+    {
+        State? inactive = null;
+        var action = await StableObservation.FirstAsync(async () =>
+        {
+            var state = Read(await capture(), ct);
+            if (state is null) return null;
+            if (state.Bulk is not null || (!bulkOnly && state.Direct is not null)) return state;
+            inactive = state;
+            return null;
+        }, timeoutMs, ct);
+        return action ?? inactive;
+    }
 
     internal State? Read(ScreenImage frame, CancellationToken ct)
     {
