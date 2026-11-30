@@ -66,6 +66,17 @@ public sealed class RoadmapUnitTests
         Assert.Null(recognizer.Match(Frame("before", scale), Template(), 0.86));
     }
 
+    [Theory]
+    [InlineData(0.36)]
+    [InlineData(0.45)]
+    public void CommissionSearch_RefinesDistantArtworkAtDifferentWidths(double scale)
+    {
+        var recognizer = new RoadmapUnitRecognizer();
+        var prepared = new RoadmapUnitTemplate(Template());
+        Assert.NotNull(recognizer.Match(Frame("after", scale), prepared, .86, fixedScales: true, adaptiveSmall: true));
+        Assert.Null(recognizer.Match(Frame("before", scale), prepared, .86, fixedScales: true, adaptiveSmall: true));
+    }
+
     /// <summary>真实蓝叠小比例存在斜切，不能用把雷电大图缩小的合成样本替代。</summary>
     [Theory]
     [InlineData("ogk_g0070u00100")]

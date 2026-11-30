@@ -8,10 +8,11 @@ namespace GGEA.App.Tasks;
 
 public sealed partial class DevelopService
 {
-    private sealed class RoadmapPositionLostException(bool atEdge, bool horizontal) : Exception
+    private sealed class RoadmapPositionLostException(bool atEdge, int dx, int dy) : Exception
     {
         internal bool AtEdge => atEdge;
-        internal bool Horizontal => horizontal;
+        internal bool Horizontal => dx != 0;
+        internal bool SameDirection(int x, int y) => Math.Sign(dx) == Math.Sign(x) && Math.Sign(dy) == Math.Sign(y);
     }
 
     /// <summary>
@@ -29,7 +30,7 @@ public sealed partial class DevelopService
         if (dragDurationMs is < 100 or > 5000) dragDurationMs = Math.Clamp(dragDurationMs, 100, 5000);
         // 透明立绘使用 RGB 相关性，恢复原有 0.86 下限；同时拒绝分数接近的其它位置。
         var searchArea = new Roi(360, 240, 1520, 700);
-        var wait = new WaitOptions { Threshold = Math.Max(0.86, threshold), Roi = searchArea, RoadmapFixedScales = _fixedUnitScales };
+        var wait = new WaitOptions { Threshold = Math.Max(0.86, threshold), Roi = searchArea, RoadmapFixedScales = _fixedUnitScales, RoadmapAdaptiveSmall = preferLeftEdge };
         // 五分钟看门狗限制无进展的等待；有效位移会续期，宽图或高图不因正常扫描耗时被截断。
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
@@ -142,13 +143,13 @@ public sealed partial class DevelopService
                 if (attempt > 0)
                 {
                     var localShift = RoadmapMotion.Measure(lastBefore, previous!, stepX, stepY, out gestureStationary);
-                    if (localShift != 0) throw new RoadmapPositionLostException(false, dx != 0);
+                    if (localShift != 0) throw new RoadmapPositionLostException(false, dx, dy);
                 }
                 staticGestures = gestureStationary ? staticGestures + 1 : 0;
                 if (staticGestures >= 2)
                 {
                     // 当前边界可信，但从旧视口到边界的距离未知时不能沿用旧列的覆盖记录。
-                    if (!stationary) throw new RoadmapPositionLostException(true, dx != 0);
+                    if (!stationary) throw new RoadmapPositionLostException(true, dx, dy);
                     _log.Info("路线图已在两个手势起点复核画布静止，按当前边界换向或结束搜索");
                     return (false, false);
                 }
@@ -219,7 +220,7 @@ public sealed partial class DevelopService
             stepY = Math.Clamp((int)(maxShiftY / 1.25), 1, 350);
         }
 
-        async Task<(bool Moved, bool Found)> MoveAsync(int dx, int dy, bool aligning = false)
+        async Task<(bool Moved, bool Found)> MoveAsync(int dx, int dy)
         {
             bool horizontal = dx != 0;
             int limit = horizontal ? maxShiftX : maxShiftY;
@@ -227,8 +228,7 @@ public sealed partial class DevelopService
             int step = horizontal ? stepX : stepY;
             int command = Math.Clamp(horizontal ? dx : dy, -step, step);
             var moved = await DragAndMeasureAsync(horizontal ? command : 0, horizontal ? 0 : command);
-            // 初始归位只朝一个方向移动，落点由 ReachEdgeAsync 检索；覆盖扫描再核对相邻视口的重叠。
-            if (!moved.Moved || aligning) return moved;
+            if (!moved.Moved) return moved;
             long offset = (horizontal ? positionX : positionY) - origin;
             if (Math.Abs(offset) <= limit) return moved;
             // 快速手势可能产生惯性。先检查落点，再回到与旧视口重叠的中间位置，从那里继续短步扫描。
@@ -277,8 +277,8 @@ public sealed partial class DevelopService
             for (var step = 0; maxDragsPerDirection == 0 || step < maxDragsPerDirection; step++)
             {
                 (bool Moved, bool Found) move;
-                try { move = await MoveAsync(dx, dy, aligning); }
-                catch (RoadmapPositionLostException lost) when (aligning)
+                try { move = await MoveAsync(dx, dy); }
+                catch (RoadmapPositionLostException lost) when (aligning && lost.SameDirection(dx, dy))
                 {
                     // 起始边界之外尚无覆盖记录。单向归位只需要端点，沿该轴的旧坐标可直接舍弃。
                     if (lost.Horizontal) positionX = 0;

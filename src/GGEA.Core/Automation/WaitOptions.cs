@@ -16,10 +16,13 @@ public sealed record WaitOptions
     /// <summary>匹配置信度阈值。</summary>
     public double Threshold { get; init; } = 0.85;
 
-    /// <summary>仅路线图原生素材使用：严格按 1.3 和 0.832 两档匹配，不进行中间尺度搜索。</summary>
+    /// <summary>仅路线图原生素材使用：优先核对已校准的显示尺寸。</summary>
     public bool RoadmapFixedScales { get; init; }
 
-    /// <summary>路线图首次方向探测只识别 1.3 倍放大素材，不让小比例单位触发快捷拖动。</summary>
+    /// <summary>委托搜索在固定档无法确认时复核更小的远景候选。</summary>
+    public bool RoadmapAdaptiveSmall { get; init; }
+
+    /// <summary>路线图首次方向探测只识别放大素材。</summary>
     public bool RoadmapLargeOnly { get; init; }
 
     /// <summary>共享语义区域；设置后优先于固定 Roi，按当前截图尺寸解析。</summary>
