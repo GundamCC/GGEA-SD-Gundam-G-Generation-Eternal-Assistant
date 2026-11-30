@@ -6,7 +6,7 @@ using OpenCvSharp;
 namespace GGEA.App.Vision;
 
 /// <summary>从原始透明 Logo 识别事件左栏缩略图；不搜索右侧同名大海报。</summary>
-public sealed class FierceEnemyAssaultRecognizer
+public sealed partial class FierceEnemyAssaultRecognizer
 {
     private readonly ScreenImage _template;
     private readonly Lazy<FierceEnemyAssaultRecognizer>? _fallback;

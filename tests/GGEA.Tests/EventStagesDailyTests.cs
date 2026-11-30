@@ -9,6 +9,9 @@ namespace GGEA.Tests;
 
 public class EventStagesDailyTests
 {
+    // 历史回放中的海报和左栏都属于 G-Unit，独立于用户本期的活动目录。
+    private static readonly LimitedEventDefinition ListFixtureActivity = new(1, "G-Unit", 7, 0, 3, 1, "logo_l_series_2170");
+
     // 雷电第一行 9/10，第二行 1/1。遮掉第一行的标题或进度条后，第二行满格不能授权完成。
     [Theory]
     [InlineData(false, false, 9)]
@@ -96,7 +99,7 @@ public class EventStagesDailyTests
         var device = new FakeAdbService(current);
         device.ScreenshotProvider = () => device.Taps.Count == 2 ? story : current;
         using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
-        await new EventStagesService(automation, "test").NavigateAsync(EventStagesService.Destination.Supply,
+        await new EventStagesService(automation, "test", ListFixtureActivity).NavigateAsync(EventStagesService.Destination.Supply,
             _ => throw new InvalidOperationException("不应返回主界面"), default);
         Assert.Equal(taps, device.Taps.Count);
     }
@@ -110,8 +113,7 @@ public class EventStagesDailyTests
         var device = new FakeAdbService(story);
         device.ScreenshotProvider = () => device.Taps.Count is 1 or 2 ? list : story;
         using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
-        var activity = LimitedEventDefinition.Load().First();
-        await new EventStagesService(automation, "test", activity).NavigateAsync(EventStagesService.Destination.Stages,
+        await new EventStagesService(automation, "test", ListFixtureActivity).NavigateAsync(EventStagesService.Destination.Stages,
             _ => throw new InvalidOperationException("不应返回主界面"), default, verifyActivity: true);
         Assert.Equal(3, device.Taps.Count);
         Assert.InRange(device.Taps[1].X, 286, 300);
@@ -126,7 +128,7 @@ public class EventStagesDailyTests
         var device = new FakeAdbService(list);
         device.ScreenshotProvider = () => device.Taps.Count < 3 ? list : story;
         using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
-        await new EventStagesService(automation, "test").OpenFromMenuAsync(default);
+        await new EventStagesService(automation, "test", ListFixtureActivity).OpenFromMenuAsync(default);
         Assert.Equal(3, device.Taps.Count);
         Assert.Equal((1165,400), device.Taps[0]);
         Assert.InRange(device.Taps[1].X, 286, 300);

@@ -118,11 +118,6 @@ internal sealed class EventStagesService(AutomationService automation, string se
         await OpenFromListAsync(ct);
     }
 
-    // 左栏卡片选中后会放大；按实机未选中与选中尺寸匹配，并兼容旧活动的小图。
-    internal static TemplateMatchResult? MatchEventBanner(FierceEnemyAssaultRecognizer selected, ScreenImage frame, CancellationToken ct)
-        => selected.Match(frame, new(0, 105, 398, 871),
-            [(.298,.296), (.32,.32), (.245,.245), (.25,.25), (.24,.24)], ct);
-
     private async Task OpenFromListAsync(CancellationToken ct)
     {
         var selected = new FierceEnemyAssaultRecognizer(ConfigService.ResolvePath($"resources/templates/logo/{Activity.Screenshot}.png"));
@@ -133,7 +128,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
             throw new InvalidOperationException("未确认事件列表标题。");
         if (!await FierceEnemyAssaultService.SelectEventBannerAsync(automation, serial,
             ConfigService.ResolvePath(FierceEnemyAssaultService.TitleTemplate), options,
-            (frame, token) => Task.Run(() => MatchEventBanner(selected, frame, token), token), ct))
+            (frame, token) => Task.Run(() => selected.MatchStoryBanner(frame, token), token), ct))
             throw new InvalidOperationException("事件列表未确认当前活动横幅。");
         if (!await FierceEnemyAssaultEntryService.EnterSelectedAsync(automation, serial,
             options with { Region = null, Roi = FierceEnemyAssaultEntryService.ButtonRegion },
