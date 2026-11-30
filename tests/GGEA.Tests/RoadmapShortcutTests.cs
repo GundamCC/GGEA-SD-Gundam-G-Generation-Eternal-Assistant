@@ -130,11 +130,13 @@ public sealed class RoadmapShortcutTests(Xunit.Abstractions.ITestOutputHelper ou
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task CandidateConfirmation_RequiresTitleGlyphsWhenBackdropChanges(bool keepTitle)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task RoadmapConfirmation_RequiresTitleGlyphsWhenBackdropChanges(bool keepTitle, bool startsOnOtherUnit)
     {
-        var unit = Frame((Prototype, 1.3, 800));
+        var unit = Frame((startsOnOtherUnit ? Ball : Prototype, 1.3, 800));
         var path = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
         var title = ImageCodec.DecodePng(File.ReadAllBytes(path));
         byte[] WithTitle(bool changed)
@@ -156,14 +158,17 @@ public sealed class RoadmapShortcutTests(Xunit.Abstractions.ITestOutputHelper ou
         var first = WithTitle(false);
         var second = WithTitle(true);
         var calls = 0;
-        var adb = new FakeAdbService(first) { ScreenshotProvider = () => ++calls == 1 ? first : second };
+        var adb = new FakeAdbService(first);
+        unit = Frame((Prototype, 1.3, 800));
+        var afterSwipe = WithTitle(true);
+        adb.ScreenshotProvider = () => adb.Swipes.Count > 0 ? afterSwipe : ++calls == 1 ? first : second;
         var log = new TestLog();
         var service = new DevelopService(new AutomationService(adb, new TemplateMatcher(), log), log, true);
         var find = () => service.FindOnRoadmapAsync("device", Template(Prototype), "", titleTemplatePath: path);
         if (keepTitle) Assert.NotNull(await find());
         else await Assert.ThrowsAsync<InvalidOperationException>(find);
         Assert.Empty(adb.Taps);
-        Assert.Empty(adb.Swipes);
+        Assert.Equal(keepTitle && startsOnOtherUnit ? 1 : 0, adb.Swipes.Count);
     }
 
     /// <summary>两项任务方向相反；快捷路径只拖一次，找到目标立即结束搜索。</summary>

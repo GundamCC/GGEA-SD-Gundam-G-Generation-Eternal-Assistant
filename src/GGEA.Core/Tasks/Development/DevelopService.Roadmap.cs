@@ -42,7 +42,7 @@ public sealed partial class DevelopService
         TemplateMatchResult? lastTitle = null;
         SelectStageTitleRecognizer? titleGlyphs = null;
 
-        async Task CaptureAsync(bool confirmingTarget = false)
+        async Task CaptureAsync()
         {
             token.ThrowIfCancellationRequested();
             async Task<byte[]> Capture()
@@ -66,8 +66,8 @@ public sealed partial class DevelopService
                         lastTitle = match;
                         return true;
                     }
-                    // 仅在已找到目标后，复核刚刚确认过的固定标题位置。拖图、入场与自定义素材沿用原校验。
-                    if (!confirmingTarget || lastTitle is null || titleThreshold > .90 ||
+                    // 首次匹配确定标题位置。随后搜索和拖图均在新帧核对该处字形，适配变化的画布背景。
+                    if (lastTitle is null || titleThreshold > .90 ||
                         !Path.GetFileName(titleTemplatePath).Equals("title_develop.png", StringComparison.OrdinalIgnoreCase))
                         return false;
                     titleGlyphs ??= new SelectStageTitleRecognizer(titleTemplatePath);
@@ -81,7 +81,13 @@ public sealed partial class DevelopService
                 },
                 GameTiming.ConfirmationIntervalMs, token);
             previous = check.Frame;
-            if (!check.Confirmed) throw new InvalidOperationException("路线图标题已消失，停止拖动与点击");
+            if (!check.Confirmed)
+            {
+                await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-title", serial,
+                    ImageCodec.DecodePng(previous), new { title = Path.GetFileName(titleTemplatePath), titleThreshold,
+                        previousTitleRegion = lastTitle?.Region });
+                throw new InvalidOperationException("路线图标题已消失，停止拖动与点击");
+            }
         }
 
         async Task<bool> InspectAsync()
@@ -97,7 +103,7 @@ public sealed partial class DevelopService
                 var found = await FindMsMatchAsync(previous!, msLargeTemplatePath, msTemplatePath, wait, token);
                 _log.Info($"路线图单帧检索耗时 {elapsed.Elapsed.TotalMilliseconds:F0}ms，{(found is null ? "未命中" : "发现候选")}");
                 if (found is null) return false;
-                if (!await IsMatchStableAsync(async () => { await CaptureAsync(confirmingTarget: true); return previous!; },
+                if (!await IsMatchStableAsync(async () => { await CaptureAsync(); return previous!; },
                         found.Value.TemplatePath, found.Value.Match, wait, token)) continue;
                 result = found.Value.Match;
                 _log.Info($"目标机体已稳定匹配: {result}");
