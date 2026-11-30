@@ -22,12 +22,12 @@ public sealed class OnnxTapToNextRecognizer(OnnxTextRecognizer ocr, IGgeaLog log
 
     /// <summary>默认搜索底部 200 像素；推图可指定 300 像素区域，OCR 门槛由共用识别器维护。</summary>
     public Task<TemplateMatchResult?> RecognizeAsync(byte[] png, CancellationToken ct = default,
-        RecognitionRegion region = RecognitionRegion.BottomButtons, bool sortieOpening = false)
-        => Task.Run(() => Recognize(ImageCodec.DecodePng(png), ct, region, sortieOpening), ct);
+        RecognitionRegion region = RecognitionRegion.BottomButtons, bool sortieOpening = false, bool allowRewardIcon = true)
+        => Task.Run(() => Recognize(ImageCodec.DecodePng(png), ct, region, sortieOpening, allowRewardIcon), ct);
 
     /// <summary>在同一帧返回提示的可点击位置，避免额外截图改变判断依据。</summary>
     public TemplateMatchResult? Recognize(ScreenImage screen, CancellationToken ct = default,
-        RecognitionRegion region = RecognitionRegion.BottomButtons, bool sortieOpening = false)
+        RecognitionRegion region = RecognitionRegion.BottomButtons, bool sortieOpening = false, bool allowRewardIcon = true)
     {
         ct.ThrowIfCancellationRequested();
         var roi = RecognitionRegions.Resolve(region, screen.Width, screen.Height);
@@ -70,7 +70,7 @@ public sealed class OnnxTapToNextRecognizer(OnnxTextRecognizer ocr, IGgeaLog log
                 return new(bounds, text.Confidence);
             }
             // 属性图标只在文字识别失败后参与。名称长度改变横向位置，搜索整条名称栏。
-            if (UnitRewardTypeIcons.Find(screen, ct) is { } icon)
+            if (allowRewardIcon && UnitRewardTypeIcons.Find(screen, ct) is { } icon)
             {
                 log.Info(L.Format($"识别到机体奖励名称栏属性图标：{icon}，点击底部继续。"));
                 return new(new Roi(838, 1005, 245, 45), icon.Confidence);

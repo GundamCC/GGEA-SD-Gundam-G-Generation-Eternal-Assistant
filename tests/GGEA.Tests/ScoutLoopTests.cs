@@ -46,6 +46,35 @@ public sealed class ScoutLoopTests
         return Task.CompletedTask;
     }
 
+    [Fact]
+    public async Task RecruitmentWaitsForContinueTextAfterAttributeIcon()
+    {
+        var frames = new Frames();
+        var strip = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,
+            "Fixtures", "Develop", "mumu-zero-reward-strip.png")));
+        var pixels = ImageCodec.DecodePng(frames.Blank).Bgra;
+        Buffer.BlockCopy(strip.Bgra, 0, pixels, 900 * 1920 * 4, strip.Bgra.Length);
+        Array.Clear(pixels, 995 * 1920 * 4, 70 * 1920 * 4);
+        var iconOnly = ImageCodec.EncodePng(pixels, 1920, 1080);
+        var resultFrames = 0;
+        var adb = new FakeAdbService(frames.Home);
+        adb.ScreenshotProvider = () => adb.Taps.Count switch
+        {
+            0 => frames.Home,
+            1 => frames.Confirm,
+            2 => ++resultFrames == 1 ? iconOnly : frames.Next,
+            _ => frames.Empty
+        };
+        var service = new ScoutService(new AutomationService(adb, new TemplateMatcher(), new TestLog(),
+            textOcr: TapToNextOcrSamples.SharedOcr), ImmediateDelay);
+        var completed = 0;
+        Assert.Equal(ScoutResult.NoCharacters,
+            await service.RunAsync("serial", Templates, Layout, (count, _) => completed = count));
+        Assert.Equal(2, resultFrames);
+        Assert.Equal(3, adb.Taps.Count);
+        Assert.Equal(1, completed);
+    }
+
     /// <summary>资源不足可发生在首轮或下一轮；暗态命中后不点击、不多计轮数，也不伪报完成。</summary>
     [Theory]
     [InlineData(false, 0)]
@@ -170,7 +199,7 @@ public sealed class ScoutLoopTests
         using var cts = new CancellationTokenSource();
         var service = new ScoutService(new AutomationService(adb, new TemplateMatcher(), new TestLog(), textOcr: TapToNextOcrSamples.SharedOcr), (ms, ct) =>
         {
-            if (ms == 1000) cts.Cancel();
+            if (adb.Taps.Count == 1) cts.Cancel();
             return ImmediateDelay(ms, ct);
         });
         var messages = new List<string>();

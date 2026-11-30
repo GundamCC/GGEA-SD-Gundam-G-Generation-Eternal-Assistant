@@ -81,16 +81,16 @@ public sealed class ScoutService
         {
             ct.ThrowIfCancellationRequested();
             report(completed, L.Format($"第 {completed + 1} 轮：正在确认招募页面与招募按钮…"));
-            var emptyFrames = 0;
+            Task<ScoutPageState?> Observe(CancellationToken token) =>
+                ObservePageAsync(serial, templates.Title, templates.Button, titleRegion,
+                    titleThreshold, templates.NoCharacters, templates.ClosedButton, token);
             var page = await WaitAsync(async token =>
             {
-                var observed = await ObservePageAsync(serial, templates.Title, templates.Button, titleRegion,
-                    titleThreshold, templates.NoCharacters, templates.ClosedButton, token);
-                // 空列表模板包含背景，连续两帧（间隔 500ms）确认，排除列表尚未载入的瞬时画面。
-                if (observed?.NoCharacters == true)
-                    return ++emptyFrames >= 2 ? observed : null;
-                emptyFrames = 0;
-                return observed;
+                var observed = await Observe(token);
+                if (observed?.NoCharacters != true) return observed;
+                // 空列表可能只是数据尚未载入。按候选复核间隔重读页面，按钮仍可单帧命中。
+                await _delay(GameTiming.ConfirmationIntervalMs, token);
+                return await Observe(token);
             }, L.Text("招募标题、招募按钮、资源不足或无可招募角色提示"), ct);
             ct.ThrowIfCancellationRequested();
             if (page.InsufficientResources)
@@ -116,9 +116,9 @@ public sealed class ScoutService
             ct.ThrowIfCancellationRequested();
             await automation.TapAsync(serial, execute.CenterX, execute.CenterY, ct);
             report(completed, L.Text("已点击执行，正在等待招募结果…"));
-            // 结果可能提前出现，直接进入识别，不强制等完六秒。
+            // 招募演出中的属性图标会早于继续提示出现，须等到文字可见再点击。
             var next = await WaitAsync(async token =>
-                await automation.TapToNext.RecognizeAsync(await CaptureAsync(serial, token), token),
+                await automation.TapToNext.RecognizeAsync(await CaptureAsync(serial, token), token, allowRewardIcon: false),
                 L.Text("招募结果 TAP TO NEXT"), ct);
             ct.ThrowIfCancellationRequested();
             await automation.TapAsync(serial, next.CenterX, next.CenterY, ct);
