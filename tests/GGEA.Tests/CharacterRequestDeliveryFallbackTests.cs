@@ -115,7 +115,8 @@ public partial class CharacterRequestPageTests
     [InlineData(true, true, false, false, true)]
     [InlineData(true, true, true, false, true, true)]
     [InlineData(false, false, false, false, false, false, true)]
-    public async Task Delivery_ReopensOriginalRoleAndOnlyRetriesInventoryOnce(bool made, bool eligible, bool obtain = false, bool firstDevelopmentRequired = false, bool special = false, bool needsAccept = false, bool unreadableCard = false)
+    [InlineData(true, true, false, false, false, false, false, true)]
+    public async Task Delivery_ReopensOriginalRoleAndOnlyRetriesInventoryOnce(bool made, bool eligible, bool obtain = false, bool firstDevelopmentRequired = false, bool special = false, bool needsAccept = false, bool unreadableCard = false, bool inventoryMethods = false)
     {
         void Fix(ScreenImage f, string name, int x, int y) =>
             Paste(f, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/delivery_" + name + ".png"), x, y);
@@ -162,6 +163,7 @@ public partial class CharacterRequestPageTests
         Fix(frame, "target", 503, 286);
         Fix(frame, "empty_count", 1337, 799);
         Fix(frame, "amount_one", 1000, 343);
+        if (inventoryMethods) PasteTemplate(frame, "button_obtain_methods.png", 1158, 343);
         var empty = Encode(frame);
         Fix(frame, "bottom_row", 490, 600);
         var available = Encode(frame);
@@ -180,6 +182,7 @@ public partial class CharacterRequestPageTests
         var steps = obtain
             ? new List<byte[]> { list, unavailable, made && eligible ? detail : unavailable }
             : new List<byte[]> { list, detail, empty, detail, list, detail };
+        if (inventoryMethods) steps = [list, detail, empty, empty, detail];
         if (unreadableCard)
         {
             var bad = ImageCodec.DecodePng(available);
@@ -217,7 +220,8 @@ public partial class CharacterRequestPageTests
         {
             RestockFromMethods = (_, offer, isCurrent, _) =>
             {
-                Assert.True(obtain);
+                Assert.True(obtain || inventoryMethods);
+                if (inventoryMethods) Assert.Equal((1285, 379), adb.Taps.Last());
                 Assert.Equal(special ? "1330003300" : "1080001600", offer.UnitId);
                 Assert.Equal(special ? "2133000050201" : null, offer.SpecialOfferId);
                 Assert.True(isCurrent());

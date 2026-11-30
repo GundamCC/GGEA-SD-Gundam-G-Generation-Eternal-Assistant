@@ -10,6 +10,14 @@ internal sealed class UnitDeliveryService(AutomationService automation, OnnxText
     private readonly DeliveryPage _page = new(ocr, protection, minimumLevel);
 
     internal async Task<bool> SubmitAsync(string serial, Func<Task> reopenInventory, CancellationToken ct, Func<bool>? isCurrent = null)
+        => await SelectAsync(serial, reopenInventory, ct, isCurrent, openMethods: false) == Outcome.Submitted;
+
+    internal enum Outcome { Returned, Submitted, MethodsOpened }
+
+    internal DeliveryPage.View? ReadInventory(ScreenImage frame, CancellationToken ct) => _page.Read(frame, ct);
+
+    internal async Task<Outcome> SelectAsync(string serial, Func<Task> reopenInventory, CancellationToken ct,
+        Func<bool>? isCurrent, bool openMethods)
     {
         var view = await ObserveAsync(serial, ct);
         // 弹窗若已选中一台，先重开同一委托的库存，再按本轮等级与突破保护从 0/1 选起。
@@ -46,14 +54,22 @@ internal sealed class UnitDeliveryService(AutomationService automation, OnnxText
             var after = await automation.CaptureScreenAsync(serial, ct);
             if (view.ThumbTop >= 0 || view.UncertainCards || !InventoryUnmoved(before, after)) throw SelectionUnknown();
         }
-        if (view.Candidate is not { } card) return await CancelAsync(serial, view, ct);
+        if (view.Candidate is not { } card)
+        {
+            if (openMethods && view.Methods is { } methods && isCurrent?.Invoke() != false)
+            {
+                await automation.TapAsync(serial, methods.CenterX, methods.CenterY, ct);
+                return Outcome.MethodsOpened;
+            }
+            return await CancelAsync(serial, view, ct);
+        }
 
         await automation.TapAsync(serial, card.X, card.CenterY, ct);
         view = await ObserveAsync(serial, ct, expectedCount: 1, accept: v => v.Submit.HasValue);
         var submit = view.Submit ?? throw SelectionUnknown();
         if (isCurrent?.Invoke() == false) return await CancelAsync(serial, view, ct);
         await automation.TapAsync(serial, submit.CenterX, submit.CenterY, ct);
-        return true;
+        return Outcome.Submitted;
     }
 
     private async Task<DeliveryPage.View> ScrollToBottomAsync(string serial, DeliveryPage.View view, CancellationToken ct)
@@ -96,11 +112,10 @@ internal sealed class UnitDeliveryService(AutomationService automation, OnnxText
     private static InvalidOperationException SelectionUnknown() =>
         new(L.Text("无法确认交付列表或选中状态，已停止本轮。"));
 
-    // false 仅表示遍历库存后没有合格卡片，调用方才可考虑补开发。
-    private async Task<bool> CancelAsync(string serial, DeliveryPage.View view, CancellationToken ct)
+    private async Task<Outcome> CancelAsync(string serial, DeliveryPage.View view, CancellationToken ct)
     {
         await automation.TapAsync(serial, view.Cancel.CenterX, view.Cancel.CenterY, ct);
-        return false;
+        return Outcome.Returned;
     }
 }
 

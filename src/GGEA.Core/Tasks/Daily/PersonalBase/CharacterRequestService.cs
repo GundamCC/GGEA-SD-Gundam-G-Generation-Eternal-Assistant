@@ -56,6 +56,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     private enum ArrivalKind { List, Advance, Detail, Reward, WeeklyReward }
     internal enum RequestKind { Unknown, DeferredSpecial, ManualSpecialFive, Funding, Strength, UnitDelivery, Development, Sortie, Capture }
     internal readonly record struct Title(RequestKind Kind, Roi Region, DeliveryOffer? SpecialDelivery = null, string? SkipReason = null);
+    private sealed record DeliveryReturn(Detail? Detail, Roi? Cancel);
     private sealed record Detail(Control Action, Roi Back, Roi Button, Title Title);
     private sealed record UnlockOrPage<T>(Roi? Ok, T? Page) where T : class;
     private sealed record Arrival(ArrivalKind Kind, Detail? Detail = null, Roi Button = default, bool Settled = false);
@@ -399,20 +400,32 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         var guards = protection ?? new DeliveryProtection();
         var inventory = new UnitDeliveryService(automation, ocr!, guards, offer.MinimumLevel);
         // 库存筛选返回详情后按钮可能变化，以下分支使用最新核对的状态。
+        bool fromInventory = false;
         if (detail.Action == Control.Deliver)
         {
             await TapAsync(serial, detail.Button, ct);
-            if (await inventory.SubmitAsync(serial, ReopenInventoryAsync, ct, isCurrent)) return (null, null);
+            var outcome = await inventory.SelectAsync(serial, ReopenInventoryAsync, ct, isCurrent, openMethods: RestockFromMethods is not null);
+            if (outcome == UnitDeliveryService.Outcome.Submitted) return (null, null);
+            fromInventory = outcome == UnitDeliveryService.Outcome.MethodsOpened;
             if (!isCurrent()) throw Unknown();
-            detail = await WaitSameDeliveryAsync(serial, offer, ct);
+            if (!fromInventory) detail = await WaitSameDeliveryAsync(serial, offer, ct);
         }
         bool made;
-        if (detail.Action == Control.Obtain)
+        if (fromInventory || detail.Action == Control.Obtain)
         {
             if (RestockFromMethods is null) return (detail, L.Format($"未配置「{offer.Unit}」的获取途径补开发入口。"));
-            await TapAsync(serial, detail.Button, ct);
+            if (!fromInventory) await TapAsync(serial, detail.Button, ct);
             var result = await RestockFromMethods(serial, offer, isCurrent, ct);
             if (!isCurrent()) throw Unknown();
+            if (fromInventory)
+            {
+                // 两个入口共用开发流程。游戏若回到交付弹窗，先取消，再复核同一委托及最新库存。
+                var arrival = await WaitAsync(serial, frame =>
+                    inventory.ReadInventory(frame, ct) is { } view ? new DeliveryReturn(null, view.Cancel) :
+                    ReadDetail(frame, ct) is { Title.Kind: RequestKind.UnitDelivery } d ? new DeliveryReturn(d, null) : null, ct)
+                    ?? throw Unknown();
+                if (arrival.Cancel is { } cancel) await TapAsync(serial, cancel, ct);
+            }
             detail = await WaitSameDeliveryAsync(serial, offer, ct);
             if (result == ObtainResult.FirstDevelopmentRequired) return (detail, L.Format($"目标机体「{offer.Unit}」尚未完成首次开发，继续下一栏。"));
             made = result == ObtainResult.Produced;

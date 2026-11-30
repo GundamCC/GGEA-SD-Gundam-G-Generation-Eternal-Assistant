@@ -16,12 +16,14 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
     private readonly TemplateImages _submit = new(Root + "button_submit_delivery.png");
     private readonly TemplateImages _cancel = new(Root + "button_cancel_delivery.png");
 
+    private readonly TemplateImages? _methods = System.IO.File.Exists(GGEA.App.Config.ConfigService.ResolvePath(Root + "button_obtain_methods.png"))
+        ? new(Root + "button_obtain_methods.png") : null;
     private readonly TemplateImages _lock = new(Root + "delivery_card_lock.png", includeLowResolution: true);
     internal sealed record Card(int X, int Top, int Level, int? LimitBreaks)
     {
         public int CenterY => Top + 78;
     }
-    internal sealed record View(int Count, int ThumbTop, int ThumbEnd, Card? Candidate, Roi? Submit, Roi Cancel, string? Issue = null)
+    internal sealed record View(int Count, int ThumbTop, int ThumbEnd, Card? Candidate, Roi? Submit, Roi Cancel, string? Issue = null, Roi? Methods = null)
     {
         public bool UncertainCards => Issue is not null;
         public bool AtBottom => ThumbEnd == -1 || ThumbEnd >= 846;
@@ -54,7 +56,9 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
         if (pair == "0/1")
         {
             var candidate = FindCard(frame, first >= 0, ct, out var uncertain);
-            return new(0, first, last, candidate, null, cancel.Region, uncertain);
+            var methods = candidate is null && uncertain is null
+                ? _methods?.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(1120, 310, 330, 140), ct)?.Region : null;
+            return new(0, first, last, candidate, null, cancel.Region, uncertain, methods);
         }
         var submit = _submit.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(1096, 960, 111, 69), ct);
         return new(1, first, last, null, submit?.Region, cancel.Region);
