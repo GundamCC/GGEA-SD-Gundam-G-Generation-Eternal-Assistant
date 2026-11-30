@@ -185,8 +185,15 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         for (var i = 0; i < 3; i++)
         {
             if (!TemplateMatcher.MatchesFixedTexture(frame, _icons[i], IconAreas[i], .92)) return null;
-            var text = UpgradeNumbers.Read(ocr, frame, new Roi(Center(i) - 70, 384, 140, 29), false, ct, out var contrast);
-            if (!UpgradeNumbers.TryReadPair(text, out var selected, out var stock)) return null;
+            var line = new Roi(Center(i) - 70, 384, 140, 29);
+            var text = UpgradeNumbers.Read(ocr, frame, line, false, ct, out var contrast);
+            if (!UpgradeNumbers.TryReadPair(text, out var selected, out var stock))
+            {
+                // 数字贴近裁剪边缘时 OCR 会丢失置信度。上下微调都读出相同的完整数量才采信。
+                var upper = UpgradeNumbers.Read(ocr, frame, line with { Y = line.Y - 2 }, false, ct, out _);
+                var lower = UpgradeNumbers.Read(ocr, frame, line with { Y = line.Y + 2 }, false, ct, out _);
+                if (upper != lower || !UpgradeNumbers.TryReadPair(upper, out selected, out stock)) return null;
+            }
             if (contrast is > 60 and < 105) return null;
             stacks[i] = new(selected, stock, contrast >= 105 && stock > 0);
         }
