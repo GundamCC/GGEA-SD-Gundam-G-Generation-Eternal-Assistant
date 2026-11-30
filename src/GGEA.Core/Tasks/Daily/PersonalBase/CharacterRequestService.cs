@@ -427,7 +427,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 if (arrival.Cancel is { } cancel) await TapAsync(serial, cancel, ct);
             }
             detail = await WaitSameDeliveryAsync(serial, offer, ct);
-            if (result == ObtainResult.FirstDevelopmentRequired) return (detail, L.Format($"目标机体「{offer.Unit}」尚未完成首次开发，继续下一栏。"));
+            if (result == ObtainResult.UnitNotRecognized) return (detail, L.Format($"在开发路线图未识别到目标机体「{offer.Unit}」，继续下一栏。"));
             made = result == ObtainResult.Produced;
         }
         else

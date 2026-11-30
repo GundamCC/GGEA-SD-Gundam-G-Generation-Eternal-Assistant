@@ -6,12 +6,25 @@ namespace GGEA.App.Vision;
 public sealed class RoadmapUnitTemplate
 {
     internal RoadmapVariantColors? VariantColors { get; private init; }
+    private (byte[] Image, byte[] Mask)? MesserHead { get; init; }
+    private static readonly Rect MesserHeadArea = new(75, 0, 50, 50);
     private bool IsDaughtress { get; init; }
 
     // 两个改型与普通多托列斯共用头盾。复核黄眼、橙色胸甲，并排除飞行型的红色管线。
     internal bool AcceptsAppearance(Mat canvas, Rect bounds)
     {
         if (VariantColors?.Accepts(canvas, bounds) == false) return false;
+        if (MesserHead is { } head)
+        {
+            // F 型裸装和 F01 的盾、躯干相似。单独核对 F01 头部突出的装甲，仅比较立绘不透明部分。
+            using var node = canvas[bounds];
+            using var native = node.Resize(new Size(233, 167));
+            using var area = native[MesserHeadArea];
+            using var target = Cv2.ImDecode(head.Image, ImreadModes.Color);
+            using var headMask = Cv2.ImDecode(head.Mask, ImreadModes.Grayscale);
+            using var headScore = area.MatchTemplate(target, TemplateMatchModes.CCoeffNormed, headMask);
+            return headScore.At<float>(0, 0) is >= .60f and <= 1.001f;
+        }
         if (!IsDaughtress) return true;
         using var crop = canvas[bounds];
         using var pixels = crop.Resize(new Size(195, 162));
@@ -37,6 +50,16 @@ public sealed class RoadmapUnitTemplate
 
     internal static RoadmapUnitTemplate ForAsset(byte[] png, string path)
     {
+        if (string.Equals(path, Config.ConfigService.ResolvePath(
+                "resources/templates/develop/dev_unit/ogk_g1500u00600.png"), StringComparison.OrdinalIgnoreCase))
+        {
+            using var original = Cv2.ImDecode(png, ImreadModes.Unchanged);
+            using var head = original[MesserHeadArea];
+            using var color = head.CvtColor(ColorConversionCodes.BGRA2BGR);
+            using var alpha = head.ExtractChannel(3);
+            using var mask = alpha.Threshold(250, 255, ThresholdTypes.Binary);
+            return new(png) { MesserHead = (color.ToBytes(".png"), mask.ToBytes(".png")) };
+        }
         // F91 普通分图的钢坦克 R44 在 MuMu 1080P 远景中仅约 113px 宽。
         if (path.Replace('\\', '/').EndsWith("/resources/common/templates/develop/dev_unit/ogk_g1620u01900.png", StringComparison.OrdinalIgnoreCase))
             return new(png, 113.0 / 183);

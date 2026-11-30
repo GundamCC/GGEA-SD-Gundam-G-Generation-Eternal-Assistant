@@ -116,7 +116,7 @@ public partial class CharacterRequestPageTests
     [InlineData(true, true, true, false, true, true)]
     [InlineData(false, false, false, false, false, false, true)]
     [InlineData(true, true, false, false, false, false, false, true)]
-    public async Task Delivery_ReopensOriginalRoleAndOnlyRetriesInventoryOnce(bool made, bool eligible, bool obtain = false, bool firstDevelopmentRequired = false, bool special = false, bool needsAccept = false, bool unreadableCard = false, bool inventoryMethods = false)
+    public async Task Delivery_ReopensOriginalRoleAndOnlyRetriesInventoryOnce(bool made, bool eligible, bool obtain = false, bool unitNotRecognized = false, bool special = false, bool needsAccept = false, bool unreadableCard = false, bool inventoryMethods = false)
     {
         void Fix(ScreenImage f, string name, int x, int y) =>
             Paste(f, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/delivery_" + name + ".png"), x, y);
@@ -125,7 +125,7 @@ public partial class CharacterRequestPageTests
         {
             for (int y = 604; y < 678; y++) Array.Clear(cards.Bgra, (y * 1920 + 191 + 535 * slot) * 4, 166 * 4);
         }
-        if (!firstDevelopmentRequired && !unreadableCard) Complete(1);
+        if (!unitNotRecognized && !unreadableCard) Complete(1);
         var list = Encode(cards);
         Complete(0);
         var finished = Encode(cards);
@@ -200,7 +200,7 @@ public partial class CharacterRequestPageTests
             if (eligible) steps.AddRange([selected, complete, Encode(frame)]);
             else steps.Add(detail);
         }
-        if (firstDevelopmentRequired || unreadableCard)
+        if (unitNotRecognized || unreadableCard)
         {
             var next = Empty();
             PasteTemplate(next, "title_character_requests.png", 216, 17);
@@ -227,7 +227,7 @@ public partial class CharacterRequestPageTests
                 Assert.True(isCurrent());
                 Assert.True(isCurrent());
                 calls++;
-                return Task.FromResult(firstDevelopmentRequired ? ObtainResult.FirstDevelopmentRequired :
+                return Task.FromResult(unitNotRecognized ? ObtainResult.UnitNotRecognized :
                     made ? ObtainResult.Produced : ObtainResult.Unavailable);
             },
             RestockFromList = (_, target, isCurrent, _) =>
@@ -244,9 +244,9 @@ public partial class CharacterRequestPageTests
         if (obtain)
             Assert.InRange(adb.Taps[needsAccept ? 2 : 1].X, 1554, 1691);
         Assert.Equal(needsAccept ? 1 : 0, result.Accepted);
-        if (firstDevelopmentRequired)
+        if (unitNotRecognized)
         {
-            Assert.Contains("首次开发", Assert.Single(result.FailedRoles));
+            Assert.Contains("未识别到目标机体", Assert.Single(result.FailedRoles));
             Assert.Equal((962, 410), adb.Taps[^2]);
         }
         if (unreadableCard) Assert.Contains("卡位", Assert.Single(result.FailedRoles));

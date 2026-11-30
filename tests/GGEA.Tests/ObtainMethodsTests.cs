@@ -33,6 +33,37 @@ public partial class CharacterRequestPageTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task MesserLandingSelectsCenterAndRejectsBareType(bool includeTarget)
+    {
+        var frame = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,
+            "Fixtures/Base/ld-messer-landing.png")));
+        if (!includeTarget)
+            for (var y = 0; y < frame.Height; y++)
+                Array.Clear(frame.Bgra, (y * frame.Width + 530) * 4, (frame.Width - 530) * 4);
+        var png = ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height);
+        var adb = new FakeAdbService(GameResolution.ReadPng(png).Normalize(png));
+        using var auto = new AutomationService(adb, new TemplateMatcher(), new TestLog());
+        var hit = await auto.MatchRoadmapImageAsync(await auto.ScreenshotAsync("device", default),
+            ConfigService.ResolvePath(DevelopmentRequestIndex.DeliveryTemplate("1150000600")),
+            new WaitOptions { Threshold = .86, Roi = new(360, 240, 1520, 700), RoadmapFixedScales = true });
+        if (!includeTarget) Assert.Null(hit);
+        else
+        {
+            Assert.NotNull(hit);
+            Assert.InRange(hit.CenterX, 1050, 1110);
+            Assert.InRange(hit.CenterY, 410, 465);
+            using var ocr = new OnnxTextRecognizer();
+            var landing = await new DeliveryDevelopmentService(auto, new TestLog(), ocr).ObserveLandingAsync(
+                "device", new(ConfigService.ResolvePath("resources/templates/develop/title_develop.png")),
+                DevelopmentRequestIndex.DeliveryTemplate("1150000600"), .86, .85, default);
+            Assert.Equal(hit.Region, landing.Unit);
+
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task ObtainMethods_LandingRequiresStableColoredUnit(bool developed)
     {
         var screen = Empty();

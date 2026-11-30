@@ -4,7 +4,7 @@ using GGEA.App.Vision;
 
 namespace GGEA.App.Tasks;
 
-internal enum ObtainResult { Unavailable, Produced, FirstDevelopmentRequired }
+internal enum ObtainResult { Unavailable, Produced, UnitNotRecognized }
 
 internal sealed partial class DeliveryDevelopmentService
 {
@@ -23,7 +23,7 @@ internal sealed partial class DeliveryDevelopmentService
         var title = new TemplateImages(request.DevelopTitleTemplatePath);
         var landing = await ObserveLandingAsync(serial, title, DevelopmentRequestIndex.DeliveryTemplate(offer.UnitId),
             request.Threshold, request.TitleThreshold, ct);
-        var result = ObtainResult.FirstDevelopmentRequired;
+        var result = ObtainResult.UnitNotRecognized;
         if (landing.Unit is {} unit)
         {
             result = ObtainResult.Unavailable;
@@ -63,15 +63,9 @@ internal sealed partial class DeliveryDevelopmentService
                 Visible(_expand, frame, new(1754, 948, 126, 127), ct, RecognitionRegions.MaximumButtonThreshold))
             {
                 var match = await automation.MatchRoadmapImageAsync(png, path, wait, ct);
-                if (match is not null && previous?.Unit is {} prior &&
-                    Math.Abs(prior.CenterX - match.CenterX) <= 5 && Math.Abs(prior.CenterY - match.CenterY) <= 5)
-                    return new(match.Region, frame);
-                if (match is null)
-                {
-                    if (misses++ == 0) firstMiss = Environment.TickCount64;
-                }
-                else misses = 0;
-                previous = new(match?.Region, frame);
+                if (match is not null) return new(match.Region, frame);
+                if (misses++ == 0) firstMiss = Environment.TickCount64;
+                previous = new(null, frame);
             }
             else
             {
@@ -80,7 +74,7 @@ internal sealed partial class DeliveryDevelopmentService
             }
             await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
         } while (Environment.TickCount64 < deadline);
-        // 转场、遮罩、单帧漏检及位置不稳不能作为未首次开发的证据。
+        // 只有在路线图上留足查找时间后才报告未识别目标。
         if (previous is { Unit: null } && misses >= 2 && Environment.TickCount64 - firstMiss >= GameTiming.RecognitionIntervalMs)
             return previous;
         throw Unknown();
