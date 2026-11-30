@@ -86,7 +86,11 @@ public partial class MainWindow
                             new(_config.ProtectDeliveryLimitBreak, _config.ProtectDeliveryHighLevel), CreateDevelopRequest() with { ProtectLockedDevelopment = _config.ProtectLockedDevelopment },
                             new SortieRequestService(_automation!, _stageService!, _stageSkipService!, _stageLayout, _hardStages,
                                 GetTextOcr(), _logger!) { CaptureApLimit = _config.CaptureApLimit }, continueAtBase,
-                            message => Dispatcher.InvokeAsync(() => ShowWindowsNotification(message, L.Text("角色要求"), false)));
+                            message =>
+                            {
+                                run.Summary.RecordManualRequest(message);
+                                Dispatcher.InvokeAsync(() => ShowWindowsNotification(message, L.Text("角色要求"), false));
+                            });
                         _logger!.Info(L.Format($"本轮承接 {result.Accepted} 个角色要求，已完成 {result.Reported} 个委托。"));
                         failedSubtasks.AddRange(result.FailedRoles);
                         taskSucceeded = result.FailedRoles.Count == 0;

@@ -37,6 +37,25 @@ public class TaskQueueSummaryTests
         Assert.Null(summary.GetCompletionMessage(TimeSpan.Zero));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CompletionRepeatsManualRequestOnce(bool otherTaskSucceeded)
+    {
+        var summary = new TaskQueueSummary(2);
+        const string reminder = "第 1 栏「特殊委托 5」已跳过，请在游戏中手动处理。";
+        summary.RecordManualRequest(reminder);
+        summary.RecordManualRequest(reminder);
+        summary.Record("角色要求", true);
+        summary.Record("领取奖励", otherTaskSucceeded);
+        var message = summary.GetCompletionMessage(TimeSpan.Zero)!;
+        Assert.Equal(1, message.Split(reminder).Length - 1);
+        Assert.DoesNotContain("全部任务执行成功", message);
+        Assert.Equal(otherTaskSucceeded ? 0 : 1, summary.FailureCount);
+        summary.SetInterruption("后续任务", "已中止");
+        Assert.Contains(reminder, summary.GetInterruptionMessage());
+    }
+
     /// <summary>混合结果正确统计，耗时使用累计分钟并舍去不足一秒的部分。</summary>
     [Theory]
     [InlineData(0, "0分0秒")]
