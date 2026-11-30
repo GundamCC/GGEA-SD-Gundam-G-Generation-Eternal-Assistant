@@ -30,15 +30,15 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
         if (unit.Current == unit.Maximum)
         {
             await automation.TapAsync(serial, unit.Button.CenterX, unit.Button.CenterY, ct);
+            await TapWhenAsync(serial, frame => OnList(frame, ct) ? Back(frame, ct) : null, "未能确认强化列表的返回按钮。", ct);
             outcome = UpgradeOutcome.FirstUnitAtCap;
         }
         else
         {
             await automation.TapAsync(serial, unit.Button.CenterX, unit.Button.CenterY, ct);
             outcome = await _materials.ApplyAsync(serial, amount, ct, isCurrent) ? UpgradeOutcome.Applied : UpgradeOutcome.NoMaterials;
-            await TapWhenAsync(serial, frame => OnUnit(frame, ct) ? Back(frame, ct) : null, "未能确认单位资料的返回按钮。", ct);
+            await _materials.ReturnFromUnitAsync(serial, ct);
         }
-        await TapWhenAsync(serial, frame => OnList(frame, ct) ? Back(frame, ct) : null, "未能确认强化列表的返回按钮。", ct);
         return outcome;
     }
 

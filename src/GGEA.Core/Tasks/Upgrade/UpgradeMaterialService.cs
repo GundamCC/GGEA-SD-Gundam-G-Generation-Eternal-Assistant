@@ -131,6 +131,37 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         await RequireUnitAsync(observed, "点击 TAP TO NEXT 后确认单位资料页和返回按钮", ct);
     }
 
+    private sealed record ReturnAction(Roi Control, bool LevelUp = false, bool List = false);
+
+    // 提交后可能先露出资料页，随后才弹出升级结算。直到看到列表都允许处理这次迟到的结算。
+    internal async Task ReturnFromUnitAsync(string serial, CancellationToken ct)
+    {
+        var observed = new Observation(automation, serial, evidence, ct);
+        var list = new TemplateImages(UpgradeListService.TitleTemplate);
+        bool sentBack = false, advancedResult = false;
+        while (true)
+        {
+            var action = await observed.WaitAsync<ReturnAction>("强化后返回列表", frame =>
+            {
+                var page = ReadSubmissionPage(frame, observed, ct);
+                if (page is { LevelUp: true }) return advancedResult ? null : new(page.Control, LevelUp: true);
+                if (page is not null) return sentBack ? null : new(page.Control);
+                return list.Match(_matcher, frame, .85, RecognitionRegions.Resolve(RecognitionRegion.PageTitle,
+                    frame.Width, frame.Height), ct) is not null &&
+                    _back.Match(_matcher, frame, .90, new Roi(0, 0, 220, 130), ct) is { } back ? new(back.Region, List: true) : null;
+            });
+            await automation.TapAsync(serial, action.Control.CenterX, action.Control.CenterY, ct);
+            if (action.List) return;
+            if (action.LevelUp)
+            {
+                advancedResult = true;
+                sentBack = false;
+                automation.Log.Info(L.Format($"强化结算：已发送 TAP TO NEXT 点击 ({action.Control.CenterX},{action.Control.CenterY})，等待单位资料页"));
+            }
+            else sentBack = true;
+        }
+    }
+
     private SubmissionPage? ReadSubmissionPage(ScreenImage frame, Observation observed, CancellationToken ct)
     {
         if (_title.Match(_matcher, frame, .90, new Roi(850, 30, 220, 113), ct) is not null)

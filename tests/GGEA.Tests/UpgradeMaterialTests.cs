@@ -94,6 +94,35 @@ public class UpgradeMaterialTests
         if (levelUp) Assert.InRange(adb.Taps[6].X, 810, 1110);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReturnHandlesDelayedLevelUpBeforeOrAfterBack(bool sawUnitFirst)
+    {
+        var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+        DismantleEntryTests.Paste(pixels, "resources/templates/upgrade/title_unit_info.png", 220, 25);
+        DismantleEntryTests.Paste(pixels, "resources/templates/common/back.png", 10, 10);
+        var unit = ImageCodec.EncodePng(pixels, 1920, 1080);
+        var result = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Upgrade/mumu-late-level-up.png"));
+        pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+        DismantleEntryTests.Paste(pixels, UpgradeListService.TitleTemplate, 220, 25);
+        DismantleEntryTests.Paste(pixels, "resources/templates/common/back.png", 10, 10);
+        var list = ImageCodec.EncodePng(pixels, 1920, 1080);
+        var frames = new Queue<byte[]>();
+        if (sawUnitFirst) frames.Enqueue(unit);
+        foreach (var frame in new[] { result, result, unit, unit, list }) frames.Enqueue(frame);
+        var adb = new FakeAdbService(unit) { ScreenshotProvider = frames.Dequeue };
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), new TestLog(), textOcr: ocr);
+        await new UpgradeMaterialService(automation, ocr).ReturnFromUnitAsync("test", default);
+        Assert.Empty(frames);
+        Assert.Equal(sawUnitFirst ? 4 : 3, adb.Taps.Count);
+        Assert.InRange(adb.Taps[^3].X, 810, 1110);
+        Assert.InRange(adb.Taps[^3].Y, 930, 1030);
+        Assert.InRange(adb.Taps[^1].X, 0, 220);
+        if (sawUnitFirst) Assert.Equal(adb.Taps[0], adb.Taps[^1]);
+    }
+
     [Fact]
     public async Task Apply_ObservesMissedSelectionWithoutSubmittingOrRepeating()
     {
