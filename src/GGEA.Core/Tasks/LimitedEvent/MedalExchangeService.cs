@@ -194,8 +194,8 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
             {
                 var observed = ReadSupplyBalance(frame, ct);
                 // 上一批由奖池增量证明实际扣款。仅在不足一份时，允许灰态按钮补足余额漏读。
-                bool settledBelowMinimum = lastSettledCost.HasValue && expectedBalance is >= 0 and < MedalCost;
-                if ((observed == expectedBalance || (observed is null && settledBelowMinimum)) &&
+                bool belowMinimum = expectedBalance is >= 0 and < MedalCost;
+                if (belowMinimum && (observed == expectedBalance || (observed is null && lastSettledCost.HasValue)) &&
                     await Match(frame, DarkBulk, ct) is not null)
                 {
                     readings["批量按钮"] = "置灰";

@@ -319,6 +319,26 @@ public sealed class MedalExchangeReplayTests
     }
 
     [Fact]
+    public async Task FundedPoolWaitsThroughDisabledFrameAndUsesFirstAffordableQuote()
+    {
+        var bright = Load(Fixtures + "mumu-funded-supply");
+        var enabled = Encode(bright);
+        Paste(bright, Load(Fixtures + "bulk-disabled"), 1476, 796);
+        var disabled = Encode(bright);
+        var frames = new Queue<byte[]>(new[] { disabled, enabled });
+        var device = new FakeAdbService(disabled) { ScreenshotProvider = frames.Dequeue };
+        var log = new TestLog();
+        using var automation = new AutomationService(device, new TemplateMatcher(), log);
+        using var ocr = new OnnxTextRecognizer();
+        var service = new MedalExchangeService(automation, ocr, log, "replay");
+        Assert.Equal(100, await service.SubmitFromSupply(1113, 500, default, lastSettledCost: 90));
+        Assert.Empty(frames);
+        var click = Assert.Single(device.Taps);
+        Assert.InRange(click.X, 1510, 1830);
+        Assert.InRange(click.Y, 800, 906);
+    }
+
+    [Fact]
     public async Task DynamicBatchUsesDisplayedCostAndStopsOnGrayButton()
     {
         var story = Scene("supply");
