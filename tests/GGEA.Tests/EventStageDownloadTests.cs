@@ -9,9 +9,10 @@ namespace GGEA.Tests;
 public sealed class EventStageDownloadTests
 {
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task DownloadDialogWinsOverVisibleStageTitle(bool allow)
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    [InlineData(false, 3)]
+    public async Task DownloadDialogWinsOverVisibleStageTitle(bool allow, int framesWithoutCancel)
     {
         byte[] Frame(string name) => File.ReadAllBytes(ConfigService.ResolvePath($"Fixtures/Navigation/{name}.png"));
         var story = Frame("limited-daily-story_return");
@@ -26,13 +27,19 @@ public sealed class EventStageDownloadTests
                     ((800 + y) * overlay.Width + x) * 4, image.Width * 4);
             return (x + image.Width / 2, 800 + image.Height / 2);
         }
-        var cancel = Paste("cancel", 560);
         var download = Paste("download", 990);
+        var downloadOnly = ImageCodec.EncodePng(overlay.Bgra, overlay.Width, overlay.Height);
+        var cancel = Paste("cancel", 560);
         var modal = ImageCodec.EncodePng(overlay.Bgra, overlay.Width, overlay.Height);
         var adb = new FakeAdbService(story);
         int afterDownload = 0;
-        adb.ScreenshotProvider = () => adb.Taps.Count == 0 ? story :
-            adb.Taps.Count == 1 || ++afterDownload <= 2 ? modal : stages;
+        int dialogFrames = 0;
+        adb.ScreenshotProvider = () =>
+        {
+            if (adb.Taps.Count == 0) return story;
+            if (adb.Taps.Count == 1) return ++dialogFrames <= framesWithoutCancel ? downloadOnly : modal;
+            return ++afterDownload <= 2 ? modal : stages;
+        };
         var matcher = new TemplateMatcher();
         var log = new TestLog();
         using var automation = new AutomationService(adb, matcher, log);
@@ -47,6 +54,7 @@ public sealed class EventStageDownloadTests
         {
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.EnterAsync(false, default));
             Assert.Contains("未允许下载", error.Message);
+            Assert.Equal(framesWithoutCancel + 1, dialogFrames);
         }
         Assert.Equal(new[] { (1240, 407), allow ? download : cancel }, adb.Taps);
     }

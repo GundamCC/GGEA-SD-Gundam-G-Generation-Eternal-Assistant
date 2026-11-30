@@ -161,11 +161,14 @@ internal sealed class EventStagesService(AutomationService automation, string se
                     stable = false;
                     if (!allowDownload)
                     {
+                        // 取消按钮可能晚于下载按钮出现，在原入场时限内继续等新帧。
                         if (buttons.Cancel is { } cancel)
+                        {
                             await automation.TapAsync(serial, cancel.CenterX, cancel.CenterY, ct);
-                        throw new InvalidOperationException(L.Text("未允许下载游戏数据，已停止进入事件关卡。"));
+                            throw new InvalidOperationException(L.Text("未允许下载游戏数据，已停止进入事件关卡。"));
+                        }
                     }
-                    if (!downloading)
+                    else if (!downloading)
                     {
                         await automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
                         downloading = true;

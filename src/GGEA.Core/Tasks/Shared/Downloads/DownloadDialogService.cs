@@ -93,7 +93,11 @@ public sealed class DownloadDialogService
             return _matcher.Match(screen.Bgra, screen.Width, screen.Height, pixels, width, height,
                 _threshold, buttons.Download.Region);
         });
-        return text is null ? new(null, null) : buttons;
+        if (text is null) return new(null, null);
+        // 取消按钮晚出现时，相似外框可能命中下载按钮本身；同一按钮不能授权取消。
+        if (buttons.Cancel is { } cancel && buttons.Download.Region.Contains(cancel.CenterX, cancel.CenterY))
+            return new(buttons.Download, null);
+        return buttons;
     }
 
     /// <summary>
