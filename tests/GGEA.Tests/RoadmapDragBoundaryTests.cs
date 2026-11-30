@@ -22,21 +22,23 @@ public sealed class RoadmapDragBoundaryTests
         await SearchAsync(40, 30, 758, 398, 1);
     }
 
-    [Fact]
-    public async Task BlankOrigin_ReacquiresMovingNodeBeforeRestartingScan()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BlankOrigin_ReanchorsAfterLocalMotionOrTwoStationaryGestures(bool nodeMoves)
     {
         var temp = Directory.CreateTempSubdirectory("ggea-empty-roadmap-");
         try
         {
             var template = Path.Combine(temp.FullName, "unit.png");
             File.WriteAllBytes(template, ImageCodec.EncodePng(TestImageFactory.CreateBgra(40, 30, 240), 40, 30));
-            // 第一次手势后出现参照节点，第二次才有共同纹理。第三次手势在新的扫描中遇到目标。
+            // 起点没有可追踪内容。节点出现后，覆盖相邻画面能测到移动以及连续静止两种恢复路径。
             var fake = new FakeAdbService([]);
             fake.ScreenshotProvider = () =>
             {
                 var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
-                if (fake.Swipes.Count > 0) PaintBlue(pixels, fake.Swipes.Count == 1 ? 600 : 1200);
-                if (fake.Swipes.Count >= 3) TestImageFactory.PasteBlock(pixels, 1920, 40, 30, 810, 510, 240);
+                if (fake.Swipes.Count > 0) PaintBlue(pixels, nodeMoves && fake.Swipes.Count > 1 ? 1200 : 600);
+                if (fake.Swipes.Count >= (nodeMoves ? 3 : 4)) TestImageFactory.PasteBlock(pixels, 1920, 40, 30, 810, 510, 240);
                 return ImageCodec.EncodePng(pixels, 1920, 1080);
             };
             var log = new TestLog();

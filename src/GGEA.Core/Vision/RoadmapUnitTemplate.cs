@@ -37,6 +37,9 @@ public sealed class RoadmapUnitTemplate
 
     internal static RoadmapUnitTemplate ForAsset(byte[] png, string path)
     {
+        // F91 普通分图的钢坦克 R44 在 MuMu 1080P 远景中仅约 113px 宽。
+        if (path.Replace('\\', '/').EndsWith("/resources/common/templates/develop/dev_unit/ogk_g1620u01900.png", StringComparison.OrdinalIgnoreCase))
+            return new(png, 113.0 / 183);
         if (path.Replace('\\', '/').EndsWith("/resources/common/templates/develop/dev_unit/ogk_g2300u01200.png", StringComparison.OrdinalIgnoreCase))
             return new(png) { IsDaughtress = true };
         // 普通 0 高达另有可直接比对的易混型号。
@@ -58,7 +61,9 @@ public sealed class RoadmapUnitTemplate
     public const double InitialSmallScale = 149.0 / 204;
 
     /// <summary>缓存固定档位默认比例的 RGB 和内部透明遮罩，供固定比例路径直接使用。</summary>
-    public RoadmapUnitTemplate(byte[] png)
+    public RoadmapUnitTemplate(byte[] png) : this(png, null) { }
+
+    private RoadmapUnitTemplate(byte[] png, double? extraScale)
     {
         OriginalPng = (byte[])png.Clone();
         var preferred = new Dictionary<int, (byte[] Image, byte[] Mask)>();
@@ -72,7 +77,8 @@ public sealed class RoadmapUnitTemplate
         Cv2.ExtractChannel(original, alpha, 3);
         using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(3, 3));
         // MuMu 首次进入的小单位实测对应 149px；保留旧小图档位以兼容已有画面。
-        foreach (var scale in new[] { InitialSmallScale, SmallScale, LargeScale })
+        var scales = new[] { InitialSmallScale, SmallScale, LargeScale };
+        foreach (var scale in extraScale.HasValue ? scales.Append(extraScale.Value) : scales)
         {
             var width = Math.Max(1, (int)Math.Round(original.Width * scale));
             var height = Math.Max(1, (int)Math.Round(original.Height * (double)width / original.Width));

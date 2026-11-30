@@ -134,11 +134,17 @@ public sealed partial class DevelopService
                 // 稀疏节点、加载或粒子容差可能掩盖真实变化；本帧必须识别后才能继续拖动。
                 if (await InspectAsync()) return (false, true);
                 // 首帧可能完全空白。相邻帧重新出现可追踪节点时，旧坐标仍未知，须从新视口重新覆盖。
-                if (attempt > 0 && !stationary &&
-                    RoadmapMotion.Measure(lastBefore, previous!, stepX, stepY, out _) != 0)
-                    throw new RoadmapPositionLostException();
-                if (stationary && ++staticGestures >= 2)
+                var gestureStationary = stationary;
+                if (attempt > 0)
                 {
+                    var localShift = RoadmapMotion.Measure(lastBefore, previous!, stepX, stepY, out gestureStationary);
+                    if (localShift != 0) throw new RoadmapPositionLostException();
+                }
+                staticGestures = gestureStationary ? staticGestures + 1 : 0;
+                if (staticGestures >= 2)
+                {
+                    // 当前边界可信，但从旧视口到边界的距离未知时不能沿用旧列的覆盖记录。
+                    if (!stationary) throw new RoadmapPositionLostException();
                     _log.Info("路线图已在两个手势起点复核画布静止，按当前边界换向或结束搜索");
                     return (false, false);
                 }
@@ -147,10 +153,10 @@ public sealed partial class DevelopService
                     token.ThrowIfCancellationRequested();
                     await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-motion", serial,
                         ImageCodec.DecodePng(previous!), new { step = "确认画布位移或边界", direction,
-                            target = Path.GetFileName(msTemplatePath), sx, sy, dx = stepX, dy = stepY, stationary },
-                        new RecognitionAttachment("before.png", lastBefore));
+                            target = Path.GetFileName(msTemplatePath), sx, sy, dx = stepX, dy = stepY, stationary, gestureStationary },
+                        new RecognitionAttachment("before.png", lastBefore), new RecognitionAttachment("origin.png", before));
                 }
-                if (attempt < 2) _log.Info(stationary ? "路线图静止，换起点复核当前边界" : "路线图位移证据不足，复核同一方向");
+                if (attempt < 2) _log.Info(gestureStationary ? "路线图静止，换起点复核当前边界" : "路线图位移证据不足，复核同一方向");
             }
             throw new InvalidOperationException("路线图无法确认位移或边界，停止输入；本次未完成画布遍历");
         }
@@ -326,7 +332,7 @@ public sealed partial class DevelopService
                 if (restart >= 2)
                     throw new InvalidOperationException("路线图反复失去位移参照，本次未完成画布遍历");
                 positionX = positionY = startX = startY = 0;
-                _log.Info("空白视口后已从相邻帧确认位移，从当前节点重新对齐边界并扫描");
+                _log.Info("已确认相邻画面状态，但累计位移未知，从当前视口重新对齐边界并扫描");
             }
         }
     }
