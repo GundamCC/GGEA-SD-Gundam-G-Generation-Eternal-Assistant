@@ -137,10 +137,11 @@ public class EventStagesDailyTests
 
     [Theory]
     [InlineData(0, 6)]
+    [InlineData(0, 6, true)]
     [InlineData(3, 9)]
     [InlineData(0, 10)]
     [InlineData(9, 10)]
-    public async Task FullDailyReplayChecksMissionAfterAllHardStages(int initialCount, int finalCount)
+    public async Task FullDailyReplayChecksMissionAfterAllHardStages(int initialCount, int finalCount, bool combined = false)
     {
         var steps = new List<(string Frame, int X, int Y)>();
         void Mission(string count) { steps.Add(("story_return",1246,880)); steps.Add((count,122,48)); }
@@ -149,31 +150,44 @@ public class EventStagesDailyTests
         {
             steps.Add((detail,1674,710)); steps.Add((dialog,1148,994)); steps.Add(("result1",1676,988));
         }
-        Mission($"progress{initialCount}");
+        var activity = combined ? ListFixtureActivity with { HardCount = 2, SpecialHardCount = 2 } : ListFixtureActivity;
+        if (!combined) Mission($"progress{initialCount}");
         Enter();
         string selectedPage = "hard3done";
-        for (int i = 1; i <= 3; i++)
+        for (int i = 1; i <= activity.HardCount; i++)
         {
             steps.Add((selectedPage,30 + i*190, i == 2 ? 458 : 394));
             selectedPage = $"hard{i}done";
-            if (finalCount == 6 && i == 2)
+            if (!combined && finalCount == 6 && i == 2)
                 selectedPage = "hard2limit";
             else
-                Execute(i == 1 ? "nativehard1" : $"hard{i}", i == 2 ? "hardSkipOne" : "skip1");
+                Execute(i == 1 ? "nativehard1" : $"hard{i}", i == 2 && !combined ? "hardSkipOne" : "skip1");
         }
-        steps.Add(("hard3done",122,48));
+        steps.Add((selectedPage,122,48));
+        int afterHardIndex = steps.Count;
         Mission($"progress{finalCount}");
         if (finalCount < 10)
         {
             Enter();
-            steps.Add(("hard3done",220,394));
             steps.Add(("hard1done",405,458));
-            Execute("normal_done","normal_skip");
+            steps.Add(("normal_done",1674,710));
+            for (int n = 1; n < 10 - finalCount; n++) steps.Add(($"normalQ{n}",1157,387));
+            steps.Add(($"normalQ{10 - finalCount}",1148,994));
+            steps.Add(("result1",1676,988));
             steps.Add(("hard3done",122,48));
-            Mission(finalCount == 9 ? "progress10" : "progress6");
+            Mission(finalCount == 9 || combined ? "progress10" : "progress6");
         }
         byte[] Frame(string key)
         {
+            if (key.StartsWith("normalQ"))
+            {
+                int n = int.Parse(key[7..]);
+                var frame = ImageCodec.DecodePng(Frame("normal_skip"));
+                var row = ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/event-skip-quantities.png")));
+                for (int y = 0; y < 155; y++)
+                    Buffer.BlockCopy(row.Bgra, ((n - 1) * 155 + y) * 880 * 4, frame.Bgra, ((310 + y) * 1920 + 520) * 4, 880 * 4);
+                return ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height);
+            }
             if (key == "hardSkipOne")
             {
                 // 沿用 HARD 的确认弹窗，仅把次数区域换成普通关实录中的“1”。
@@ -239,22 +253,26 @@ public class EventStagesDailyTests
             PostSkipConfirmation=new SelectStageTitleRecognizer(EventStagesService.PathFor("stage_title")).Recognize,
             EventQuantityLayout=true, RecoverUnchangedExecutionDialog=true, SkipDialogWaitMs=0, SettleAfterOkMs=0
         });
-        var message = await new EventStagesService(automation,"test").DailyAsync(settlement,
-            new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json")), navigation, default, finalCount == 6);
+        var message = await new EventStagesService(automation,"test",activity).DailyAsync(settlement,
+            new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json")), navigation, default, finalCount == 6 && !combined, combined ? _ =>
+            {
+                Assert.Equal(afterHardIndex, index);
+                return Task.CompletedTask;
+            } : null);
         var messages = log.Entries.Select(entry => entry.Message).ToList();
         if (finalCount < 10) Assert.Contains(messages, text => text.Contains("次数上限已切换为可用略过"));
-        foreach (int hard in Enumerable.Range(1, 3))
+        foreach (int hard in Enumerable.Range(1, activity.HardCount))
         {
-            int expectedCount = hard == 2 ? 1 : 3;
+            int expectedCount = hard == 2 && !combined ? 1 : 3;
             int indexOfCount = messages.IndexOf($"限时活动 HARD {hard}：执行前选中 {expectedCount} 次略过。");
-            if (finalCount == 6 && hard == 2) Assert.Equal(-1, indexOfCount);
+            if (!combined && finalCount == 6 && hard == 2) Assert.Equal(-1, indexOfCount);
             else
             {
                 Assert.True(indexOfCount >= 0);
                 Assert.StartsWith("点击执行", messages[indexOfCount + 1]);
             }
         }
-        if (finalCount == 6) Assert.Contains("6/10", message);
+        if (!combined && finalCount == 6) Assert.Contains("6/10", message);
         else Assert.Contains("完成", message);
         Assert.Equal(steps.Count,index);
         Assert.Equal(finalCount < 10 ? 1 : 0, device.Swipes.Count(s => s == (180, 540, 420, 540, 650)));
@@ -282,7 +300,7 @@ public class EventStagesDailyTests
         var nav = new StageService(automation, new FakeStageWorkRecognizer(), log,
             new StageNavigationOptions { PageSettleMs = 0 }).ForEndAlignedTrack(nodes, titles);
         var layout = EventStagesService.CreateTrackLayout(new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json")));
-        var work = LimitedEventDefinition.Load().First().CreateWork();
+        var work = ListFixtureActivity.CreateWork();
         if (stage == "normal7")
         {
             var next = File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/limited-native720-normal7-next.png"));

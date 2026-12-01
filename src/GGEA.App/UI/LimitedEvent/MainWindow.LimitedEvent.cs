@@ -89,14 +89,14 @@ public partial class MainWindow
             if (!menu.Success) throw new InvalidOperationException(menu.Message);
         }, ct, verifyActivity);
 
-    private async Task<string> RunEventStagesDailyAsync(string serial, CancellationToken ct, bool claimRewards = true, LimitedEventDefinition? activity = null)
+    private async Task<string> RunEventStagesDailyAsync(string serial, CancellationToken ct, bool claimRewards = true, LimitedEventDefinition? activity = null, Func<CancellationToken, Task>? afterHard = null)
     {
         var title = new SelectStageTitleRecognizer(EventStagesService.PathFor("stage_title"));
         var settlement = CreateStageSkipService(false, title.Recognize, eventQuantityLayout: true);
         using var nodes = CreateEventNodeRecognizer();
         var titles = new OnnxStageTitleRecognizer(_adb!, _logger!, GetTextOcr(), eventSuffix: true);
         var navigation = _stageService!.ForEndAlignedTrack(nodes, titles);
-        return await CreateEventStages(serial, activity ?? SelectedActivity).DailyAsync(settlement, _stageLayout, navigation, ct, claimRewards);
+        return await CreateEventStages(serial, activity ?? SelectedActivity).DailyAsync(settlement, _stageLayout, navigation, ct, claimRewards, afterHard);
     }
 
     private StageNodeRecognizer CreateEventNodeRecognizer() =>

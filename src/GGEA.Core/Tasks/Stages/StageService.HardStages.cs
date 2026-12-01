@@ -284,18 +284,28 @@ public sealed partial class StageService
     internal void LogRevealedStage(StageNodeRecognition node) =>
         _log.Info(L.Format($"右拖后确认选中序号 {node.Position!.OverallIndex}，轨道中心 X={node.CenterX}。"));
 
-    internal async Task SelectBeforeHardAsync(string serial, UiLayout layout, HardStageEntry work, CancellationToken ct)
+    internal async Task SelectLastEventNormalAsync(string serial, HardStageEntry work, CancellationToken ct)
     {
-        var start = StageSlotPlanner.GetViewportStart(work.NormalCount, work.HardCount, work.HardCount, work.SideStories);
-        var previous = StageSlotPlanner.GetOverallIndex(work.NormalCount, 1, work.SideStories) - 1;
-        if (!StageSlotPlanner.TryGetVisibleSlot(start, previous, out int slotIndex))
-            throw new InvalidOperationException("HARD 1 前一关不在当前视口中。");
-        var slot = layout.Require($"stageSlot{slotIndex}", "活动布局缺少前一关的槽位");
+        var previous = work.NormalCount;
         await ClearStageContinuationsAsync(serial, ct);
-        if (slot.CenterX < StagePedestalMargin) await RevealLeftStageAsync(serial, ct);
         if (_nodeRecognizer is not StageNodeRecognizer reader) throw new InvalidOperationException("缺少活动关卡节点识别器。");
-
-        // 先移动视口，再按未选中台座上的实际编号选关。基准图取自点击前已停稳的 HARD 1 详情。
+        // 入场保持游戏当前选择。直接寻找已通关的 NORMAL 末关；支线与 HARD 不能代替它。
+        var selected = await _progressReader!.ReadSelectedNodeAsync(serial, work, ct);
+        if (selected is { HasPassed: true } && selected.Position?.OverallIndex == previous) return;
+        var targetToRight = selected?.Position?.OverallIndex < previous;
+        var maxShifts = targetToRight ? previous : work.SideStories + work.HardCount;
+        for (var shift = 0; shift <= maxShifts; shift++)
+        {
+            var current = await _automation.CaptureScreenAsync(serial, ct);
+            if (reader.FindVisiblePosition(current, work, previous, ct, requirePassed: true) is not null) break;
+            if (shift == maxShifts) break;
+            if (targetToRight)
+            {
+                await _automation.SwipeAsync(serial, 420, 540, 180, 540, 650, ct);
+                await GameTiming.DelayIfPositiveAsync(_options.PageSettleMs, ct);
+            }
+            else await RevealLeftStageAsync(serial, ct);
+        }
         var source = await StableObservation.WaitAsync(async () =>
         {
             var frame = await _automation.CaptureScreenAsync(serial, ct);
@@ -312,13 +322,13 @@ public sealed partial class StageService
         var wasLimited = await _automation.MatchImageAsync(source.Frame, limit, wait, ct) is not null &&
             await _automation.MatchImageAsync(source.Frame, skip, wait, ct) is null;
         await _automation.TapAsync(serial, source.Digits.CenterX, source.Digits.CenterY, ct);
-        var destination = await StableObservation.WaitAsync(async () =>
+        var destination = await StableObservation.FirstAsync(async () =>
         {
             var frame = await _automation.CaptureScreenAsync(serial, ct);
             if ((!wasLimited && PreviewDifference(source.Frame, frame) < .25) ||
                 await _automation.MatchImageAsync(frame, skip, wait, ct) is null) return null;
             return frame;
-        }, (a,b) => PreviewDifference(a,b) < .05, GameTiming.ShortRecognitionTimeoutMs, ct);
+        }, GameTiming.ShortRecognitionTimeoutMs, ct);
         if (destination is not null)
         {
             var change = wasLimited ? "次数上限已切换为可用略过" : "战场预览已切换且略过按钮可用";
@@ -326,7 +336,7 @@ public sealed partial class StageService
             return;
         }
         // 关卡共用同一张战场插图时，沿用独立的节点选中与通关校验。
-        await ConfirmBeforeHardAsync(serial, work, ct);
+        await ConfirmBeforeHardAsync(serial, work, ct, expectedIndex: previous);
     }
 
     private sealed record VisibleEventNode(Roi Digits, ScreenImage Frame);
@@ -347,9 +357,9 @@ public sealed partial class StageService
     }
 
     internal async Task ConfirmBeforeHardAsync(string serial, HardStageEntry work, CancellationToken ct,
-        bool requireVisiblePedestal = false)
+        bool requireVisiblePedestal = false, int? expectedIndex = null)
     {
-        int previous = StageSlotPlanner.GetOverallIndex(work.NormalCount, 1, work.SideStories) - 1;
+        int previous = expectedIndex ?? StageSlotPlanner.GetOverallIndex(work.NormalCount, 1, work.SideStories) - 1;
         for (int attempt = 0; attempt < 4; attempt++)
         {
             var node = await _progressReader!.ReadSelectedNodeAsync(serial, work, ct);

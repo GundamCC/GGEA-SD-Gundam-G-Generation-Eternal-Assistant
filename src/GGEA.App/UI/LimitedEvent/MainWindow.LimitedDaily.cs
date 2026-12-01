@@ -93,20 +93,26 @@ public partial class MainWindow
         await NavigateLimitedAsync(serial, activity, destination, ct, allowAnnouncement);
         if (choice.Stages)
         {
-            AccountStatusText.Text = L.Text("每日10次关卡");
-            LimitedStatus.Text = await RunEventStagesDailyAsync(serial, ct, choice.ClaimRewards, activity);
+            AccountStatusText.Text = L.Text("限时活动每日使命");
+            LimitedStatus.Text = await RunEventStagesDailyAsync(serial, ct, choice.ClaimRewards, activity,
+                choice.Boss ? async token =>
+                {
+                    await RunBossAsync(token, returnToStory: true);
+                    AccountStatusText.Text = L.Text("限时活动每日使命");
+                } : null);
         }
         else if (choice.ClaimRewards)
         {
             AccountStatusText.Text = L.Text("领取限时活动使命奖励");
             await stages.ClaimFromStoryAsync(ct);
         }
-        if (choice.Boss)
+        if (choice.Boss && !choice.Stages) await RunBossAsync(ct, choice.Medals);
+        async Task RunBossAsync(CancellationToken token, bool returnToStory)
         {
             AccountStatusText.Text = L.Text("BOSS 战斗");
-            var completed = await new LimitedEventBossService(_automation!, GetTextOcr(), _logger!, serial).RunAsync(choice.Difficulty, ct);
+            var completed = await new LimitedEventBossService(_automation!, GetTextOcr(), _logger!, serial).RunAsync(choice.Difficulty, token);
             if (!completed) _logger!.Info(LimitedStatus.Text = L.Text("BOSS 战斗未解锁，已跳过。"));
-            else if (choice.Medals) await stages.ReturnFromBossAsync(ct);
+            else if (returnToStory) await stages.ReturnFromBossAsync(token);
         }
         if (choice.Medals)
         {

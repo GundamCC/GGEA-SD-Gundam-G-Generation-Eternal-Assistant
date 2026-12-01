@@ -17,7 +17,7 @@ public sealed record LimitedEventDailySettings(bool Stages, bool Boss, bool Meda
             LimitedEventSelection = this, IsChecked = IsChecked };
     }
 
-    public string Describe() => string.Join(" / ", new[] { Stages ? L.Text("每日10次关卡") : null,
+    public string Describe() => string.Join(" / ", new[] { Stages ? L.Text("限时活动每日使命") : null,
         Boss ? $"BOSS {Difficulty}" : null, Medals ? L.Text("奖章机体补给") : null,
         ClaimRewards ? L.Text("领取限时活动使命奖励") : null }.Where(s => s is not null));
 }

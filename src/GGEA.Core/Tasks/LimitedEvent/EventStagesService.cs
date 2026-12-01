@@ -213,6 +213,31 @@ internal sealed class EventStagesService(AutomationService automation, string se
         if (!maximum) await Require(ApDialog, ct, E("event_skip_one", new(922, 329, 101, 115), .98));
     }
 
+    private int? ReadQuantity(ScreenImage frame, CancellationToken ct)
+    {
+        var text = UpgradeNumbers.Read(automation.GlobalScreens.TextOcr, frame, new(913, 330, 130, 102), true, ct, out _);
+        return int.TryParse(text, out int count) && count > 0 ? count : null;
+    }
+
+    // 游戏可能记住上一次的预选。回到 1 后逐次增加，只在实际显示新数值后继续。
+    internal async Task ConfigureNormalQuantityAsync(int quantity, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(quantity, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(quantity, 10);
+        await ConfigureQuantity(false, ct);
+        var plus = new Target("develop/button/increment_button", new(1070, 310, 160, 175), RecognitionRegions.MaximumButtonThreshold);
+        for (int next = 2; next <= quantity; next++)
+        {
+            await Click(ApDialog, plus, ct);
+            var frame = await StableObservation.FirstAsync(async () =>
+            {
+                var current = await automation.CaptureScreenAsync(serial, ct);
+                return await Match(current, ApDialog, ct) is not null && ReadQuantity(current, ct) == next ? current : null;
+            }, GameTiming.RecognitionTimeoutMs, ct);
+            if (frame is null) throw new InvalidOperationException(L.Text("未确认普通关略过次数，已停止执行。"));
+        }
+    }
+
     private async Task OpenMission(CancellationToken ct)
     {
         await Click(Stage, Back, ct);
@@ -317,25 +342,29 @@ internal sealed class EventStagesService(AutomationService automation, string se
     }
 
     internal async Task<string> DailyAsync(StageSkipService settlement, UiLayout layout, StageService navigation,
-        CancellationToken ct, bool claimRewards = true)
+        CancellationToken ct, bool claimRewards = true, Func<CancellationToken, Task>? afterHard = null)
     {
         var current = Activity;
         var work = current.CreateWork();
         var eventLayout = CreateTrackLayout(layout);
-        var start = await Require(null, ct, Story, Stage);
-        if (start.Target == Stage) await OpenMission(ct); else await OpenMissionFromStory(ct);
-        int progress = await ReadMissionProgressAsync(ct) ?? throw new InvalidOperationException("未能确认每日十次使命进度，已保留 AP。");
-        if (progress < 10)
+        int? progress = null;
+        if (afterHard is null)
         {
-            await Click(Mission, Back, ct);
+            var start = await Require(null, ct, Story, Stage);
+            if (start.Target == Stage) await OpenMission(ct); else await OpenMissionFromStory(ct);
+            progress = await ReadMissionProgressAsync(ct) ?? throw new InvalidOperationException("未能确认每日十次使命进度，已保留 AP。");
+            if (progress < 10) await Click(Mission, Back, ct);
+        }
+        if (progress != 10)
+        {
             await EnterAsync(false, ct);
-            // HARD 的收益独立于十次使命，途中即使已达标也处理完三个关卡。
-            for (int hard = 1; hard <= Math.Min(3, current.HardCount); hard++)
+            bool noAp = false;
+            for (int hard = 1; hard <= current.HardCount; hard++)
             {
                 var selected = await navigation.SelectHardStageAsync(serial, eventLayout, [work], work.Id, hard, ct);
                 if (!selected.Success) throw new InvalidOperationException(selected.Message);
                 var result = await SkipSelected(hard);
-                if (result.IsApInsufficient) return await FinishWithoutAp();
+                if (result.IsApInsufficient) { noAp = true; break; }
                 if (!result.Success && !result.IsUnavailable) throw new InvalidOperationException(result.Message);
                 if (result.Success)
                 {
@@ -343,31 +372,40 @@ internal sealed class EventStagesService(AutomationService automation, string se
                     if (!confirmed.Success) throw new InvalidOperationException(confirmed.Message);
                 }
             }
-            await OpenMission(ct);
-            int? observed = await ReadMissionProgressAsync(ct);
-            while (observed is int before && before < 10)
+            if (afterHard is null) await OpenMission(ct);
+            else
             {
+                await Click(Stage, Back, ct);
+                await Require(null, ct, Story);
+                await afterHard(ct);
+                await OpenMissionFromStory(ct);
+            }
+            progress = await ReadMissionProgressAsync(ct);
+            if (!noAp && progress is >= 0 and < 10)
+            {
+                int remaining = 10 - progress.Value;
                 await Click(Mission, Back, ct);
                 await EnterAsync(false, ct);
-                var first = await navigation.SelectHardStageAsync(serial, eventLayout, [work], work.Id, 1, ct);
-                if (!first.Success) throw new InvalidOperationException(first.Message);
-                await navigation.SelectBeforeHardAsync(serial, eventLayout, work, ct);
-                var result = await SkipSelected();
-                if (result.IsApInsufficient) return await FinishWithoutAp();
-                if (!result.Success && !result.IsUnavailable) throw new InvalidOperationException(result.Message);
+                await navigation.SelectLastEventNormalAsync(serial, work, ct);
+                var result = await SkipSelected(quantity: remaining);
+                if (!result.Success && !result.IsUnavailable && !result.IsApInsufficient)
+                    throw new InvalidOperationException(result.Message);
+                noAp = result.IsApInsufficient;
                 await OpenMission(ct);
-                observed = await ReadMissionProgressAsync(ct);
-                // 每次消耗 AP 后重新核实使命，只在计数确实增加时继续补刷。
-                if (result.IsUnavailable || observed <= before) break;
+                progress = await ReadMissionProgressAsync(ct);
             }
-            if (observed is null)
+            if (progress is null)
             {
-                var message = GGEA.App.Localization.L.Text("本轮略过已结束，未能确认最终使命进度。");
+                var message = L.Text("本轮略过已结束，未能确认最终使命进度。");
                 automation.Log.Warn(message);
                 await FinishMissionAsync(false, ct);
                 return message;
             }
-            progress = observed.Value;
+            if (noAp && progress < 10)
+            {
+                await FinishMissionAsync(false, ct);
+                return L.Text("AP 不足，当前略过任务结束");
+            }
         }
         await FinishMissionAsync(claimRewards && progress == 10, ct);
         if (progress == 10) return GGEA.App.Localization.L.Text("事件每日关卡及使命领取完成。");
@@ -375,8 +413,8 @@ internal sealed class EventStagesService(AutomationService automation, string se
         automation.Log.Warn(warning);
         return warning;
 
-        Task<StageSkipResult> SkipSelected(int? hard = null) => settlement.SkipCurrentAsync(serial, eventLayout, ct,
-            token => ConfigureQuantity(hard.HasValue, token),
+        Task<StageSkipResult> SkipSelected(int? hard = null, int quantity = 1) => settlement.SkipCurrentAsync(serial, eventLayout, ct,
+            token => hard.HasValue ? ConfigureQuantity(true, token) : ConfigureNormalQuantityAsync(quantity, token),
             async token => (await Require(Stage, token, Limit, Skip)).Target == Skip,
             hard is int stage ? (frame, token) =>
             {
@@ -385,16 +423,12 @@ internal sealed class EventStagesService(AutomationService automation, string se
                     automation.Log.Info($"限时活动 HARD {stage}：执行前选中 {selected} 次略过。");
                 else
                     automation.Log.Warn($"限时活动 HARD {stage}：执行前未能读出选中的略过次数。");
-            } : null);
+            } : (frame, token) =>
+            {
+                if (ReadQuantity(frame, token) != quantity) throw new InvalidOperationException(L.Text("未确认普通关略过次数，已停止执行。"));
+                automation.Log.Info(L.Format($"普通末关本批略过 {quantity} 次。"));
+            });
 
-        async Task<string> FinishWithoutAp()
-        {
-            // 公共结算已关闭回复与确认弹窗，返回故事事件后核实使命后再收尾。
-            await OpenMission(ct);
-            var count = await ReadMissionProgressAsync(ct);
-            await FinishMissionAsync(claimRewards && count == 10, ct);
-            return GGEA.App.Localization.L.Text("AP 不足，当前略过任务结束");
-        }
     }
 
     private async Task FinishMissionAsync(bool claimRewards, CancellationToken ct)
