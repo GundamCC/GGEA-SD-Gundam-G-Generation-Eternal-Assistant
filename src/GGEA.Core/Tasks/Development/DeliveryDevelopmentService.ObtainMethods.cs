@@ -8,7 +8,6 @@ internal enum ObtainResult { Unavailable, Produced, UnitNotRecognized }
 
 internal sealed partial class DeliveryDevelopmentService
 {
-    private readonly TemplateImages _expand = new("resources/templates/base/character_requests/roadmap_expand.png");
     internal sealed record Landing(Roi? Unit, ScreenImage Frame);
 
     /// <summary>移动由游戏定位机体。只观察落点画面，保持游戏选中的分图和地图位置。</summary>
@@ -48,7 +47,8 @@ internal sealed partial class DeliveryDevelopmentService
     internal async Task<Landing> ObserveLandingAsync(string serial, TemplateImages title, string template, double threshold,
         double titleThreshold, CancellationToken ct)
     {
-        var wait = new WaitOptions { Threshold = Math.Max(.86, threshold), Roi = new(360, 240, 1520, 700), RoadmapFixedScales = true };
+        // 游戏按可滚动画布的中心定位节点，左侧分图栏和上下控件不属于画布。
+        var wait = new WaitOptions { Threshold = Math.Max(.86, threshold), Roi = new(845, 235, 495, 405), RoadmapFixedScales = true };
         var path = ConfigService.ResolvePath(template);
         Landing? previous = null;
         int misses = 0;
@@ -59,8 +59,7 @@ internal sealed partial class DeliveryDevelopmentService
             ct.ThrowIfCancellationRequested();
             var png = await automation.ScreenshotAsync(serial, ct);
             var frame = ImageCodec.DecodePng(png);
-            if (Visible(title, frame, new(200, 0, 370, 125), ct, titleThreshold) &&
-                Visible(_expand, frame, new(1754, 948, 126, 127), ct, RecognitionRegions.MaximumButtonThreshold))
+            if (Visible(title, frame, new(200, 0, 370, 125), ct, titleThreshold))
             {
                 var match = await automation.MatchRoadmapImageAsync(png, path, wait, ct);
                 if (match is not null) return new(match.Region, frame);

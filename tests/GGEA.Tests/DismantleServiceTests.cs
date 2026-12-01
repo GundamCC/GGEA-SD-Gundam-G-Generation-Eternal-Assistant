@@ -37,15 +37,16 @@ public sealed class DismantleServiceTests
             : Frame(("dialog/no_recommended_units", 438, 470));
         var adb = new FakeAdbService(home);
         var resultFrames = 0;
+        var pendingCheck = oneRound ? 2 : 0;
         adb.ScreenshotProvider = () =>
         {
             var count = adb.Taps.Count;
             if (oneRound && count is >= 4 and <= 6) return count == 4 ? selected : count == 5 ? confirmation
                 : resultFrames++ == 0 ? transition : result;
             if (oneRound && count >= 7) count -= 7;
-            return count switch { 0 => home, 1 => reset, 2 => off, 3 => on, 4 => empty, _ => home };
+            return count switch { 0 => home, 1 => reset, 2 => off, 3 => pendingCheck-- > 0 ? off : on, 4 => empty, _ => home };
         };
-        var service = new DismantleService(new AutomationService(adb, new TemplateMatcher(), new TestLog()), 150, 1);
+        var service = new DismantleService(new AutomationService(adb, new TemplateMatcher(), new TestLog()), oneRound ? 3000 : 150, 1);
         if (!emptyOk)
         {
             await Assert.ThrowsAsync<InvalidOperationException>(() => service.RunUntilEmptyAsync("device", _ => { }));

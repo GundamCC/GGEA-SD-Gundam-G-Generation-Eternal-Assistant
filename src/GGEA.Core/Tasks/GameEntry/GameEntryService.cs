@@ -62,7 +62,7 @@ public sealed class GameEntryService
         CancellationToken ct = default)
     {
         // 保留用户设置的短动画时间；更长加载由启动按钮识别负责。
-        if (splashDelayMs <= 5000) await Task.Delay(Math.Max(0, splashDelayMs), ct);
+        await Task.Delay(Math.Max(0, splashDelayMs), ct);
 
         var wait = waitOptions ?? new WaitOptions
         {

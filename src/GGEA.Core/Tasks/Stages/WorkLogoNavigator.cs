@@ -347,8 +347,8 @@ public sealed class WorkLogoNavigator : IWorkLogoNavigator
         var start = canvasDistance > 0 ? 1500 : 420;
         var end = canvasDistance > 0 ? start - distance : start + distance;
         await _automation.SwipeAsync(serial, start, 400, end, 400, _options.SwipeDurationMs, ct);
-        if (_options.SwipeSettleMs <= 5000) await Delay(_options.SwipeSettleMs, ct);
-        else await _automation.WaitForCanvasStillAsync(serial, new Roi(0, 120, 1920, 760), ct);
+        await Delay(_options.SwipeSettleMs, ct);
+        if (_options.SwipeSettleMs > 5000) await _automation.WaitForCanvasStillAsync(serial, new Roi(0, 120, 1920, 760), ct);
     }
 
     /// <summary>导航失败不留下可依赖的画布偏移。</summary>

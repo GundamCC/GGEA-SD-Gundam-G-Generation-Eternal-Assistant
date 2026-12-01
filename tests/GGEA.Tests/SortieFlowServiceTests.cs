@@ -13,6 +13,28 @@ namespace GGEA.Tests;
 /// </summary>
 public class SortieFlowServiceTests
 {
+    [Fact]
+    public async Task FarmExit_WaitsAcrossOldFramesWithoutClicking()
+    {
+        using var temp = new TempDirectory();
+        var dialog = CreateDialogTemplates(temp);
+        var sortie = CreateSortieTemplates(temp);
+        var old = TestImageFactory.CreateBgra(ScreenWidth, ScreenHeight, 20);
+        var blank = ImageCodec.EncodePng(old, ScreenWidth, ScreenHeight);
+        PasteTemplate(old, ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath(
+            "resources/templates/stage/sortie/title_select_stage.png"))), 220, 20);
+        var ready = ImageCodec.EncodePng(old, ScreenWidth, ScreenHeight);
+        int frames = 0;
+        var adb = new FakeAdbService(blank) { ScreenshotProvider = () => ++frames <= 3 ? blank : ready };
+        var service = CreateService(adb, dialog.Download, dialog.Cancel, sortie.Tap, sortie.SpeedOn, sortie.SpeedOff,
+            sortie.Continue, sortie.Again, sortie.AgainClose, sortie.Failed, sortie.EmptySlotHint,
+            sortie.DialogSortie, sortie.DialogCancel, sortie.NoAp, sortie.PlayerLevelUp, sortie.Reward, sortie.TapToNextReward);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Assert.True(await service.WaitForFarmExitAsync("test", timeout.Token));
+        Assert.True(frames >= 4);
+        Assert.Empty(adb.Taps);
+    }
+
     // 从刷本入口回放准备页。右下角以外的同款按钮不能授权出击，出击后的失败也不能触发下一轮。
     [Theory]
     [InlineData(true)]

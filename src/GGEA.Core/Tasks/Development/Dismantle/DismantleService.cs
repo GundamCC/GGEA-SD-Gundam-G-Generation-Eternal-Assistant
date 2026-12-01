@@ -93,9 +93,11 @@ public sealed class DismantleService(AutomationService automation, int timeoutMs
         {
             await automation.SwipeAsync(serial, 1200, 780, 1200, 220, 600, ct);
             await Task.Delay(settleMs, ct);
-            var png = await automation.ScreenshotAsync(serial, ct);
-            if (await MatchAsync(png, Upgrade + "auto_dismantle.png", RecognitionRegion.SortTitle, ct) is null)
-                throw new InvalidOperationException(L.Text("滚动后自动解体标题未识别，停止选择。"));
+            var png = await StableObservation.FirstAsync(async () =>
+            {
+                var frame = await automation.ScreenshotAsync(serial, ct);
+                return await MatchAsync(frame, Upgrade + "auto_dismantle.png", RecognitionRegion.SortTitle, ct) is null ? null : frame;
+            }, timeoutMs, ct) ?? throw new InvalidOperationException(L.Text("滚动后自动解体标题未识别，停止选择。"));
             var off = await MatchAsync(png, Upgrade + "option/option_dev_unit_off.png", RecognitionRegion.DismantleDevelopOption, ct, .90);
             var on = await MatchAsync(png, Upgrade + "option/option_dev_unit_on.png", RecognitionRegion.DismantleDevelopOption, ct, .90);
             if (on is not null && CountOptionBluePixels(png, on) >= 100) return;
@@ -103,9 +105,13 @@ public sealed class DismantleService(AutomationService automation, int timeoutMs
             if (CountOptionBluePixels(png, off) > 20) throw new InvalidOperationException(L.Text("开发单位选项处于不确定状态，停止选择。"));
             await automation.TapAsync(serial, off.X + 38, off.Y + 36, ct);
             await Task.Delay(settleMs, ct);
-            png = await automation.ScreenshotAsync(serial, ct);
-            on = await MatchAsync(png, Upgrade + "option/option_dev_unit_on.png", RecognitionRegion.DismantleDevelopOption, ct, .90);
-            if (on is not null && CountOptionBluePixels(png, on) >= 100) return;
+            var checkedOption = await StableObservation.FirstAsync(async () =>
+            {
+                var frame = await automation.ScreenshotAsync(serial, ct);
+                var hit = await MatchAsync(frame, Upgrade + "option/option_dev_unit_on.png", RecognitionRegion.DismantleDevelopOption, ct, .90);
+                return hit is not null && CountOptionBluePixels(frame, hit) >= 100 ? hit : null;
+            }, timeoutMs, ct);
+            if (checkedOption is not null) return;
             throw new InvalidOperationException(L.Text("未确认开发单位选项已勾选，停止而不点击确定。"));
         }
         throw new InvalidOperationException(L.Text("滚动后未找到开发单位选项，停止解体。"));

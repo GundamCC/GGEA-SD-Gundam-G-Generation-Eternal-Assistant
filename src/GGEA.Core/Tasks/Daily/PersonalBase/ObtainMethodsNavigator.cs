@@ -50,10 +50,17 @@ internal sealed class ObtainMethodsNavigator(AutomationService automation)
     internal async Task<bool> OpenDevelopmentAsync(string serial, CancellationToken ct)
     {
         Panel? previous = null;
+        long draggedAt = 0;
         int stationary = 0;
         for (int pass = 0; ; pass++)
         {
-            var panel = await StableObservation.FirstAsync(async () => Read(await automation.CaptureScreenAsync(serial, ct), ct),
+            var panel = await StableObservation.FirstAsync(async () =>
+            {
+                var current = Read(await automation.CaptureScreenAsync(serial, ct), ct);
+                if (current is null || current.Move.HasValue || previous is null) return current;
+                return Environment.TickCount64 - draggedAt >= GameTiming.AnimationSettleMs ||
+                    !SameRows(previous.Frame, current.Frame) ? current : null;
+            },
                 GameTiming.RecognitionTimeoutMs, ct) ?? throw new InvalidOperationException(L.Text("未能确认主要获得方式页面。"));
             if (panel.Move is {} move)
             {
@@ -68,7 +75,7 @@ internal sealed class ObtainMethodsNavigator(AutomationService automation)
             }
             previous = panel;
             await automation.DragAsync(serial, 1310, 797, 1310, 355, 650, ct);
-            await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
+            draggedAt = Environment.TickCount64;
         }
     }
 }

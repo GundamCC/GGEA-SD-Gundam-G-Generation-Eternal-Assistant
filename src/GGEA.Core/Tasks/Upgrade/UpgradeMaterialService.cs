@@ -60,7 +60,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             return false;
         }
 
-        // 减号随预选状态出现或消失，逐次确认。增加份数只改变本地预览，同档可连续点选。
+        // 减号随预选状态出现或消失，逐次确认。增减份数都只改变本地预览。
         for (var tier = 0; tier < plan.Length; tier++)
         {
             while (stacks[tier].Selected > plan[tier])
@@ -71,24 +71,18 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             }
         }
 
-        var pending = false;
+        // 只在上一份材料的预览数量实际增加后点下一份。旧帧不会触发第二次输入。
         for (var tier = 0; tier < plan.Length; tier++)
         {
-            var missing = plan[tier] - stacks[tier].Selected;
-            if (missing == 0) continue;
-            // 切换材料前重新确认上一档数量和当前可用状态，达到等级上限时会置灰。
-            if (pending) stacks = await WaitStacksAsync(observed, stacks, ct);
-            if (!stacks[tier].Available) throw await observed.FailureAsync("核对待选材料是否可用");
-            for (var n = 0; n < missing; n++)
+            while (stacks[tier].Selected < plan[tier])
             {
-                ct.ThrowIfCancellationRequested();
+                if (!stacks[tier].Available) throw await observed.FailureAsync("核对待选材料是否可用");
                 await automation.TapAsync(serial, Center(tier), 345, ct);
+                stacks[tier] = stacks[tier] with { Selected = stacks[tier].Selected + 1 };
+                stacks = await WaitStacksAsync(observed, stacks, ct);
             }
-            stacks[tier] = stacks[tier] with { Selected = plan[tier] };
-            pending = true;
         }
 
-        // 最后一组点选的核对与提交前核对共用画面，即使漏点也不会消耗材料。
         var submit = await observed.WaitAsync("提交前核对材料份数和强化按钮", frame =>
         {
             if (ReadStacks(frame, ct, observed.Page) is not { } seen || !SameAmounts(seen, stacks)) return null;

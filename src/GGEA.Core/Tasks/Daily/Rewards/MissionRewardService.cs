@@ -41,7 +41,7 @@ public sealed class MissionRewardService
 
         _log.Info($"进入使命页: ({navMission.CenterX},{navMission.CenterY})");
         await _automation.TapAsync(serial, navMission.CenterX, navMission.CenterY, ct);
-        if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
+        await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
 
         if (!await ClaimPageAsync(serial, claimAll.Roi, RecognitionRegions.Resolve(RecognitionRegion.BottomButtons,
             missionLayout.ScreenWidth, missionLayout.ScreenHeight), claimAllTemplatePath, claimAllDisabledTemplatePath,
@@ -115,7 +115,7 @@ public sealed class MissionRewardService
         // 搜索区域包含完整按钮及位置余量；只能点击识别中心，不能再把区域中心当作按钮中心。
         _log.Info($"点击全部领取: ({claimMatch.CenterX},{claimMatch.CenterY})");
         await _automation.TapAsync(serial, claimMatch.CenterX, claimMatch.CenterY, ct);
-        if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
+        await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
 
         var okWait = new WaitOptions
         {
@@ -134,8 +134,8 @@ public sealed class MissionRewardService
 
         _log.Info($"点击领取结果 OK: ({okMatch.CenterX},{okMatch.CenterY})");
         await _automation.TapAsync(serial, okMatch.CenterX, okMatch.CenterY, ct);
-        if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
-        else if (!await _automation.WaitImageDisappearAsync(serial, okTemplatePath,
+        await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
+        if (networkSettleDelayMs > 5000 && !await _automation.WaitImageDisappearAsync(serial, okTemplatePath,
                      okWait with { AllowGlobalContinuation = false }, ct))
             return false;
 
@@ -150,6 +150,6 @@ public sealed class MissionRewardService
         CancellationToken ct)
     {
         await _navigation.TapHomeAsync(serial, navHome, ct);
-        if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
+        await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
     }
 }

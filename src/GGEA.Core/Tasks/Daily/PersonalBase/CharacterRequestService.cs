@@ -279,7 +279,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                                 await ReturnToRequestListAsync(serial, ct);
                                 return;
                             }
-                            screen = await WaitForDevelopmentAsync(serial, ct);
+                            screen = await WaitRoadmapReturnAsync(serial, frame => ReadDevelopmentScreen(frame, ct), IsCurrent, ct) ?? throw Unknown();
                             if (screen.Order?.Offer != order.Offer) throw Unknown();
                             detail = screen.Detail;
                             order = screen.Order;
@@ -420,13 +420,18 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             if (fromInventory)
             {
                 // 两个入口共用开发流程。游戏若回到交付弹窗，先取消，再复核同一委托及最新库存。
-                var arrival = await WaitAsync(serial, frame =>
+                var arrival = await WaitRoadmapReturnAsync(serial, frame =>
                     inventory.ReadInventory(frame, ct) is { } view ? new DeliveryReturn(null, view.Cancel) :
-                    ReadDetail(frame, ct) is { Title.Kind: RequestKind.UnitDelivery } d ? new DeliveryReturn(d, null) : null, ct)
+                    SameDelivery(frame, offer, ct) is { } d ? new DeliveryReturn(d, null) : null, isCurrent, ct)
                     ?? throw Unknown();
-                if (arrival.Cancel is { } cancel) await TapAsync(serial, cancel, ct);
+                if (arrival.Cancel is { } cancel)
+                {
+                    await TapAsync(serial, cancel, ct);
+                    detail = await WaitSameDeliveryAsync(serial, offer, ct);
+                }
+                else detail = arrival.Detail ?? throw Unknown();
             }
-            detail = await WaitSameDeliveryAsync(serial, offer, ct);
+            else detail = await WaitRoadmapReturnAsync(serial, frame => SameDelivery(frame, offer, ct), isCurrent, ct) ?? throw Unknown();
             if (result == ObtainResult.UnitNotRecognized) return (detail, L.Format($"在开发路线图未识别到目标机体「{offer.Unit}」，继续下一栏。"));
             made = result == ObtainResult.Produced;
         }
@@ -470,24 +475,53 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     }
 
     private async Task<Detail> WaitSameDeliveryAsync(string serial, DeliveryOffer expected, CancellationToken ct) =>
-        await FirstAsync(serial, frame =>
+        await FirstAsync(serial, frame => SameDelivery(frame, expected, ct), ct) ?? throw Unknown();
+
+    private Detail? SameDelivery(ScreenImage frame, DeliveryOffer expected, CancellationToken ct)
+    {
+        var detail = ReadDetail(frame, ct);
+        return detail is { Action: Control.Deliver or Control.Obtain, Title.Kind: RequestKind.UnitDelivery } &&
+            (detail.Title.SpecialDelivery ?? _catalog!.ReadDelivery(frame, detail.Title.Region, ct)) == expected ? detail : null;
+    }
+
+    // 首次返回已经发出，旧画面可能停留数秒。仅在路线图和返回键仍明确时补点一次。
+    internal async Task<T?> WaitRoadmapReturnAsync<T>(string serial, Func<ScreenImage, T?> destination,
+        Func<bool> isCurrent, CancellationToken ct) where T : class
+    {
+        var started = Environment.TickCount64;
+        var retried = false;
+        var title = new TemplateImages("resources/templates/develop/title_develop.png");
+        var back = new TemplateImages("resources/templates/develop/button_back.png");
+        return await StableObservation.FirstAsync<T>(async () =>
         {
-            var detail = ReadDetail(frame, ct);
-            return detail is { Action: Control.Deliver or Control.Obtain, Title.Kind: RequestKind.UnitDelivery } &&
-                (detail.Title.SpecialDelivery ?? _catalog!.ReadDelivery(frame, detail.Title.Region, ct)) == expected ? detail : null;
-        }, ct) ?? throw Unknown();
+            var frame = await automation.CaptureScreenAsync(serial, ct);
+            if (destination(frame) is { } arrived) return arrived;
+            if (!retried && Environment.TickCount64 - started >= GameTiming.RecognitionTimeoutMs &&
+                title.Match(_matcher, frame, development?.TitleThreshold ?? .85, new(200, 0, 370, 125), ct) is not null &&
+                back.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(0, 0, 225, 120), ct) is { } button)
+            {
+                if (!isCurrent()) throw Unknown();
+                await TapAsync(serial, button.Region, ct);
+                retried = true;
+                log.Info(L.Text("仍在开发路线图，已重新识别并补点一次返回。"));
+            }
+            return null;
+        }, 3 * GameTiming.RecognitionTimeoutMs, ct);
+    }
 
     private async Task<SortieScreen> WaitSortieAsync(string serial, RequestKind kind, CancellationToken ct) =>
         await FirstAsync(serial, f => ReadDetail(f, ct) is { Action: Control.Challenge or Control.Report } detail && detail.Title.Kind == kind
             ? new SortieScreen(detail, _catalog!.ReadSortie(f, detail.Title.Region, ct, kind == RequestKind.Capture)) : null, ct) ?? throw Unknown();
 
     private async Task<DevelopmentScreen> WaitForDevelopmentAsync(string serial, CancellationToken ct) =>
-        await FirstAsync(serial, frame =>
-        {
-            var detail = ReadDetail(frame, ct);
-            if (detail is not { Title.Kind: RequestKind.Development, Action: Control.Challenge or Control.Report }) return null;
-            return new DevelopmentScreen(detail, _catalog!.ReadDevelopment(frame, detail.Title.Region, ct));
-        }, ct) ?? throw Unknown();
+        await FirstAsync(serial, frame => ReadDevelopmentScreen(frame, ct), ct) ?? throw Unknown();
+
+    private DevelopmentScreen? ReadDevelopmentScreen(ScreenImage frame, CancellationToken ct)
+    {
+        var detail = ReadDetail(frame, ct);
+        return detail is { Title.Kind: RequestKind.Development, Action: Control.Challenge or Control.Report }
+            ? new DevelopmentScreen(detail, _catalog!.ReadDevelopment(frame, detail.Title.Region, ct)) : null;
+    }
 
     private async Task<OfferScreen> WaitOfferAsync(string serial, CancellationToken ct) =>
         await FirstAsync(serial, frame =>

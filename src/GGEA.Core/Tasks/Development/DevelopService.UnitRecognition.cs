@@ -136,7 +136,7 @@ public sealed partial class DevelopService
         if (match is not null)
         {
             await _automation.TapAsync(serial, match.CenterX, match.CenterY, ct);
-            if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
+            await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
         }
         return match;
     }

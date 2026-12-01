@@ -56,7 +56,7 @@ public sealed partial class SortieFlowService
         CancellationToken ct, FarmRecoverySession recovery)
     {
         // 保留五秒以内的手动动画时间；长战斗直接观察结算，不先强制等待。
-        if (continueStartDelayMs <= 5000) await Task.Delay(Math.Max(1, continueStartDelayMs), ct);
+        await Task.Delay(Math.Max(1, continueStartDelayMs), ct);
 
         var screen = ImageCodec.DecodePng(await _automation.ScreenshotAsync(serial, ct));
         if (await HandleTerminalStateAsync(serial, screen, ct) is { } initialTerminal) return initialTerminal;

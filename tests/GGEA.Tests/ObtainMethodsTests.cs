@@ -8,6 +8,63 @@ namespace GGEA.Tests;
 
 public partial class CharacterRequestPageTests
 {
+    [Fact]
+    public async Task RoadmapReturn_WaitsForSlowPageAndRetriesOnlyBack()
+    {
+        var frame = Empty();
+        Paste(frame, ConfigService.ResolvePath("resources/templates/develop/title_develop.png"), 219, 19);
+        Paste(frame, ConfigService.ResolvePath("resources/templates/develop/button_back.png"), 16, 12);
+        // 可选的本地原图只参与回放，不随测试或产物发布。
+        var path = Environment.GetEnvironmentVariable("GGEA_TEST_ROADMAP_FRAME");
+        var roadmap = string.IsNullOrEmpty(path) ? Encode(frame) : File.ReadAllBytes(path);
+        var arrival = Empty();
+        arrival.Bgra[0] = 173;
+        var destination = Encode(arrival);
+        var adb = new FakeAdbService(roadmap);
+        var delayedFrames = 3;
+        adb.ScreenshotProvider = () => adb.Taps.Count == 0 || delayedFrames-- > 0 ? roadmap : destination;
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        using var service = new CharacterRequestService(auto, log);
+        var result = await service.WaitRoadmapReturnAsync("test", screen => screen.Bgra[0] == 173 ? "arrived" : null,
+            () => true, default);
+        Assert.Equal("arrived", result);
+        var tap = Assert.Single(adb.Taps);
+        Assert.InRange(tap.X, 0, 225);
+        Assert.InRange(tap.Y, 0, 120);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task DeliveryLanding_IgnoresIdenticalNeighbor(bool centerPresent, bool duplicate)
+    {
+        var path = Environment.GetEnvironmentVariable("GGEA_TEST_DELIVERY_FRAME");
+        var native = File.ReadAllBytes(string.IsNullOrEmpty(path)
+            ? Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/ld-messer-landing.png") : path);
+        var frame = ImageCodec.DecodePng(GameResolution.ReadPng(native).Normalize(native));
+        // 把目标完整复制到相邻节点；去掉中央机体后，相同立绘仍不能授权点击。
+        for (int y = 235; duplicate && y < 640; y++)
+        {
+            var offset = (y * frame.Width + 845) * 4;
+            Buffer.BlockCopy(frame.Bgra, offset, frame.Bgra, offset + 535 * 4, 495 * 4);
+            if (!centerPresent) Array.Clear(frame.Bgra, offset, 495 * 4);
+        }
+        var adb = new FakeAdbService(Encode(frame));
+        using var auto = new AutomationService(adb, new TemplateMatcher(), new TestLog());
+        using var ocr = new OnnxTextRecognizer();
+        var landing = await new DeliveryDevelopmentService(auto, new TestLog(), ocr).ObserveLandingAsync("test",
+            new(ConfigService.ResolvePath("resources/templates/develop/title_develop.png")),
+            DevelopmentRequestIndex.DeliveryTemplate(string.IsNullOrEmpty(path) ? "1150000600" : "1125004900"), .86, .85, default);
+        if (centerPresent)
+        {
+            Assert.InRange(landing.Unit!.Value.CenterX, 980, 1170);
+            Assert.InRange(landing.Unit.Value.CenterY, 350, 540);
+        }
+        else Assert.Null(landing.Unit);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -23,7 +80,8 @@ public partial class CharacterRequestPageTests
         PasteTemplate(screen, "source_move.png", 1534, 495);
         var ready = Encode(screen);
         var adb = new FakeAdbService(before);
-        adb.ScreenshotProvider = () => scroll && adb.Swipes.Count == 0 ? before : ready;
+        var oldFrames = 4;
+        adb.ScreenshotProvider = () => scroll && (adb.Swipes.Count == 0 || oldFrames-- > 0) ? before : ready;
         using var auto = new AutomationService(adb, new TemplateMatcher(), new TestLog());
         Assert.True(await new ObtainMethodsNavigator(auto).OpenDevelopmentAsync("device", default));
         Assert.Equal(scroll ? 1 : 0, adb.Swipes.Count);

@@ -210,7 +210,7 @@ public sealed partial class DevelopService : IDevelopService
 
         await _automation.TapAsync(serial, developAll.CenterX, developAll.CenterY, ct);
         _log.Info($"已点击全部开发: ({developAll.CenterX},{developAll.CenterY})");
-        if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
+        await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
 
         // 数量选择后的确认阶段由每日任务和工厂共用；失败不得继续返回或计入产出。
         var confirmation = await ConfirmAsync(serial, request, ct);
@@ -288,7 +288,7 @@ public sealed partial class DevelopService : IDevelopService
         var area = executeMatch.Value;
         await _automation.TapAsync(serial, area.CenterX, area.CenterY, ct);
         _log.Info($"已点击执行开发: ({area.CenterX},{area.CenterY})");
-        if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
+        await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
 
         // 4. 第二层确认弹窗“确认执行开发”中的“执行”按钮
         var executeConfirmMatch = await DevelopConfirmationWait.WaitAsync(_automation, serial,
@@ -308,7 +308,7 @@ public sealed partial class DevelopService : IDevelopService
         }
         await _automation.TapAsync(serial, executeConfirmMatch.CenterX, executeConfirmMatch.CenterY, ct);
         _log.Info($"已点击第二层确认执行: ({executeConfirmMatch.CenterX},{executeConfirmMatch.CenterY})");
-        if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
+        await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
 
         // 5. 开发完成后的机体立绘展示：底部出现 TAP TO NEXT，点击一次跳过
         var showcaseWait = new WaitOptions
@@ -351,7 +351,7 @@ public sealed partial class DevelopService : IDevelopService
 
             await _automation.TapAsync(serial, showcaseMatch.CenterX, showcaseMatch.CenterY, ct);
             _log.Info($"已点击 TAP TO NEXT: ({showcaseMatch.CenterX},{showcaseMatch.CenterY})");
-            if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
+            await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
         }
         catch (ConnectionErrorException ex)
         {

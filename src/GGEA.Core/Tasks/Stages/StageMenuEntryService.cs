@@ -45,7 +45,7 @@ public sealed class StageMenuEntryService
 
         _log.Info($"进入关卡菜单: ({nav.CenterX},{nav.CenterY})");
         await _automation.TapAsync(serial, nav.CenterX, nav.CenterY, ct);
-        if (settleDelayMs <= 5000) await Task.Delay(Math.Max(0, settleDelayMs), ct);
+        await Task.Delay(Math.Max(0, settleDelayMs), ct);
         // 等待期间只观察，避免卡在主界面时触发额外的全局点击。
         var title = await _automation.WaitForImageAsync(serial, _titleTemplatePath,
             new WaitOptions

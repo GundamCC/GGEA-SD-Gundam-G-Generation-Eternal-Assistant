@@ -237,7 +237,7 @@ public sealed class PersonalBaseService
         await _automation.TapAsync(serial, battleship.CenterX, battleship.CenterY, ct);
 
         // 网络请求期间按钮可能尚未渲染，先等加载稳定再开始轮询。
-        if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
+        await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
 
         // 同一帧先检查奖励 OK，再检查回收状态，避免把弹窗遮罩下的按钮当作出航中。
         var matcher = new TemplateMatcher();
@@ -265,7 +265,7 @@ public sealed class PersonalBaseService
                     _log.Info("检测到基地奖励弹窗，已点击 OK，等待关闭后重新检查战舰状态");
                     awaitingOkDisappear = true;
                     resultClosed = recycleClicked;
-                    if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
+                    await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
                 }
             }
             else
@@ -284,7 +284,7 @@ public sealed class PersonalBaseService
                         recycleClicked = true;
                         disabledStreak = 0;
                         deadline = Environment.TickCount64 + waitTimeoutMs;
-                        if (networkSettleDelayMs <= 5000) await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
+                        await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
                     }
                     else if (Match(disabledTemplate, claimAll.Roi) is not null)
                     {
