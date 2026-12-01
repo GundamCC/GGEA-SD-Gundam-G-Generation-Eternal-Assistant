@@ -5,7 +5,7 @@ using GGEA.App.Vision;
 namespace GGEA.App.Tasks;
 
 /// <summary>库存、勾选数量和可用状态属于当前弹窗的一帧，不能跨单位复用。</summary>
-internal readonly record struct MaterialStack(int Selected, int Stock, bool Available);
+internal readonly record struct MaterialStack(int Selected, int Stock, bool Available, int RowOffset = 0);
 
 /// <summary>按铜、银、金分配实际要消耗的材料份数，核实数量之后只提交一次。</summary>
 internal sealed class UpgradeMaterialService(AutomationService automation, OnnxTextRecognizer ocr, RecognitionEvidence? evidence = null)
@@ -65,7 +65,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         {
             while (stacks[tier].Selected > plan[tier])
             {
-                await TapControlAsync("核对减少材料按钮", _minus, new(Center(tier) + 20, 260, 74, 60), RecognitionRegions.MaximumButtonThreshold);
+                await TapControlAsync("核对减少材料按钮", _minus, new(Center(tier) + stacks[tier].RowOffset + 20, 260, 74, 60), RecognitionRegions.MaximumButtonThreshold);
                 stacks[tier] = stacks[tier] with { Selected = stacks[tier].Selected - 1 };
                 stacks = await WaitStacksAsync(observed, stacks, ct);
             }
@@ -77,7 +77,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             while (stacks[tier].Selected < plan[tier])
             {
                 if (!stacks[tier].Available) throw await observed.FailureAsync("核对待选材料是否可用");
-                await automation.TapAsync(serial, Center(tier), 345, ct);
+                await automation.TapAsync(serial, Center(tier) + stacks[tier].RowOffset, 345, ct);
                 stacks[tier] = stacks[tier] with { Selected = stacks[tier].Selected + 1 };
                 stacks = await WaitStacksAsync(observed, stacks, ct);
             }
@@ -204,11 +204,19 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             return null;
         }
         page?.Invoke("强化材料窗口");
+        // 活动材料占据最左一格时，铜银金整体右移；只用三种普通材料共同确认布局。
+        bool MatchesRow(int offset) => IconAreas.Select((area, i) =>
+            TemplateMatcher.MatchesFixedTexture(frame, _icons[i], area with { X = area.X + offset }, .92)).All(hit => hit);
+        var offset = 0;
+        if (!MatchesRow(offset))
+        {
+            offset = 190;
+            if (!MatchesRow(offset)) return null;
+        }
         var stacks = new MaterialStack[3];
         for (var i = 0; i < 3; i++)
         {
-            if (!TemplateMatcher.MatchesFixedTexture(frame, _icons[i], IconAreas[i], .92)) return null;
-            var line = new Roi(Center(i) - 70, 384, 140, 29);
+            var line = new Roi(Center(i) + offset - 70, 384, 140, 29);
             var text = UpgradeNumbers.Read(ocr, frame, line, false, ct, out var contrast);
             if (!UpgradeNumbers.TryReadPair(text, out var selected, out var stock))
             {
@@ -218,7 +226,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
                 if (upper != lower || !UpgradeNumbers.TryReadPair(upper, out selected, out stock)) return null;
             }
             if (contrast is > 60 and < 105) return null;
-            stacks[i] = new(selected, stock, contrast >= 105 && stock > 0);
+            stacks[i] = new(selected, stock, contrast >= 105 && stock > 0, offset);
         }
         return stacks;
     }

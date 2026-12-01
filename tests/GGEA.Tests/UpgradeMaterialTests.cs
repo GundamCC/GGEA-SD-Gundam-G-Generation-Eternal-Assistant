@@ -34,9 +34,10 @@ public class UpgradeMaterialTests
     [InlineData(true, true)]
     public async Task Apply_SubmitsOnceAndOnlyAdvancesTheLevelUpScreen(bool levelUp, bool missingBack)
     {
-        var preview = FiveSilverPreview();
-        var initial = FiveSilverPreview(selected: 3);
-        var four = FiveSilverPreview(selected: 4);
+        var offset = levelUp ? 190 : 0;
+        var preview = FiveSilverPreview(offset: offset);
+        var initial = FiveSilverPreview(selected: 3, offset: offset);
+        var four = FiveSilverPreview(selected: 4, offset: offset);
         var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
         DismantleEntryTests.Paste(pixels, "resources/templates/upgrade/title_unit_info.png", 220, 25);
         var unitWithoutBack = ImageCodec.EncodePng(pixels, 1920, 1080);
@@ -89,7 +90,7 @@ public class UpgradeMaterialTests
         }
         finally { directory.Delete(recursive: true); }
         Assert.Equal(levelUp ? 4 : 3, adb.Taps.Count);
-        Assert.All(adb.Taps.Take(2), tap => Assert.Equal((770, 345), tap));
+        Assert.All(adb.Taps.Take(2), tap => Assert.Equal((770 + offset, 345), tap));
         Assert.InRange(adb.Taps[2].X, 1030, 1270);
         if (levelUp) Assert.InRange(adb.Taps[3].X, 810, 1110);
     }
@@ -143,7 +144,7 @@ public class UpgradeMaterialTests
         Assert.All(adb.Taps, tap => Assert.Equal((770, 345), tap));
     }
 
-    private static byte[] FiveSilverPreview(int selected = 5)
+    private static byte[] FiveSilverPreview(int selected = 5, int offset = 0)
     {
         var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
         DismantleEntryTests.Paste(pixels, "resources/templates/upgrade/title_lv_materials.png", 884, 64);
@@ -155,7 +156,7 @@ public class UpgradeMaterialTests
             for (var y = 124; y < 153; y++)
                 Buffer.BlockCopy(patch.Bgra, (y * patch.Width + source) * 4, patch.Bgra, (y * patch.Width + 236) * 4, 18 * 4);
         for (var y = 0; y < patch.Height; y++)
-            Buffer.BlockCopy(patch.Bgra, y * patch.Width * 4, pixels, ((260 + y) * 1920 + 492) * 4, patch.Width * 4);
+            Buffer.BlockCopy(patch.Bgra, y * patch.Width * 4, pixels, ((260 + y) * 1920 + 492 + offset) * 4, patch.Width * 4);
         return ImageCodec.EncodePng(pixels, 1920, 1080);
     }
 }
