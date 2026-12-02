@@ -186,42 +186,4 @@ public sealed partial class DevelopService
         return null;
     }
 
-    /// <summary>目标机体确认帧数：连续多帧同一位置命中才点击。</summary>
-    private const int MsConfirmFrames = 2;
-
-    /// <summary>目标机体确认帧允许的中心坐标漂移（像素），超过该距离视为不同目标。</summary>
-    private const int MsConfirmCenterTolerancePx = 12;
-
-    /// <summary>
-    /// 确认目标机体匹配是否稳定：在后续帧中连续命中且中心位置基本一致。
-    /// 拖动动画或页面切换过程中可能出现瞬时边界匹配，稳定确认可避免误点其他机体。
-    /// </summary>
-    private async Task<bool> IsMatchStableAsync(
-        Func<Task<byte[]>> captureFrame,
-        string msTemplatePath,
-        TemplateMatchResult first,
-        WaitOptions wait,
-        CancellationToken ct)
-    {
-        var current = first;
-        for (var i = 1; i < MsConfirmFrames; i++)
-        {
-            await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
-            // 确认帧也归调用方所有；失败时用最新帧比较位移，避免把消失的瞬时目标当成拖动。
-            var next = await _automation.MatchRoadmapImageAsync(await captureFrame(), msTemplatePath, wait, ct);
-            if (next is null ||
-                Math.Abs(next.CenterX - current.CenterX) > MsConfirmCenterTolerancePx ||
-                Math.Abs(next.CenterY - current.CenterY) > MsConfirmCenterTolerancePx ||
-                Math.Abs(next.Width - current.Width) > MsConfirmCenterTolerancePx ||
-                Math.Abs(next.Height - current.Height) > MsConfirmCenterTolerancePx)
-            {
-                _log.Warn($"目标机体确认帧不稳定（第 {i + 1}/{MsConfirmFrames} 帧），继续搜索");
-                return false;
-            }
-
-            current = next;
-        }
-
-        return true;
-    }
 }

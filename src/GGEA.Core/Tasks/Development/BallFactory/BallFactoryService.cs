@@ -67,12 +67,11 @@ public sealed class BallFactoryService(
         return new(unit is null ? DevelopResult.Failed : DevelopResult.Completed, unit);
     }
 
-    /// <summary>只观察中央区域，两帧稳定才确认回到铁球；不拖动、不点击、不重复制造。</summary>
+    /// <summary>只观察中央区域，命中即确认回到铁球；不拖动、不点击、不重复制造。</summary>
     public static async Task<TemplateMatchResult?> WaitForCenteredUnitAsync(AutomationService automation,
         string serial, int timeoutMs = 30000, CancellationToken ct = default)
     {
         var deadline = Environment.TickCount64 + timeoutMs;
-        TemplateMatchResult? previous = null;
         while (Environment.TickCount64 < deadline)
         {
             ct.ThrowIfCancellationRequested();
@@ -82,9 +81,7 @@ public sealed class BallFactoryService(
                 throw new InvalidOperationException(L.Text("开发后机体识别仅支持 1920×1080。"));
             var match = await automation.MatchRoadmapImageAsync(png, ConfigService.ResolvePath(UnitTemplate),
                 new WaitOptions { Roi = new Roi(640, 240, 640, 520), Threshold = .86, RoadmapFixedScales = true }, ct);
-            if (match is not null && previous is not null && Math.Abs(match.CenterX - previous.CenterX) <= 8 &&
-                Math.Abs(match.CenterY - previous.CenterY) <= 8) return match;
-            previous = match;
+            if (match is not null) return match;
             await Task.Delay(GameTiming.RecognitionIntervalMs, ct);
         }
         return null;

@@ -76,9 +76,13 @@ public sealed class BattleshipLocator
         int maxDrags, int dragDurationMs, double threshold, CancellationToken ct, bool fromHarvest = false)
     {
         using var matcher = new ProgressTemplateMatcher();
+        ScreenImage? lastFrame = null;
+        int observations = 0;
         async Task<TemplateMatchResult?> Observe()
         {
             var frame = ImageCodec.DecodePng(await _adb.ScreenshotAsync(serial, ct));
+            observations++;
+            lastFrame = frame;
             return matcher.Match(frame, templatePath, new(0, 0, frame.Width, frame.Height), threshold, ct, maskPath);
         }
         // 大范围拖动：左右各 700px、上下各 500px，并加入四个斜向方向
@@ -117,7 +121,13 @@ public sealed class BattleshipLocator
             await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
         }
 
-        _log.Warn($"已拖动 {maxDrags} 次，仍未能稳定确认{buttonName}");
+        _log.Warn($"基地定位超时：{buttonName}，已拖动 {maxDrags} 次，观察 {observations} 帧；素材 {Path.GetFileName(templatePath)}，阈值 {threshold:F2}");
+        if (lastFrame is not null)
+        {
+            var evidence = new RecognitionEvidence(Path.Combine(ConfigService.UserDirectory, "logs", "recognition"), _log);
+            await evidence.SaveContextAsync("base-locator", serial, lastFrame,
+                new { buttonName, template = Path.GetFileName(templatePath), threshold, maxDrags, observations });
+        }
         return null;
     }
 

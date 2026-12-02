@@ -29,16 +29,18 @@ public class UpgradeMaterialTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task Apply_SubmitsOnceAndOnlyAdvancesTheLevelUpScreen(bool levelUp, bool missingBack)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public async Task Apply_SubmitsOnceAndOnlyAdvancesTheLevelUpScreen(bool levelUp, bool missingBack, bool neverArrives)
     {
         var offset = levelUp ? 190 : 0;
         var preview = FiveSilverPreview(offset: offset);
         var initial = FiveSilverPreview(selected: 3, offset: offset);
         var four = FiveSilverPreview(selected: 4, offset: offset);
         var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+        var transition = ImageCodec.EncodePng(pixels, 1920, 1080);
         DismantleEntryTests.Paste(pixels, "resources/templates/upgrade/title_unit_info.png", 220, 25);
         var unitWithoutBack = ImageCodec.EncodePng(pixels, 1920, 1080);
         DismantleEntryTests.Paste(pixels, "resources/templates/common/back.png", 10, 10);
@@ -55,7 +57,7 @@ public class UpgradeMaterialTests
             if (adb.Taps.Count == 1) return four;
             if (adb.Taps.Count == 2 || remainingPreviewFrames-- > 0) return preview;
             if (levelUp && adb.Taps.Count == 3 && ++resultFrames == 1) return result;
-            return missingBack ? unitWithoutBack : unit;
+            return neverArrives ? transition : missingBack ? unitWithoutBack : unit;
         };
         using var ocr = new OnnxTextRecognizer();
         var log = new TestLog();
@@ -64,29 +66,26 @@ public class UpgradeMaterialTests
         try
         {
             var materials = new UpgradeMaterialService(automation, ocr, new RecognitionEvidence(directory.FullName, log));
-            if (missingBack)
+            if (neverArrives)
             {
                 var error = await Assert.ThrowsAsync<InvalidOperationException>(() => materials.ApplyAsync("test", 5, default));
-                Assert.Contains("点击 TAP TO NEXT 后确认单位资料页和返回按钮", error.Message);
-                Assert.Contains("单位资料页，未识别返回按钮", error.Message);
+                Assert.Contains("点击 TAP TO NEXT 后确认单位资料页", error.Message);
+                Assert.Contains("未识别页面", error.Message);
                 using var zip = System.IO.Compression.ZipFile.OpenRead(Assert.Single(directory.GetFiles("*.zip")).FullName);
                 using var frame = zip.GetEntry("frame.png")!.Open();
                 using var copy = new MemoryStream();
                 frame.CopyTo(copy);
-                Assert.Equal(ImageCodec.DecodePng(unitWithoutBack).Bgra, ImageCodec.DecodePng(copy.ToArray()).Bgra);
+                Assert.Equal(ImageCodec.DecodePng(transition).Bgra, ImageCodec.DecodePng(copy.ToArray()).Bgra);
                 using var metadata = zip.GetEntry("diagnostic.json")!.Open();
                 using var json = System.Text.Json.JsonDocument.Parse(metadata);
-                var context = json.RootElement.GetProperty("context");
-                Assert.Equal("单位资料页，未识别返回按钮", context.GetProperty("page").GetString());
-                Assert.Contains("点击 TAP TO NEXT 后", context.GetProperty("step").GetString());
+                Assert.Equal("未识别页面", json.RootElement.GetProperty("context").GetProperty("page").GetString());
+                Assert.Equal(4, adb.Taps.Count);
+                return;
             }
-            else
-            {
-                Assert.True(await materials.ApplyAsync("test", 5, default));
-                Assert.Empty(directory.GetFiles());
-            }
+            Assert.True(await materials.ApplyAsync("test", 5, default));
+            Assert.Empty(directory.GetFiles());
             Assert.Equal(levelUp ? 1 : 0, log.Entries.Count(e => e.Message.Contains("已发送 TAP TO NEXT 点击")));
-            Assert.Contains(log.Entries, e => e.Message.Contains(missingBack ? "单位资料页，未识别返回按钮" : "单位资料页，已识别返回按钮"));
+            Assert.Contains(log.Entries, e => e.Message.Contains("已确认单位资料页"));
         }
         finally { directory.Delete(recursive: true); }
         Assert.Equal(levelUp ? 4 : 3, adb.Taps.Count);

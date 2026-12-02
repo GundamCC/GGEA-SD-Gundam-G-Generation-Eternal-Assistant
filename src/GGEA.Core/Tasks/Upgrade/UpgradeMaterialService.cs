@@ -114,7 +114,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
     // 材料可能只增加经验。单位资料页允许按原路返回，委托是否完成仍由原角色的进度和报告按钮确认。
     private async Task WaitAfterSubmitAsync(Observation observed, string serial, CancellationToken ct)
     {
-        var page = await observed.WaitAsync("确认提交强化后的页面", frame => ReadSubmissionPage(frame, observed, ct));
+        var page = await observed.WaitAsync("确认提交强化后的页面", frame => ReadSubmissionPage(frame, observed, ct, out _));
         if (!page.LevelUp) return;
 
         var x = page.Control.CenterX;
@@ -122,7 +122,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         automation.Log.Info(L.Format($"强化结算：准备点击 TAP TO NEXT ({x},{y})"));
         await automation.TapAsync(serial, x, y, ct);
         automation.Log.Info(L.Format($"强化结算：已发送 TAP TO NEXT 点击 ({x},{y})，等待单位资料页"));
-        await RequireUnitAsync(observed, "点击 TAP TO NEXT 后确认单位资料页和返回按钮", ct);
+        await RequireUnitAsync(observed, "点击 TAP TO NEXT 后确认单位资料页", ct);
     }
 
     private sealed record ReturnAction(Roi Control, bool LevelUp = false, bool List = false);
@@ -133,17 +133,27 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         var observed = new Observation(automation, serial, evidence, ct);
         var list = new TemplateImages(UpgradeListService.TitleTemplate);
         bool sentBack = false, advancedResult = false;
+        bool unitSeen = false, listSeen = false;
         while (true)
         {
             var action = await observed.WaitAsync<ReturnAction>("强化后返回列表", frame =>
             {
-                var page = ReadSubmissionPage(frame, observed, ct);
-                if (page is { LevelUp: true }) return advancedResult ? null : new(page.Control, LevelUp: true);
-                if (page is not null) return sentBack ? null : new(page.Control);
-                return list.Match(_matcher, frame, .85, RecognitionRegions.Resolve(RecognitionRegion.PageTitle,
-                    frame.Width, frame.Height), ct) is not null &&
-                    _back.Match(_matcher, frame, .90, new Roi(0, 0, 220, 130), ct) is { } back ? new(back.Region, List: true) : null;
+                var page = ReadSubmissionPage(frame, observed, ct, out var overlay);
+                if (overlay)
+                {
+                    unitSeen = listSeen = false;
+                    return page is { LevelUp: true } && !advancedResult ? new(page.Control, LevelUp: true) : null;
+                }
+                if (page is not null) (unitSeen, listSeen) = (true, false);
+                else if (list.Match(_matcher, frame, .85, RecognitionRegions.Resolve(RecognitionRegion.PageTitle,
+                    frame.Width, frame.Height), ct) is not null) (unitSeen, listSeen) = (false, true);
+                if (!listSeen && (!unitSeen || sentBack)) return null;
+                var back = _back.Match(_matcher, frame, .90, new Roi(0, 0, 220, 130), ct);
+                if (back is not null) return new(back.Region, List: listSeen);
+                observed.Page(listSeen ? "强化列表，未识别返回按钮" : "单位资料页，未识别返回按钮");
+                return null;
             });
+            unitSeen = listSeen = false;
             await automation.TapAsync(serial, action.Control.CenterX, action.Control.CenterY, ct);
             if (action.List) return;
             if (action.LevelUp)
@@ -156,8 +166,9 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         }
     }
 
-    private SubmissionPage? ReadSubmissionPage(ScreenImage frame, Observation observed, CancellationToken ct)
+    private SubmissionPage? ReadSubmissionPage(ScreenImage frame, Observation observed, CancellationToken ct, out bool overlay)
     {
+        overlay = true;
         if (_title.Match(_matcher, frame, .90, new Roi(850, 30, 220, 113), ct) is not null)
         {
             observed.Page("强化材料窗口");
@@ -169,19 +180,19 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             observed.Page(next is null ? "LV UP 完成页，未识别继续提示" : "LV UP 完成页，已识别继续提示");
             return next is null ? null : new(true, next.Region);
         }
-        if (_unit.Match(_matcher, frame, .90, new Roi(175, 0, 390, 108), ct) is null)
+        overlay = false;
+        if (_unit.Match(_matcher, frame, .90, new Roi(175, 0, 390, 108), ct) is not { } unit)
         {
             observed.Page("未识别页面");
             return null;
         }
-        var back = _back.Match(_matcher, frame, .90, new Roi(0, 0, 220, 130), ct);
-        observed.Page(back is null ? "单位资料页，未识别返回按钮" : "单位资料页，已识别返回按钮");
-        return back is null ? null : new(false, back.Region);
+        observed.Page("已确认单位资料页");
+        return new(false, unit.Region);
     }
 
     private async Task RequireUnitAsync(Observation observed, string step, CancellationToken ct)
     {
-        await observed.WaitAsync(step, frame => ReadSubmissionPage(frame, observed, ct) is { LevelUp: false } unit ? unit : null);
+        await observed.WaitAsync(step, frame => ReadSubmissionPage(frame, observed, ct, out _) is { LevelUp: false } unit ? unit : null);
         automation.Log.Info(L.Format($"强化：{L.Text(step)}，已确认"));
     }
 
@@ -191,7 +202,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             var seen = ReadStacks(frame, ct, observed.Page);
             if (expected is null || seen is null) return seen;
             return SameAmounts(seen, expected) ? seen : null;
-        }, (a,b) => a.SequenceEqual(b));
+        });
 
     private static bool SameAmounts(MaterialStack[] seen, MaterialStack[] expected) =>
         seen.Select(s => (s.Stock, s.Selected)).SequenceEqual(expected.Select(s => (s.Stock, s.Selected)));
@@ -245,7 +256,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             automation.Log.Info(L.Format($"强化：{L.Text(_step)}；当前画面：{L.Text(page)}"));
         }
 
-        internal async Task<T> WaitAsync<T>(string step, Func<ScreenImage, T?> read, Func<T,T,bool>? agrees = null) where T : class
+        internal async Task<T> WaitAsync<T>(string step, Func<ScreenImage, T?> read) where T : class
         {
             _step = step;
             _frame = null;
@@ -255,9 +266,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
                 _frame = await automation.CaptureScreenAsync(serial, ct);
                 return read(_frame);
             }
-            var value = agrees is null
-                ? await StableObservation.FirstAsync(Read, GameTiming.RecognitionTimeoutMs, ct)
-                : await StableObservation.WaitAsync(Read, agrees, GameTiming.RecognitionTimeoutMs, ct);
+            var value = await StableObservation.FirstAsync(Read, GameTiming.RecognitionTimeoutMs, ct);
             return value ?? throw await FailureAsync(step);
         }
 

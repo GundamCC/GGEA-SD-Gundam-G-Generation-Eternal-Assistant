@@ -275,11 +275,11 @@ public sealed class RoadmapUnitTests
         else Assert.Null(recognizer.Match(png, prepared, scenario == "strict" ? .99 : .86, fixedScales: true));
     }
 
-    /// <summary>真实入口使用单一原图连续确认两帧；找到后不继续拖动，也不发送点击或缩放。</summary>
+    /// <summary>真实入口使用单一原图识别当帧目标；找到后不继续拖动，也不发送点击或缩放。</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task NativeArtwork_DefaultSearchConfirmsTwoRealFrames(bool upgradeLegacyConfig)
+    public async Task NativeArtwork_DefaultSearchAcceptsFirstMatch(bool upgradeLegacyConfig)
     {
         var fake = new FakeAdbService(Frame("mumu_small"));
         fake.EnqueueScreenshots(Frame("mumu_small"), Frame("mumu_small_glow"));
@@ -297,7 +297,7 @@ public sealed class RoadmapUnitTests
         var path = Path.Combine(AppContext.BaseDirectory, config.DevelopMsTemplate);
         var match = await service.FindOnRoadmapAsync("mumu", path, config.DevelopMsLargeTemplate);
         Assert.NotNull(match);
-        Assert.Equal(2, fake.ScreenshotCount);
+        Assert.Equal(1, fake.ScreenshotCount);
         Assert.Empty(fake.Taps);
         Assert.Empty(fake.Swipes);
         Assert.Empty(fake.PinchInDurations);
@@ -559,11 +559,11 @@ public sealed class RoadmapUnitTests
         Assert.Empty(adb.Taps);
     }
 
-    /// <summary>归位也必须逐帧检查标题；省略单位匹配不能省略页面和取消保护。</summary>
+    /// <summary>归位后标题可被遮挡；仍可用当帧目标，取消时不得继续。</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Homing_StopsWhenPageDisappearsOrCancelled(bool cancel)
+    public async Task Homing_RecognizesTargetWithoutTitleOrHonorsCancellation(bool cancel)
     {
         using var temp = new TempDirectory();
         using var cancellation = new CancellationTokenSource();
@@ -577,12 +577,13 @@ public sealed class RoadmapUnitTests
             var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
             if (fake.Swipes.Count == 0) TestImageFactory.PasteBlock(pixels, 1920, 40, 30, 230, 30, 200);
             else if (cancel) cancellation.Cancel();
+            else TestImageFactory.PasteBlock(pixels, 1920, 40, 30, 800, 450, 250);
             return ImageCodec.EncodePng(pixels, 1920, 1080);
         };
         var service = new DevelopService(new AutomationService(fake, new TemplateMatcher(), new TestLog()), new TestLog());
         var action = () => service.FindOnRoadmapAsync("test", unit, "", titleTemplatePath: title, ct: cancellation.Token);
         if (cancel) await Assert.ThrowsAnyAsync<OperationCanceledException>(action);
-        else await Assert.ThrowsAsync<InvalidOperationException>(action);
+        else Assert.NotNull(await action());
         Assert.Single(fake.Swipes);
         Assert.Empty(fake.Taps);
     }

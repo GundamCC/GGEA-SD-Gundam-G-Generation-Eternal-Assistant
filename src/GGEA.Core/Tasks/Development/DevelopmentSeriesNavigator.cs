@@ -43,7 +43,7 @@ internal sealed class DevelopmentSeriesNavigator(AutomationService automation, I
         _ = await ReadListAsync(serial, null, ct);
 
     private async Task<CatalogView> ReadListAsync(string serial, DevelopmentSeriesLogo? banner, CancellationToken ct,
-        Func<CatalogView, bool>? accept = null) => await StableObservation.WaitAsync(async () =>
+        Func<CatalogView, bool>? accept = null) => await StableObservation.FirstAsync(async () =>
     {
         var frame = await automation.CaptureScreenAsync(serial, ct);
         if (frame.Width != 1920 || frame.Height != 1080 || _list.Match(_matcher, frame, .90, new(647, 130, 389, 112), ct) is null) return null;
@@ -66,19 +66,17 @@ internal sealed class DevelopmentSeriesNavigator(AutomationService automation, I
             first = 264;
             last = 885;
         }
-        // 只在作品 10 的 Logo 未命中时使用图鉴锚点。双帧确认相邻卡位置后才点击。
+        // 只在作品 10 的 Logo 未命中时使用图鉴锚点。根据当帧图鉴锚点定位相邻卡片。
         bool fromUnitCatalog = banner?.FollowsUnitCatalog == true && catalog is not null;
         if (fromUnitCatalog)
         {
             // 图鉴素材左上角到本列 Logo 中心的偏移为 (80,67)。折算至右邻 Logo 中心，
-            // 使一帧匹配作品、下一帧匹配图鉴时仍能核对同一落点。
+            // 使图鉴锚点与作品素材指向同一卡片。
             var anchor = catalog!.Region;
             match = new Roi(anchor.X + 80 + DevelopmentSeriesLogo.ColumnSpacing, anchor.Y + 67, 1, 1);
         }
         var v = new CatalogView(first, last, match, fromUnitCatalog);
         return accept is null || accept(v) ? v : null;
-    }, (a, b) => a.Top == b.Top && a.End == b.End && (a.Banner is null && b.Banner is null ||
-        a.Banner is { } first && b.Banner is { } second && Math.Abs(first.CenterX - second.CenterX) <= 3 &&
-        Math.Abs(first.CenterY - second.CenterY) <= 3), GameTiming.RecognitionTimeoutMs, ct) ?? throw new InvalidOperationException(L.Text("无法核对补开发页面或结果，已停止本轮。"));
+    }, GameTiming.RecognitionTimeoutMs, ct) ?? throw new InvalidOperationException(L.Text("无法核对补开发页面或结果，已停止本轮。"));
 
 }

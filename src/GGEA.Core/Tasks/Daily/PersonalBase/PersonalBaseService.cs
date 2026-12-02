@@ -245,7 +245,6 @@ public sealed class PersonalBaseService
         var disabledTemplate = new TemplateImages(recycleDisabledTemplatePath);
         var okTemplate = new TemplateImages(okTemplatePath);
         var deadline = Environment.TickCount64 + waitTimeoutMs;
-        var disabledStreak = 0;
         var recycleClicked = false;
         var resultClosed = false;
         var awaitingOkDisappear = false;
@@ -257,7 +256,6 @@ public sealed class PersonalBaseService
             var reward = Match(okTemplate, RecognitionRegions.Resolve(RecognitionRegion.BottomButtons, screen.Width, screen.Height));
             if (reward is not null)
             {
-                disabledStreak = 0;
                 // 关闭后必须观察到按钮消失，避免重复点击同一个未响应的弹窗。
                 if (!awaitingOkDisappear)
                 {
@@ -282,19 +280,14 @@ public sealed class PersonalBaseService
                     {
                         await _automation.TapAsync(serial, enabled.CenterX, enabled.CenterY, ct);
                         recycleClicked = true;
-                        disabledStreak = 0;
                         deadline = Environment.TickCount64 + waitTimeoutMs;
                         await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
                     }
                     else if (Match(disabledTemplate, claimAll.Roi) is not null)
                     {
-                        if (++disabledStreak >= 2)
-                        {
-                            _log.Warn("战舰出航中，全部回收按钮为灰色，暂不可回收");
-                            return BattleshipHarvestResult.NotReady("战舰出航中，暂不可回收");
-                        }
+                        _log.Warn("战舰出航中，全部回收按钮为灰色，暂不可回收");
+                        return BattleshipHarvestResult.NotReady("战舰出航中，暂不可回收");
                     }
-                    else disabledStreak = 0;
                 }
             }
             await Task.Delay(Math.Max(1, pollIntervalMs), ct);

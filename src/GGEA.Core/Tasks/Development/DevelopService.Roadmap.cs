@@ -16,7 +16,7 @@ public sealed partial class DevelopService
     }
 
     /// <summary>
-    /// 在已打开的路线图上搜索，返回连续两帧稳定目标但不点击，供实际画面验证复用。
+    /// 在已打开的路线图上搜索，返回当帧命中的目标但不点击，供实际画面验证复用。
     /// 官方单位先同帧检查两张放大立绘，另一单位命中时最多定向拖动两次，每次识别；未命中时对齐一侧边缘，逐行或逐列反向扫描。
     /// 固定工具栏不参与识别或边界比较。步长保留重叠，避免大比例机体跨屏漏检。
     /// </summary>
@@ -39,8 +39,8 @@ public sealed partial class DevelopService
         byte[]? inspectedFrame = null;
         TemplateMatchResult? result = null;
 
-        TemplateMatchResult? lastTitle = null;
-        SelectStageTitleRecognizer? titleGlyphs = null;
+        bool titleConfirmed = false;
+        bool coverageUncertain = false;
 
         async Task CaptureAsync()
         {
@@ -54,62 +54,32 @@ public sealed partial class DevelopService
                 return png;
             }
             previous = await Capture();
-            if (string.IsNullOrEmpty(titleTemplatePath)) return;
+            if (titleConfirmed || string.IsNullOrEmpty(titleTemplatePath)) return;
             var options = new WaitOptions { Threshold = titleThreshold, Roi = new Roi(200, 0, 650, 150) };
-            var check = await PageObservation.ConfirmAsync(previous, Capture,
-                async (frame, _) =>
-                {
-                    var screen = ImageCodec.DecodePng(frame);
-                    var match = await _automation.MatchImageAsync(screen, titleTemplatePath, options, token);
-                    if (match is not null)
-                    {
-                        lastTitle = match;
-                        return true;
-                    }
-                    // 首次匹配确定标题位置。随后搜索和拖图均在新帧核对该处字形，适配变化的画布背景。
-                    if (lastTitle is null || titleThreshold > .90 ||
-                        !Path.GetFileName(titleTemplatePath).Equals("title_develop.png", StringComparison.OrdinalIgnoreCase))
-                        return false;
-                    titleGlyphs ??= new SelectStageTitleRecognizer(titleTemplatePath);
-                    var title = lastTitle.Region;
-                    var pixels = new byte[title.Width * title.Height * 4];
-                    for (var y = 0; y < title.Height; y++)
-                        Buffer.BlockCopy(screen.Bgra, ((title.Y + y) * screen.Width + title.X) * 4,
-                            pixels, y * title.Width * 4, title.Width * 4);
-                    // 使用同一帧完整白字与字间空隙，忽略画布底色；机体仍须在此帧通过位置和尺寸复核。
-                    return titleGlyphs.Recognize(new ScreenImage { Width = title.Width, Height = title.Height, Bgra = pixels }, token);
-                },
-                GameTiming.ConfirmationIntervalMs, token);
-            previous = check.Frame;
-            if (!check.Confirmed)
+            var deadline = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
+            while (await _automation.MatchImageAsync(ImageCodec.DecodePng(previous), titleTemplatePath, options, token) is null)
             {
-                await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-title", serial,
-                    ImageCodec.DecodePng(previous), new { title = Path.GetFileName(titleTemplatePath), titleThreshold,
-                        previousTitleRegion = lastTitle?.Region });
-                throw new InvalidOperationException("路线图标题已消失，停止拖动与点击");
+                if (Environment.TickCount64 >= deadline)
+                {
+                    await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-title", serial,
+                        ImageCodec.DecodePng(previous), new { step = "进入路线图", title = Path.GetFileName(titleTemplatePath), titleThreshold });
+                    throw new InvalidOperationException($"进入路线图超时：未命中 {Path.GetFileName(titleTemplatePath)}（阈值 {titleThreshold:F2}）。");
+                }
+                await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
+                previous = await Capture();
             }
+            titleConfirmed = true;
         }
 
         async Task<bool> InspectAsync()
         {
-            // 确认帧若发生比例切换，复用新帧再搜索一次，不能把尚未检索的新比例拖出视野。
-            // 正常未命中立即返回；仅不稳定候选触发这一次有限重试。
-            for (var attempt = 0; attempt < 2; attempt++)
-            {
-                // 只复用字节完全一致且未确认目标的已检索帧，不用宽松的位移容差跳过新节点。
-                if (inspectedFrame is not null && previous!.AsSpan().SequenceEqual(inspectedFrame)) return false;
-                inspectedFrame = previous;
-                var elapsed = System.Diagnostics.Stopwatch.StartNew();
-                var found = await FindMsMatchAsync(previous!, msLargeTemplatePath, msTemplatePath, wait, token);
-                _log.Info($"路线图单帧检索耗时 {elapsed.Elapsed.TotalMilliseconds:F0}ms，{(found is null ? "未命中" : "发现候选")}");
-                if (found is null) return false;
-                if (!await IsMatchStableAsync(async () => { await CaptureAsync(); return previous!; },
-                        found.Value.TemplatePath, found.Value.Match, wait, token)) continue;
-                result = found.Value.Match;
-                _log.Info($"目标机体已稳定匹配: {result}");
-                return true;
-            }
-            return false;
+            if (ReferenceEquals(inspectedFrame, previous)) return false;
+            inspectedFrame = previous;
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            var found = await FindMsMatchAsync(previous!, msLargeTemplatePath, msTemplatePath, wait, token);
+            _log.Info($"路线图单帧检索耗时 {elapsed.Elapsed.TotalMilliseconds:F0}ms，{(found is null ? "未命中" : "命中目标")}");
+            result = found?.Match;
+            return result is not null;
         }
 
         // 截图相似只说明未观察到位移，不能用一次未生效的手势直接授权换行或结束扫描。
@@ -169,7 +139,9 @@ public sealed partial class DevelopService
                 }
                 if (attempt < 2) _log.Info(gestureStationary ? "路线图静止，换起点复核当前边界" : "路线图位移证据不足，复核同一方向");
             }
-            throw new InvalidOperationException("路线图无法确认位移或边界，停止输入；本次未完成画布遍历");
+            coverageUncertain = true;
+            _log.Warn("当前方向缺少位移参照，改查其他方向");
+            return (false, false);
         }
 
         await CaptureAsync();
@@ -190,28 +162,21 @@ public sealed partial class DevelopService
         if (await InspectAsync()) return result;
         if (shortcut is { } direction && initialTarget is null && initialOther is not null)
         {
-            var otherStable = await IsMatchStableAsync(async () => { await CaptureAsync(); return previous!; },
-                direction.OtherTemplate, initialOther, largeWait, token);
-            // 确认帧可能已出现目标；辅助单位不稳定时也检查最新帧，再回退归位。
-            if (await InspectAsync()) return result;
-            if (otherStable)
+            // 快捷预算按实际手势计数，不复用带两次边界复核的 MoveAsync，避免扩成四次拖动。
+            for (var attempt = 0; attempt < 2; attempt++)
             {
-                // 快捷预算按实际手势计数，不复用带两次边界复核的 MoveAsync，避免扩成四次拖动。
-                for (var attempt = 0; attempt < 2; attempt++)
-                {
-                    token.ThrowIfCancellationRequested();
-                    var sx = 1140 - direction.Dx / 2;
-                    var sy = 840 - attempt * 50;
-                    _log.Info($"放大辅助单位已确认，向{(direction.Dx > 0 ? "右" : "左")}快捷拖动（{attempt + 1}/2）并识别目标");
-                    await _automation.DragAsync(serial, sx, sy, sx + direction.Dx, sy, dragDurationMs, token);
-                    await Task.Delay(GameTiming.RecognitionIntervalMs, token);
-                    await CaptureAsync();
-                    // 每次手势后都识别，即使像素未变也不沿用上一轮未命中结论。
-                    inspectedFrame = null;
-                    if (await InspectAsync()) return result;
-                }
-                _log.Info("两次快捷拖动后均未确认目标，从当前视口按实际边界扫描");
+                token.ThrowIfCancellationRequested();
+                var sx = 1140 - direction.Dx / 2;
+                var sy = 840 - attempt * 50;
+                _log.Info($"放大辅助单位已确认，向{(direction.Dx > 0 ? "右" : "左")}快捷拖动（{attempt + 1}/2）并识别目标");
+                await _automation.DragAsync(serial, sx, sy, sx + direction.Dx, sy, dragDurationMs, token);
+                await Task.Delay(GameTiming.RecognitionIntervalMs, token);
+                await CaptureAsync();
+                // 每次手势后都识别，即使像素未变也不沿用上一轮未命中结论。
+                inspectedFrame = null;
+                if (await InspectAsync()) return result;
             }
+            _log.Info("两次快捷拖动后均未确认目标，从当前视口按实际边界扫描");
         }
         var stepX = 490;
         var stepY = 250;
@@ -269,7 +234,8 @@ public sealed partial class DevelopService
             if (result is null && previous is not null)
             {
                 token.ThrowIfCancellationRequested();
-                _log.Warn($"路线图搜索结束，未稳定识别目标机体 {Path.GetFileName(msTemplatePath)}");
+                if (coverageUncertain) _log.Warn("部分方向位移未知，本次仅报告未找到目标");
+                _log.Warn($"路线图搜索结束，未识别目标机体 {Path.GetFileName(msTemplatePath)}");
                 await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-unit", serial,
                     ImageCodec.DecodePng(previous), new { step = "在路线图确认目标机体", target = Path.GetFileName(msTemplatePath),
                         threshold = wait.Threshold, preferLeftEdge });

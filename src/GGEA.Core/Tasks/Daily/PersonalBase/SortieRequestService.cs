@@ -115,11 +115,11 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
             int currentIndex = node.Position!.OverallIndex;
             if (node.HasPassed)
             {
-                var reward = await StableObservation.WaitAsync(async () =>
+                var reward = await StableObservation.FirstAsync(async () =>
                 {
                     var frame = await automation.CaptureScreenAsync(serial, ct);
                     return _budget.OnStage(frame, ct) ? new StageReward(capture.OffersCapture(frame, ct)) : null;
-                }, (a, b) => a == b, GameTiming.RecognitionTimeoutMs, ct) ?? throw new InvalidOperationException(L.Text("无法确认夺取委托选关页的报酬栏。"));
+                }, GameTiming.RecognitionTimeoutMs, ct) ?? throw new InvalidOperationException(L.Text("无法确认夺取委托选关页的报酬栏。"));
                 if (reward.HasCapture)
                 {
                     var batch = await skip.SkipWithinBudgetAsync(serial, layout, _budget, needed - units,
@@ -159,14 +159,13 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
         int left = Math.Max(0, x - 65);
         int expected = target <= work.NormalCount ? target : target <= work.NormalCount + work.SideStories
             ? target - work.NormalCount : target - work.NormalCount - work.SideStories;
-        var digits = await StableObservation.WaitAsync(async () =>
+        var digits = await StableObservation.FirstAsync(async () =>
         {
             var frame = await automation.CaptureScreenAsync(serial, ct);
             if (!_budget.OnStage(frame, ct)) return null;
             var number = numbers.Recognize(frame, new(left, 620, x + 65 - left, 170), x, ct);
             return number.Number == expected && number.Region.HasValue ? number : null;
-        }, (a, b) => Math.Abs(a.Region!.Value.CenterX - b.Region!.Value.CenterX) <= 8 &&
-            Math.Abs(a.Region.Value.CenterY - b.Region.Value.CenterY) <= 12, GameTiming.RecognitionTimeoutMs, ct)
+        }, GameTiming.RecognitionTimeoutMs, ct)
             ?? throw UnconfirmedNeighbor();
         await automation.TapAsync(serial, digits.Region!.Value.CenterX, digits.Region.Value.CenterY, ct);
         return await ConfirmCaptureNodeAsync(serial, work, target, ct);

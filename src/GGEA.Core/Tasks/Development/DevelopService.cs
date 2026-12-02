@@ -10,7 +10,7 @@ namespace GGEA.App.Tasks;
 /// 开发服务：实现“开发&强化一次”完整流程。
 /// 进入第一个开发路线图 → 查找目标机体 → 点击全部开发 → 两层确认 → 跳过立绘 → 返回主界面；
 /// “全部开发”按钮为灰色禁用状态（今日已开发或无可用开发）时视为任务完成并安全跳过。
-/// 保留游戏缩放，通过标准 ADB 拖动逐行或逐列搜索，连续两帧确认后才点击。
+/// 保留游戏缩放，通过标准 ADB 拖动逐行或逐列搜索，识别目标即点击当帧坐标。
 /// </summary>
 public sealed partial class DevelopService : IDevelopService
 {
@@ -159,57 +159,47 @@ public sealed partial class DevelopService : IDevelopService
             Roi = developAll.Roi,
         };
         var deadline = Environment.TickCount64 + developWaitTimeoutMs;
-        var developAllReady = false;
-        var disabledStreak = 0;
+        TemplateMatchResult? enabled = null;
+        bool disabledOnLastFrame = false;
         while (Environment.TickCount64 < deadline)
         {
             ct.ThrowIfCancellationRequested();
 
-            var enabled = await _automation.FindImageAsync(serial, developAllTemplatePath, checkWait, ct);
+            var frame = await _automation.CaptureScreenAsync(serial, ct);
+            enabled = await _automation.MatchImageAsync(frame, developAllTemplatePath, checkWait, ct);
             if (enabled is not null)
             {
-                developAllReady = true;
                 break;
             }
 
             if (!string.IsNullOrEmpty(developAllDisabledTemplatePath))
             {
-                var disabled = await _automation.FindImageAsync(
-                    serial,
+                var disabled = await _automation.MatchImageAsync(
+                    frame,
                     developAllDisabledTemplatePath,
                     checkWait,
                     ct);
-                if (disabled is not null)
-                {
-                    // 连续两次识别到灰色状态才判定无可用开发，避免网络加载过程中的瞬时误判
-                    disabledStreak++;
-                    if (disabledStreak >= 2)
-                    {
-                        _log.Warn("全部开发按钮为灰色（今日已开发或无可用开发），跳过开发");
-                        await ReturnToMainAsync(serial, mainLayout, ct);
-                        return DevelopResult.Unavailable;
-                    }
-                }
-                else
-                {
-                    disabledStreak = 0;
-                }
+                disabledOnLastFrame = disabled is not null;
             }
-
-            // 已发现灰色候选后按确认间隔复核新帧；不能再等待五秒而耗尽短阶段预算。
-            // 未命中仍保持普通轮询，连续两帧、总超时及用户取消条件不变。
-            await Task.Delay(disabledStreak > 0 ? GameTiming.ConfirmationIntervalMs : checkWait.PollIntervalMs, ct);
+            // 转场可能先画出灰色按钮，等到操作窗口结束再按最后一帧说明结果。
+            await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
         }
 
-        if (!developAllReady)
+        if (enabled is null && disabledOnLastFrame)
+        {
+            _log.Warn("全部开发按钮为灰色（今日已开发或无可用开发），跳过开发");
+            await ReturnToMainAsync(serial, mainLayout, ct);
+            return DevelopResult.Unavailable;
+        }
+        if (enabled is null)
         {
             _log.Warn("未检测到全部开发按钮，流程中断");
             await RecognizePageTitleOnceAsync(serial, developTitleTemplatePath, titleThreshold, ct);
             return DevelopResult.Failed;
         }
 
-        await _automation.TapAsync(serial, developAll.CenterX, developAll.CenterY, ct);
-        _log.Info($"已点击全部开发: ({developAll.CenterX},{developAll.CenterY})");
+        await _automation.TapAsync(serial, enabled.CenterX, enabled.CenterY, ct);
+        _log.Info($"已点击全部开发: ({enabled.CenterX},{enabled.CenterY})");
         await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
 
         // 数量选择后的确认阶段由每日任务和工厂共用；失败不得继续返回或计入产出。

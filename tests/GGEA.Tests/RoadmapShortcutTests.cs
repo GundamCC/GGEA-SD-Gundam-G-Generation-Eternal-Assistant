@@ -134,7 +134,7 @@ public sealed class RoadmapShortcutTests(Xunit.Abstractions.ITestOutputHelper ou
     [InlineData(false, false)]
     [InlineData(true, true)]
     [InlineData(false, true)]
-    public async Task RoadmapConfirmation_RequiresTitleGlyphsWhenBackdropChanges(bool keepTitle, bool startsOnOtherUnit)
+    public async Task RoadmapAfterEntry_UsesTargetWhenTitleIsObscured(bool keepTitle, bool startsOnOtherUnit)
     {
         var unit = Frame((startsOnOtherUnit ? Ball : Prototype, 1.3, 800));
         var path = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
@@ -165,10 +165,9 @@ public sealed class RoadmapShortcutTests(Xunit.Abstractions.ITestOutputHelper ou
         var log = new TestLog();
         var service = new DevelopService(new AutomationService(adb, new TemplateMatcher(), log), log, true);
         var find = () => service.FindOnRoadmapAsync("device", Template(Prototype), "", titleTemplatePath: path);
-        if (keepTitle) Assert.NotNull(await find());
-        else await Assert.ThrowsAsync<InvalidOperationException>(find);
+        Assert.NotNull(await find());
         Assert.Empty(adb.Taps);
-        Assert.Equal(keepTitle && startsOnOtherUnit ? 1 : 0, adb.Swipes.Count);
+        Assert.Equal(startsOnOtherUnit ? 1 : 0, adb.Swipes.Count);
     }
 
     /// <summary>两项任务方向相反；快捷路径只拖一次，找到目标立即结束搜索。</summary>
@@ -187,7 +186,7 @@ public sealed class RoadmapShortcutTests(Xunit.Abstractions.ITestOutputHelper ou
         var swipe = Assert.Single(adb.Swipes);
         Assert.Equal(direction * 850, swipe.X2 - swipe.X1);
         Assert.Equal(swipe.Y1, swipe.Y2);
-        Assert.True(adb.ScreenshotCount >= 4); // 首帧、辅助确认、拖动后帧和目标确认。
+        Assert.Equal(2, adb.ScreenshotCount);
         Assert.Empty(adb.Taps); // 共享搜索只返回结果，由上层执行唯一目标点击。
     }
 
@@ -204,7 +203,7 @@ public sealed class RoadmapShortcutTests(Xunit.Abstractions.ITestOutputHelper ou
         var match = await service.FindOnRoadmapAsync("device", Template(target), "");
         Assert.NotNull(match);
         Assert.InRange(match.CenterX, 500, 800);
-        Assert.Equal(2, adb.ScreenshotCount);
+        Assert.Equal(1, adb.ScreenshotCount);
         Assert.Empty(adb.Swipes);
     }
 
@@ -264,9 +263,9 @@ public sealed class RoadmapShortcutTests(Xunit.Abstractions.ITestOutputHelper ou
         Assert.Equal(350, adb.Swipes[0].Y2 - adb.Swipes[0].Y1);
     }
 
-    /// <summary>辅助确认时出现目标小图，立即识别新帧，不按照过期方向继续拖动。</summary>
+    /// <summary>快捷拖动后首次看到目标就结束搜索。</summary>
     [Fact]
-    public async Task TargetAppearsDuringOtherConfirmation_DoesNotDrag()
+    public async Task TargetAppearsAfterShortcut_UsesFirstMatch()
     {
         var first = Frame((Ball, 1.3, 800));
         var next = Frame((Prototype, .832, 800));
@@ -274,19 +273,19 @@ public sealed class RoadmapShortcutTests(Xunit.Abstractions.ITestOutputHelper ou
         adb.ScreenshotProvider = () => adb.ScreenshotCount == 1 ? first : next;
         var service = new DevelopService(new AutomationService(adb, new TemplateMatcher(), new TestLog()), new TestLog(), true);
         Assert.NotNull(await service.FindOnRoadmapAsync("device", Template(Prototype), ""));
-        Assert.Empty(adb.Swipes);
-        Assert.Equal(3, adb.ScreenshotCount);
+        Assert.Single(adb.Swipes);
+        Assert.Equal(2, adb.ScreenshotCount);
     }
 
-    /// <summary>辅助确认阶段被取消时仍向上抛出，不发出快捷手势或点击。</summary>
+    /// <summary>首次截图阶段被取消时仍向上抛出，不发出快捷手势或点击。</summary>
     [Fact]
-    public async Task CancellationDuringOtherConfirmation_StopsWithoutInput()
+    public async Task CancellationDuringInitialCapture_StopsWithoutInput()
     {
         using var cancel = new CancellationTokenSource();
         var adb = new FakeAdbService(Frame((Ball, 1.3, 800)));
         adb.BeforeScreenshotAsync = (count, ct) =>
         {
-            if (count == 2) cancel.Cancel();
+            if (count == 1) cancel.Cancel();
             ct.ThrowIfCancellationRequested();
             return Task.CompletedTask;
         };

@@ -30,13 +30,18 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
         public bool AtTop => ThumbTop == -1 || ThumbTop <= 503;
     }
 
-    internal View? Read(ScreenImage frame, CancellationToken ct)
+    internal View? Read(ScreenImage frame, CancellationToken ct) => Read(frame, ct, out _);
+
+    internal View? Read(ScreenImage frame, CancellationToken ct, out string observation)
     {
-        if (frame.Width != 1920 || frame.Height != 1080 ||
-            _title.Match(_matcher, frame, .90, new(866, 62, 191, 66), ct) is null) return null;
+        observation = $"画面尺寸 {frame.Width}×{frame.Height}";
+        if (frame.Width != 1920 || frame.Height != 1080) return null;
+        observation = "未命中确认交付标题";
+        if (_title.Match(_matcher, frame, .90, new(866, 62, 191, 66), ct) is null) return null;
         // 每次交付一台，只读取随选卡变化的选中数。
         var cancel = _cancel.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(721, 958, 108, 70), ct);
         var pair = UpgradeNumbers.Read(ocr, frame, new(1337, 799, 69, 44), true, ct, out _);
+        observation = $"取消按钮{(cancel is null ? "未命中" : "已命中")}，选择数量 {pair ?? "未读出"}";
         if (cancel is null || pair is not ("0/1" or "1/1")) return null;
         var first = -1;
         var last = -1;
@@ -52,7 +57,7 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
             }
 
         }
-        // 没有滚动条的短列表或空列表也有 0/1 计数。调用方在授权补开发前另行确认内容确实不能滚动。
+        // 没有滚动条的短列表或空列表也有 0/1 计数。依据当帧卡位和锁定标记决定是否打开获得方法。
         if (pair == "0/1")
         {
             var candidate = FindCard(frame, first >= 0, ct, out var uncertain);

@@ -363,9 +363,9 @@ public class DevelopServiceTests
     }
 
     [Fact]
-    public async Task FindAndTapMsAsync_UnstableMatch_DoesNotTapMs()
+    public async Task FindAndTapMsAsync_SingleFrameMatch_TapsItsCenter()
     {
-        // 第一帧出现机体匹配，但后续帧画面变化（缩放/动画中的瞬时匹配），不应点击
+        // 第一帧出现机体匹配，但后续帧画面变化（缩放/动画中的瞬时匹配），应点击当帧位置
         var noMs = TestImageFactory.CreateBgra(1920, 1080, 20);
         TestImageFactory.PasteBlock(noMs, 1920, 200, 100, 519, 257, 200);
         var withMs = TestImageFactory.CreateBgra(1920, 1080, 20);
@@ -397,10 +397,9 @@ public class DevelopServiceTests
             stepDelayMs: 10,
             networkSettleDelayMs: 10);
 
-        Assert.Null(match);
-        // 未发生稳定匹配：从未点击机体，只在四个方向各拖动并有限复核一次。
-        Assert.Equal(new[] { (714, 977), (629, 339) }, fakeAdb.Taps);
-        Assert.Equal(8, fakeAdb.Swipes.Count);
+        Assert.NotNull(match);
+        Assert.Equal(new[] { (714, 977), (629, 339), (750, 450) }, fakeAdb.Taps);
+        Assert.Empty(fakeAdb.Swipes);
     }
 
     [Fact]
@@ -485,10 +484,9 @@ public class DevelopServiceTests
     }
 
     [Fact]
-    public async Task FindAndTapMsAsync_LargeTemplateUnstable_MatchesSmallWithoutZoom()
+    public async Task FindAndTapMsAsync_SingleLargeFrame_TapsLargeWithoutZoom()
     {
-        // 大图模板只在第一帧命中（页面动画中的瞬时匹配），确认帧不稳定，
-        // 应回退到直接小图搜索，不能直接点击大图
+        // 大图模板只在第一帧命中（页面动画中的瞬时匹配），应点击该帧坐标。
         var screenA = TestImageFactory.CreateBgra(1920, 1080, 20);
         TestImageFactory.PasteBlock(screenA, 1920, 200, 100, 519, 257, 200);  // 路线图
         var screenB = TestImageFactory.CreateBgra(1920, 1080, 20);
@@ -506,6 +504,7 @@ public class DevelopServiceTests
         // 路线图确认帧后：第一帧出现大图机体，随后画面稳定为小图机体
         var fakeAdb = new FakeAdbService(ImageCodec.EncodePng(screenA, 1920, 1080));
         fakeAdb.EnqueueScreenshots(
+            ImageCodec.EncodePng(screenA, 1920, 1080),
             ImageCodec.EncodePng(screenB, 1920, 1080),
             ImageCodec.EncodePng(screenC, 1920, 1080));
         var automation = new AutomationService(fakeAdb, new TemplateMatcher(), new TestLog());
@@ -526,11 +525,11 @@ public class DevelopServiceTests
             networkSettleDelayMs: 10);
 
         Assert.NotNull(match);
-        Assert.Equal(550, match!.CenterX);
-        Assert.Equal(650, match.CenterY);
-        // 大图不稳定未直接点击，回退后保留画布比例并通过小图点击机体
+        Assert.Equal(971, match!.CenterX);
+        Assert.Equal(474, match.CenterY);
+        // 第一帧的大图命中即可操作
         Assert.Empty(fakeAdb.PinchInDurations);
-        Assert.Equal(new[] { (714, 977), (629, 339), (550, 650) }, fakeAdb.Taps);
+        Assert.Equal(new[] { (714, 977), (629, 339), (971, 474) }, fakeAdb.Taps);
     }
 
     [Fact]

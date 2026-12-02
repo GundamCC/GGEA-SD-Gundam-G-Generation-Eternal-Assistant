@@ -22,7 +22,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         if (string.IsNullOrWhiteSpace(request.DevelopTitleTemplatePath))
             request = request with { DevelopTitleTemplatePath = ConfigService.ResolvePath("resources/templates/develop/title_develop.png") };
         using var requests = new CharacterRequestPage(ocr);
-        if (await WaitAsync(serial, f => requests.ReadList(f, ct), ct) is null) throw Unknown();
+        if (await FirstAsync(serial, f => requests.ReadList(f, ct), ct) is null) throw Unknown();
         var nav = request.MainLayout.Require("navDevelop", "缺少开发入口");
         var bar = request.MainLayout.Require("navBase", "缺少个人基地入口");
         await automation.TapAsync(serial, nav.CenterX, bar.CenterY, ct);
@@ -90,10 +90,10 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
 
         // 批量从根节点制造，不选择库存前置。新打开的预览默认为 1，若记住了旧数量则先重置。
         await RequirePageAsync(serial, _preview, PreviewArea, ct);
-        var quantity = await WaitAsync(serial, frame => ReadNumber(frame, new(1424, 809, 54, 55), ct), ct);
+        var quantity = await FirstAsync(serial, frame => ReadNumber(frame, new(1424, 809, 54, 55), ct), ct);
         if (quantity != "1" && quantity is not null)
             await new DevelopmentQuantityService(automation).SetAsync(serial, 1, request.ExecuteDevelopTemplatePath, log.Info, ct);
-        var preview = await WaitAsync(serial, frame => ReadPreview(frame, ct) is { } allowed
+        var preview = await FirstAsync(serial, frame => ReadPreview(frame, ct) is { } allowed
             ? new Preview(allowed) : null, ct);
         if (preview?.CanDevelop != true)
             log.Info(L.Text("补开发预览未满足本次委托的开发条件。"));
@@ -136,7 +136,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
 
     private async Task RequirePageAsync(string serial, TemplateImages page, Roi area, CancellationToken ct)
     {
-        if (await WaitAsync(serial, f => Visible(page, f, area, ct) ? "ok" : null, ct) is null) throw new InvalidOperationException(L.Text("补开发：点击全部开发后未确认批量预览页面。"));
+        if (await FirstAsync(serial, f => Visible(page, f, area, ct) ? "ok" : null, ct) is null) throw new InvalidOperationException(L.Text("补开发：点击全部开发后未确认批量预览页面。"));
     }
 
     private async Task<bool> TryTapOnPageAsync(string serial, TemplateImages page, Roi area, TemplateImages button,
@@ -160,10 +160,6 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
 
     private Task<T?> FirstAsync<T>(string serial, Func<ScreenImage, T?> read, CancellationToken ct) where T : class =>
         StableObservation.FirstAsync(async () => read(await automation.CaptureScreenAsync(serial, ct)), GameTiming.RecognitionTimeoutMs, ct);
-
-    private Task<T?> WaitAsync<T>(string serial, Func<ScreenImage, T?> read, CancellationToken ct) where T : class =>
-        StableObservation.WaitAsync(async () => read(await automation.CaptureScreenAsync(serial, ct)),
-            (a, b) => a.Equals(b), GameTiming.RecognitionTimeoutMs, ct);
 
     private static InvalidOperationException Unknown() => new(L.Text("无法核对补开发页面或结果，已停止本轮。"));
 }

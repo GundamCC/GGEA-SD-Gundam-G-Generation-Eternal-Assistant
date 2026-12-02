@@ -21,7 +21,7 @@ public enum DevelopResult
     Failed,
     /// <summary>当前开发阶段完成；仅 ExecuteAsync 还包含返回主界面步骤。</summary>
     Completed,
-    /// <summary>连续确认按钮禁用，无可用开发，已返回主界面。</summary>
+    /// <summary>识别到禁用按钮，无可用开发，已返回主界面。</summary>
     Unavailable,
     /// <summary>执行开发暗态且金币行无红字，持有单位达到上限；不执行消费性点击。</summary>
     UnitLimitReached,

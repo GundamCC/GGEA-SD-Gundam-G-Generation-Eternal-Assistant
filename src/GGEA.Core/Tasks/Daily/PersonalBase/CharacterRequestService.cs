@@ -605,7 +605,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 }
                 // 已进入台词或预告阶段；领奖转场时中央可能已出现可点击的道具。
                 return new Arrival(ArrivalKind.Advance);
-            }, ct, budget, isTapToNext: arrival => arrival.Kind == ArrivalKind.WeeklyReward);
+            }, ct, budget);
             if (state is null || Environment.TickCount64 >= deadline) break;
             settled |= state.Settled || state.Kind is ArrivalKind.Reward or ArrivalKind.WeeklyReward;
             if (state.Kind is ArrivalKind.List or ArrivalKind.Detail) return state with { Settled = settled };
@@ -696,7 +696,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
 
     // 首次进入列表或返回时，解放提示可能覆盖角色卡。在同帧核对弹窗标题与 OK，关闭后用新截图恢复原来的等待。
     private async Task<T?> WaitThroughUnlockAsync<T>(string serial, Func<ScreenImage, T?> observe, CancellationToken ct,
-        int timeoutMs = GameTiming.RecognitionTimeoutMs, Func<T, bool>? isTapToNext = null) where T : class
+        int timeoutMs = GameTiming.RecognitionTimeoutMs) where T : class
     {
         var deadline = Environment.TickCount64 + timeoutMs;
         var dismissed = false;
@@ -704,7 +704,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         {
             var remaining = (int)(deadline - Environment.TickCount64);
             if (remaining <= 0) return null;
-            var state = await WaitAsync<UnlockOrPage<T>>(serial, frame =>
+            var state = await FirstAsync<UnlockOrPage<T>>(serial, frame =>
             {
                 if (_unlockTitle.Match(_matcher, frame, .90, new Roi(820, 50, 280, 90), ct) is not null)
                 {
@@ -713,19 +713,15 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     return ok is null ? null : new(ok.Region, null);
                 }
                 return observe(frame) is { } page ? new(null, page) : null;
-            }, ct, remaining, state => state.Ok is not null || (state.Page is { } page && isTapToNext?.Invoke(page) == true));
+            }, ct, remaining);
             if (state?.Ok is not { } button) return state?.Page;
             await TapAsync(serial, button, ct);
             log.Info(L.Text("已点击新角色解放提示的 OK，继续检查角色要求。"));
             dismissed = true;
         }
     }
-    private Task<T?> FirstAsync<T>(string serial, Func<ScreenImage, T?> observe, CancellationToken ct) where T : class =>
-        StableObservation.FirstAsync(async () => observe(await automation.CaptureScreenAsync(serial, ct)), GameTiming.RecognitionTimeoutMs, ct);
-
-    private Task<T?> WaitAsync<T>(string serial, Func<ScreenImage, T?> observe, CancellationToken ct,
-        int timeoutMs = GameTiming.RecognitionTimeoutMs, Func<T, bool>? isTapToNext = null) where T : class =>
-        StableObservation.WaitAsync(async () => observe(await automation.CaptureScreenAsync(serial, ct)),
-            (first, second) => first.Equals(second), timeoutMs, ct, isTapToNext: isTapToNext);
+    private Task<T?> FirstAsync<T>(string serial, Func<ScreenImage, T?> observe, CancellationToken ct,
+        int timeoutMs = GameTiming.RecognitionTimeoutMs) where T : class =>
+        StableObservation.FirstAsync(async () => observe(await automation.CaptureScreenAsync(serial, ct)), timeoutMs, ct);
     private static InvalidOperationException Unknown() => new(L.Text("未能核对角色要求或报告后的页面，已停止本轮。"));
 }
