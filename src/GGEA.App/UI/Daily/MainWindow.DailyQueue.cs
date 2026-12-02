@@ -15,22 +15,20 @@ public partial class MainWindow
     /// <summary>每日任务：按用户拖拽后的列表顺序，依次执行已勾选的任务。</summary>
     private async void DailyStartButton_Click(object sender, RoutedEventArgs e)
     {
-        await RunWindowTaskAsync(() => DailyStartButton_ClickCoreAsync(sender, e));
+        if (_dailyRunning) StopDailyQueue();
+        else await RunWindowTaskAsync(StartDailyQueueAsync);
     }
 
-    /// <summary>可等待的事件业务，确保关闭窗口包含其异常处理和 finally 收尾。</summary>
-    private async Task DailyStartButton_ClickCoreAsync(object sender, RoutedEventArgs e)
+    private void StopDailyQueue()
     {
-        // 任务运行中：点击按钮 = 中止当前任务
-        if (_dailyRunning)
-        {
-            _logger?.Info(L.Text("用户请求中止每日任务…"));
-            DailyView.DailyStartButton.Content = L.Text("正在停止…");
-            DailyView.DailyStartButton.IsEnabled = false;
-            _dailyCts?.Cancel();
-            return;
-        }
+        _logger?.Info(L.Text("用户请求中止每日任务…"));
+        DailyView.DailyStartButton.Content = L.Text("正在停止…");
+        DailyView.DailyStartButton.IsEnabled = false;
+        _dailyCts?.Cancel();
+    }
 
+    private async Task StartDailyQueueAsync()
+    {
         using var execution = TryBeginExecution();
         if (execution is null) return;
 

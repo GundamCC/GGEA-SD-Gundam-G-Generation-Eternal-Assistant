@@ -100,6 +100,9 @@ public partial class MainWindow : Window
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         await RunWindowTaskAsync(() => Window_LoadedCoreAsync(sender, e));
+        if (_logger is not null && !_windowTasks.IsStopping)
+            _ = RunWindowTaskAsync(() => LocalControlPipe.ListenAsync($"GGEA.Control.v1.{Environment.ProcessId}",
+                request => Dispatcher.InvokeAsync(() => HandleControl(request)).Task, _windowTasks.Token));
         await Task.WhenAll(RunWindowTaskAsync(MonitorUpdatesAsync), RunWindowTaskAsync(MonitorInstalledVersionAsync));
     }
 
@@ -243,6 +246,7 @@ public partial class MainWindow : Window
     {
         Dispatcher.BeginInvoke(() =>
         {
+            _logSequence++;
             LogList.Items.Add(entry);
             while (LogList.Items.Count > 500)
             {

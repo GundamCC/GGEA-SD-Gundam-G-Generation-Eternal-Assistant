@@ -1,4 +1,6 @@
-GGEA v1.5.38.2 使用说明 — 正式发布 / Release
+GGEA v1.5.39.0 使用说明 — 正式发布 / Release
+
+新增 Windows 本机控制 API。按进程和设备读取已选任务、查询运行状态、启动或中止每日队列，并按游标读取该实例的最近日志。 源码工具 tools/ggea-control.ps1 默认列出实例，支持 status、devices、select、logs、start、stop。控制指令须指定 -InstanceId 和 -Serial。
 
 限时活动 BOSS 列表按标题字形识别，支持活动海报变化。选定难度的卡片或略过按钮带锁时，跳过 BOSS 并继续已勾选的后续项目。
 

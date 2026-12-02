@@ -1,0 +1,63 @@
+using GGEA.App.Device;
+using GGEA.App.Logging;
+
+namespace GGEA.App.UI;
+
+public partial class MainWindow
+{
+    private readonly string _controlSession = Guid.NewGuid().ToString("N");
+    private long _logSequence;
+
+    private object HandleControl(LocalControlPipe.Request request)
+    {
+        var device = DeviceCombo.SelectedItem as AdbDevice;
+        if (_windowTasks.IsStopping || _windowClosing) return new { ok = false, error = "closing" };
+        if (request.Session is not null && request.Session != _controlSession)
+            return new { ok = false, error = "instance_changed" };
+        switch (request.Action)
+        {
+            case "status":
+                return new { ok = true, pid = Environment.ProcessId, session = _controlSession,
+                    version = typeof(MainWindow).Assembly.GetName().Version?.ToString(),
+                    serial = device?.Serial, device = device?.ToString(), busy = _busy, dailyRunning = _dailyRunning,
+                    stopping = _dailyCts?.IsCancellationRequested == true, status = AccountStatusText.Text,
+                    tasks = _dailyTasks.Where(t => t.IsChecked && IsDailyTaskAvailable(t)).Select(t => t.Name).ToArray() };
+            case "devices":
+                return new { ok = true, devices = DeviceCombo.Items.OfType<AdbDevice>()
+                    .Select(d => new { d.Serial, d.Brand, d.Model, d.State }).ToArray() };
+            case "select":
+                if (request.Session != _controlSession) return new { ok = false, error = "instance_changed" };
+                if (_busy) return new { ok = false, error = "busy" };
+                var target = DeviceCombo.Items.OfType<AdbDevice>().FirstOrDefault(d => d.Serial == request.Serial && d.IsAvailable);
+                if (target is null) return new { ok = false, error = "device_unavailable" };
+                // 触发窗口现有的设备绑定及服务同步，启动时仍会重新校验在线身份。
+                DeviceCombo.SelectedItem = target;
+                return new { ok = true, serial = target.Serial, busy = _busy };
+            case "logs":
+                var oldest = _logSequence - LogList.Items.Count;
+                if (request.After < 0 || request.After > _logSequence) return new { ok = false, error = "invalid_cursor" };
+                var cursor = Math.Max(oldest, request.After);
+                var entries = LogList.Items.Cast<LogEntry>().Skip((int)(cursor - oldest)).Take(100).ToArray();
+                return new { ok = true, session = _controlSession, gap = request.After < oldest, entries,
+                    next = cursor + entries.Length, more = cursor + entries.Length < _logSequence };
+            case "start":
+            case "stop":
+                if (request.Session != _controlSession || device is null || request.Serial != device.Serial)
+                    return new { ok = false, error = "target_mismatch" };
+                if (request.Action == "stop")
+                {
+                    if (!_dailyRunning) return new { ok = false, error = "not_running" };
+                    if (_dailyCts?.IsCancellationRequested == false) StopDailyQueue();
+                    return new { ok = true, state = "stopping" };
+                }
+                if (_busy || _dailyRunning) return new { ok = false, error = "busy" };
+                if (!device.IsAvailable) return new { ok = false, error = "offline" };
+                if (!_dailyTasks.Any(t => t.IsChecked && IsDailyTaskAvailable(t)))
+                    return new { ok = false, error = "no_tasks" };
+                _ = RunWindowTaskAsync(StartDailyQueueAsync);
+                return new { ok = true, state = "submitted" };
+            default:
+                return new { ok = false, error = "unknown_action" };
+        }
+    }
+}
