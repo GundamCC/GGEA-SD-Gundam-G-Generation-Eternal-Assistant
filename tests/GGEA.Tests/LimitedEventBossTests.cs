@@ -103,7 +103,12 @@ public sealed class LimitedEventBossTests
             ("resources/templates/dialog/cancel.png", 588, 790),
             ("resources/templates/dialog/execute.png", 966, 787),
             ("resources/templates/develop/button/set_max_button" + (maxSelected ? "_disabled" : "") + ".png", 1257, 431));
-        var initial = Dialog(false);
+        // 可执行弹窗也会以红字显示扣券后的余额。
+        var projected = ImageCodec.DecodePng(Dialog(false));
+        for (int y = 620; y < 632; y++)
+        for (int x = 1300; x < 1360; x++)
+            projected.Bgra[(y * projected.Width + x) * 4 + 2] = 255;
+        var initial = ImageCodec.EncodePng(projected.Bgra, projected.Width, projected.Height);
         var maximum = Dialog(true);
         byte[][] screens = [story, regular, initial, maximum, rare, maximum, regular, insufficient, regular];
         var device = new FakeAdbService(story);

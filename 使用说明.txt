@@ -1,4 +1,6 @@
-GGEA v1.5.39.0 使用说明 — 正式发布 / Release
+GGEA v1.5.39.1 使用说明 — 正式发布 / Release
+
+修复限时活动 BOSS 略过券余额变红时漏认可执行弹窗，以及奖章机体补给标题受背景影响导致兑换中断的问题。
 
 新增 Windows 本机控制 API。按进程和设备读取已选任务、查询运行状态、启动或中止每日队列，并按游标读取该实例的最近日志。 源码工具 tools/ggea-control.ps1 默认列出实例，支持 status、devices、select、logs、start、stop。控制指令须指定 -InstanceId 和 -Serial。
 

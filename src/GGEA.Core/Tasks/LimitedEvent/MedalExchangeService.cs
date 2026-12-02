@@ -12,6 +12,7 @@ internal sealed class MedalRecognitionException(string message) : InvalidOperati
 /// <summary>以两类报酬的实读数量推进奖池，每次兑换和重置只提交一次。</summary>
 internal sealed class MedalExchangeService(AutomationService automation, OnnxTextRecognizer ocr, IGgeaLog log, string serial, RecognitionEvidence? evidence = null)
 {
+    private readonly Lazy<SelectStageTitleRecognizer> supplyTitle = new(EventStagesService.CreateSupplyTitleRecognizer);
     private const int MedalCost = 5;
     private const string Directory = "stage/event/limited_time_event/";
     private sealed record Target(string Key, Roi Area, double Threshold = .90);
@@ -454,9 +455,13 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
         return frame;
     }
 
-    private Task<TemplateMatchResult?> Match(ScreenImage frame, Target target, CancellationToken ct) =>
-        automation.MatchImageAsync(frame, ConfigService.ResolvePath($"resources/templates/{target.Key}.png"),
+    private Task<TemplateMatchResult?> Match(ScreenImage frame, Target target, CancellationToken ct)
+    {
+        if (target == Supply && supplyTitle.Value.Find(frame, target.Area, ct) is { } supply)
+            return Task.FromResult<TemplateMatchResult?>(supply);
+        return automation.MatchImageAsync(frame, ConfigService.ResolvePath($"resources/templates/{target.Key}.png"),
             new WaitOptions { Roi = target.Area, Threshold = target.Threshold }, ct);
+    }
 
     private Task Tap(TemplateMatchResult match, CancellationToken ct) =>
         automation.TapAsync(serial, match.CenterX, match.CenterY, ct);

@@ -85,7 +85,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
             log.Info(rare ? L.Text("略过稀有 BOSS 一次。") : $"BOSS / {difficulty}");
             await Tap(button, ct);
             step = L.Text("识别略过券弹窗与可用操作");
-            var choice = await WaitForObservation(frame => DialogAction(frame, rare, ct), ct) ?? throw Unknown();
+            var choice = await WaitForObservation(frame => DialogAction(frame, rare, ct), ct) ?? await CancelUnconfirmedDialog(ct);
             await Tap(choice.Button, ct);
             if (choice.Kind == "cancel")
             {
@@ -100,7 +100,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
                 {
                     var next = await DialogAction(frame, rare, ct);
                     return next?.Kind == "execute" ? next : null;
-                }, ct) ?? throw Unknown();
+                }, ct) ?? await CancelUnconfirmedDialog(ct);
                 await Tap(execute.Button, ct);
             }
             step = L.Text("执行后确认结算、稀有登场或返回列表");
@@ -161,17 +161,35 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
         throw Unknown();
     }
 
+    private async Task<Observation> CancelUnconfirmedDialog(CancellationToken ct)
+    {
+        var failure = Unknown();
+        var frame = await Capture(ct);
+        if (await Find(frame, Event + "ticket_dialog", new(725, 287, 480, 92), ct, .92) is not null &&
+            await Find(frame, "dialog/cancel", Cancel, ct) is { } cancel)
+        {
+            if (evidence is not null)
+                await evidence.SaveContextAsync("limited-boss-dialog", serial, frame, new { step });
+            await Tap(cancel, ct);
+            log.Info(L.Text("略过券操作未确认，已点击取消并重新识别 BOSS 列表。"));
+            await WaitBoss(ct);
+        }
+        throw failure;
+    }
+
     private async Task<Observation?> DialogAction(ScreenImage frame, bool rare, CancellationToken ct)
     {
         if (await Find(frame, Event + "ticket_dialog", new(725, 287, 480, 92), ct, .92) is null) return null;
-        if (DiamondSafetyChecker.CountRedPixels(frame.Bgra, frame.Width, RemainingTickets) >= DiamondSafetyChecker.DefaultRedPixelThreshold)
+        if (DiamondSafetyChecker.CountRedPixels(frame.Bgra, frame.Width, RemainingTickets) >= DiamondSafetyChecker.DefaultRedPixelThreshold &&
+            await Find(frame, Event + "insufficient_execute", Execute, ct) is not null)
         {
-            if (await Find(frame, Event + "insufficient_execute", Execute, ct, RecognitionRegions.MaximumButtonThreshold) is null) return null;
             return await Find(frame, "dialog/cancel", Cancel, ct) is { } cancel ? new("cancel", cancel) : null;
         }
+        var execute = await Find(frame, "dialog/execute", Execute, ct);
+        if (execute is null) return null;
         if (!rare && await Find(frame, Max, Quantity, ct) is { } max) return new("max", max);
         if (await Find(frame, Max + "_disabled", Quantity, ct) is null) return null;
-        return await Find(frame, "dialog/execute", Execute, ct) is { } execute ? new("execute", execute) : null;
+        return new("execute", execute);
     }
 
     private Task<TemplateMatchResult?> FindRare(ScreenImage frame, CancellationToken ct) =>
