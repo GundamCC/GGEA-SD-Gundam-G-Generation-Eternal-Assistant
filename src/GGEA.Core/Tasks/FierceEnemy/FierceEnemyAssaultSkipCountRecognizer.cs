@@ -1,4 +1,5 @@
 using GGEA.App.Vision;
+using GGEA.App.Localization;
 
 namespace GGEA.App.Tasks;
 
@@ -6,6 +7,9 @@ namespace GGEA.App.Tasks;
 public sealed record FierceEnemyAssaultSkipCount(int? Remaining, string Message)
 {
     public bool CanSkip => Remaining is > 0;
+    internal StageSkipResult? EndResult => CanSkip ? null : Remaining == 0
+        ? StageSkipResult.Ok(Message) with { IsUnavailable = true }
+        : StageSkipResult.Fail(Message);
 }
 
 /// <summary>识别强敌来袭右上角次数；只接受高置信度的 0/6 至 6/6，不纠正 OCR 字符。</summary>
@@ -36,6 +40,6 @@ public sealed class FierceEnemyAssaultSkipCountRecognizer(OnnxTextRecognizer ocr
             value.Length != 3 || value[0] is < '0' or > '6' || value[1] != '/' || value[2] != '6')
             return new(null, $"未可靠识别强敌来袭略过次数，已停止任务。{text.Diagnostic}");
         var remaining = value[0] - '0';
-        return new(remaining, remaining == 0 ? "强敌来袭略过次数为0" : $"强敌来袭剩余略过次数：{remaining}/6");
+        return new(remaining, remaining == 0 ? L.Text("今日略过次数已用完") : $"强敌来袭剩余略过次数：{remaining}/6");
     }
 }

@@ -30,12 +30,12 @@ public sealed class FierceEnemySkipService(AutomationService automation, IGgeaLo
         var open = await new FierceEnemyAssaultService(automation, log).OpenFromHomeAsync(serial, mainLayout, ct: ct);
         if (!open.Success) return StageSkipResult.Fail(open.Message);
         var count = await entry.EnterAndReadAsync(serial, ct);
-        if (!count.CanSkip) return StageSkipResult.Fail(count.Message, isUnavailable: count.Remaining == 0);
+        if (count.EndResult is { } entryEnd) return entryEnd;
         if (!await NavigateAsync(serial, unit, ct))
             return StageSkipResult.Fail(L.Format($"未确认 {selection.Unit.Name} 的关卡详情，已停止强敌略过。"));
         // 进入详情后再核对共享次数，导航前读数不能作为消费资源的最终依据。
         count = await entry.ReadCountAsync(serial, ct);
-        if (!count.CanSkip) return StageSkipResult.Fail(count.Message, isUnavailable: count.Remaining == 0);
+        if (count.EndResult is { } detailEnd) return detailEnd;
         return await SkipDetailAsync(serial, stageLayout, selection, unit, ct);
     }
 

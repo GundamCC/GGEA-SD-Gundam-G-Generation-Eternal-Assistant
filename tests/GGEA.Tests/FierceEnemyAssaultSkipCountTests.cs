@@ -28,7 +28,12 @@ public sealed class FierceEnemyAssaultSkipCountTests
         var result = FierceEnemyAssaultSkipCountRecognizer.Decode(new(text, .99, .98));
         Assert.Equal(count, result.Remaining);
         Assert.Equal(canSkip, result.CanSkip);
-        if (count == 0) Assert.Equal("强敌来袭略过次数为0", result.Message);
+        if (count == 0)
+        {
+            Assert.Equal("今日略过次数已用完", result.Message);
+            Assert.True(result.EndResult is { Success: true, IsUnavailable: true, ExecutedCount: 0 });
+        }
+        else Assert.Null(result.EndResult);
     }
 
     /// <summary>无斜杠、误读字母、异常范围和低置信度不能被当成还有次数。</summary>
@@ -43,6 +48,7 @@ public sealed class FierceEnemyAssaultSkipCountTests
     {
         var result = FierceEnemyAssaultSkipCountRecognizer.Decode(new(text, mean, minimum));
         Assert.Null(result.Remaining);
+        Assert.True(result.EndResult is { Success: false, IsUnavailable: false });
         Assert.False(result.CanSkip);
     }
 

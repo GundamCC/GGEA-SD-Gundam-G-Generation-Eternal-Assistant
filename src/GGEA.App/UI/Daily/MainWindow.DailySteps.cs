@@ -213,7 +213,9 @@ public partial class MainWindow
                     if (result.IsUnavailable)
                     {
                         AccountStatusText.Text = result.Message;
-                        failedSubtasks.Add(result.Message);
+                        taskSucceeded = result.Success;
+                        if (taskSucceeded) run.Summary.RecordNotice(result.Message);
+                        else failedSubtasks.Add(result.Message);
                         break;
                     }
                     if (!result.Success)
