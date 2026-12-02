@@ -55,23 +55,18 @@ internal sealed class MissionEntryProbe(IAdbService adb, AutomationService autom
         var giftWait = new WaitOptions { Roi = gift.Roi, Threshold = .88 };
         var giftPath = ConfigService.ResolvePath("resources/templates/home/nav_gift_icon.png");
         var homeDeadline = Environment.TickCount64 + GameTiming.ShortRecognitionTimeoutMs;
-        var confirmed = 0;
-        do
+        if (returningHome) frame = await CaptureAsync();
+        while (await automation.MatchImageAsync(frame, homePath, homeWait, ct) is null ||
+               await automation.MatchImageAsync(frame, giftPath, giftWait, ct) is null)
         {
-            if (returningHome || confirmed > 0) frame = await CaptureAsync();
-            if (await automation.MatchImageAsync(frame, homePath, homeWait, ct) is not null &&
-                await automation.MatchImageAsync(frame, giftPath, giftWait, ct) is not null)
-            {
-                if (++confirmed >= Math.Max(1, config.MainScreenConfirmationFrames)) break;
-            }
-            else
-            {
-                if (!returningHome) return L.Text("未确认游戏主页");
-                confirmed = 0;
-            }
+            ct.ThrowIfCancellationRequested();
+            if (Environment.TickCount64 >= homeDeadline) return L.Text("未确认游戏主页");
             await Task.Delay(Math.Max(1, config.MainScreenConfirmationIntervalMs), ct);
-        } while (Environment.TickCount64 < homeDeadline);
-        if (confirmed < Math.Max(1, config.MainScreenConfirmationFrames)) return L.Text("未确认游戏主页");
+            frame = await CaptureAsync();
+            if (await automation.MatchImageAsync(frame,
+                    ConfigService.ResolvePath("resources/templates/mission/special_mission_icon.png"), category, ct) is not null &&
+                await HasClaimAsync(frame)) return L.Text("已确认使命页");
+        }
         await adb.TapAsync(serial, entry.CenterX, entry.CenterY, ct);
         var deadline = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
         do

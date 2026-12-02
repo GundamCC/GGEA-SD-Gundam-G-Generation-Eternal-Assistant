@@ -43,7 +43,7 @@ public sealed class BattleshipLocator
     }
 
     /// <summary>
-    /// 查找战舰区域；未找到时按“左、右、上、下”循环拖动个人基地画面，最多 maxDrags 次。
+    /// 查找战舰区域；未找到时逐圈扩大个人基地搜索范围，最多 maxDrags 次。
     /// </summary>
     public Task<TemplateMatchResult?> FindWithPanAsync(
         string serial,
@@ -68,7 +68,7 @@ public sealed class BattleshipLocator
             return Task.FromResult<TemplateMatchResult?>(null);
         }
         return FindButtonWithPanAsync(serial, "角色要求", template, null,
-            fromHarvest ? Math.Min(1, maxDrags) : maxDrags, dragDurationMs, threshold, ct, fromHarvest);
+            maxDrags, dragDurationMs, threshold, ct, fromHarvest);
     }
 
     private async Task<TemplateMatchResult?> FindButtonWithPanAsync(
@@ -85,12 +85,9 @@ public sealed class BattleshipLocator
             lastFrame = frame;
             return matcher.Match(frame, templatePath, new(0, 0, frame.Width, frame.Height), threshold, ct, maskPath);
         }
-        // 大范围拖动：左右各 700px、上下各 500px，并加入四个斜向方向
-        var directions = new[]
-        {
-            (-700, 0), (700, 0), (0, -500), (0, 500),
-            (-500, -350), (500, -350), (-500, 350), (500, 350),
-        };
+        // 每两次转向扩大一格，避免相反的手势来回抵消、反复检查原视野。
+        (int X, int Y)[] directions = [(-700, 0), (0, -500), (700, 0), (0, 500)];
+        int direction = 0, legLength = 1, legProgress = 0;
 
         for (var attempt = 0; attempt <= maxDrags; attempt++)
         {
@@ -111,7 +108,12 @@ public sealed class BattleshipLocator
             }
 
             // 角色要求在舰坞右侧。手指向左拖动画布，视野才会向右移动。
-            var (dx, dy) = fromHarvest ? (-1000, 0) : directions[attempt % directions.Length];
+            var (dx, dy) = fromHarvest && attempt == 0 ? (-1000, 0) : directions[direction % directions.Length];
+            if (++legProgress == legLength)
+            {
+                legProgress = 0;
+                if (++direction % 2 == 0) legLength++;
+            }
             var sx = 960 - dx / 2;
             var sy = 540 - dy / 2;
             var ex = 960 + dx / 2;

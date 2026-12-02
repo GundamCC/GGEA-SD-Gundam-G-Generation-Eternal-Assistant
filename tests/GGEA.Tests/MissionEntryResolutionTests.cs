@@ -71,7 +71,7 @@ public class MissionEntryResolutionTests
             Assert.InRange(int.Parse(point[^2]), 20, 175);
             Assert.InRange(int.Parse(point[^1]), 650, 719);
         }
-        Assert.Equal(config.MainScreenConfirmationFrames + (fromStage ? 4 : 2), frames);
+        Assert.Equal(fromStage ? 5 : 3, frames);
     }
 
     // 雷电原生 720p 的标题、图标和按钮按原位置回放，避免只验证由 1080p 缩小的素材。

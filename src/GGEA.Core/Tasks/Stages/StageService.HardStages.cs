@@ -306,13 +306,12 @@ public sealed partial class StageService
             }
             else await RevealLeftStageAsync(serial, ct);
         }
-        var source = await StableObservation.WaitAsync(async () =>
+        var source = await StableObservation.FirstAsync(async () =>
         {
             var frame = await _automation.CaptureScreenAsync(serial, ct);
             return reader.FindVisiblePosition(frame, work, previous, ct, requirePassed: true) is { } digits
                 ? new VisibleEventNode(digits, frame) : null;
-        }, (a,b) => Math.Abs(a.Digits.CenterX - b.Digits.CenterX) <= 8 &&
-            Math.Abs(a.Digits.CenterY - b.Digits.CenterY) <= 8 && PreviewDifference(a.Frame, b.Frame) < .05,
+        },
             GameTiming.ShortRecognitionTimeoutMs, ct)
             ?? throw new InvalidOperationException($"活动轨道未能定位已通关的前一关（序号 {previous}）。");
 

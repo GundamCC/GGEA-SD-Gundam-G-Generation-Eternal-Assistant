@@ -46,7 +46,7 @@ public sealed class FierceEnemyAssaultSkipCountTests
         Assert.False(result.CanSkip);
     }
 
-    /// <summary>两帧真实次数一致才放行；识别过程不产生任何点击。</summary>
+    /// <summary>真实次数首次识别时放行；识别过程不产生任何点击。</summary>
     [Fact]
     public async Task ReadCount_RealFrames_ConfirmsWithoutTap()
     {
@@ -58,11 +58,11 @@ public sealed class FierceEnemyAssaultSkipCountTests
             new(ocr), pollIntervalMs: 10);
         var result = await service.ReadCountAsync("serial");
         Assert.True(result.CanSkip, result.Message);
-        Assert.Equal(2, adb.ScreenshotCount);
+        Assert.Equal(1, adb.ScreenshotCount);
         Assert.Empty(adb.Taps);
     }
 
-    /// <summary>事件页按钮命中后只点击一次，再读取两帧次数；标题缺失则不得点击。</summary>
+    /// <summary>事件页按钮命中后只点击一次，再读取次数；标题缺失则不得点击。</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -103,7 +103,7 @@ public sealed class FierceEnemyAssaultSkipCountTests
         var service = new FierceEnemyAssaultEntryService(new AutomationService(adb, new TemplateMatcher(), log), log,
             new(ocr), timeoutMs: 150, pollIntervalMs: 10);
         Assert.False((await service.ReadCountAsync("serial")).CanSkip);
-        Assert.Single(log.Entries, e => e.Message == "等待强敌来袭略过次数连续两帧确认。");
+        Assert.Single(log.Entries, e => e.Message == "等待识别强敌来袭略过次数。");
         using var cts = new CancellationTokenSource();
         cts.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.ReadCountAsync("serial", cts.Token));

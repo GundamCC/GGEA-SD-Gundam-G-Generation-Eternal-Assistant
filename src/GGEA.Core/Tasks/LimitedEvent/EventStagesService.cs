@@ -138,26 +138,24 @@ internal sealed class EventStagesService(AutomationService automation, string se
         await WaitForEntryTitleAsync(Story, ct);
     }
 
-    // 首次进入可能连续发放机体。奖励动作只推进演出，连续确认标题才算完成导航。
+    // 首次进入可能连续发放机体。奖励动作只推进演出，确认标题才算完成导航。
     private async Task WaitForEntryTitleAsync(Target title, CancellationToken ct)
     {
         var deadline = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
         var limit = deadline + 120_000;
         var capacity = new DownloadCapacityWatch(automation, automation.Log);
         var downloading = false;
-        var stable = false;
         while (Environment.TickCount64 < deadline)
         {
             var png = await automation.ScreenshotAsync(serial, ct);
             var screen = ImageCodec.DecodePng(png);
-            // 下载窗口可透出后台的关卡标题，先处理弹窗，再累计目标页的连续命中。
+            // 下载窗口可透出后台的关卡标题，先处理弹窗，再识别目标页。
             if (title == Stage && downloadDialog is not null)
             {
                 await capacity.CheckAsync(serial, screen, ct);
                 var buttons = downloadDialog.RecognizeForNavigation(screen);
                 if (buttons.Download is { } button)
                 {
-                    stable = false;
                     if (!allowDownload)
                     {
                         // 取消按钮可能晚于下载按钮出现，在原入场时限内继续等新帧。
@@ -180,8 +178,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
                 }
             }
             var found = await Match(screen, title, ct) is not null;
-            if (found && stable) return;
-            stable = found;
+            if (found) return;
             if (!found && await automation.GlobalScreens.HandleContinuationAsync(serial, png, ct,
                 allowSkip: false, tapRegion: RecognitionRegion.ProgressTapToNext) == GlobalScreenResult.ActionSent)
             {
@@ -314,11 +311,11 @@ internal sealed class EventStagesService(AutomationService automation, string se
 
     private async Task<int?> ReadMissionProgressAsync(CancellationToken ct)
     {
-        var result = await StableObservation.WaitAsync<MissionProgress>(async () =>
+        var result = await StableObservation.FirstAsync<MissionProgress>(async () =>
         {
             var frame = await automation.CaptureScreenAsync(serial, ct);
             return await ReadDailyTenCountAsync(frame, ct) is int value ? new(value) : null;
-        }, (a,b) => a == b, GameTiming.RecognitionTimeoutMs, ct);
+        }, GameTiming.RecognitionTimeoutMs, ct);
         if (result is null) return null;
         automation.Log.Info($"限时活动每日使命进度 {result.Count}/10。");
         return result.Count;

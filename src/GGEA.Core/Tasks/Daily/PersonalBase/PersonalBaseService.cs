@@ -245,6 +245,8 @@ public sealed class PersonalBaseService
         var disabledTemplate = new TemplateImages(recycleDisabledTemplatePath);
         var okTemplate = new TemplateImages(okTemplatePath);
         var deadline = Environment.TickCount64 + waitTimeoutMs;
+        // 出航灰色状态没有可点击动作。给迟到的奖励弹窗留出加载时间，期间 OK 或可回收按钮一旦出现即处理。
+        var disabledReadyAt = Environment.TickCount64 + Math.Min(GameTiming.ConfirmationIntervalMs, waitTimeoutMs / 3);
         var recycleClicked = false;
         var resultClosed = false;
         var awaitingOkDisappear = false;
@@ -283,7 +285,7 @@ public sealed class PersonalBaseService
                         deadline = Environment.TickCount64 + waitTimeoutMs;
                         await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
                     }
-                    else if (Match(disabledTemplate, claimAll.Roi) is not null)
+                    else if (Environment.TickCount64 >= disabledReadyAt && Match(disabledTemplate, claimAll.Roi) is not null)
                     {
                         _log.Warn("战舰出航中，全部回收按钮为灰色，暂不可回收");
                         return BattleshipHarvestResult.NotReady("战舰出航中，暂不可回收");

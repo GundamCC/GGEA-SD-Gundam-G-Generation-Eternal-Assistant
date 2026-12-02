@@ -22,8 +22,8 @@ public sealed partial class StageSkipService
         if (needed < 1) throw new ArgumentOutOfRangeException(nameof(needed));
         if ((hard || capture is not null) && !await IsSkipEnabledAsync(serial, layout, ct))
             return StageSkipResult.Fail("略过不可用（次数上限）", isUnavailable: true);
-        var before = await StableObservation.WaitAsync(async () => budget.ReadStage(
-            await _automation.CaptureScreenAsync(serial, ct), hard, ct, checkNormalLimit: capture is not null), (a, b) => a == b,
+        var before = await StableObservation.FirstAsync(async () => budget.ReadStage(
+            await _automation.CaptureScreenAsync(serial, ct), hard, ct, checkNormalLimit: capture is not null),
             GameTiming.RecognitionTimeoutMs, ct);
         if (before is null) return StageSkipResult.Fail(L.Text("无法确认关卡体力、单次消耗或可用次数。"));
         if (before.Remaining == 0) return StageSkipResult.Fail("略过不可用（次数上限）", isUnavailable: true);

@@ -115,14 +115,14 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
             throw new InvalidOperationException(L.Text("当前游戏语言缺少故事事件识别素材。"));
         ocr.Validate();
         var locked = new Target(LimitedEntryLock.Template, LimitedEntryLock.Supply);
-        var entry = await StableObservation.WaitAsync<Target>(async () =>
+        var entry = await StableObservation.FirstAsync<Target>(async () =>
         {
             var frame = await Capture(ct);
             if (await IsResetReceipt(frame, ct)) return Complete;
             if (await Match(frame, Supply, ct) is not null) return Supply;
             if (await Match(frame, Story, ct) is null) return null;
             return await Match(frame, locked, ct) is null ? Story : locked;
-        }, (a,b) => a == b, GameTiming.RecognitionTimeoutMs, ct) ?? throw Failure("确认启动页面（故事事件、补给或重置完成）");
+        }, GameTiming.RecognitionTimeoutMs, ct) ?? throw Failure("确认启动页面（故事事件、补给或重置完成）");
         if (entry == locked) return false;
         if (entry == Complete)
         {
@@ -347,24 +347,24 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
     /// <summary>弹窗关闭后重新确认实际底层页面，避免沿用上一次打开弹窗时的父页。</summary>
     private async Task<Target> WaitParent(CancellationToken ct)
     {
-        return await StableObservation.WaitAsync<Target>(async () =>
+        return await StableObservation.FirstAsync<Target>(async () =>
         {
             var frame = await Capture(ct);
             if (await Match(frame, Status, ct) is not null) return null;
             if (await Match(frame, Supply, ct) is not null) return Supply;
             return await Match(frame, Results, ct) is not null ? Results : null;
-        }, (a,b) => a == b, 20000, ct) ?? throw Failure("关闭弹窗后确认补给页或结果页");
+        }, 20000, ct) ?? throw Failure("关闭弹窗后确认补给页或结果页");
     }
 
     internal async Task<int> ReadBalance(CancellationToken ct)
     {
-        var stable = await StableObservation.WaitAsync(async () =>
+        var stable = await StableObservation.FirstAsync(async () =>
         {
             var frame = await Capture(ct);
             return await Match(frame, Supply, ct) is not null &&
                 ReadSupplyBalance(frame, ct) is int balance ? new BalanceReading(balance) : null;
-        }, (a,b) => a == b, GameTiming.RecognitionTimeoutMs, ct);
-        if (stable is null) throw Failure("连续读取补给页初始余额");
+        }, GameTiming.RecognitionTimeoutMs, ct);
+        if (stable is null) throw Failure("读取补给页初始余额");
         log.Info($"奖章兑换：确认初始余额 {stable.Value}。");
         return stable.Value;
     }
@@ -394,29 +394,25 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
             if (await Match(frame, header, ct) is { } label)
             {
                 var category = backToTop ? "关键报酬" : "一般报酬";
-                RewardCount? previous = null;
-                int consecutive = 0;
                 var deadline = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
                 do
                 {
-                    // MuMu 的细字 7/7 有单字符约 77%；关键报酬要求三个独立画面的完整分数一致。
+                    // 同帧确认分类和完整分数，读不全才重新采样。
                     var count = reader.Count(frame, label.CenterY, ct, text => readings[category] = text, backToTop ? .75 : .80);
-                    consecutive = count.HasValue && count == previous ? consecutive + 1 : 1;
-                    if (count.HasValue && consecutive >= (backToTop ? 3 : 2)) return count.Value;
-                    previous = count;
+                    if (count.HasValue) return count.Value;
                     await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
                     frame = await WaitPage(Status, ct);
                     if (await Match(frame, header, ct) is not { } current) break;
                     label = current;
-                    if (Environment.TickCount64 >= deadline) throw Failure($"连续读取{category}同行数量");
+                    if (Environment.TickCount64 >= deadline) throw Failure($"读取{category}同行数量");
                 } while (true);
                 continue;
             }
             // 后续奖池可能只有一般报酬。顶部注意事项和首个分类同帧成立才确认关键报酬为空。
             if (backToTop && await IsGeneralOnly(frame, ct))
             {
-                await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
-                if (await IsGeneralOnly(await WaitPage(Status, ct), ct)) { readings["关键报酬"] = "0/0"; return new RewardCount(0, 0); }
+                readings["关键报酬"] = "0/0";
+                return new RewardCount(0, 0);
             }
             if (i == 23) break;
             int from = backToTop ? 395 : 684, to = backToTop ? 684 : 395;

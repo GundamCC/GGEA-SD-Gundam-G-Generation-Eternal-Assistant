@@ -154,13 +154,13 @@ public sealed class MedalExchangeReplayTests
         var visible = Encode(scene);
         var device = new FakeAdbService(visible);
         int captures = 0;
-        device.ScreenshotProvider = () => ++captures == 2 ? missing : visible;
+        device.ScreenshotProvider = () => ++captures == 1 ? missing : visible;
         var log = new TestLog();
         using var automation = new AutomationService(device, new TemplateMatcher(), log);
         using var ocr = new OnnxTextRecognizer();
         var service = new MedalExchangeService(automation, ocr, log, "replay");
         Assert.Equal(4775, await service.ReadBalance(default));
-        Assert.True(captures >= 4);
+        Assert.Equal(2, captures);
         Assert.Equal(86, await service.SubmitFromSupply(4775, 100, default));
         Assert.Single(device.Taps);
     }

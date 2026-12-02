@@ -29,23 +29,14 @@ public sealed class LimitedEventBossTests
         byte[] Load(int n) => File.ReadAllBytes(ConfigService.ResolvePath(
             $"Fixtures/Navigation/limited-story-locked-{n}.png"));
         var first = Load(1);
-        var second = Load(2);
-        byte[] HideLock(Roi area)
-        {
-            var frame = ImageCodec.DecodePng(first);
-            for (var y = area.Y; y < area.Y + area.Height; y++)
-                Array.Clear(frame.Bgra, (y * frame.Width + area.X) * 4, area.Width * 4);
-            return ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height);
-        }
-        // 每项从仅相邻入口上锁的一帧开始，必须等到自己的锁标连续出现两帧。
-        var frames = new Queue<byte[]>(new[] { HideLock(LimitedEntryLock.Boss), first, second,
-            HideLock(LimitedEntryLock.Supply), first, second });
+        // 两个入口分别在自己的唯一一帧识别锁标，均不能发送输入。
+        var frames = new Queue<byte[]>(new[] { first, Load(2) });
         var device = new FakeAdbService(first) { ScreenshotProvider = frames.Dequeue };
         var log = new TestLog();
         using var automation = new AutomationService(device, new TemplateMatcher(), log);
         using var ocr = new OnnxTextRecognizer();
         Assert.False(await new LimitedEventBossService(automation, ocr, log, "test").RunAsync(FierceEnemyDifficulty.EXPERT, default));
-        Assert.Equal(3, frames.Count);
+        Assert.Single(frames);
         Assert.False(await new MedalExchangeService(automation, ocr, log, "test").RunAsync(default));
         Assert.Empty(frames);
         Assert.Empty(device.Taps);
@@ -85,7 +76,7 @@ public sealed class LimitedEventBossTests
             int step = device.Taps.Count;
             if (step != previousStep) { previousStep = step; samples = 0; }
             samples++;
-            if (samples == 2 && step == 0) return fromBoss ? story : boss;
+            if (samples == 2 && step == 0) return fromBoss ? boss : story;
             if (samples <= 3) return transition;
             return (step + (fromBoss ? 1 : 0)) switch { 0 => story, 2 => dialog, _ => boss };
         };
@@ -129,6 +120,23 @@ public sealed class LimitedEventBossTests
         Assert.InRange(device.Taps[3].X, 1100, 1190);
         Assert.InRange(device.Taps[5].X, 1100, 1190);
         Assert.InRange(device.Taps[7].X, 710, 825);
+    }
+
+    [Fact]
+    public async Task StoryEntryRetriesWhenFirstTapLeavesStoryVisible()
+    {
+        var story = Frame((Assets + "story.png", 210, 3));
+        var boss = Frame((Assets + "boss.png", 219, 8), ("Fixtures/Navigation/event-card.png", 975, 120));
+        var dialog = Frame(("Fixtures/Navigation/event-dialog.png", 423, 165));
+        var device = new FakeAdbService(story);
+        device.ScreenshotProvider = () => device.Taps.Count switch { 0 or 1 => story, 3 => dialog, _ => boss };
+        var log = new TestLog();
+        using var automation = new AutomationService(device, new TemplateMatcher(), log);
+        using var ocr = new OnnxTextRecognizer();
+        Assert.True(await new LimitedEventBossService(automation, ocr, log, "serial").RunAsync(FierceEnemyDifficulty.NORMAL, default));
+        Assert.Equal(4, device.Taps.Count);
+        Assert.Equal((1650, 314), device.Taps[0]);
+        Assert.Equal(device.Taps[0], device.Taps[1]);
     }
 
     [Fact]

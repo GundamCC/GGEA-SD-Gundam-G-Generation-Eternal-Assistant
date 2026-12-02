@@ -132,7 +132,9 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
     {
         var observed = new Observation(automation, serial, evidence, ct);
         var list = new TemplateImages(UpgradeListService.TitleTemplate);
-        bool sentBack = false, advancedResult = false;
+        int backAttempts = 0;
+        long retryBackAfter = 0;
+        bool advancedResult = false;
         bool unitSeen = false, listSeen = false;
         while (true)
         {
@@ -147,7 +149,9 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
                 if (page is not null) (unitSeen, listSeen) = (true, false);
                 else if (list.Match(_matcher, frame, .85, RecognitionRegions.Resolve(RecognitionRegion.PageTitle,
                     frame.Width, frame.Height), ct) is not null) (unitSeen, listSeen) = (false, true);
-                if (!listSeen && (!unitSeen || sentBack)) return null;
+                if (!listSeen && (!unitSeen || backAttempts >= 2 || Environment.TickCount64 < retryBackAfter)) return null;
+                // 补点只能由当前帧的单位资料页授权，不能复用早先缓存的页面身份。
+                if (!listSeen && backAttempts > 0 && page is null) return null;
                 var back = _back.Match(_matcher, frame, .90, new Roi(0, 0, 220, 130), ct);
                 if (back is not null) return new(back.Region, List: listSeen);
                 observed.Page(listSeen ? "强化列表，未识别返回按钮" : "单位资料页，未识别返回按钮");
@@ -159,10 +163,15 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             if (action.LevelUp)
             {
                 advancedResult = true;
-                sentBack = false;
+                backAttempts = 0;
+                retryBackAfter = 0;
                 automation.Log.Info(L.Format($"强化结算：已发送 TAP TO NEXT 点击 ({action.Control.CenterX},{action.Control.CenterY})，等待单位资料页"));
             }
-            else sentBack = true;
+            else
+            {
+                backAttempts++;
+                retryBackAfter = Environment.TickCount64 + GameTiming.ShortRecognitionTimeoutMs;
+            }
         }
     }
 

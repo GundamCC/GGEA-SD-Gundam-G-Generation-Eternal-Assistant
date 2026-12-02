@@ -7,8 +7,12 @@ using GGEA.App.Vision;
 namespace GGEA.App.Tasks;
 
 /// <summary>支持故事事件与 BOSS 战斗列表启动。每次结果返回后丢弃上一轮卡片位置。</summary>
-public sealed class LimitedEventBossService(AutomationService automation, OnnxTextRecognizer ocr, IGgeaLog log, string serial)
+public sealed class LimitedEventBossService(AutomationService automation, OnnxTextRecognizer ocr, IGgeaLog log, string serial, RecognitionEvidence? evidence = null)
 {
+    private ScreenImage? lastFrame;
+    private string step = "";
+    private string lastTarget = "";
+
     private const string Event = "stage/event/limited_time_event/";
     private const double BossTitleThreshold = 0.90;
     private const string Max = "develop/button/set_max_button";
@@ -21,40 +25,72 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
 
     public async Task<bool> RunAsync(FierceEnemyDifficulty difficulty, CancellationToken ct)
     {
+        lastFrame = null;
+        try { return await RunCoreAsync(difficulty, ct); }
+        catch (InvalidOperationException) when (lastFrame is not null && evidence is not null)
+        {
+            await evidence.SaveContextAsync("limited-boss", serial, lastFrame, new { step, lastTarget, difficulty = difficulty.ToString() });
+            throw;
+        }
+    }
+
+    private async Task<bool> RunCoreAsync(FierceEnemyDifficulty difficulty, CancellationToken ct)
+    {
+        step = L.Text("识别故事事件或 BOSS 列表");
         if (!System.IO.File.Exists(ConfigService.ResolvePath("resources/templates/" + Event + "story.png")))
             throw new InvalidOperationException(L.Text("当前游戏语言缺少故事事件识别素材。"));
         ocr.Validate();
-        var entry = await WaitStable(async frame =>
+        async Task<Observation?> Entry(ScreenImage frame)
         {
-            if (await Find(frame, Event + "boss", Title, ct, BossTitleThreshold) is { } boss) return new Observation("boss", boss);
+            if (await Find(frame, Event + "boss", Title, ct, BossTitleThreshold) is { } boss) return new("boss", boss);
             if (await Find(frame, Event + "story", Title, ct, .90) is not { } story) return null;
             var locked = await Find(frame, LimitedEntryLock.Template, LimitedEntryLock.Boss, ct, .90);
-            return locked is null ? new Observation("story", story) : new Observation("locked", locked);
-        }, ct) ?? throw new InvalidOperationException(L.Text("请进入故事事件或 BOSS 战斗界面。"));
+            return locked is null ? new("story", story) : new("locked", locked);
+        }
+        var entry = await WaitForObservation(Entry, ct) ?? throw Unknown();
         if (entry.Kind == "locked") return false;
-        if (entry.Kind == "story") await automation.TapAsync(serial, 1650, 314, ct);
-        await WaitBoss(ct);
+        if (entry.Kind == "story")
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                step = L.Format($"进入 BOSS 列表（入口点击 {attempt}/2）");
+                await automation.TapAsync(serial, 1650, 314, ct);
+                if (await WaitForObservation(async frame => await Find(frame, Event + "boss", Title, ct, BossTitleThreshold)
+                    is { } title ? new Observation("boss", title) : null, ct, 20000) is not null) break;
+                // 导航超时后重新辨认当前位置；过渡帧不能否定已经发送的点击。
+                var current = await WaitForObservation(Entry, ct) ?? throw Unknown();
+                if (current.Kind == "boss") break;
+                if (current.Kind == "locked") return false;
+                if (attempt == 2) throw Unknown();
+                log.Info(L.Text("仍在故事事件页，重新点击 BOSS 入口。"));
+            }
+        }
         while (true)
         {
+            step = L.Text("查找当前难度的 BOSS 卡片与略过按钮");
             var (button, rare) = await Locate(difficulty, ct);
             log.Info(rare ? L.Text("略过稀有 BOSS 一次。") : $"BOSS / {difficulty}");
             await Tap(button, ct);
-            var choice = await WaitStable(frame => DialogAction(frame, rare, ct), ct) ?? throw Unknown();
+            step = L.Text("识别略过券弹窗与可用操作");
+            var choice = await WaitForObservation(frame => DialogAction(frame, rare, ct), ct) ?? throw Unknown();
             await Tap(choice.Button, ct);
             if (choice.Kind == "cancel")
             {
+                step = L.Text("券不足取消后返回 BOSS 列表");
                 await WaitBoss(ct);
                 return true;
             }
             if (choice.Kind == "max")
             {
-                var execute = await WaitStable(async frame =>
+                step = L.Text("设置最大次数后确认执行按钮");
+                var execute = await WaitForObservation(async frame =>
                 {
                     var next = await DialogAction(frame, rare, ct);
                     return next?.Kind == "execute" ? next : null;
                 }, ct) ?? throw Unknown();
                 await Tap(execute.Button, ct);
             }
+            step = L.Text("执行后确认结算、稀有登场或返回列表");
             await ReturnAfterSkip(ct);
         }
     }
@@ -65,7 +101,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
         bool resultClosed = false, warningClosed = false;
         for (int i = 0; i < 3; i++)
         {
-            var state = await WaitStable(async frame =>
+            var state = await WaitForObservation(async frame =>
             {
                 if (!resultClosed && await Find(frame, "stage/skip/skip_result", new(820, 30, 330, 80), ct, .85) is not null &&
                     await Find(frame, "dialog/button_ok", new(1440, 895, 460, 185), ct, .86) is { } ok)
@@ -101,7 +137,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
         int[] movements = [420, 420, -245, -245, -245, -245, -245];
         for (int i = 0; i <= movements.Length; i++)
         {
-            if (await WaitStable(Card, ct, 2500) is { } card) return (card.Button, card.Kind == "rare");
+            if (await WaitForObservation(Card, ct, 2500) is { } card) return (card.Button, card.Kind == "rare");
             if (i == movements.Length) break;
             await Scroll(movements[i], ct);
             await WaitBoss(ct);
@@ -111,10 +147,12 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
 
     private async Task<Observation?> DialogAction(ScreenImage frame, bool rare, CancellationToken ct)
     {
-        if (await Find(frame, Event + "ticket_dialog", new(725, 287, 480, 92), ct, .92) is null ||
-            await Find(frame, "dialog/cancel", Cancel, ct) is not { } cancel) return null;
-        if (DiamondSafetyChecker.CountRedPixels(frame.Bgra, frame.Width, RemainingTickets) >= DiamondSafetyChecker.DefaultRedPixelThreshold &&
-            await Find(frame, Event + "insufficient_execute", Execute, ct, RecognitionRegions.MaximumButtonThreshold) is not null) return new("cancel", cancel);
+        if (await Find(frame, Event + "ticket_dialog", new(725, 287, 480, 92), ct, .92) is null) return null;
+        if (DiamondSafetyChecker.CountRedPixels(frame.Bgra, frame.Width, RemainingTickets) >= DiamondSafetyChecker.DefaultRedPixelThreshold)
+        {
+            if (await Find(frame, Event + "insufficient_execute", Execute, ct, RecognitionRegions.MaximumButtonThreshold) is null) return null;
+            return await Find(frame, "dialog/cancel", Cancel, ct) is { } cancel ? new("cancel", cancel) : null;
+        }
         if (!rare && await Find(frame, Max, Quantity, ct) is { } max) return new("max", max);
         if (await Find(frame, Max + "_disabled", Quantity, ct) is null) return null;
         return await Find(frame, "dialog/execute", Execute, ct) is { } execute ? new("execute", execute) : null;
@@ -128,21 +166,24 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
 
     private async Task<ScreenImage> Capture(CancellationToken ct)
     {
-        var frame = await automation.CaptureScreenAsync(serial, ct);
+        var frame = lastFrame = await automation.CaptureScreenAsync(serial, ct);
         if (frame.Width != 1920 || frame.Height != 1080) throw Unknown();
         return frame;
     }
     private Task Tap(TemplateMatchResult button, CancellationToken ct) =>
         automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
-    private Task<TemplateMatchResult?> Find(ScreenImage frame, string key, Roi roi, CancellationToken ct, double threshold = RecognitionRegions.MaximumButtonThreshold) =>
-        automation.MatchImageAsync(frame, ConfigService.ResolvePath($"resources/templates/{key}.png"),
+    private Task<TemplateMatchResult?> Find(ScreenImage frame, string key, Roi roi, CancellationToken ct, double threshold = RecognitionRegions.MaximumButtonThreshold)
+    {
+        lastTarget = key;
+        return automation.MatchImageAsync(frame, ConfigService.ResolvePath($"resources/templates/{key}.png"),
             new WaitOptions { Roi = roi, Threshold = threshold }, ct);
-    private static InvalidOperationException Unknown() => new(L.Text("未确认限时活动画面或可用按钮，已停止略过。"));
+    }
+    private InvalidOperationException Unknown() => new(L.Format($"限时活动 BOSS：{step}未完成。最后检查 {lastTarget}，画面 {lastFrame?.Width}×{lastFrame?.Height}。"));
 
     private sealed record Observation(string Kind, TemplateMatchResult Button);
 
     // 动画中控件可能短暂出现或移动。只读轮询，按钮与稀有警报的继续提示均按首个有效帧返回。
-    private async Task<Observation?> WaitStable(Func<ScreenImage, Task<Observation?>> recognize,
+    private async Task<Observation?> WaitForObservation(Func<ScreenImage, Task<Observation?>> recognize,
         CancellationToken ct, int timeoutMs = GameTiming.ShortRecognitionTimeoutMs)
     {
         return await StableObservation.FirstAsync(async () => await recognize(await Capture(ct)), timeoutMs, ct);
@@ -150,7 +191,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
 
     private async Task WaitBoss(CancellationToken ct, int seconds = 20)
     {
-        _ = await WaitStable(async frame => await Find(frame, Event + "boss", Title, ct, BossTitleThreshold) is { } boss
+        _ = await WaitForObservation(async frame => await Find(frame, Event + "boss", Title, ct, BossTitleThreshold) is { } boss
             ? new Observation("boss", boss) : null, ct, seconds * 1000) ?? throw Unknown();
     }
 }

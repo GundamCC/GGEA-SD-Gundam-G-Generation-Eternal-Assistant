@@ -20,7 +20,7 @@ public sealed class FierceEnemyAssaultEntryService(AutomationService automation,
         counter.Validate();
     }
 
-    /// <summary>确认事件标题和按钮同帧出现后进入；等待两次一致的次数，避免过渡帧误读。</summary>
+    /// <summary>确认事件标题和按钮同帧出现后进入；按当前画面读取通过置信度和范围核对的次数。</summary>
     public async Task<FierceEnemyAssaultSkipCount> EnterAndReadAsync(string serial, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -55,30 +55,28 @@ public sealed class FierceEnemyAssaultEntryService(AutomationService automation,
         return true;
     }
 
-    /// <summary>有限观察直到连续两帧次数一致；零次立即作为正常结束结果返回，未知不放行。</summary>
+    /// <summary>有限观察直到首次可靠识别次数；零次立即作为正常结束结果返回，未知不放行。</summary>
     public async Task<FierceEnemyAssaultSkipCount> ReadCountAsync(string serial, CancellationToken ct = default)
     {
         var deadline = Environment.TickCount64 + timeoutMs;
-        int? previous = null;
         var waitingReported = false;
         while (Environment.TickCount64 < deadline)
         {
             ct.ThrowIfCancellationRequested();
             var screen = await automation.CaptureScreenAsync(serial, ct);
             var count = await Task.Run(() => counter.Recognize(screen, ct), ct);
-            if (count.Remaining is not null && count.Remaining == previous)
+            if (count.Remaining is not null)
             {
                 // 零次作为任务结束原因由调用方统一记录，避免服务与 UI 连续输出同一句提示。
                 if (count.CanSkip) log.Info(count.Message);
                 return count;
             }
-            previous = count.Remaining;
             if (!waitingReported)
             {
-                log.Info("等待强敌来袭略过次数连续两帧确认。");
+                log.Info("等待识别强敌来袭略过次数。");
                 waitingReported = true;
             }
-            await Task.Delay(previous is not null ? Math.Clamp(pollIntervalMs, 1, GameTiming.ConfirmationIntervalMs) : pollIntervalMs, ct);
+            await Task.Delay(pollIntervalMs, ct);
         }
         var message = L.Text("未可靠识别强敌来袭略过次数，已停止任务。");
         log.Warn(message);

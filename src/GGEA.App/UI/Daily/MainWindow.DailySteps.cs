@@ -32,6 +32,19 @@ public partial class MainWindow
             return StopDailyQueue(task, reason, outcome);
         }
 
+        async Task<DailyQueueOutcome?> RecoverTaskAsync(DailyTaskItem task, string reason, List<string> failures)
+        {
+            ct.ThrowIfCancellationRequested();
+            _logger!.Warn(L.Format($"{task.Name}未完成，尝试恢复主界面：{reason}"));
+            if (await _automation!.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } error)
+                return StopDailyQueue(task, ReportConnectionError(L.Text("每日"), error), DailyQueueOutcome.Unsafe);
+            if (!await EnsureMainScreenAsync(serial, ct))
+                return await DiagnoseAndStopAsync(task, L.Format($"{reason}；{task.Name}结束后未能恢复主界面。"), DailyQueueOutcome.Unsafe);
+            failures.Add(reason);
+            _logger.Info(L.Format($"已恢复主界面，{task.Name}记为未完成，继续后续每日任务。"));
+            return null;
+        }
+
         var allowInitialAnnouncement = true;
         var atBaseAfterHarvest = false;
         foreach (var task in dailyPlan.Where(task => task.Kind != DailyTaskKind.ClaimMissionReward))
@@ -97,14 +110,7 @@ public partial class MainWindow
                     }
                     catch (InvalidOperationException ex)
                     {
-                        ct.ThrowIfCancellationRequested();
-                        _logger!.Warn(L.Format($"角色要求未完成，尝试恢复主界面：{ex.Message}"));
-                        if (await _automation!.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } error)
-                            return StopDailyQueue(task, ReportConnectionError(L.Text("每日"), error), DailyQueueOutcome.Unsafe);
-                        if (!await EnsureMainScreenAsync(serial, ct))
-                            return await DiagnoseAndStopAsync(task, L.Format($"{ex.Message}；角色要求结束后未能恢复主界面。"), DailyQueueOutcome.Unsafe);
-                        failedSubtasks.Add(ex.Message);
-                        _logger.Info(L.Text("已恢复主界面，角色要求记为未完成，继续后续每日任务。"));
+                        if (await RecoverTaskAsync(task, ex.Message, failedSubtasks) is { } stop) return stop;
                     }
                     break;
 
@@ -174,7 +180,8 @@ public partial class MainWindow
                     if (!upgradeResult.Success)
                     {
                         AccountStatusText.Text = L.Format($"强化培育关卡失败：{upgradeResult.Message}");
-                        return await DiagnoseAndStopAsync(task, AccountStatusText.Text, DailyQueueOutcome.Interrupted);
+                        if (await RecoverTaskAsync(task, AccountStatusText.Text, failedSubtasks) is { } stop) return stop;
+                        break;
                     }
 
                     _logger!.Info(L.Text("强化培育关卡完成"));
@@ -188,15 +195,9 @@ public partial class MainWindow
                         await RunLimitedDailyTaskAsync(serial, task.LimitedEventSelection!, ct, allowAnnouncement);
                         taskSucceeded = true;
                     }
-                    catch (MedalRecognitionException ex)
-                    {
-                        AccountStatusText.Text = ex.Message;
-                        failedSubtasks.Add(ex.Message);
-                        // 标记本项失败，沿用队列的网络检查与下一项主界面导航。
-                    }
                     catch (InvalidOperationException ex)
                     {
-                        return await DiagnoseAndStopAsync(task, ex.Message, DailyQueueOutcome.Interrupted);
+                        if (await RecoverTaskAsync(task, ex.Message, failedSubtasks) is { } stop) return stop;
                     }
                     break;
 
@@ -217,7 +218,8 @@ public partial class MainWindow
                     if (!result.Success)
                     {
                         AccountStatusText.Text = result.Message;
-                        return await DiagnoseAndStopAsync(task, AccountStatusText.Text, DailyQueueOutcome.Interrupted);
+                        if (await RecoverTaskAsync(task, AccountStatusText.Text, failedSubtasks) is { } stop) return stop;
+                        break;
                     }
                     taskSucceeded = true;
                     break;

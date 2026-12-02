@@ -64,7 +64,8 @@ public class BattleshipLocatorTests
             threshold: 0.9);
 
         Assert.Null(match);
-        Assert.Equal(3, fakeAdb.Swipes.Count);
+        Assert.Equal(new[] { (-700, 0), (0, -500), (700, 0) },
+            fakeAdb.Swipes.Select(s => (s.X2 - s.X1, s.Y2 - s.Y1)));
     }
 
     /// <summary>地图初始只显示战舰时应继续拖动，再从实机画面中的相邻设施定位角色要求。</summary>
