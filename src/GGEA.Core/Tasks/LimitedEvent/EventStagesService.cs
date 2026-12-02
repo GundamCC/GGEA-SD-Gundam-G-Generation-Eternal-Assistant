@@ -376,10 +376,12 @@ internal sealed class EventStagesService(AutomationService automation, string se
             bool noAp = false;
             for (int hard = 1; hard <= current.HardCount; hard++)
             {
+                if (HardUnavailable(hard == 1 ? track : await automation.CaptureScreenAsync(serial, ct), hard)) break;
                 var selected = await navigation.SelectHardStageAsync(serial, eventLayout, [work], work.Id, hard, ct);
                 if (selected.Failure == StageNavigationFailure.TitleNotRecognized &&
                     await Observe(null, [Stage], ct) is not null)
                 {
+                    if (HardUnavailable(await automation.CaptureScreenAsync(serial, ct), hard)) break;
                     automation.Log.Warn(L.Format($"活动 HARD {hard} 选关未确认，已识别关卡页，重新定位轨道。"));
                     selected = await navigation.SelectHardStageAsync(serial, eventLayout, [work], work.Id, hard, ct);
                 }
@@ -439,6 +441,14 @@ internal sealed class EventStagesService(AutomationService automation, string se
         var warning = GGEA.App.Localization.L.Format($"限时活动每日关卡为 {progress}/10，本轮略过已结束。");
         automation.Log.Warn(warning);
         return warning;
+
+        // NEXT 对应尚未通关的一关。它之前的 HARD 仍可略过，之后的槽位尚未开放。
+        bool HardUnavailable(ScreenImage frame, int target)
+        {
+            if (navigation.FindUnclearedHard(frame, work, ct) is not int frontier || target < frontier) return false;
+            automation.Log.Info(L.Format($"活动 HARD {frontier} 尚未通关，本轮跳过该关及后续未解锁的 HARD 关卡。"));
+            return true;
+        }
 
         Task<StageSkipResult> SkipSelected(int? hard = null, int quantity = 1) => settlement.SkipCurrentAsync(serial, eventLayout, ct,
             token => hard.HasValue ? ConfigureQuantity(true, token) : ConfigureNormalQuantityAsync(quantity, token),

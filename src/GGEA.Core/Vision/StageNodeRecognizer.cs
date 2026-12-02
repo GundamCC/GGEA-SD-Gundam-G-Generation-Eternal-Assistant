@@ -634,11 +634,16 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
             WorkStageKind.Boss => "locked_boss",
             _ => "locked_normal",
         };
-        if (Match(screen, roi, templates, lockedTemplate, StateThreshold,
+        if (kind != WorkStageKind.Hard && Match(screen, roi, templates, lockedTemplate, StateThreshold,
             accept: (match, template) => HasLockGlyph(screen, match.Region, template)) is not null)
         {
             return WorkStageNodeState.Locked;
         }
+
+        // HARD 节点范围已经确定；锁标命中一次即可，底座可能被选中光效遮盖。
+        if (kind == WorkStageKind.Hard && templates.TryGetValue("hard_base_lock_glyph", out var glyph) &&
+            glyph.Texture.Value.Match(screen, roi, .85) is not null)
+            return WorkStageNodeState.Locked;
 
         var complete = Match(screen, roi, templates, "complete_badge", StateThreshold,
             accept: (match, template) => HasCompleteBadgeColors(screen, match.Region, template));
@@ -650,6 +655,10 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
         var clear = Match(screen, roi, templates, "clear_badge", .90,
             accept: (match, template) => HasCompleteBadgeColors(screen, match.Region, template));
         if (clear is not null) return WorkStageNodeState.Cleared;
+        if (kind == WorkStageKind.Hard)
+            return templates.TryGetValue("hard_base", out var hardBase) && hardBase.Texture.Value.Match(screen, roi, .88) is not null
+                || templates.TryGetValue("hard_base_rim", out var rim) && rim.Texture.Value.Match(screen, roi, .81) is not null
+                ? WorkStageNodeState.Incomplete : WorkStageNodeState.Unknown;
         if (kind != WorkStageKind.Normal) return WorkStageNodeState.Incomplete;
         // 完整的选中态素材含上方光柱，光圈重心随动画下移时仍须容纳整张素材。
         var pedestalArea = Clip(new Roi(roi.X, roi.Y - 20, roi.Width, roi.Height + 20), screen.Width, screen.Height);

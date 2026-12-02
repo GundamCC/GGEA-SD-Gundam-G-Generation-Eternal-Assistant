@@ -1403,22 +1403,82 @@
       "privacyReview": "thumbnail-no-obvious-account-id"
     },
     {
-      "path": "resources/common/templates/stage/node_states/locked_hard.mask.png",
-      "sha256": "940e4907c237115749b47b62457f7197715984f7d9174f1f027934ae4df254bc",
-      "width": 151,
-      "height": 103,
+      "path": "resources/common/templates/stage/node_states/hard_base.mask.png",
+      "sha256": "7dd7e436019b2b8bf16a06667d7c4af40fe02ebd14c34d8bcd1ff236585f10ea",
+      "width": 89,
+      "height": 25,
       "category": "recognition-resource",
-      "source": "Game-derived appearance; original capture/source unconfirmed",
+      "source": "GGEA-STUDY 2.8.1 / UI_Stage_BattleStageList_HardBase.png",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "thumbnail-no-obvious-account-id"
+    },
+    {
+      "path": "resources/common/templates/stage/node_states/hard_base.png",
+      "sha256": "9ddffa54450a8e54dd431df2fbb8e44bd428f9418191d120e1dd636b608a43d2",
+      "width": 89,
+      "height": 25,
+      "category": "recognition-resource",
+      "source": "GGEA-STUDY 2.8.1 / UI_Stage_BattleStageList_HardBase.png",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "thumbnail-no-obvious-account-id"
+    },
+    {
+      "path": "resources/common/templates/stage/node_states/hard_base_lock_glyph.mask.png",
+      "sha256": "fcc4e0a4f28677f25ed3ad98759a411e1b2a2e7595ab7a1b11a01b591ed4b8ba",
+      "width": 29,
+      "height": 32,
+      "category": "recognition-resource",
+      "source": "GGEA-STUDY 2.8.1 / UI_Common_Icon_Lock.png",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "thumbnail-no-obvious-account-id"
+    },
+    {
+      "path": "resources/common/templates/stage/node_states/hard_base_lock_glyph.png",
+      "sha256": "9573e3ec34170e2930762a28749a90747246c164393261bc8bc8cdd43f76d431",
+      "width": 29,
+      "height": 32,
+      "category": "recognition-resource",
+      "source": "GGEA-STUDY 2.8.1 / UI_Common_Icon_Lock.png",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "thumbnail-no-obvious-account-id"
+    },
+    {
+      "path": "resources/common/templates/stage/node_states/hard_base_rim.mask.png",
+      "sha256": "26858e88214b4f663122abf0e9bf11bdfb575992f216fba90db1b51a979572d3",
+      "width": 96,
+      "height": 20,
+      "category": "recognition-resource",
+      "source": "GGEA-STUDY 2.8.1 / UI_Stage_BattleStageList_HardBase.png",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "thumbnail-no-obvious-account-id"
+    },
+    {
+      "path": "resources/common/templates/stage/node_states/hard_base_rim.png",
+      "sha256": "3e51ec99c486cad141178337c7f8457ffe77869b53a1504a3f13702b3843df62",
+      "width": 96,
+      "height": 20,
+      "category": "recognition-resource",
+      "source": "GGEA-STUDY 2.8.1 / UI_Stage_BattleStageList_HardBase.png",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "thumbnail-no-obvious-account-id"
+    },
+    {
+      "path": "resources/common/templates/stage/node_states/locked_hard.mask.png",
+      "sha256": "794422a00cee3a30cce95f883627495aebcfd27e22cde521cc29aa5c9b6aff80",
+      "width": 120,
+      "height": 56,
+      "category": "recognition-resource",
+      "source": "GGEA-STUDY 2.8.1 / UI_Stage_BattleStageList_HardBase_Lock.png",
       "redistribution": "pending-owner-confirmation",
       "privacyReview": "thumbnail-no-obvious-account-id"
     },
     {
       "path": "resources/common/templates/stage/node_states/locked_hard.png",
-      "sha256": "51c3646de398bbe96f531f1f0b384e61c30d6d0660aada77d90644097806bc6c",
-      "width": 151,
-      "height": 103,
+      "sha256": "a8f49404f8c951886469fcd5e2631c7831132489c1474a9ffce07f274616c703",
+      "width": 120,
+      "height": 56,
       "category": "recognition-resource",
-      "source": "Game-derived appearance; original capture/source unconfirmed",
+      "source": "GGEA-STUDY 2.8.1 / UI_Stage_BattleStageList_HardBase_Lock.png",
       "redistribution": "pending-owner-confirmation",
       "privacyReview": "thumbnail-no-obvious-account-id"
     },

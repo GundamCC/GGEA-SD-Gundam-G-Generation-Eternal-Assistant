@@ -168,3 +168,7 @@
 雷电 1280×720 剧情菜单放大到标准画面后，原尺寸 SKIP 未命中时，在右上菜单的 SKIP 行用透明素材 `skip_menu_720p.png` 同帧核对箭头和完整文字。动作仍使用 0.90 阈值。
 
 普通未通关台座使用 study 的 `UI_Stage_BattleStageList_NormalBase.png`，原图 244×95，取 (66,9) 起的 113×61 区域，Alpha ≥180 作为遮罩。锁形、CLEAR 和 COMPLETE 优先判定；NEXT 必须与下方关卡编号和对应台座关联。
+
+### HARD 关卡底座与锁标
+
+素材来自 GGEA-STUDY 的「分类导出-2.8.1 / 精灵」。普通 HARD 底座和边缘模板取自 `85f35e4bb87d931dfbd7e29c1d26a260/UI_Stage_BattleStageList_HardBase.png`，锁定底座取自同目录的 `UI_Stage_BattleStageList_HardBase_Lock.png`。独立锁标取自 `30980a35b3108da8ed77febdcb2fe080/UI_Common_Icon_Lock.png`。识别范围由素材透明通道生成；节点区域内命中锁标即可确认未解锁。

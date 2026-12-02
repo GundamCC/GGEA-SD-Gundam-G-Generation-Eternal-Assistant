@@ -260,6 +260,11 @@ public sealed partial class StageService
     internal StageNextNodeRecognition? FindUnclearedNormal(ScreenImage frame, HardStageEntry work, CancellationToken ct) =>
         (_nodeRecognizer as StageNodeRecognizer)?.FindUnclearedNormal(frame, work, ct);
 
+    internal int? FindUnclearedHard(ScreenImage frame, HardStageEntry work, CancellationToken ct) =>
+        _nodeRecognizer is IStageNextNodeRecognizer reader &&
+        reader.RecognizeNext(frame, work, ct) is { Position.Kind: WorkStageKind.Hard } next
+            ? next.Position.Number : null;
+
     internal Task<StageNodeRecognition?> ReadRequestNodeAsync(string serial, HardStageEntry work, CancellationToken ct) =>
         (_progressReader ?? throw new InvalidOperationException("请求出击需要关卡识别。")).ReadSelectedNodeAsync(serial, work, ct);
 
