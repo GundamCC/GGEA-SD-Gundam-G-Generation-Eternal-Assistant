@@ -98,6 +98,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 log.Info(L.Format($"角色要求列表已确认，本刷新期有 {limit} 个可用栏位。"));
                 for (var slot = 0; slot < limit && IsCurrent(); slot++)
                 {
+                    var previousFailures = failures.Count;
                     try
                     {
                         if (slot > 0) state = await WaitForListAsync(serial, ct);
@@ -119,8 +120,12 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     }
                     catch (InvalidOperationException ex)
                     {
-                        log.Warn(L.Format($"第 {slot + 1} 栏未完成：{ex.Message}"));
-                        throw;
+                        var reason = L.Format($"第 {slot + 1} 栏未完成：{ex.Message}");
+                        log.Warn(reason);
+                        // 只撤回可识别的页面，不重放可能已经生效的承接、开发或交付。
+                        if (!await RecoverSlotListAsync(serial, ct)) throw;
+                        if (failures.Count == previousFailures) failures.Add(reason);
+                        log.Info(L.Text("已恢复角色要求列表，继续检查后续栏位。"));
                     }
                 }
                 if (IsCurrent())
@@ -147,6 +152,20 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
                 ScreenImage? detailFrame = null;
                 var detail = await FirstAsync(serial, f => ReadDetail(detailFrame = f, ct), ct);
+                // 打开栏位是导航。等待后仍明确停在同一刷新期的可用栏位，才允许补点一次。
+                if (detail is null && IsCurrent())
+                {
+                    var frame = await automation.CaptureScreenAsync(serial, ct);
+                    detailFrame = frame;
+                    detail = ReadDetail(frame, ct);
+                    if (detail is null && _page.ReadList(frame, ct) is { } list &&
+                        slot < list.Count && (list.ActiveMask & (1 << slot)) != 0 && IsCurrent())
+                    {
+                        log.Info(L.Format($"仍在角色要求列表，重新打开第 {slot + 1} 栏。"));
+                        await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
+                        detail = await FirstAsync(serial, f => ReadDetail(detailFrame = f, ct), ct);
+                    }
+                }
                 if (detail is null || detail.Title.Kind == RequestKind.Unknown)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -462,7 +481,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         async Task ReopenInventoryAsync()
         {
             var same = await WaitSameDeliveryAsync(serial, offer, ct);
-            if (same.Action != Control.Deliver) throw Unknown();
+            if (!isCurrent() || same.Action != Control.Deliver) throw Unknown();
             await TapAsync(serial, same.Button, ct);
         }
 
@@ -530,6 +549,46 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             if (detail is not { Title.Kind: RequestKind.Strength, Action: Control.Challenge or Control.Report }) return null;
             return new OfferScreen(detail, _catalog!.Read(frame, detail.Title.Region, ct));
         }, ct) ?? throw Unknown();
+
+    // 每种退出动作只发送一次。只有重新看到列表才允许处理下一栏。
+    private async Task<bool> RecoverSlotListAsync(string serial, CancellationToken ct)
+    {
+        var inventory = ocr is null ? null : new DeliveryPage(ocr, protection ?? new(), 1);
+        bool canceled = false, returned = false;
+        ScreenImage? frame;
+        string page;
+        var deadline = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
+        do
+        {
+            frame = await automation.CaptureScreenAsync(serial, ct);
+            await automation.GlobalScreens.CheckAbnormalScreenAsync(frame, ct);
+            if (inventory?.FindCancel(frame, ct) is { } cancel)
+            {
+                page = "交付库存";
+                if (!canceled && !returned)
+                {
+                    await TapAsync(serial, cancel, ct);
+                    canceled = true;
+                }
+            }
+            else if (_page.ReadList(frame, ct) is not null) return true;
+            else if (ReadDetail(frame, ct) is { } detail)
+            {
+                page = "角色要求详情";
+                if (!returned)
+                {
+                    await TapAsync(serial, detail.Back, ct);
+                    returned = true;
+                }
+            }
+            else page = "未识别页面";
+            await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
+        } while (Environment.TickCount64 < deadline);
+        log.Warn(L.Format($"恢复角色要求列表超时，最后画面：{L.Text(page)}；已取消库存：{canceled}，已点击详情返回：{returned}。"));
+        await automation.RecognitionEvidence.SaveContextAsync("character-request-recovery", serial, frame,
+            new { step = "恢复角色要求列表", page, canceled, returned });
+        return false;
+    }
 
     private async Task ReturnToRequestListAsync(string serial, CancellationToken ct)
     {

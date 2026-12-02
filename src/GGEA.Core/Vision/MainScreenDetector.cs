@@ -39,7 +39,7 @@ public sealed record MainScreenDetectorOptions(
 
 /// <summary>
 /// 主界面检测器。
-/// 以左下角主界面按钮的激活状态确认主界面；连续多帧命中才放行，
+/// 以左下角主界面按钮的激活状态确认主界面；当前帧命中即可确认，
 /// 避免加载动画或瞬时画面造成误判。未选中状态和返回按钮供调用方安全导航使用。
 /// </summary>
 public sealed class MainScreenDetector
@@ -130,17 +130,10 @@ public sealed class MainScreenDetector
         }, ct);
     }
 
-    /// <summary>只读连续确认；任一帧未激活即返回 false，等待与超时由调用方流程负责。</summary>
-    public async Task<bool> IsMainScreenAsync(string serial, CancellationToken ct = default)
-    {
-        for (var frame = 0; frame < Math.Max(1, _options.ConfirmationFrames); frame++)
-        {
-            if ((await DetectButtonAsync(serial, ct)).State != MainScreenButtonState.Activated) return false;
-            if (frame < Math.Max(1, _options.ConfirmationFrames) - 1)
-                await Task.Delay(Math.Max(0, _options.ConfirmationIntervalMs), ct);
-        }
-        return true;
-    }
+    /// <summary>只读判断当前帧；未命中时由调用方在本阶段的预算内重新观察。</summary>
+    public async Task<bool> IsMainScreenAsync(string serial, CancellationToken ct = default) =>
+        (await DetectButtonAsync(serial, ct)).State == MainScreenButtonState.Activated;
+
     /// <summary>沿用原匹配算法和 ROI，保留阈值过滤前的候选，以解释未命中而不重复匹配。</summary>
     private RecognitionCandidate Evaluate(ScreenImage screen, string templatePath, Roi roi, CancellationToken ct)
     {

@@ -30,6 +30,12 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
         public bool AtTop => ThumbTop == -1 || ThumbTop <= 503;
     }
 
+    // 撤销选择只需确认交付弹窗身份和取消按钮，不依赖可能正读不出的数量。
+    internal Roi? FindCancel(ScreenImage frame, CancellationToken ct) =>
+        frame.Width == 1920 && frame.Height == 1080 &&
+        _title.Match(_matcher, frame, .90, new(866, 62, 191, 66), ct) is not null
+            ? _cancel.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(721, 958, 108, 70), ct)?.Region : null;
+
     internal View? Read(ScreenImage frame, CancellationToken ct) => Read(frame, ct, out _);
 
     internal View? Read(ScreenImage frame, CancellationToken ct, out string observation)

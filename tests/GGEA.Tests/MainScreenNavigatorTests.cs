@@ -9,14 +9,14 @@ namespace GGEA.Tests;
 /// <summary>通过真实流程服务覆盖恢复、启动等待、错误优先级与总预算，不只测试检测器内部回调。</summary>
 public class MainScreenNavigatorTests
 {
-    /// <summary>实际旧配置升级后不再叠加十五秒；点击后的未命中必须清空连续帧，仍取新帧确认。</summary>
+    /// <summary>实际旧配置升级后不再叠加十五秒；点击后从新帧确认到达，过渡画面继续等待。</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Recovery_LegacyDefaults_ConfirmsFreshFramesWithoutStackedSleeps(bool loading)
     {
         using var fixture = loading
-            ? new Fixture("active", "active", "missing", "active", "missing", "active", "active")
+            ? new Fixture("active", "missing", "active")
             : new Fixture("active", "active", "active", "active");
         var path = Path.Combine(fixture.DirectoryPath, "legacy.json");
         File.WriteAllText(path, "{\"mainScreenConfirmationIntervalMs\":5000,\"mainScreenBackSettleDelayMs\":5000}");
@@ -25,18 +25,18 @@ public class MainScreenNavigatorTests
             fixture.Options with { ConfirmationIntervalMs = config.MainScreenConfirmationIntervalMs });
         var navigator = new MainScreenNavigator(detector, fixture.Adb, fixture.Log);
         Assert.True(await navigator.RecoverAsync("serial", 6000, config.MainScreenBackSettleDelayMs, 165, 1032));
-        Assert.Equal(loading ? 7 : 4, fixture.Adb.ScreenshotCount);
+        Assert.Equal(loading ? 3 : 2, fixture.Adb.ScreenshotCount);
         Assert.Equal((165, 1032), Assert.Single(fixture.Adb.Taps));
     }
 
-    /// <summary>路线图没有主界面按钮属于正常导航，慢返回和点击特效不能提前告警或绕过连续确认。</summary>
+    /// <summary>路线图没有主界面按钮属于正常导航，慢返回和点击特效期间等待当帧主界面标记。</summary>
     [Fact]
     public async Task Recovery_Transitions_ConfirmAgainAfterActivationWithoutWarnings()
     {
         using var fixture = new Fixture("back", "missing", "missing", "inactive", "active", "missing",
             "active", "active", "missing", "active", "active");
         Assert.True(await fixture.Navigator.RecoverAsync("serial", 3000, 0, 165, 1032, pollIntervalMs: 1));
-        Assert.Equal(11, fixture.Adb.ScreenshotCount);
+        Assert.Equal(7, fixture.Adb.ScreenshotCount);
         Assert.Equal(new[] { (25, 20), (40, 235), (165, 1032) }, fixture.Adb.Taps);
         Assert.False(Directory.Exists(fixture.EvidencePath));
         Assert.DoesNotContain(fixture.Log.Entries, e => e.Level is "WARN" or "ERROR");
@@ -101,7 +101,7 @@ public class MainScreenNavigatorTests
     {
         using var fixture = new Fixture("active", "active", "missing");
         fixture.Adb.BeforeScreenshotAsync = (count, ct) =>
-            count == (recover ? 3 : 1) ? Task.Delay(5000, ct) : Task.CompletedTask;
+            count == (recover ? 2 : 1) ? Task.Delay(5000, ct) : Task.CompletedTask;
         var timer = System.Diagnostics.Stopwatch.StartNew();
         var result = recover
             ? await fixture.Navigator.RecoverAsync("serial", 500, 0, 165, 1032, pollIntervalMs: 1)
@@ -147,7 +147,7 @@ public class MainScreenNavigatorTests
             ? Fixture.Screen("active") : [];
         if (recovers) Assert.True(await fixture.Navigator.WaitForMainScreenAsync("serial", 3000, 1));
         else await Assert.ThrowsAsync<ScreenshotCaptureException>(() => fixture.Navigator.WaitForMainScreenAsync("serial", 3000, 1));
-        Assert.Equal(3, fixture.Adb.ScreenshotCount);
+        Assert.Equal(recovers ? 2 : 3, fixture.Adb.ScreenshotCount);
         Assert.Empty(fixture.Adb.Taps);
         Assert.False(Directory.Exists(fixture.EvidencePath));
     }

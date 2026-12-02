@@ -34,7 +34,6 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(timeout);
         var token = budget.Token;
-        var confirmed = 0;
         var backClicked = false;
         var homeClicked = false;
         var activationClicked = false;
@@ -49,21 +48,19 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
                 var observation = await detector.ObserveAsync(serial, activation is not null && !activationClicked, token);
                 lastFrame = observation.Frame;
                 token.ThrowIfCancellationRequested();
-                confirmed = observation.State == MainScreenButtonState.Activated ? confirmed + 1 : 0;
-                if (confirmed >= Math.Max(1, detector.Options.ConfirmationFrames))
+                if (observation.State == MainScreenButtonState.Activated)
                 {
                     if (activation is not null && !activationClicked)
                     {
                         log.Info($"主界面已确认，固定点击主画面入口: ({activation.Value.X}, {activation.Value.Y})");
                         await adb.TapAsync(serial, activation.Value.X, activation.Value.Y, token);
                         activationClicked = true;
-                        confirmed = 0;
                         // 动作前的截图不能解释动作后超时；下一张有效帧才是新的诊断依据。
                         lastFrame = null;
                         await Task.Delay(Math.Max(0, settleDelayMs), token);
                         continue;
                     }
-                    log.Info($"已连续确认主界面，耗时 {(Environment.TickCount64 - start) / 1000.0:F1} 秒");
+                    log.Info($"已确认主界面，耗时 {(Environment.TickCount64 - start) / 1000.0:F1} 秒");
                     return true;
                 }
 
@@ -106,8 +103,7 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
                     }
                 }
 
-                var interval = confirmed > 0 ? detector.Options.ConfirmationIntervalMs : pollIntervalMs;
-                await Task.Delay(Math.Max(1, interval), token);
+                await Task.Delay(Math.Max(1, pollIntervalMs), token);
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && budget.IsCancellationRequested)

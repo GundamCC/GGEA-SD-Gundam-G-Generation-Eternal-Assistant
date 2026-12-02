@@ -33,7 +33,8 @@ public partial class CharacterRequestPageTests
     [InlineData("button_accept.png", 1440, 800)]
     [InlineData("button_deliver.png", 1540, 801)]
     [InlineData("button_obtain.png", 1554, 839)]
-    public async Task SpecialFive_AlertsOncePerSlotAndOnlyReturns(string? action, int x, int y)
+    [InlineData(null, 0, 0, true)]
+    public async Task SpecialFive_AlertsOncePerSlotAndOnlyReturns(string? action, int x, int y, bool missedEntry = false)
     {
         var list = Encode(CreateList(true, false, true));
         var frame = Empty();
@@ -52,7 +53,7 @@ public partial class CharacterRequestPageTests
         }
         var detail = Encode(frame);
         var adb = new FakeAdbService(list);
-        adb.ScreenshotProvider = () => adb.Taps.Count % 2 == 0 ? list : detail;
+        adb.ScreenshotProvider = () => Math.Max(0, adb.Taps.Count - (missedEntry ? 1 : 0)) % 2 == 0 ? list : detail;
         var log = new TestLog();
         var reminders = new List<string>();
         using var ocr = new OnnxTextRecognizer();
@@ -66,7 +67,9 @@ public partial class CharacterRequestPageTests
         Assert.Contains("第 1 栏", reminders[0]);
         Assert.Contains("第 2 栏", reminders[1]);
         Assert.All(reminders, text => Assert.Contains("手动处理", text));
-        Assert.Equal(new[] { (427, 410), (122, 51), (962, 410), (122, 51) }, adb.Taps);
+        var expected = new List<(int, int)> { (427, 410), (122, 51), (962, 410), (122, 51) };
+        if (missedEntry) expected.Insert(0, (427, 410));
+        Assert.Equal(expected, adb.Taps);
     }
 
     [Theory]
@@ -116,7 +119,8 @@ public partial class CharacterRequestPageTests
     [InlineData(true, true, true, false, true, true)]
     [InlineData(false, false, false, false, false, false, true)]
     [InlineData(true, true, false, false, false, false, false, true)]
-    public async Task Delivery_ReopensOriginalRoleAndOnlyRetriesInventoryOnce(bool made, bool eligible, bool obtain = false, bool unitNotRecognized = false, bool special = false, bool needsAccept = false, bool unreadableCard = false, bool inventoryMethods = false)
+    [InlineData(false, false, true, true, false, false, false, false, true)]
+    public async Task Delivery_ReopensOriginalRoleAndOnlyRetriesInventoryOnce(bool made, bool eligible, bool obtain = false, bool unitNotRecognized = false, bool special = false, bool needsAccept = false, bool unreadableCard = false, bool inventoryMethods = false, bool failedOnDetail = false)
     {
         void Fix(ScreenImage f, string name, int x, int y) =>
             Paste(f, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/delivery_" + name + ".png"), x, y);
@@ -227,6 +231,7 @@ public partial class CharacterRequestPageTests
                 Assert.True(isCurrent());
                 Assert.True(isCurrent());
                 calls++;
+                if (failedOnDetail) throw new InvalidOperationException("测试：开发步骤未确认");
                 return Task.FromResult(unitNotRecognized ? ObtainResult.UnitNotRecognized :
                     made ? ObtainResult.Produced : ObtainResult.Unavailable);
             },
@@ -246,7 +251,7 @@ public partial class CharacterRequestPageTests
         Assert.Equal(needsAccept ? 1 : 0, result.Accepted);
         if (unitNotRecognized)
         {
-            Assert.Contains("未识别到目标机体", Assert.Single(result.FailedRoles));
+            Assert.Contains(failedOnDetail ? "测试：开发步骤未确认" : "未识别到目标机体", Assert.Single(result.FailedRoles));
             Assert.Equal((962, 410), adb.Taps[^2]);
         }
         if (unreadableCard) Assert.Contains("卡位", Assert.Single(result.FailedRoles));
@@ -260,7 +265,8 @@ public partial class CharacterRequestPageTests
     [InlineData(false)]
     [InlineData(true)]
     [InlineData(false, true)]
-    public async Task Delivery_ShortFilteredListChecksOnlyNumericCountAfterChoosingCard(bool preselected, bool zolo = false)
+    [InlineData(false, true, true)]
+    public async Task Delivery_ShortFilteredListChecksOnlyNumericCountAfterChoosingCard(bool preselected, bool zolo = false, bool lostSelection = false)
     {
         var frame = Empty();
         void Fix(string name, int x, int y) => Paste(frame,
@@ -282,17 +288,19 @@ public partial class CharacterRequestPageTests
         var reopened = false;
         Task ReopenInventory()
         {
-            Assert.True(preselected);
-            Assert.InRange(Assert.Single(adb.Taps).X, 729, 820);
+            Assert.True(preselected || lostSelection);
+            Assert.False(reopened);
+            Assert.InRange(adb.Taps[^1].X, 729, 820);
             reopened = true;
             return Task.CompletedTask;
         }
         adb.ScreenshotProvider = () => preselected && !reopened ||
-            adb.Taps.LastOrDefault() is { X: 580, Y: >= 530 and <= 635 } ? selected : available;
+            (!lostSelection || reopened) && adb.Taps.LastOrDefault() is { X: 580, Y: >= 530 and <= 635 } ? selected : available;
         using var auto = new AutomationService(adb, new TemplateMatcher(), new TestLog());
         Assert.True(await new UnitDeliveryService(auto, ocr, new(), 35).SubmitAsync("test", ReopenInventory, default));
-        Assert.Equal(preselected, reopened);
-        Assert.Equal(preselected ? 3 : 2, adb.Taps.Count);
+        Assert.Equal(preselected || lostSelection, reopened);
+        Assert.Equal(lostSelection ? 4 : preselected ? 3 : 2, adb.Taps.Count);
+        Assert.Single(adb.Taps, tap => tap.X is >= 1103 and <= 1199);
         Assert.InRange(adb.Taps[^1].X, 1103, 1199);
         Assert.Empty(adb.Swipes);
 

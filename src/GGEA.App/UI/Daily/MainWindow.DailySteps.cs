@@ -97,7 +97,14 @@ public partial class MainWindow
                     }
                     catch (InvalidOperationException ex)
                     {
-                        return await DiagnoseAndStopAsync(task, ex.Message, DailyQueueOutcome.Unsafe);
+                        ct.ThrowIfCancellationRequested();
+                        _logger!.Warn(L.Format($"角色要求未完成，尝试恢复主界面：{ex.Message}"));
+                        if (await _automation!.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } error)
+                            return StopDailyQueue(task, ReportConnectionError(L.Text("每日"), error), DailyQueueOutcome.Unsafe);
+                        if (!await EnsureMainScreenAsync(serial, ct))
+                            return await DiagnoseAndStopAsync(task, L.Format($"{ex.Message}；角色要求结束后未能恢复主界面。"), DailyQueueOutcome.Unsafe);
+                        failedSubtasks.Add(ex.Message);
+                        _logger.Info(L.Text("已恢复主界面，角色要求记为未完成，继续后续每日任务。"));
                     }
                     break;
 

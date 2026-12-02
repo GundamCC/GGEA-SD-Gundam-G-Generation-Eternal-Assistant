@@ -19,6 +19,26 @@ internal sealed class UnitDeliveryService(AutomationService automation, OnnxText
     internal async Task<Outcome> SelectAsync(string serial, Func<Task> reopenInventory, CancellationToken ct,
         Func<bool>? isCurrent, bool openMethods)
     {
+        try
+        {
+            return await SelectCoreAsync(serial, reopenInventory, ct, isCurrent, openMethods);
+        }
+        catch (InventoryObservationTimeout ex) when (isCurrent?.Invoke() != false)
+        {
+            // 只有库存观察能抛此异常；最终交付发送后的异常不会进入这里。
+            var frame = await automation.CaptureScreenAsync(serial, ct);
+            await automation.GlobalScreens.CheckAbnormalScreenAsync(frame, ct);
+            if (_page.FindCancel(frame, ct) is not { } cancel) throw;
+            automation.Log.Warn(L.Format($"交付库存观察超时，已确认仍在库存，取消后重开同一委托一次：{ex.Message}"));
+            await automation.TapAsync(serial, cancel.CenterX, cancel.CenterY, ct);
+            await reopenInventory();
+            return await SelectCoreAsync(serial, reopenInventory, ct, isCurrent, openMethods);
+        }
+    }
+
+    private async Task<Outcome> SelectCoreAsync(string serial, Func<Task> reopenInventory, CancellationToken ct,
+        Func<bool>? isCurrent, bool openMethods)
+    {
         var view = await ObserveAsync(serial, "打开交付库存", ct);
         // 弹窗若已选中一台，先重开同一委托的库存，再按本轮等级与突破保护从 0/1 选起。
         if (view.Count == 1)
@@ -106,8 +126,10 @@ internal sealed class UnitDeliveryService(AutomationService automation, OnnxText
         if (frame is not null)
             await automation.RecognitionEvidence.SaveContextAsync("unit-delivery", serial, frame,
                 new { step, expectedCount, observation });
-        throw new InvalidOperationException(L.Format($"交付库存：{step}超时，期望选择数量 {expectedCount?.ToString() ?? "0 或 1"}/1；最后画面：{observation}。"));
+        throw new InventoryObservationTimeout(L.Format($"交付库存：{step}超时，期望选择数量 {expectedCount?.ToString() ?? "0 或 1"}/1；最后画面：{observation}。"));
     }
+
+    private sealed class InventoryObservationTimeout(string message) : InvalidOperationException(message);
 
     private async Task<Outcome> CancelAsync(string serial, DeliveryPage.View view, CancellationToken ct)
     {

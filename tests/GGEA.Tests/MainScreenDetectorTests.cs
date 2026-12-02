@@ -48,7 +48,7 @@ public class MainScreenDetectorTests
 
     /// <summary>点击特效未命中后仍须连续两帧确认；恢复成功不保存误报，也不占用后续真实故障的取证配额。</summary>
     [Fact]
-    public async Task WaitForMainScreenAsync_TransientEffect_DiscardsEvidenceAndStillConfirmsConsecutiveFrames()
+    public async Task WaitForMainScreenAsync_TransientEffect_DiscardsEvidenceAndAcceptsFirstVisibleFrame()
     {
         using var temp = new TempDirectory();
         var templates = CreateTemplates(temp.Path);
@@ -63,7 +63,7 @@ public class MainScreenDetectorTests
         var detector = CreateNavigator(adb, templates, log, directory);
 
         Assert.True(await detector.WaitForMainScreenAsync("serial", 3000, 1));
-        Assert.Equal(5, adb.ScreenshotCount);
+        Assert.Equal(2, adb.ScreenshotCount);
         Assert.False(Directory.Exists(directory));
         Assert.DoesNotContain(log.Entries, entry => entry.Level is "WARN" or "ERROR");
 
@@ -160,7 +160,7 @@ public class MainScreenDetectorTests
     }
 
     [Fact]
-    public async Task IsMainScreenAsync_SecondFrameIsInactive_ReturnsFalse()
+    public async Task IsMainScreenAsync_ActivatedOnce_ReturnsTrue()
     {
         var activatedScreen = TestImageFactory.CreateBgra(400, 300, 20);
         TestImageFactory.PasteBlock(activatedScreen, 400, 40, 30, 20, 20, 200);
@@ -175,8 +175,8 @@ public class MainScreenDetectorTests
 
         var isMain = await detector.IsMainScreenAsync("serial");
 
-        Assert.False(isMain);
-        Assert.Equal(2, fakeAdb.ScreenshotCount);
+        Assert.True(isMain);
+        Assert.Equal(1, fakeAdb.ScreenshotCount);
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public class MainScreenDetectorTests
     }
 
     [Fact]
-    public async Task WaitForMainScreenAsync_Success_LogsContinuousConfirmation()
+    public async Task WaitForMainScreenAsync_Success_LogsConfirmedHome()
     {
         var screen = TestImageFactory.CreateBgra(400, 300, 20);
         TestImageFactory.PasteBlock(screen, 400, 40, 30, 20, 20, 200);
@@ -213,7 +213,7 @@ public class MainScreenDetectorTests
             pollIntervalMs: 10);
 
         Assert.True(isMain);
-        Assert.Contains(log.Entries, entry => entry.Level == "INFO" && entry.Message.Contains("已连续确认主界面"));
+        Assert.Contains(log.Entries, entry => entry.Level == "INFO" && entry.Message.Contains("已确认主界面"));
     }
 
     [Fact]
