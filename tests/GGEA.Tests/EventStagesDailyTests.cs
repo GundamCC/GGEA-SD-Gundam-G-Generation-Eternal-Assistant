@@ -13,6 +13,28 @@ public class EventStagesDailyTests
     private static readonly LimitedEventDefinition ListFixtureActivity = new(1, "G-Unit", 7, 0, 3, 1, "logo_l_series_2170");
 
     // 雷电第一行 9/10，第二行 1/1。遮掉第一行的标题或进度条后，第二行满格不能授权完成。
+    [Fact]
+    public void MissingLinkTrackRecognizesUnclearedNormalEight()
+    {
+        var crop = ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/event-missing-link-unfinished-track.png")));
+        var pixels = new byte[1920 * 1080 * 4];
+        for (int y = 0; y < crop.Height; y++)
+            Buffer.BlockCopy(crop.Bgra, y * crop.Width * 4, pixels, (160 + y) * 1920 * 4, crop.Width * 4);
+        var screen = ImageCodec.DecodePng(ImageCodec.EncodePng(pixels, 1920, 1080));
+        using var nodes = new StageNodeRecognizer(new FakeAdbService([]), new TemplateMatcher(), new TestLog(),
+            ConfigService.ResolvePath(new AppConfig().StageNodeTemplateDirectory), layout: StageNodeLayout.History);
+        var work = new HardStageEntry { NormalCount = 11, HardCount = 2, InferFinalBoss = false };
+        Assert.Equal(WorkStageNodeState.Completed, nodes.RecognizeState(screen, new Roi(17, 506, 240, 165), WorkStageKind.Normal));
+        Assert.Equal(WorkStageNodeState.Incomplete, nodes.RecognizeState(screen, new Roi(207, 475, 240, 155), WorkStageKind.Normal));
+        Assert.Equal(WorkStageNodeState.Locked, nodes.RecognizeState(screen, new Roi(395, 526, 240, 155), WorkStageKind.Normal));
+        Assert.Equal(WorkStageNodeState.Unknown, nodes.RecognizeState(screen, new Roi(1170, 520, 240, 155), WorkStageKind.Normal));
+        Assert.Equal(8, nodes.FindUnclearedNormal(screen, work, default)?.Position.Number);
+        // 保留 NEXT 和编号，用同帧第 9 关的灰色带锁底座替换第 8 关底座。
+        for (int y = 475; y < 595; y++)
+            Buffer.BlockCopy(screen.Bgra, ((y + 58) * 1920 + 398) * 4, screen.Bgra, (y * 1920 + 210) * 4, 235 * 4);
+        Assert.Null(nodes.FindUnclearedNormal(screen, work, default));
+    }
+
     [Theory]
     [InlineData(false, false, 9)]
     [InlineData(true, false, null)]

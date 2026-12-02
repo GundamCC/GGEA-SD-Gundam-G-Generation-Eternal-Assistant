@@ -233,6 +233,17 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
         return new(digits.CenterX, digits.CenterY, position, region, digits);
     }
 
+    // NEXT 指向待推进关卡，与当前选中项可以不同。用于跳过尚未开放的后续关卡时，
+    // 除编号与锁状态外，要求在同一编号下方正向识别未通关台座。
+    internal StageNextNodeRecognition? FindUnclearedNormal(ScreenImage frame, HardStageEntry work, CancellationToken ct)
+    {
+        var next = RecognizeNext(frame, work, ct);
+        if (next?.Position.Kind != WorkStageKind.Normal) return null;
+        var digits = next.NumberRegion;
+        var area = Clip(new Roi(digits.CenterX - 85, digits.Y + digits.Height, 170, 230), frame.Width, frame.Height);
+        return HasNormalGrayBase(frame, area, LoadTemplates(), ct) ? next : null;
+    }
+
     /// <summary>供测试和调用方对已获取截图进行分析，避免同一状态重复截图。</summary>
     public StageNodeRecognition? RecognizeSelected(ScreenImage screen, HardStageEntry work, CancellationToken ct = default)
     {
@@ -263,7 +274,7 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
             kind = WorkStageKind.Boss;
         }
         var stateRoi = CreateStateRoi(selected.Value.CenterX, selected.Value.CenterY, roi, screen);
-        var state = RecognizeState(screen, stateRoi, kind, templates);
+        var state = RecognizeState(screen, stateRoi, kind);
 
         WorkStagePosition? position = null;
         if (number is int stageNumber &&
@@ -606,6 +617,9 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
     }
 
     /// <summary>锁定、COMPLETE 与 CLEAR 分别保留真实状态，不把未满目标的 CLEAR 当作未通关。</summary>
+    internal WorkStageNodeState RecognizeState(ScreenImage screen, Roi roi, WorkStageKind kind) =>
+        RecognizeState(screen, roi, kind, LoadTemplates());
+
     private WorkStageNodeState RecognizeState(
         ScreenImage screen,
         Roi roi,
@@ -635,9 +649,20 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
         // CLEAR 的蓝色边框与 COMPLETE 相近，使用独立原像素字形及更严格的匹配门槛，仍复核青色分布。
         var clear = Match(screen, roi, templates, "clear_badge", .90,
             accept: (match, template) => HasCompleteBadgeColors(screen, match.Region, template));
-        return clear is not null
-            ? WorkStageNodeState.Cleared : WorkStageNodeState.Incomplete;
+        if (clear is not null) return WorkStageNodeState.Cleared;
+        if (kind != WorkStageKind.Normal) return WorkStageNodeState.Incomplete;
+        // 完整的选中态素材含上方光柱，光圈重心随动画下移时仍须容纳整张素材。
+        var pedestalArea = Clip(new Roi(roi.X, roi.Y - 20, roi.Width, roi.Height + 20), screen.Width, screen.Height);
+        if (HasNormalGrayBase(screen, roi, templates, default) ||
+            Match(screen, pedestalArea, templates, "incomplete_selected", .90) is not null ||
+            Match(screen, roi, templates, "incomplete_unselected", .90) is not null)
+            return WorkStageNodeState.Incomplete;
+        return WorkStageNodeState.Unknown;
     }
+
+    // 黄色选中光会改变台座亮度。用材质纹理与亮度共同区分灰台座和青色通关台座。
+    private static bool HasNormalGrayBase(ScreenImage frame, Roi area, IReadOnlyDictionary<string, NodeTemplate> templates, CancellationToken ct) =>
+        templates.TryGetValue("normal_gray_base", out var pedestal) && pedestal.Texture.Value.Match(frame, area, .86, ct) is not null;
 
     // 未锁定的同型号台座也能通过整块模板匹配。再核对白色锁形的亮笔画，
     // 只检查当前候选自身，不从相邻关卡或右侧略过按钮借用锁标。
@@ -797,6 +822,8 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
 
     private sealed record NodeTemplate(byte[] Bgra, int Width, int Height, byte[] Mask)
     {
+        public Lazy<AlphaMaskedTemplateMatcher> Texture { get; } = new(() =>
+            new(new ScreenImage { Width = Width, Height = Height, Bgra = Bgra }));
         public Lazy<NodeTemplate?>? Fallback { get; set; }
         public IEnumerable<NodeTemplate> Candidates
         {

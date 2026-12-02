@@ -362,11 +362,34 @@ internal sealed class EventStagesService(AutomationService automation, string se
         if (progress != 10)
         {
             await EnterAsync(false, ct);
+            var track = await automation.CaptureScreenAsync(serial, ct);
+            if (navigation.FindUnclearedNormal(track, work, ct) is { } next)
+            {
+                var message = L.Format($"活动 NORMAL {next.Position.Number} 尚未通关，HARD 关卡未开放，本轮跳过关卡略过。");
+                automation.Log.Info(message);
+                await Click(Stage, Back, ct);
+                await Require(null, ct, Story);
+                if (afterHard is not null) await afterHard(ct);
+                if (claimRewards) await ClaimFromStoryAsync(ct);
+                return message;
+            }
             bool noAp = false;
             for (int hard = 1; hard <= current.HardCount; hard++)
             {
                 var selected = await navigation.SelectHardStageAsync(serial, eventLayout, [work], work.Id, hard, ct);
-                if (!selected.Success) throw new InvalidOperationException(selected.Message);
+                if (selected.Failure == StageNavigationFailure.TitleNotRecognized &&
+                    await Observe(null, [Stage], ct) is not null)
+                {
+                    automation.Log.Warn(L.Format($"活动 HARD {hard} 选关未确认，已识别关卡页，重新定位轨道。"));
+                    selected = await navigation.SelectHardStageAsync(serial, eventLayout, [work], work.Id, hard, ct);
+                }
+                if (!selected.Success)
+                {
+                    var frame = await automation.CaptureScreenAsync(serial, ct);
+                    await automation.RecognitionEvidence.SaveContextAsync("limited-hard-selection", serial, frame,
+                        new { activity = work.Id, hard, selected.Message });
+                    throw new InvalidOperationException(selected.Message);
+                }
                 var result = await SkipSelected(hard);
                 if (result.IsApInsufficient) { noAp = true; break; }
                 if (!result.Success && !result.IsUnavailable) throw new InvalidOperationException(result.Message);

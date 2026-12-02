@@ -101,10 +101,11 @@ public partial class MainWindow
                                 GetTextOcr(), _logger!) { CaptureApLimit = _config.CaptureApLimit }, continueAtBase,
                             message =>
                             {
-                                run.Summary.RecordManualRequest(message);
+                                run.Summary.RecordNotice(message);
                                 Dispatcher.InvokeAsync(() => ShowWindowsNotification(message, L.Text("角色要求"), false));
                             });
                         _logger!.Info(L.Format($"本轮承接 {result.Accepted} 个角色要求，已完成 {result.Reported} 个委托。"));
+                        foreach (var notice in result.Notices) run.Summary.RecordNotice(notice);
                         failedSubtasks.AddRange(result.FailedRoles);
                         taskSucceeded = result.FailedRoles.Count == 0;
                     }

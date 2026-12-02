@@ -6,14 +6,14 @@ public sealed class TaskQueueSummary(int plannedCount)
 {
     // 只保存本轮失败项的名称快照，顺序与实际执行一致，不引用可变的界面任务对象。
     private readonly List<string> _failedTasks = new();
-    private readonly List<string> _manualRequests = new();
+    private readonly List<string> _notices = new();
 
-    internal void RecordManualRequest(string message)
+    internal void RecordNotice(string message)
     {
-        if (!_manualRequests.Contains(message)) _manualRequests.Add(message);
+        if (!_notices.Contains(message)) _notices.Add(message);
     }
 
-    private string ManualReminder => _manualRequests.Count == 0 ? "" : "\n" + string.Join("\n", _manualRequests);
+    private string NoticeText => _notices.Count == 0 ? "" : "\n" + string.Join("\n", _notices);
 
     private (string Task, string Reason)? _interruption;
 
@@ -37,7 +37,7 @@ public sealed class TaskQueueSummary(int plannedCount)
     /// <summary>每日队列与 AP 子链分别汇总，明确原失败项、原因和后续未执行项。</summary>
     public string? GetInterruptionMessage()
         => _interruption is { } stopped
-            ? L.Format($"每日任务已中断：{stopped.Task}；原因：{stopped.Reason}；每日任务成功 {SuccessCount}，失败 {FailureCount}，未执行 {PendingCount}。后续普通任务未继续。") + ManualReminder
+            ? L.Format($"每日任务已中断：{stopped.Task}；原因：{stopped.Reason}；每日任务成功 {SuccessCount}，失败 {FailureCount}，未执行 {PendingCount}。后续普通任务未继续。") + NoticeText
             : null;
 
     /// <summary>每个队列项记录一次；组合任务可补充失败子项名称，成功子项不应传入。</summary>
@@ -55,12 +55,12 @@ public sealed class TaskQueueSummary(int plannedCount)
     {
         if (_interruption is not null || plannedCount <= 0 || SuccessCount + FailureCount != plannedCount) return null;
         var duration = L.Format($"总计耗时{(long)elapsed.TotalMinutes}分{elapsed.Seconds}秒");
-        if (FailureCount == 0 && _manualRequests.Count > 0)
-            return L.Format($"自动任务已执行完毕，共{SuccessCount}项，{duration}") + ManualReminder;
+        if (FailureCount == 0 && _notices.Count > 0)
+            return L.Format($"自动任务已执行完毕，共{SuccessCount}项，{duration}") + NoticeText;
         if (FailureCount == 0) return L.Format($"全部任务执行成功，共{SuccessCount}项，{duration}");
 
         var failures = _failedTasks.Select((name, index) => $"{index + 1}. {name}");
         return L.Format($"{SuccessCount}项任务成功，{FailureCount}项任务失败，{duration}")
-            + L.Format($"\n失败任务：\n{string.Join("\n", failures)}") + ManualReminder;
+            + L.Format($"\n失败任务：\n{string.Join("\n", failures)}") + NoticeText;
     }
 }

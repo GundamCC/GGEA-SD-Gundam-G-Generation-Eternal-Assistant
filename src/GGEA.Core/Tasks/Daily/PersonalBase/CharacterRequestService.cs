@@ -5,7 +5,10 @@ using GGEA.App.Vision;
 
 namespace GGEA.App.Tasks;
 
-public sealed record CharacterRequestResult(int Accepted, int Reported, IReadOnlyList<string> FailedRoles);
+public sealed record CharacterRequestResult(int Accepted, int Reported, IReadOnlyList<string> FailedRoles)
+{
+    public IReadOnlyList<string> Notices { get; init; } = [];
+}
 
 /// <summary>按本轮解锁栏位逐人承接。按委托类型核对交付、强化或开发条件，结算后再处理下一栏。</summary>
 public sealed class CharacterRequestService(AutomationService automation, IGgeaLog log, OnnxTextRecognizer? ocr = null, DeliveryProtection? protection = null, DevelopRequest? development = null) : IDisposable
@@ -84,6 +87,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             var accepted = 0;
             var reported = 0;
             var failures = new List<string>();
+            var notices = new List<string>();
             long period = ReadRefreshPeriod();
             bool IsCurrent() => period == ReadRefreshPeriod();
             void RequireCurrent()
@@ -131,7 +135,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 if (IsCurrent())
                 {
                     await WaitForListAsync(serial, ct);
-                    if (IsCurrent()) return new CharacterRequestResult(accepted, reported, failures);
+                    if (IsCurrent()) return new CharacterRequestResult(accepted, reported, failures) { Notices = notices };
                 }
                 await ReturnToRequestListAsync(serial, ct);
                 period = ReadRefreshPeriod();
@@ -322,14 +326,24 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                         if (detail.Action == Control.Challenge && completed < order.Offer.Amount)
                         {
                             await TapAsync(serial, detail.Button, ct);
-                            var gained = capture
-                                ? await Sortie.CaptureAsync(serial, order, period, ct, IsCurrent)
-                                : await Sortie.RunAsync(serial, order, ct, isRequestCurrent: IsCurrent);
+                            int gained, spentAp = 0;
+                            if (capture)
+                                (gained, spentAp) = await Sortie.CaptureAsync(serial, order, period, ct, IsCurrent);
+                            else
+                                gained = await Sortie.RunAsync(serial, order, ct, isRequestCurrent: IsCurrent);
                             RequireCurrent();
                             completed = capture ? Math.Min(order.Offer.Amount, completed + gained) : completed + gained;
                             screen = await WaitSortieAsync(serial, kind, ct);
                             if (screen.Order?.Offer != order.Offer || screen.Order.Progress != completed) throw Unknown();
                             detail = screen.Detail;
+                            if (capture && detail.Action == Control.Challenge && completed < order.Offer.Amount)
+                            {
+                                var notice = L.Format($"第 {slot + 1} 栏：在规定的 AP 范围内未完成夺取单位任务。本轮使用 {spentAp}/{Sortie.CaptureApLimit} AP，委托进度 {completed}/{order.Offer.Amount}。");
+                                notices.Add(notice);
+                                log.Info(notice);
+                                await TapAsync(serial, detail.Back, ct);
+                                return;
+                            }
                         }
                         if (detail.Action == Control.Report && completed == order.Offer.Amount)
                         {

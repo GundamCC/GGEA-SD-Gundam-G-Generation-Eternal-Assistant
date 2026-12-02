@@ -38,16 +38,7 @@ public sealed partial class StageService
             ct.ThrowIfCancellationRequested();
             await ClearStageContinuationsAsync(serial, ct);
             match = await _titleRecognizer.RecognizeAsync(serial, title.Roi, ct: ct);
-            if (match is not null)
-            {
-                if (_endAligned)
-                {
-                    await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
-                    var next = await _titleRecognizer.RecognizeAsync(serial, title.Roi, ct: ct);
-                    if (next?.HardIndex != match.HardIndex) { match = null; continue; }
-                }
-                break;
-            }
+            if (match is not null) break;
 
             await Task.Delay(Math.Max(0, _options.TitlePollIntervalMs), ct);
         }
@@ -221,7 +212,7 @@ public sealed partial class StageService
                 _progressReader is not null)
             {
                 var node = await _progressReader.ReadSelectedNodeAsync(serial, work, ct);
-                // 末端活动槽位的位置不随当前选中项变化；两帧标题一致时，即使呼吸光圈变暗也可重选。
+                // 末端活动槽位的位置不随当前选中项变化；标题已确认时，即使呼吸光圈变暗也可重选。
                 int? observedHard = node is { Kind: WorkStageKind.Hard, Position: not null, HasPassed: true }
                     ? node.Number : _endAligned ? confirmed.HardIndex : null;
                 if (observedHard is int recognizedHardIndex && recognizedHardIndex >= 1 && recognizedHardIndex <= work.HardCount)
@@ -265,6 +256,9 @@ public sealed partial class StageService
         Context.SetWorkStageList(serial, Context.Mode, workId, targetHardIndex);
         return StageNavigationResult.Ok($"已选中 HARD {targetHardIndex}");
     }
+
+    internal StageNextNodeRecognition? FindUnclearedNormal(ScreenImage frame, HardStageEntry work, CancellationToken ct) =>
+        (_nodeRecognizer as StageNodeRecognizer)?.FindUnclearedNormal(frame, work, ct);
 
     internal Task<StageNodeRecognition?> ReadRequestNodeAsync(string serial, HardStageEntry work, CancellationToken ct) =>
         (_progressReader ?? throw new InvalidOperationException("请求出击需要关卡识别。")).ReadSelectedNodeAsync(serial, work, ct);
@@ -373,15 +367,9 @@ public sealed partial class StageService
                 var first = recognizer.FindVisiblePosition(await _automation.CaptureScreenAsync(serial, ct), work, previous, ct);
                 if (first is { } candidate)
                 {
-                    await GameTiming.DelayIfPositiveAsync(GameTiming.ConfirmationIntervalMs, ct);
-                    var next = recognizer.FindVisiblePosition(await _automation.CaptureScreenAsync(serial, ct), work, previous, ct);
-                    if (next is { } stable && Math.Abs(stable.CenterX - candidate.CenterX) <= 8 &&
-                        Math.Abs(stable.CenterY - candidate.CenterY) <= 12)
-                    {
-                        _log.Info($"轨道选中状态未确认，已连续定位序号 {previous}，重新点选 ({stable.CenterX},{stable.CenterY})。");
-                        await _automation.TapAsync(serial, stable.CenterX, stable.CenterY, ct);
-                        await GameTiming.DelayIfPositiveAsync(_options.PageSettleMs, ct);
-                    }
+                    _log.Info($"活动轨道已定位序号 {previous}，重新点选 ({candidate.CenterX},{candidate.CenterY})。");
+                    await _automation.TapAsync(serial, candidate.CenterX, candidate.CenterY, ct);
+                    await GameTiming.DelayIfPositiveAsync(_options.PageSettleMs, ct);
                 }
             }
             await GameTiming.DelayIfPositiveAsync(GameTiming.ConfirmationIntervalMs, ct);

@@ -13,7 +13,7 @@ public partial class CharacterRequestPageTests
     {
         var frame = Empty();
         Paste(frame, ConfigService.ResolvePath("resources/templates/develop/title_develop.png"), 219, 19);
-        Paste(frame, ConfigService.ResolvePath("resources/templates/develop/button_back.png"), 16, 12);
+        Paste(frame, ConfigService.ResolvePath("resources/templates/develop/button_back.png"), 0, 1);
         // 可选的本地原图只参与回放，不随测试或产物发布。
         var path = Environment.GetEnvironmentVariable("GGEA_TEST_ROADMAP_FRAME");
         var roadmap = string.IsNullOrEmpty(path) ? Encode(frame) : File.ReadAllBytes(path);

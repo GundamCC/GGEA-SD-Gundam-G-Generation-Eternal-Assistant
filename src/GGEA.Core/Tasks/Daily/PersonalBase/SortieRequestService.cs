@@ -17,8 +17,12 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
 
     public int CaptureApLimit { get; init; } = AppConfig.DefaultCaptureApLimit;
 
-    internal Task<int> CaptureAsync(string serial, SortieOrder order, long refresh, CancellationToken ct, Func<bool>? isRequestCurrent = null) =>
-        RunAsync(serial, order, ct, new CaptureRequestBudget(refresh, CaptureApLimit), isRequestCurrent);
+    internal async Task<(int Units, int SpentAp)> CaptureAsync(string serial, SortieOrder order, long refresh, CancellationToken ct, Func<bool>? isRequestCurrent = null)
+    {
+        var budget = new CaptureRequestBudget(refresh, CaptureApLimit);
+        var units = await RunAsync(serial, order, ct, budget, isRequestCurrent);
+        return (units, CaptureApLimit - budget.RemainingAp);
+    }
 
     internal async Task<int> RunAsync(string serial, SortieOrder order, CancellationToken ct, CaptureRequestBudget? capture = null, Func<bool>? isRequestCurrent = null)
     {

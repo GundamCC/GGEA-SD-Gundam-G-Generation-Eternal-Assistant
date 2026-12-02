@@ -38,14 +38,15 @@ public class TaskQueueSummaryTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void CompletionRepeatsManualRequestOnce(bool otherTaskSucceeded)
+    [InlineData(true, "第 1 栏「特殊委托 5」已跳过，请在游戏中手动处理。")]
+    [InlineData(false, "第 1 栏「特殊委托 5」已跳过，请在游戏中手动处理。")]
+    [InlineData(true, "第 3 栏：在规定的 AP 范围内未完成夺取单位任务。本轮使用 90/90 AP，委托进度 1/3。")]
+    [InlineData(false, "第 3 栏：在规定的 AP 范围内未完成夺取单位任务。本轮使用 90/90 AP，委托进度 1/3。")]
+    public void CompletionIncludesNoticeOnceWithoutCountingItAsFailure(bool otherTaskSucceeded, string reminder)
     {
         var summary = new TaskQueueSummary(2);
-        const string reminder = "第 1 栏「特殊委托 5」已跳过，请在游戏中手动处理。";
-        summary.RecordManualRequest(reminder);
-        summary.RecordManualRequest(reminder);
+        summary.RecordNotice(reminder);
+        summary.RecordNotice(reminder);
         summary.Record("角色要求", true);
         summary.Record("领取奖励", otherTaskSucceeded);
         var message = summary.GetCompletionMessage(TimeSpan.Zero)!;
