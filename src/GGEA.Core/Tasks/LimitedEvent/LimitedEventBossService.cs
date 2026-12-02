@@ -49,7 +49,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
         {
             if (await Find(frame, Event + "boss", Title, ct) is { } boss) return new("boss", boss);
             if (await Find(frame, Event + "story", Title, ct, .90) is not { } story) return null;
-            var locked = await Find(frame, LimitedEntryLock.Template, LimitedEntryLock.Boss, ct, .90);
+            var locked = await Find(frame, LimitedEntryLock.EntryTemplate, LimitedEntryLock.Boss, ct, .90);
             return locked is null ? new("story", story) : new("locked", locked);
         }
         var entry = await WaitForObservation(Entry, ct) ?? throw Unknown();

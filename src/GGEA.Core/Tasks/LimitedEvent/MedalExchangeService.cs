@@ -119,7 +119,7 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
         if (!System.IO.File.Exists(ConfigService.ResolvePath($"resources/templates/{Supply.Key}.png")))
             throw new InvalidOperationException(L.Text("当前游戏语言缺少故事事件识别素材。"));
         ocr.Validate();
-        var locked = new Target(LimitedEntryLock.Template, LimitedEntryLock.Supply);
+        var locked = new Target(LimitedEntryLock.EntryTemplate, LimitedEntryLock.Supply);
         var entry = await StableObservation.FirstAsync<Target>(async () =>
         {
             var frame = await Capture(ct);

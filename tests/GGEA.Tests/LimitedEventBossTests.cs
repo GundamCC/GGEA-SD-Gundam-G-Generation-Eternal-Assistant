@@ -23,11 +23,14 @@ public sealed class LimitedEventBossTests
         return ImageCodec.EncodePng(pixels, 1920, 1080);
     }
 
-    [Fact]
-    public async Task LockedBossThenSupplyStayOnStoryWithoutSendingInput()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LockedBossThenSupplyStayOnStoryWithoutSendingInput(bool missingLink)
     {
-        byte[] Load(int n) => File.ReadAllBytes(ConfigService.ResolvePath(
-            $"Fixtures/Navigation/limited-story-locked-{n}.png"));
+        byte[] Load(int n) => File.ReadAllBytes(ConfigService.ResolvePath(missingLink
+            ? "Fixtures/Navigation/limited-story-locked-missing-link.png"
+            : $"Fixtures/Navigation/limited-story-locked-{n}.png"));
         var first = Load(1);
         // 两个入口分别在自己的唯一一帧识别锁标，均不能发送输入。
         var frames = new Queue<byte[]>(new[] { first, Load(2) });
