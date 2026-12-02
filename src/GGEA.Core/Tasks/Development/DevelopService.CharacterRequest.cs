@@ -16,10 +16,11 @@ public sealed partial class DevelopService
             ? ConfigService.ResolvePath("resources/templates/develop/title_develop.png") : request.DevelopTitleTemplatePath;
         if (!await WaitForDevelopTitleAsync(serial, title, request.DevelopLayout, request.TitleThreshold, request.TitleWaitMs,
                 request.RoadmapDisplaySettingsTitleTemplatePath, ct)) throw new InvalidOperationException(L.Text("未进入委托开发路线图。"));
-        var map = DevelopmentMaps.Get(order.Offer.SeriesId);
-        var first = map.Diagrams.First(g => !g.Ultimate);
-        if (map.Diagrams.Length > 1 && !await new DevelopmentTabNavigator(_automation).SelectAsync(serial, first, title, request.TitleThreshold, ct))
-            throw new InvalidOperationException(L.Text("未能选中委托的开发分图。"));
+        // 委托挑战已定位到正确作品。第一项位于固定位置，直接切回后从新画面找基准机体。
+        const int firstTabX = 198, firstTabY = 255;
+        await _automation.TapAsync(serial, firstTabX, firstTabY, ct);
+        _log.Info(L.Format($"委托开发：点击左侧第一张路线图 ({firstTabX},{firstTabY})。"));
+        await GameTiming.DelayIfPositiveAsync(request.StepDelayMs, ct);
         var unit = await FindOnRoadmapAsync(serial, ConfigService.ResolvePath(order.Offer.Template), "",
             request.MaxDragsPerDirection, request.DragDurationMs, request.Threshold, title, request.TitleThreshold, ct,
             preferLeftEdge: true) ?? throw new InvalidOperationException(L.Text("未找到委托指定的基准机体。"));

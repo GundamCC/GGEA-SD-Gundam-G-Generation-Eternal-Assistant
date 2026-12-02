@@ -48,6 +48,40 @@ public class DevelopmentMapTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CharacterDevelopment_FirstTabUsesFixedPositionAfterPageEntry(bool entered)
+    {
+        var title = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
+        var frame = new ScreenImage { Width = 1920, Height = 1080, Bgra = TestImageFactory.CreateBgra(1920, 1080, 20) };
+        if (entered) Paste(frame, ImageCodec.DecodePng(File.ReadAllBytes(title)), 219, 19);
+        var adb = new FakeAdbService(ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height));
+        using var stop = new CancellationTokenSource();
+        adb.TapFailure = (_, _) => { stop.Cancel(); return null; };
+        using var auto = new AutomationService(adb, new TemplateMatcher(), new TestLog());
+        var service = new DevelopService(auto, new TestLog());
+        var request = new DevelopRequest
+        {
+            MainLayout = new(), DevelopLayout = new(), RoadmapFirstTemplatePath = "",
+            MsTemplatePath = "", MsLargeTemplatePath = "", DevelopAllTemplatePath = "", DevelopAllDisabledTemplatePath = "",
+            ExecuteDevelopTemplatePath = "", ExecuteConfirmTemplatePath = "", ShowcaseTapToNextTemplatePath = "",
+            BackButtonTemplatePath = "", DevelopTitleTemplatePath = title, TitleWaitMs = entered ? 5000 : 0
+        };
+        var order = new DevelopmentOrder(new("test", "1750", "", "", "", 3, 0), 1);
+        Task Run() => service.DevelopForCharacterAsync("device", order, request, stop.Token);
+        if (entered)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(Run);
+            Assert.Equal((198, 255), Assert.Single(adb.Taps));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(Run);
+            Assert.Empty(adb.Taps);
+        }
+    }
+
+    [Theory]
     [InlineData("10", true, true)]
     [InlineData("10", false, true)]
     [InlineData("330", false, false)]
