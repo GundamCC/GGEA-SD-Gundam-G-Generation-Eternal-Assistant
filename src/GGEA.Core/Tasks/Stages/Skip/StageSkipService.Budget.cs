@@ -126,6 +126,6 @@ public sealed partial class StageSkipService
         }
         var result = await CompleteExecutedSkipCoreAsync(serial, layout, _executionDialog is null || capture is not null ? null : current, ct, Returned,
             capture is null ? null : (frame, token) => capture.ReadRewards(frame, count, _automation.GlobalScreens.TextOcr, token));
-        return result.Success ? result with { ExecutedCount = count, RemainingAp = remainingAp, IsApInsufficient = daily && remainingAp < before.Cost } : result;
+        return result.Success || result.AwaitingStageConfirmation ? result with { ExecutedCount = count, RemainingAp = remainingAp, IsApInsufficient = daily && remainingAp < before.Cost } : result;
     }
 }

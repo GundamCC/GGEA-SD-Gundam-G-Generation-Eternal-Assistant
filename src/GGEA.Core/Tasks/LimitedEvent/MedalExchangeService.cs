@@ -13,6 +13,10 @@ internal sealed class MedalRecognitionException(string message) : InvalidOperati
 internal sealed class MedalExchangeService(AutomationService automation, OnnxTextRecognizer ocr, IGgeaLog log, string serial, RecognitionEvidence? evidence = null)
 {
     private readonly Lazy<SelectStageTitleRecognizer> supplyTitle = new(EventStagesService.CreateSupplyTitleRecognizer);
+    private static Lazy<AlphaMaskedTemplateMatcher> CategoryTitle(Target target) => new(() =>
+        new(ImageCodec.DecodePng(System.IO.File.ReadAllBytes(ConfigService.ResolvePath($"resources/templates/{target.Key}.png")))));
+    private readonly Lazy<AlphaMaskedTemplateMatcher> keyTitle = CategoryTitle(Key);
+    private readonly Lazy<AlphaMaskedTemplateMatcher> generalTitle = CategoryTitle(General);
     private const int MedalCost = 5;
     private const string Directory = "stage/event/limited_time_event/";
     private sealed record Target(string Key, Roi Area, double Threshold = .90);
@@ -457,6 +461,9 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
 
     private Task<TemplateMatchResult?> Match(ScreenImage frame, Target target, CancellationToken ct)
     {
+        // 两个分类的底色、竖线和末尾文字相同，整块亮度相似不能证明分类相同。
+        if (target.Key == Key.Key || target.Key == General.Key)
+            return Task.FromResult((target.Key == Key.Key ? keyTitle : generalTitle).Value.Match(frame, target.Area, target.Threshold, ct));
         if (target == Supply && supplyTitle.Value.Find(frame, target.Area, ct) is { } supply)
             return Task.FromResult<TemplateMatchResult?>(supply);
         return automation.MatchImageAsync(frame, ConfigService.ResolvePath($"resources/templates/{target.Key}.png"),

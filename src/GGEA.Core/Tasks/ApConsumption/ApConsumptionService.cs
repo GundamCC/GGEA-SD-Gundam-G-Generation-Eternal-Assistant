@@ -193,7 +193,9 @@ public sealed class ApConsumptionService
                 }
 
                 var skipResult = await _skip(serial, stageLayout, ct);
-                if (!skipResult.Success)
+                if (skipResult.AwaitingStageConfirmation)
+                    _log.Warn(L.Format($"{item.Work} HARD {target} 已结算，重新确认当前关卡。"));
+                else if (!skipResult.Success)
                 {
                     if (skipResult.IsApInsufficient)
                     {

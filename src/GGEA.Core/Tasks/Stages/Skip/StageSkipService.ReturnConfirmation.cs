@@ -51,6 +51,7 @@ public sealed partial class StageSkipService
                 : Math.Clamp(_options.PlayerRankUpPollIntervalMs, GameTiming.ConfirmationIntervalMs, GameTiming.RecognitionIntervalMs);
             var rankUpSeen = false;
             var recovering = false;
+            ScreenImage? lastFrame = null;
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
@@ -62,7 +63,7 @@ public sealed partial class StageSkipService
                     deadline = Environment.TickCount64 + Math.Min(timeoutMs, 10000);
                     _log.Warn("略过结果 OK 后返回确认超时，开始一次恢复检查，重新识别升级提示和目标关卡。");
                 }
-                var screen = await _automation.CaptureScreenAsync(serial, ct);
+                var screen = lastFrame = await _automation.CaptureScreenAsync(serial, ct);
                 var checkRank = rankUpSeen || recovering || continueUnits || Environment.TickCount64 >= nextRankCheck;
                 var state = await Task.Run(() =>
                 {
@@ -132,6 +133,9 @@ public sealed partial class StageSkipService
                 // 无论本帧等待还是点击，下一次判断都必须重新截图。
                 await DelayWithinBudgetAsync(deadline, rankUpSeen || recovering ? GameTiming.ConfirmationIntervalMs : pollMs, ct);
             }
+            if (_evidence is not null && lastFrame is not null)
+                await _evidence.SaveContextAsync("post-skip-return-timeout", serial, lastFrame,
+                    new { rankUpSeen, acquisitionContinueCount, expected = returned is null ? "skipCountLimit" : "stage" });
             _log.Warn("结果 OK 后未能确认返回关卡页（升级提示或网络等待超时）");
             return false;
         }

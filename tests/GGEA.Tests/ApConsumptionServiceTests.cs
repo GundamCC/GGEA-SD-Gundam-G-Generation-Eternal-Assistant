@@ -120,8 +120,10 @@ public class ApConsumptionServiceTests
         Assert.Equal(5, titleRecognizer.CallCount);
     }
 
-    [Fact]
-    public async Task PartialBatchWithThreeApLeftStopsBeforeNextStage()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PartialBatchWithThreeApLeftStopsBeforeNextStage(bool awaitingStageConfirmation)
     {
         var adb = new FakeAdbService(CreateStageMenuPng());
         var log = new TestLog();
@@ -134,7 +136,8 @@ public class ApConsumptionServiceTests
         var service = new ApConsumptionService(stage, (_, _, _) =>
         {
             Assert.Equal(1, ++calls);
-            return Task.FromResult(StageSkipResult.Ok("OK") with { ExecutedCount = 2, RemainingAp = 3, IsApInsufficient = true });
+            var result = awaitingStageConfirmation ? StageSkipResult.Fail("返回标记超时") : StageSkipResult.Ok("OK");
+            return Task.FromResult(result with { AwaitingStageConfirmation = awaitingStageConfirmation, ExecutedCount = 2, RemainingAp = 3, IsApInsufficient = true });
         }, log);
         var plan = new ApConsumptionWorkItem[] { new() { WorkId = 7, Work = "F91", HardCount = 3, Hard1 = true, Hard3 = true } };
         var result = await service.ExecuteAsync("serial", plan, CreateMainLayout(), CreateStageLayout(),

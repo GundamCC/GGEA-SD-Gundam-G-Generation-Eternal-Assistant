@@ -222,8 +222,8 @@ public sealed partial class StageSkipService
 
         if (!await ConfirmPostSkipAsync(serial, stageLayout, acquisitionContinueCount, ct, returned, readCaptures is not null))
             return StageSkipResult.Fail(string.IsNullOrWhiteSpace(_options.PostSkipPageTemplatePath)
-                ? "未确认升级提示已关闭并返回目标关卡，已停止后续操作"
-                : "未确认返回强化培育关卡，已停止后续操作");
+                ? L.Text("略过已结算，结果 OK 后未确认目标关卡")
+                : "未确认返回强化培育关卡，已停止后续操作") with { AwaitingStageConfirmation = true };
 
         return StageSkipResult.Ok("略过执行完成") with { CapturedUnits = capturedUnits };
     }
