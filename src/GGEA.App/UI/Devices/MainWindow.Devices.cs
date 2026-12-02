@@ -29,7 +29,7 @@ public partial class MainWindow
         using var execution = TryBeginExecution();
         if (execution is null) return;
 
-        await RefreshDevicesAsync();
+        await RefreshDevicesAsync(recoverLd: true);
     }
 
     /// <summary>重连纳入窗口生命周期与设备互斥，只处理点击时明确选中的离线地址。</summary>
@@ -125,7 +125,7 @@ public partial class MainWindow
     }
 
     /// <summary>刷新 ADB 设备列表。</summary>
-    private async Task<bool> RefreshDevicesAsync(CancellationToken ct = default, bool preserveSelection = true)
+    private async Task<bool> RefreshDevicesAsync(CancellationToken ct = default, bool preserveSelection = true, bool recoverLd = false)
     {
         using var refreshCts = CancellationTokenSource.CreateLinkedTokenSource(ct, _windowTasks.Token);
         ct = refreshCts.Token;
@@ -144,6 +144,10 @@ public partial class MainWindow
                                  (DeviceCombo.SelectedItem as AdbDevice)?.Serial;
             var devices = (await _emulatorAdapter.DiscoverDevicesAsync(EmulatorScanMaxInstances, ct, previousSerial))
                 .ToList();
+            if (recoverLd && await new LdDeviceRecovery(_adb, _logger!).RefreshAsync(devices, _config.AdbPath, _config.EmulatorPath, ct))
+            {
+                devices = (await _emulatorAdapter.DiscoverDevicesAsync(EmulatorScanMaxInstances, ct, previousSerial)).ToList();
+            }
             AdbDevice? selected;
             _refreshingDeviceSelection = true;
             try
