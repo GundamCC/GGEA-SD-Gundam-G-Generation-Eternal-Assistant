@@ -58,7 +58,7 @@ public partial class MainWindow
             {
                 var service = new LimitedEventBossService(_automation, GetTextOcr(), _logger, serial, GetRecognitionEvidence());
                 var completed = await Task.Run(() => service.RunAsync(difficulty, owner.Token), owner.Token);
-                LimitedStatus.Text = completed ? L.Text("BOSS 挑战券不足，已关闭对话框。") : L.Text("BOSS 战斗未解锁，已跳过。");
+                LimitedStatus.Text = service.SkipLockedOnList ? L.Format($"限时活动 {difficulty} 卡片的略过已锁定，继续后续项目。") : completed ? L.Text("BOSS 挑战券不足，已关闭对话框。") : L.Text("BOSS 战斗未解锁，已跳过。");
             }
             _logger.Info(LimitedStatus.Text);
         }

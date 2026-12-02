@@ -110,9 +110,10 @@ public partial class MainWindow
         async Task RunBossAsync(CancellationToken token, bool returnToStory)
         {
             AccountStatusText.Text = L.Text("BOSS 战斗");
-            var completed = await new LimitedEventBossService(_automation!, GetTextOcr(), _logger!, serial, GetRecognitionEvidence()).RunAsync(choice.Difficulty, token);
-            if (!completed) _logger!.Info(LimitedStatus.Text = L.Text("BOSS 战斗未解锁，已跳过。"));
-            else if (returnToStory) await stages.ReturnFromBossAsync(token);
+            var service = new LimitedEventBossService(_automation!, GetTextOcr(), _logger!, serial, GetRecognitionEvidence());
+            var completed = await service.RunAsync(choice.Difficulty, token);
+            if (!completed && !service.SkipLockedOnList) _logger!.Info(LimitedStatus.Text = L.Text("BOSS 战斗未解锁，已跳过。"));
+            if (returnToStory && (completed || service.SkipLockedOnList)) await stages.ReturnFromBossAsync(token);
         }
         if (choice.Medals)
         {

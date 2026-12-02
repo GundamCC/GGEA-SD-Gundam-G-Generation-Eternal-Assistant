@@ -14,7 +14,11 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
     private string lastTarget = "";
 
     private const string Event = "stage/event/limited_time_event/";
-    private const double BossTitleThreshold = 0.90;
+    internal static SelectStageTitleRecognizer CreateBossTitleRecognizer() =>
+        new(ConfigService.Resources.TemplateCandidates(ConfigService.ResolvePath("resources/templates/" + Event + "boss.png")).ToArray(), glyphsOnly: true);
+
+    private readonly Lazy<SelectStageTitleRecognizer> bossTitle = new(CreateBossTitleRecognizer);
+    internal bool SkipLockedOnList { get; private set; }
     private const string Max = "develop/button/set_max_button";
     private readonly FierceEnemyDifficultyRecognizer labels = new(ocr, new(1035, 128, 125, 776));
     private static readonly Roi Title = new(190, 0, 375, 96);
@@ -26,6 +30,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
     public async Task<bool> RunAsync(FierceEnemyDifficulty difficulty, CancellationToken ct)
     {
         lastFrame = null;
+        SkipLockedOnList = false;
         try { return await RunCoreAsync(difficulty, ct); }
         catch (InvalidOperationException) when (lastFrame is not null && evidence is not null)
         {
@@ -42,7 +47,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
         ocr.Validate();
         async Task<Observation?> Entry(ScreenImage frame)
         {
-            if (await Find(frame, Event + "boss", Title, ct, BossTitleThreshold) is { } boss) return new("boss", boss);
+            if (await Find(frame, Event + "boss", Title, ct) is { } boss) return new("boss", boss);
             if (await Find(frame, Event + "story", Title, ct, .90) is not { } story) return null;
             var locked = await Find(frame, LimitedEntryLock.Template, LimitedEntryLock.Boss, ct, .90);
             return locked is null ? new("story", story) : new("locked", locked);
@@ -55,7 +60,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
             {
                 step = L.Format($"进入 BOSS 列表（入口点击 {attempt}/2）");
                 await automation.TapAsync(serial, 1650, 314, ct);
-                if (await WaitForObservation(async frame => await Find(frame, Event + "boss", Title, ct, BossTitleThreshold)
+                if (await WaitForObservation(async frame => await Find(frame, Event + "boss", Title, ct)
                     is { } title ? new Observation("boss", title) : null, ct, 20000) is not null) break;
                 // 导航超时后重新辨认当前位置；过渡帧不能否定已经发送的点击。
                 var current = await WaitForObservation(Entry, ct) ?? throw Unknown();
@@ -68,7 +73,15 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
         while (true)
         {
             step = L.Text("查找当前难度的 BOSS 卡片与略过按钮");
-            var (button, rare) = await Locate(difficulty, ct);
+            var card = await Locate(difficulty, ct);
+            if (card.Kind == "locked")
+            {
+                SkipLockedOnList = true;
+                log.Info(L.Format($"限时活动 {difficulty} 卡片的略过已锁定，继续后续项目。"));
+                return false;
+            }
+            var rare = card.Kind == "rare";
+            var button = card.Button;
             log.Info(rare ? L.Text("略过稀有 BOSS 一次。") : $"BOSS / {difficulty}");
             await Tap(button, ct);
             step = L.Text("识别略过券弹窗与可用操作");
@@ -109,7 +122,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
                 if (!warningClosed && await Find(frame, Event + "rare_warning_title", new(740, 40, 480, 150), ct, .90) is not null &&
                     automation.TapToNext.Recognize(frame, ct) is { } next)
                     return new Observation("warning", next);
-                return await Find(frame, Event + "boss", Title, ct, BossTitleThreshold) is { } boss ? new Observation("boss", boss) : null;
+                return await Find(frame, Event + "boss", Title, ct) is { } boss ? new Observation("boss", boss) : null;
             }, ct, 90000) ?? throw Unknown();
             if (state.Kind == "boss") return;
             if (state.Kind == "result") resultClosed = true;
@@ -120,16 +133,19 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
     }
 
     /// <summary>先检查当前屏的稀有标记和目标难度，仅在没有可用目标时浏览其他卡片。</summary>
-    private async Task<(TemplateMatchResult, bool)> Locate(FierceEnemyDifficulty difficulty, CancellationToken ct)
+    private async Task<Observation> Locate(FierceEnemyDifficulty difficulty, CancellationToken ct)
     {
         async Task<Observation?> Card(ScreenImage frame)
         {
-            if (await Find(frame, Event + "boss", Title, ct, BossTitleThreshold) is null) return null;
+            if (await Find(frame, Event + "boss", Title, ct) is null) return null;
             var rare = await FindRare(frame, ct);
             Roi? label = rare is null
                 ? await Task.Run(() => labels.Find(frame, difficulty, ct), ct)
                 : new Roi(1040, rare.Y + 55, 100, 30);
             if (label is not { } found || FierceEnemyDifficultyRecognizer.GetSkipRegion(found) is not { } region) return null;
+            // 锁可能出现在整张卡片中央，或仅覆盖略过按钮。只检查本难度卡片内这两个位置。
+            if (rare is null && await Find(frame, LimitedEntryLock.Template,
+                new Roi(1270, found.Y + 55, 330, 175), ct, .90) is { } locked) return new("locked", locked);
             var button = await Find(frame, "stage/event/button_skip", new Roi(region.X - 25, region.Y - 16, region.Width + 50, region.Height + 32), ct, .88);
             return button is null ? null : new Observation(rare is null ? "regular" : "rare", button);
         }
@@ -137,7 +153,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
         int[] movements = [420, 420, -245, -245, -245, -245, -245];
         for (int i = 0; i <= movements.Length; i++)
         {
-            if (await WaitForObservation(Card, ct, 2500) is { } card) return (card.Button, card.Kind == "rare");
+            if (await WaitForObservation(Card, ct, 2500) is { } card) return card;
             if (i == movements.Length) break;
             await Scroll(movements[i], ct);
             await WaitBoss(ct);
@@ -175,6 +191,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
     private Task<TemplateMatchResult?> Find(ScreenImage frame, string key, Roi roi, CancellationToken ct, double threshold = RecognitionRegions.MaximumButtonThreshold)
     {
         lastTarget = key;
+        if (key == Event + "boss") return Task.FromResult(bossTitle.Value.Find(frame, roi, ct));
         return automation.MatchImageAsync(frame, ConfigService.ResolvePath($"resources/templates/{key}.png"),
             new WaitOptions { Roi = roi, Threshold = threshold }, ct);
     }
@@ -191,7 +208,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
 
     private async Task WaitBoss(CancellationToken ct, int seconds = 20)
     {
-        _ = await WaitForObservation(async frame => await Find(frame, Event + "boss", Title, ct, BossTitleThreshold) is { } boss
+        _ = await WaitForObservation(async frame => await Find(frame, Event + "boss", Title, ct) is { } boss
             ? new Observation("boss", boss) : null, ct, seconds * 1000) ?? throw Unknown();
     }
 }

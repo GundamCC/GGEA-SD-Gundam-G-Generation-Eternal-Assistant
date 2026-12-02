@@ -140,6 +140,36 @@ public sealed class LimitedEventBossTests
     }
 
     [Fact]
+    public async Task DifferentPosterWithLockedExpertCardSkipsWithoutInput()
+    {
+        var frame = ImageCodec.DecodePng(Frame(("Fixtures/Navigation/event-regular-card.png", 975, 135)));
+        var title = ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath(Assets + "boss.png")));
+        for (int y = 0; y < title.Height; y++)
+        for (int x = 0; x < title.Width; x++)
+        {
+            int src = (y * title.Width + x) * 4;
+            int dst = ((y + 8) * frame.Width + x + 219) * 4;
+            bool white = title.Bgra[src + 3] == 255 && title.Bgra[src] > 195 &&
+                title.Bgra[src + 1] > 195 && title.Bgra[src + 2] > 195;
+            frame.Bgra[dst] = white ? (byte)255 : (byte)210;
+            frame.Bgra[dst + 1] = white ? (byte)255 : (byte)70;
+            frame.Bgra[dst + 2] = white ? (byte)255 : (byte)25;
+        }
+        using var ocr = new OnnxTextRecognizer();
+        var difficulty = FierceEnemyDifficulty.EXPERT;
+        var label = new FierceEnemyDifficultyRecognizer(ocr, new(1035, 128, 125, 776)).Find(frame, difficulty);
+        Assert.NotNull(label);
+        DismantleEntryTests.Paste(frame.Bgra, "resources/templates/stage/history_boss_lock.png", 1415, label.Value.Y + 100);
+        var device = new FakeAdbService(ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height));
+        using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
+        var service = new LimitedEventBossService(automation, ocr, new TestLog(), "replay");
+        Assert.False(await service.RunAsync(difficulty, default));
+        Assert.True(service.SkipLockedOnList);
+        Assert.Empty(device.Taps);
+        Assert.Empty(device.Swipes);
+    }
+
+    [Fact]
     public void RegularDifficultyIsReadableAtEventCardScale()
     {
         var frame = ImageCodec.DecodePng(Frame(("Fixtures/Navigation/event-card.png", 975, 120)));

@@ -10,6 +10,7 @@ namespace GGEA.App.Tasks;
 internal sealed class EventStagesService(AutomationService automation, string serial, LimitedEventDefinition? activity = null,
     DownloadDialogService? downloadDialog = null, bool allowDownload = false)
 {
+    private readonly Lazy<SelectStageTitleRecognizer> bossTitle = new(LimitedEventBossService.CreateBossTitleRecognizer);
     internal const string Directory = "stage/event/limited_time_event/";
     private static readonly Roi Header = new(190, 0, 470, 105), SkipArea = new(1505, 645, 345, 140),
         ClaimArea = new(1505, 821, 390, 150), DailyTabArea = new(896, 94, 165, 75), TotalTabArea = new(1492, 94, 162, 75);
@@ -28,6 +29,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
     internal static string PathFor(string name) => ConfigService.ResolvePath($"resources/templates/{Directory}{name}.png");
     private Task<TemplateMatchResult?> Match(ScreenImage frame, Target target, CancellationToken ct)
     {
+        if (target.Key == Directory + "boss") return Task.FromResult(bossTitle.Value.Find(frame, target.Area, ct));
         // 灰度接近的每日/累计页签不能互相授权。文字命中前用同帧蓝色底纹核对激活态。
         if (target.BlueTab is bool selected)
         {
