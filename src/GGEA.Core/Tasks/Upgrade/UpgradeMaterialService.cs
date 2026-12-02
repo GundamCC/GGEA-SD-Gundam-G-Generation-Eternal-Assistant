@@ -18,6 +18,13 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
     private readonly TemplateImages _cancel = new("resources/templates/dialog/cancel.png");
     private readonly TemplateImages _unit = new(Root + "title_unit_info.png");
     private readonly TemplateImages _back = new("resources/templates/common/back.png");
+    private readonly TemplateImages _backArrow = new("resources/templates/stage/history_back.png");
+    internal TemplateMatchResult? MatchBack(ScreenImage frame, CancellationToken ct)
+    {
+        var area = new Roi(0, 0, 220, 130);
+        // 机体立绘透过返回按钮时，整块背景会变化，箭头本身仍可定位。
+        return _back.Match(_matcher, frame, .90, area, ct) ?? _backArrow.Match(_matcher, frame, .90, area, ct);
+    }
     private readonly TemplateImages _result = new(Root + "title_lv_up_complete.png");
     private readonly ScreenImage[] _icons = Enumerable.Range(1, 3)
         .Select(i => MaterialPatch(new TemplateImages(Root + $"uexp_000{i}.png").Primary)).ToArray();
@@ -152,14 +159,18 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
                 if (!listSeen && (!unitSeen || backAttempts >= 2 || Environment.TickCount64 < retryBackAfter)) return null;
                 // 补点只能由当前帧的单位资料页授权，不能复用早先缓存的页面身份。
                 if (!listSeen && backAttempts > 0 && page is null) return null;
-                var back = _back.Match(_matcher, frame, .90, new Roi(0, 0, 220, 130), ct);
+                var back = MatchBack(frame, ct);
                 if (back is not null) return new(back.Region, List: listSeen);
                 observed.Page(listSeen ? "强化列表，未识别返回按钮" : "单位资料页，未识别返回按钮");
                 return null;
             });
             unitSeen = listSeen = false;
             await automation.TapAsync(serial, action.Control.CenterX, action.Control.CenterY, ct);
-            if (action.List) return;
+            if (action.List)
+            {
+                automation.Log.Info(L.Text("已确认强化列表并点击返回，继续核对委托。"));
+                return;
+            }
             if (action.LevelUp)
             {
                 advancedResult = true;

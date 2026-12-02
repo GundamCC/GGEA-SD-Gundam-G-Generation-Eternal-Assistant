@@ -18,7 +18,6 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
     private readonly TemplateImages _lvButton = new("resources/templates/upgrade/button_lv_upgrade.png");
     private static readonly Roi FirstLevel = new(381, 417, 95, 34);
     private readonly TemplateImages _first = new("resources/templates/upgrade/first_card_lv.png", includeLowResolution: true);
-    private readonly TemplateImages _back = new("resources/templates/common/back.png");
 
     internal async Task<UpgradeOutcome> ApplyFromFilteredListAsync(string serial, int amount, CancellationToken ct, Func<bool>? isCurrent = null)
     {
@@ -30,7 +29,7 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
         if (unit.Current == unit.Maximum)
         {
             await automation.TapAsync(serial, unit.Button.CenterX, unit.Button.CenterY, ct);
-            await TapWhenAsync(serial, frame => OnList(frame, ct) ? Back(frame, ct) : null, "未能确认强化列表的返回按钮。", ct);
+            await TapWhenAsync(serial, frame => OnList(frame, ct) ? _materials.MatchBack(frame, ct) : null, "未能确认强化列表的返回按钮。", ct);
             outcome = UpgradeOutcome.FirstUnitAtCap;
         }
         else
@@ -53,7 +52,7 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
         if (!int.TryParse(current, NumberStyles.None, CultureInfo.InvariantCulture, out var level) ||
             !int.TryParse(maximum, NumberStyles.None, CultureInfo.InvariantCulture, out var cap) ||
             level <= 0 || level > cap) return null;
-        var button = level == cap ? Back(frame, ct) : _lvButton.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(1525, 292, 310, 115), ct);
+        var button = level == cap ? _materials.MatchBack(frame, ct) : _lvButton.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(1525, 292, 310, 115), ct);
         return button is null ? null : new(level, cap, button.Region);
     }
 
@@ -85,9 +84,6 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
         _unit.Match(_matcher, f, .90, new Roi(175, 0, 390, 108), ct) is not null;
     private bool OnList(ScreenImage f, CancellationToken ct) =>
         _title.Match(_matcher, f, .85, RecognitionRegions.Resolve(RecognitionRegion.PageTitle, f.Width, f.Height), ct) is not null;
-    private TemplateMatchResult? Back(ScreenImage f, CancellationToken ct) =>
-        _back.Match(_matcher, f, .90, new Roi(0, 0, 220, 130), ct);
-
     private async Task TapWhenAsync(string serial, Func<ScreenImage, TemplateMatchResult?> observe, string failure, CancellationToken ct)
     {
         var match = await StableObservation.FirstAsync(async () => observe(await automation.CaptureScreenAsync(serial, ct)), GameTiming.RecognitionTimeoutMs, ct) ?? throw new InvalidOperationException(L.Text(failure));

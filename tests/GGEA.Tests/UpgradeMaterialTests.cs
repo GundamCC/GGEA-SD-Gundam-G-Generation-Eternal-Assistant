@@ -94,6 +94,29 @@ public class UpgradeMaterialTests
         if (levelUp) Assert.InRange(adb.Taps[3].X, 810, 1110);
     }
 
+    [Fact]
+    public async Task ReturnUsesArrowOnFirstVisibleFrameAfterMiss()
+    {
+        var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+        DismantleEntryTests.Paste(pixels, "resources/templates/upgrade/title_unit_info.png", 220, 25);
+        var waiting = ImageCodec.EncodePng(pixels, 1920, 1080);
+        DismantleEntryTests.Paste(pixels, "resources/templates/stage/history_back.png", 80, 27);
+        var ready = ImageCodec.EncodePng(pixels, 1920, 1080);
+        pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+        DismantleEntryTests.Paste(pixels, UpgradeListService.TitleTemplate, 220, 25);
+        DismantleEntryTests.Paste(pixels, "resources/templates/common/back.png", 10, 10);
+        var list = ImageCodec.EncodePng(pixels, 1920, 1080);
+        var adb = new FakeAdbService(waiting);
+        var frames = new Queue<byte[]>([waiting, ready, list]);
+        adb.ScreenshotProvider = frames.Dequeue;
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), new TestLog(), textOcr: ocr);
+        await new UpgradeMaterialService(automation, ocr).ReturnFromUnitAsync("test", default);
+        Assert.Empty(frames);
+        Assert.Equal(2, adb.Taps.Count);
+        Assert.InRange(adb.Taps[0].X, 115, 132);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
