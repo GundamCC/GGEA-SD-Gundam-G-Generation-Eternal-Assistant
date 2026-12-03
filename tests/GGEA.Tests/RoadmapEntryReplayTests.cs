@@ -54,7 +54,7 @@ public partial class CharacterRequestPageTests
         // 通过实际入口后，在下一次操作前停止。回放只核验页面，不执行开发或交付。
         bool Passed() => log.Entries.Any(e => e.Message.Contains("已在路线图落点识别交付机体") || e.Message.Contains("已通过目标机体确认") || e.Message.Contains("已识别开发页标题"));
         adb.BeforeScreenshotAsync = (_, token) => { if (Passed()) stop.Cancel(); token.ThrowIfCancellationRequested(); return Task.CompletedTask; };
-        adb.TapFailure = (_, _) => { if (Passed()) stop.Cancel(); return null; };
+        adb.TapFailure = (_, _) => Passed() ? new OperationCanceledException(stop.Token) : null;
         using var ocr = new OnnxTextRecognizer();
         async Task Run()
         {
@@ -65,10 +65,16 @@ public partial class CharacterRequestPageTests
                 await develop.DevelopForCharacterAsync("replay", new(new("test", "", unitId, "", unit, 1, 0), 0), request, stop.Token);
             else
                 await new DeliveryDevelopmentService(auto, log, ocr).FromMethodsAsync("replay",
-                    new(unitId, "", 1), new(false, false), request, stop.Token);
+                    new(unitId, "", 1) { RoleId = Environment.GetEnvironmentVariable("GGEA_TEST_DELIVERY_ROLE") ?? "",
+                        Number = 2 }, new(false, false), request, stop.Token);
         }
         await Assert.ThrowsAnyAsync<OperationCanceledException>(Run);
         Assert.True(Passed(), string.Join("\n", log.Entries.Select(e => e.Message)));
+        if (entry == "delivery" && unitId == "1400003400")
+        {
+            Assert.Equal((625, 413), adb.Taps.Last());
+            Assert.Contains(log.Entries, e => e.Message.Contains("分图 140002 左侧目标"));
+        }
         if (entry == "delivery") Assert.Contains(log.Entries, e => e.Message.Contains($"已在路线图落点识别交付机体 {unitId}"));
         else if (hideTitle) Assert.Contains(log.Entries, e => e.Message.Contains("已通过目标机体确认"));
         else if (path is not null) Assert.Contains(log.Entries, e => e.Message.Contains("已识别开发页标题"));

@@ -21,15 +21,18 @@ internal sealed partial class DeliveryDevelopmentService
         var template = DevelopmentRequestIndex.DeliveryTemplate(offer.UnitId);
         var unitPath = ConfigService.ResolvePath(template);
         var title = new TemplateImages(request.DevelopTitleTemplatePath);
+        var routes = DevelopmentRequestIndex.DeliveryTargets(offer, protection);
+        // AGE 的加夫兰位于第二分图左端；获取途径打开后该节点仍在中央区域以左。
+        var leftLanding = offer.UnitId == "1400003400" && routes.Any(r => r.Route.DiagramId == "140002")
+            ? DevelopmentMaps.Get("4000").Diagrams.Single(d => d.Id == "140002") : null;
         var landing = await ObserveLandingAsync(serial, title, template,
             request.Threshold, request.TitleThreshold, ct, frame => develop.ConfirmRoadmapSettingsAsync(serial, frame,
-                request.DevelopLayout, request.RoadmapDisplaySettingsTitleTemplatePath, request.TitleThreshold, ct));
+                request.DevelopLayout, request.RoadmapDisplaySettingsTitleTemplatePath, request.TitleThreshold, ct), leftLanding);
         if (landing.Unit is not null) log.Info($"已在路线图落点识别交付机体 {offer.UnitId}。");
         var result = ObtainResult.UnitNotRecognized;
         if (landing.Unit is {} unit)
         {
             result = ObtainResult.Unavailable;
-            var routes = DevelopmentRequestIndex.DeliveryTargets(offer, protection);
             var target = routes.Count == 1 ? routes[0] : routes.FirstOrDefault(candidate =>
             {
                 var diagram = DevelopmentMaps.Get(candidate.Route.SeriesId).Diagrams.Single(g => g.Id == candidate.Route.DiagramId);
@@ -47,7 +50,8 @@ internal sealed partial class DeliveryDevelopmentService
     }
 
     internal async Task<Landing> ObserveLandingAsync(string serial, TemplateImages title, string template, double threshold,
-        double titleThreshold, CancellationToken ct, Func<ScreenImage, Task<bool>>? confirmSettings = null)
+        double titleThreshold, CancellationToken ct, Func<ScreenImage, Task<bool>>? confirmSettings = null,
+        DevelopmentDiagram? leftLanding = null)
     {
         // 游戏按可滚动画布的中心定位节点，左侧分图栏和上下控件不属于画布。
         var wait = new WaitOptions { Threshold = Math.Max(.86, threshold), Roi = new(845, 235, 495, 405), RoadmapFixedScales = true };
@@ -63,6 +67,16 @@ internal sealed partial class DeliveryDevelopmentService
             var frame = ImageCodec.DecodePng(png);
             var match = await automation.MatchRoadmapImageAsync(png, path, wait, ct);
             if (match is not null) return new(match.Region, frame);
+            if (leftLanding is not null && DevelopmentTabNavigator.Read(frame, leftLanding, ct) is { Selected: true })
+            {
+                var left = await automation.MatchRoadmapImageAsync(png, path,
+                    new WaitOptions { Threshold = wait.Threshold, Roi = new(360, 235, 485, 405), RoadmapFixedScales = true }, ct);
+                if (left is not null)
+                {
+                    log.Info($"交付落点：分图 {leftLanding.Id} 左侧目标 {left}");
+                    return new(left.Region, frame);
+                }
+            }
             if (Visible(title, frame, new(200, 0, 370, 125), ct, titleThreshold))
             {
                 if (misses++ == 0) firstMiss = Environment.TickCount64;
