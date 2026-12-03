@@ -6,6 +6,23 @@ namespace GGEA.Tests;
 /// <summary>验证真实五秒轮询能容纳慢加载，且用户取消不必等待完整间隔。</summary>
 public sealed class GameTimingTests
 {
+    /// <summary>每张截图用五秒以上时，目标可能在最后一次轮询间隔内才出现。</summary>
+    [Fact]
+    public async Task SlowCapture_SeesTargetAtEndOfRecognitionWindow()
+    {
+        var adb = new FakeAdbService(ImageCodec.EncodePng(TestImageFactory.CreateBgra(1920, 1080, 20), 1920, 1080))
+        {
+            BeforeScreenshotAsync = (_, ct) => Task.Delay(5200, ct)
+        };
+        using var automation = new AutomationService(adb, new TemplateMatcher(), new TestLog());
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        var hit = new TemplateMatchResult(new Roi(100, 100, 30, 30), .99);
+        var result = await automation.WaitForImageAsync("test", "出击准备", new WaitOptions { AllowGlobalContinuation = false },
+            matchTarget: (_, _) => Task.FromResult(elapsed.ElapsedMilliseconds >= 17000 ? hit : null));
+        Assert.Same(hit, result);
+        Assert.Empty(adb.Taps);
+    }
+
     /// <summary>画布移动撤销此前稳定证据；重新连续三帧停稳后才允许返回。</summary>
     [Fact]
     public void CanvasMotion_ResetsOnMovement()

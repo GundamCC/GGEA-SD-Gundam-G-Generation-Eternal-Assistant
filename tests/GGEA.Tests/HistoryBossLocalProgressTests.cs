@@ -69,7 +69,8 @@ public sealed class HistoryBossLocalProgressTests
             reads++;
             return Task.FromResult<IReadOnlyList<HistoryBossCard>>([
                 new(FierceEnemyDifficulty.EXPERT, FierceEnemyProgressState.Locked, new(1045, 221, 100, 25), null),
-                new(FierceEnemyDifficulty.HARD, FierceEnemyProgressState.Unknown, new(1045, upperY + offset, 100, 25), null),
+                new(FierceEnemyDifficulty.HARD, offset == 0 ? FierceEnemyProgressState.Unknown : FierceEnemyProgressState.Available,
+                    new(1045, upperY + offset, 100, 25), null),
                 new(FierceEnemyDifficulty.HARD, offset == 0 ? FierceEnemyProgressState.Unknown : FierceEnemyProgressState.Available,
                     new(1045, lowerY + offset, 100, 25), null)]);
         }, (movement, _) => { moves.Add(movement); offset += movement; return Task.CompletedTask; });
@@ -77,6 +78,22 @@ public sealed class HistoryBossLocalProgressTests
         Assert.True(target.IsFullyVisible);
         Assert.Equal(new[] { expectedMovement }, moves);
         Assert.Equal(2, reads);
+    }
+
+    [Fact]
+    public async Task Locator_WaitsForLabelsAndFirstUsableCardWithoutScrolling()
+    {
+        var cards = Pair(1);
+        var reads = 0;
+        var locator = new HistoryBossLocator(_ => Task.FromResult<IReadOnlyList<HistoryBossCard>>(++reads switch
+        {
+            1 => [],
+            2 => [cards[1] with { Label = new(1045, 540, 100, 25) }],
+            3 => [cards[0], cards[1] with { State = FierceEnemyProgressState.Unknown }],
+            _ => cards
+        }), (_, _) => throw new InvalidOperationException("未确认位置时不得滚动"));
+        Assert.Same(cards[1], await locator.FindAsync(3, default));
+        Assert.Equal(4, reads);
     }
 
     /// <summary>只见一个底部目标标签时先居中，再用新帧的两标签定位，不按另一个难度来回滚动。</summary>

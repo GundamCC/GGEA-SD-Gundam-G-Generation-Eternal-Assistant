@@ -14,12 +14,13 @@ public sealed class FierceEnemyNavigationService(AutomationService automation, I
     public const string SelectStageTemplate = "resources/templates/stage/event/button_select_stage.png";
     public const string HistoryTitleTemplate = "resources/templates/stage/event/title_history_battle.png";
     private static readonly Roi DetailPortrait = new(0, 110, 970, 700);
+    private int ObservationWindowMs => Math.Min(timeoutMs, GameTiming.MinimumRecognitionWindowMs);
     private WaitOptions HomeOptions => new() { Roi = FierceEnemyAssaultEntryService.ButtonRegion, Threshold = RecognitionRegions.MaximumButtonThreshold,
         TimeoutMs = timeoutMs, PollIntervalMs = pollIntervalMs, AllowGlobalContinuation = false };
     private WaitOptions HistoryOptions => new() { Region = RecognitionRegion.PageTitle, Threshold = .92,
         TimeoutMs = timeoutMs, PollIntervalMs = pollIntervalMs, AllowGlobalContinuation = false };
 
-    /// <summary>首页短间隔重读四帧，避开选中光效；首页与历史页各自确认就绪，不在未知页面滑动。</summary>
+    /// <summary>首次命中目标蓝圈就进入；十秒内仍未定位时从当前首页转入历史列表。</summary>
     internal async Task<bool> NavigateAsync(string serial, FierceEnemyUnitRecognizer? unit, CancellationToken ct)
     {
         if (unit is null) return await SelectStageAsync(serial, null, ct);
@@ -35,15 +36,18 @@ public sealed class FierceEnemyNavigationService(AutomationService automation, I
             });
         if (ready is null)
             return await FailAsync(serial, "home-not-ready", homeScreen, unit, ct);
-        for (var attempt = 0; attempt < 4; attempt++)
+        var homeDeadline = Environment.TickCount64 + ObservationWindowMs;
+        var first = true;
+        do
         {
             ct.ThrowIfCancellationRequested();
             // 第一次沿用刚确认按钮的同帧，其余重读，禁止以旧按钮授权新的未知画面。
-            if (attempt > 0) homeScreen = await automation.CaptureScreenAsync(serial, ct);
+            if (!first) homeScreen = await automation.CaptureScreenAsync(serial, ct);
+            first = false;
             var homeCheck = await PageObservation.ConfirmAsync(homeScreen!,
                 () => automation.CaptureScreenAsync(serial, ct),
                 async (frame, _) => await automation.MatchImageAsync(frame, ConfigService.ResolvePath(SelectStageTemplate), HomeOptions, ct) is not null,
-                Math.Min(pollIntervalMs, GameTiming.ConfirmationIntervalMs), ct);
+                Math.Min(pollIntervalMs, GameTiming.ConfirmationIntervalMs), ct, ObservationWindowMs);
             homeScreen = homeCheck.Frame;
             if (!homeCheck.Confirmed) return await FailAsync(serial, "home-changed", homeScreen, unit, ct, home);
             home = await Task.Run(() => unit.ObserveHomeSelection(homeScreen!, ct), ct);
@@ -52,9 +56,8 @@ public sealed class FierceEnemyNavigationService(AutomationService automation, I
                 await automation.TapAsync(serial, circle.CenterX, circle.CenterY, ct);
                 return await SelectStageAsync(serial, unit, ct);
             }
-            if (attempt < 3) await Task.Delay(Math.Min(pollIntervalMs, GameTiming.ConfirmationIntervalMs), ct);
-        }
-        log.Info(L.Text("强敌首页连续四帧未确认目标蓝圈，转入历史列表查找。"));
+        } while (await GameTiming.WaitForNextObservationAsync(homeDeadline, Math.Min(pollIntervalMs, GameTiming.ConfirmationIntervalMs), ct));
+        log.Info(L.Text("强敌首页未确认目标蓝圈，转入历史列表查找。"));
         await automation.TapAsync(serial, 1575, 415, ct);
         ScreenImage? screen = null;
         var observedEntry = false;
@@ -102,7 +105,7 @@ public sealed class FierceEnemyNavigationService(AutomationService automation, I
             await PageObservation.ConfirmAsync(await automation.CaptureScreenAsync(serial, ct),
                 () => automation.CaptureScreenAsync(serial, ct),
                 (frame, retry) => Task.Run(() => historyPage.Match(frame, retry, ct) is not null, ct),
-                Math.Min(pollIntervalMs, GameTiming.ConfirmationIntervalMs), ct);
+                Math.Min(pollIntervalMs, GameTiming.ConfirmationIntervalMs), ct, ObservationWindowMs);
     }
 
     /// <summary>识别关卡选择按钮后直接进入；“最新”不会点击单位蓝圈或进入历史列表。</summary>
@@ -130,12 +133,11 @@ public sealed class FierceEnemyNavigationService(AutomationService automation, I
     {
         var deadline = Environment.TickCount64 + timeoutMs;
         ScreenImage? screen = null;
-        while (Environment.TickCount64 < deadline)
+        do
         {
             screen = await automation.CaptureScreenAsync(serial, ct);
             if (await Task.Run(() => IsDetail(screen, unit, ct), ct)) return true;
-            await Task.Delay(pollIntervalMs, ct);
-        }
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, pollIntervalMs, ct));
         return await FailAsync(serial, "detail-not-confirmed", screen, unit, ct);
     }
 
@@ -153,7 +155,8 @@ public sealed class FierceEnemyNavigationService(AutomationService automation, I
             if (homeScreen is not null)
                 files.Add(new("home.png", ImageCodec.EncodePng(homeScreen.Bgra, homeScreen.Width, homeScreen.Height)));
             await evidence.SaveContextAsync("fierce-unit-navigation", serial, screen,
-                new { stage, targetTemplate = unit?.TemplateName ?? "latest", homeAttemptLimit = 4, historyPageLimit = 7, home, last }, files.ToArray());
+                new { stage, targetTemplate = unit?.TemplateName ?? "latest", homeObservationWindowMs = ObservationWindowMs,
+                    historyPageLimit = 7, home, last }, files.ToArray());
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

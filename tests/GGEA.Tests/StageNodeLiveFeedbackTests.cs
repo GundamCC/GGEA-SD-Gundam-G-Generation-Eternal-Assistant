@@ -32,14 +32,15 @@ public sealed class StageNodeLiveFeedbackTests : IDisposable
         var normal = Track("normal11-mumu5558.png", 300);
         var hard = Track("event-hard1-unlocked-rail.png", 160);
         var adb = new FakeAdbService(normal);
-        adb.EnqueueScreenshots(hard, settles ? hard : normal, hard, normal);
+        adb.ScreenshotProvider = () => (settles && adb.ScreenshotCount >= 13) || adb.ScreenshotCount % 2 == 0 ? hard : normal;
         using var recognizer = new StageNodeRecognizer(adb, new TemplateMatcher(), new TestLog(), Templates,
             (_, ct) => Task.CompletedTask, _numbers, layout: StageNodeLayout.History);
         var work = new HardStageEntry { NormalCount = 11, HardCount = 2, InferFinalBoss = false };
         var selected = await recognizer.RecognizeSelectedAsync("test", work);
         if (settles) Assert.Equal(new WorkStagePosition(WorkStageKind.Hard, 1, 12), selected?.Position);
         else Assert.Null(selected);
-        Assert.Equal(settles ? 3 : 5, adb.ScreenshotCount);
+        if (settles) Assert.Equal(13, adb.ScreenshotCount);
+        else Assert.InRange(adb.ScreenshotCount, 3, 22);
         Assert.Empty(adb.Taps);
     }
 

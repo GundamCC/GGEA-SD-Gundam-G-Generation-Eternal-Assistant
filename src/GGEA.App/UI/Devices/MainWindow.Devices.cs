@@ -321,13 +321,15 @@ public partial class MainWindow
     /// </summary>
     private async Task<bool> EnsureDeviceCompatibilityAsync(string serial, CancellationToken ct)
     {
-        if (_deviceCompatibility is null)
+        var compatibility = _deviceCompatibility;
+        if (compatibility is null)
         {
             return false;
         }
 
         AccountStatusText.Text = L.Text("正在检查设备画面…");
-        var result = await _deviceCompatibility.CheckAsync(serial, ct);
+        // 部分模拟器在返回首个异步结果前就会同步准备截图；窗口仍需能响应中止。
+        var result = await Task.Run(() => compatibility.CheckAsync(serial, ct), ct);
         if (result.IsCompatible)
         {
             _logger?.Info(result.Message);

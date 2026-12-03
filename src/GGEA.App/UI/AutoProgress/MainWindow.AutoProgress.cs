@@ -120,9 +120,6 @@ public partial class MainWindow
         if (targets.Length == 0)
         { AutoProgressView.AutoProgressStatusText.Text = L.Text("请先添加推图目标。"); return; }
         var settings = _config.AutoProgress.Snapshot();
-        var automation = _automation;
-        var stageService = _stageService;
-        var sortieFlow = _sortieFlowService;
         _autoProgressRunning = true;
         _autoProgressCts = CancellationTokenSource.CreateLinkedTokenSource(_windowTasks.Token);
         var ct = _autoProgressCts.Token;
@@ -132,70 +129,16 @@ public partial class MainWindow
         var endNotification = BeginTaskEndNotification(L.Text("自动推图"), distinguishResult: true);
         try
         {
-            void Report(string message) { AutoProgressView.AutoProgressStatusText.Text = message; _logger.Info(message); }
             if (!await EnsureDeviceCompatibilityAsync(serial, ct))
             { AutoProgressView.AutoProgressStatusText.Text = L.Text("设备画面不兼容，已停止自动推图。"); return; }
-            var progressTemplates = AutoProgressFlowTemplates.FromDefaults();
-            sortieFlow.ValidateAutoProgressFlow(progressTemplates);
-            // 只观察当前截图的选中节点，复用既有 OCR 与几何，不在返回确认时导航或修改作品进度。
-            using var returnMainNodes = new StageNodeRecognizer(_adb!, _matcher, _logger,
-                ConfigService.ResolvePath(_config.StageNodeTemplateDirectory), numberRecognizer: new OnnxStageNumberRecognizer(GetTextOcr()));
-            using var returnHistoryNodes = new StageNodeRecognizer(_adb!, _matcher, _logger,
-                ConfigService.ResolvePath(_config.StageNodeTemplateDirectory), numberRecognizer: new OnnxStageNumberRecognizer(GetTextOcr()),
-                layout: StageNodeLayout.History);
-            // 三种页面共享战斗执行，返回标题按任务绑定；历史 NORMAL 终点不强制等待主线专属奖励包。
-            AutoProgressBattleService CreateBattle(AutoProgressFlowTemplates templates, bool requireSeriesReward,
-                Func<ScreenImage, CancellationToken, bool>? confirmStageNodes = null)
-                => CreateProgressBattle(serial, templates, requireSeriesReward, confirmStageNodes ?? returnMainNodes.HasSelectedNode);
-            var battle = CreateBattle(progressTemplates, true);
-            battle.Validate(settings);
-            var runner = new AutoProgressRunner(async (work, token) =>
-                {
-                    if (!await EnsureMainScreenAsync(serial, token))
-                        throw new InvalidOperationException(L.Text("未确认主界面，停止作品导航。"));
-                    return await stageService.EnterWorkForProgressAsync(serial, _mainLayout, _stageLayout,
-                        _stagePositions, _hardStages, work, token);
-                }, (work, token) => stageService.ReadCurrentWorkForProgressAsync(serial, work, token),
-                (node, token) => battle.RunAsync(serial, settings, node.Kind, Report, token),
-                (work, completed, token) => stageService.AdvanceAfterBattleAsync(serial, work, completed, token));
-            var result = new AutoProgressResult(true, 0, 0, "");
-            foreach (var target in targets)
+            var owner = _autoProgressCts;
+            IProgress<string> progress = new Progress<string>(message =>
             {
-                ct.ThrowIfCancellationRequested();
-                AutoProgressResult current;
-                if (target.Activity is { } activity)
-                    current = await RunEventProgressAsync(serial, activity, settings, Report, ct);
-                else if (target.HistoryWork is { } historyWork)
-                {
-                    var stageTemplates = progressTemplates with { SelectStageTitle = ConfigService.ResolvePath("resources/templates/stage/history_stage.png") };
-                    var bossTemplates = progressTemplates with { SelectStageTitle = ConfigService.ResolvePath("resources/templates/stage/history_boss_title.png") };
-                    sortieFlow.ValidateAutoProgressFlow(stageTemplates);
-                    if (target.AttackHistoryBoss) sortieFlow.ValidateAutoProgressFlow(bossTemplates);
-                    var historyBattle = CreateBattle(stageTemplates, false, returnHistoryNodes.HasSelectedNode);
-                    historyBattle.Validate(settings);
-                    current = await RunHistoryProgressAsync(serial, historyWork, settings, historyBattle,
-                        confirmBoss => CreateBattle(bossTemplates, false, confirmBoss), Report, ct, target.AttackHistoryBoss);
-                }
-                else if (target.MainWork is { } mainWork)
-                    current = await runner.RunAsync(new[] { mainWork }, Report, ct);
-                else
-                {
-                    if (!await EnsureMainScreenAsync(serial, ct))
-                        throw new InvalidOperationException(L.Text("未确认主界面，停止强敌导航。"));
-                    // 强敌返回后以页首“选择关卡”交接；单位、难度与通关状态由强敌流程随后重新读取。
-                    // 正常返回和两分钟恢复共用此判断，不要求强敌页面出现主线节点或出击准备入口。
-                    var enemyReturnTitle = new SelectStageTitleRecognizer(progressTemplates.SelectStageTitle);
-                    var enemyBattle = CreateBattle(progressTemplates, false, enemyReturnTitle.Recognize);
-                    enemyBattle.Validate(settings);
-                    current = await new FierceEnemyProgressService(automation, _logger, GetTextOcr(), GetRecognitionEvidence())
-                        .RunAsync(serial, _mainLayout, target.Enemy!,
-                            token => enemyBattle.RunAsync(serial, settings, WorkStageKind.Unknown, Report, token,
-                                preparationAlreadyOpened: true), Report, ct);
-                }
-                result = new(current.Completed, result.CompletedWorks + current.CompletedWorks,
-                    result.CompletedStages + current.CompletedStages, current.Message);
-                if (!current.Completed) break;
-            }
+                if (ReferenceEquals(_autoProgressCts, owner) && !ct.IsCancellationRequested)
+                    AutoProgressView.AutoProgressStatusText.Text = message;
+            });
+            void Report(string message) { _logger.Info(message); progress.Report(message); }
+            var result = await Task.Run(() => RunAutoProgressQueueAsync(serial, targets, settings, Report, ct), ct);
             if (result.Completed) result = result with { Message = L.Format($"自动推图完成：{result.CompletedWorks} 个目标，本次完成 {result.CompletedStages} 场战斗。") };
             AutoProgressView.AutoProgressStatusText.Text = result.Completed ? result.Message
                 : L.Format($"自动推图已停止：{result.Message} 已完成 {result.CompletedWorks} 个目标、{result.CompletedStages} 场战斗。");
@@ -221,6 +164,78 @@ public partial class MainWindow
             UpdateBusyState();
             CompleteTaskEndNotification(endNotification, AutoProgressView.AutoProgressStatusText.Text);
         }
+    }
+
+    /// <summary>整个队列在同一设备租约内串行执行。模板预检、节点 OCR 和 HARD 结算都在后台，状态通过窗口回调送达。</summary>
+    private async Task<AutoProgressResult> RunAutoProgressQueueAsync(string serial, AutoProgressTarget[] targets,
+        AutoProgressSettings settings, Action<string> report, CancellationToken ct)
+    {
+        var automation = _automation!;
+        var stageService = _stageService!;
+        var sortieFlow = _sortieFlowService!;
+        var log = _logger!;
+        var progressTemplates = AutoProgressFlowTemplates.FromDefaults();
+        sortieFlow.ValidateAutoProgressFlow(progressTemplates);
+        // 只观察当前截图的选中节点，复用既有 OCR 与几何，不在返回确认时导航或修改作品进度。
+        using var returnMainNodes = new StageNodeRecognizer(_adb!, _matcher, log,
+            ConfigService.ResolvePath(_config.StageNodeTemplateDirectory), numberRecognizer: new OnnxStageNumberRecognizer(GetTextOcr()));
+        using var returnHistoryNodes = new StageNodeRecognizer(_adb!, _matcher, log,
+            ConfigService.ResolvePath(_config.StageNodeTemplateDirectory), numberRecognizer: new OnnxStageNumberRecognizer(GetTextOcr()),
+            layout: StageNodeLayout.History);
+        // 三种页面共享战斗执行，返回标题按任务绑定；历史 NORMAL 终点不强制等待主线专属奖励包。
+        AutoProgressBattleService CreateBattle(AutoProgressFlowTemplates templates, bool requireSeriesReward,
+            Func<ScreenImage, CancellationToken, bool>? confirmStageNodes = null)
+            => CreateProgressBattle(serial, templates, requireSeriesReward, confirmStageNodes ?? returnMainNodes.HasSelectedNode);
+        var battle = CreateBattle(progressTemplates, true);
+        battle.Validate(settings);
+        var runner = new AutoProgressRunner(async (work, token) =>
+            {
+                if (!await EnsureMainScreenAsync(serial, token))
+                    throw new InvalidOperationException(L.Text("未确认主界面，停止作品导航。"));
+                return await stageService.EnterWorkForProgressAsync(serial, _mainLayout, _stageLayout,
+                    _stagePositions, _hardStages, work, token);
+            }, (work, token) => stageService.ReadCurrentWorkForProgressAsync(serial, work, token),
+            (node, token) => battle.RunAsync(serial, settings, node.Kind, report, token),
+            (work, completed, token) => stageService.AdvanceAfterBattleAsync(serial, work, completed, token));
+        var result = new AutoProgressResult(true, 0, 0, "");
+        foreach (var target in targets)
+        {
+            ct.ThrowIfCancellationRequested();
+            AutoProgressResult current;
+            if (target.Activity is { } activity)
+                current = await RunEventProgressAsync(serial, activity, settings, report, ct);
+            else if (target.HistoryWork is { } historyWork)
+            {
+                var stageTemplates = progressTemplates with { SelectStageTitle = ConfigService.ResolvePath("resources/templates/stage/history_stage.png") };
+                var bossTemplates = progressTemplates with { SelectStageTitle = ConfigService.ResolvePath("resources/templates/stage/history_boss_title.png") };
+                sortieFlow.ValidateAutoProgressFlow(stageTemplates);
+                if (target.AttackHistoryBoss) sortieFlow.ValidateAutoProgressFlow(bossTemplates);
+                var historyBattle = CreateBattle(stageTemplates, false, returnHistoryNodes.HasSelectedNode);
+                historyBattle.Validate(settings);
+                current = await RunHistoryProgressAsync(serial, historyWork, settings, historyBattle,
+                    confirmBoss => CreateBattle(bossTemplates, false, confirmBoss), report, ct, target.AttackHistoryBoss);
+            }
+            else if (target.MainWork is { } mainWork)
+                current = await runner.RunAsync(new[] { mainWork }, report, ct);
+            else
+            {
+                if (!await EnsureMainScreenAsync(serial, ct))
+                    throw new InvalidOperationException(L.Text("未确认主界面，停止强敌导航。"));
+                // 强敌返回后以页首“选择关卡”交接；单位、难度与通关状态由强敌流程随后重新读取。
+                // 正常返回和两分钟恢复共用此判断，不要求强敌页面出现主线节点或出击准备入口。
+                var enemyReturnTitle = new SelectStageTitleRecognizer(progressTemplates.SelectStageTitle);
+                var enemyBattle = CreateBattle(progressTemplates, false, enemyReturnTitle.Recognize);
+                enemyBattle.Validate(settings);
+                current = await new FierceEnemyProgressService(automation, log, GetTextOcr(), GetRecognitionEvidence())
+                    .RunAsync(serial, _mainLayout, target.Enemy!,
+                        token => enemyBattle.RunAsync(serial, settings, WorkStageKind.Unknown, report, token,
+                            preparationAlreadyOpened: true), report, ct);
+            }
+            result = new(current.Completed, result.CompletedWorks + current.CompletedWorks,
+                result.CompletedStages + current.CompletedStages, current.Message);
+            if (!current.Completed) break;
+        }
+        return result;
     }
 
     /// <summary>切换目录不改变已有混合队列；主线、历史与强敌使用独立目标键。</summary>

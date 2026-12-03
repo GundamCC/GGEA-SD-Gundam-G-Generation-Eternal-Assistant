@@ -83,6 +83,7 @@ public sealed class FierceEnemyNavigationTests
         using var json = JsonDocument.Parse(zip.GetEntry("diagnostic.json")!.Open());
         var context = json.RootElement.GetProperty("context");
         Assert.Equal(stage, context.GetProperty("stage").GetString());
+        Assert.Equal(250, context.GetProperty("homeObservationWindowMs").GetInt32());
         Assert.Equal(4, context.GetProperty("home").GetProperty("Candidates").GetArrayLength());
         Assert.Equal(ImageCodec.DecodePng(history).Bgra, ReadFrame(zip, "frame.png").Bgra);
         Assert.Equal(ImageCodec.DecodePng(home).Bgra, ReadFrame(zip, "home.png").Bgra);

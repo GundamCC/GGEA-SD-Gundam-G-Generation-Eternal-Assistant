@@ -42,16 +42,28 @@ internal sealed class HistoryBossLocator(
         var target = (order - 1) / 2;
         if (order is < 1 or > 6) throw new ArgumentOutOfRangeException(nameof(order));
         var movement = order <= 2 ? -120 : 120;
+        async Task<(IReadOnlyList<HistoryBossCard> Cards, HistoryBossCard? Found, HistoryBossCard[] Labels)> Observe()
+        {
+            var cards = await read(ct);
+            ct.ThrowIfCancellationRequested();
+            return (cards, HistoryBossPosition.Find(cards, order), cards.Where(card => Rank(card.Difficulty) == target).ToArray());
+        }
+
         for (var attempt = 0; attempt < 24; attempt++)
         {
             ct.ThrowIfCancellationRequested();
-            var cards = await read(ct);
-            ct.ThrowIfCancellationRequested();
-            var found = HistoryBossPosition.Find(cards, order);
+            // 标签尚未绘出、居中后只见一张卡，或目标按钮暂暗时，留在当前视口观察下一帧。
+            var (view, _) = await PageObservation.ConfirmAsync(await Observe(), Observe, (sample, _) =>
+            {
+                if (sample.Found is { IsFullyVisible: true } visible)
+                    return Task.FromResult(visible.State != FierceEnemyProgressState.Unknown);
+                return Task.FromResult(sample.Cards.Count > 0 &&
+                    (sample.Labels.Length != 1 || Math.Abs(540 - sample.Labels[0].Label.Y) >= 24));
+            }, GameTiming.ConfirmationIntervalMs, ct);
+            var (cards, found, targetLabels) = view;
             if (found is { IsFullyVisible: true }) return found;
             if (cards.Count == 0)
                 throw new InvalidOperationException(L.Text("未确认 BOSS 卡片位置，停止滚动。"));
-            var targetLabels = cards.Where(card => Rank(card.Difficulty) == target).ToArray();
             if (found is not null)
             {
                 // 两标签已确定关卡身份，但目标按钮或完成标记越界；以实际高度移回安全区，再从新帧识别。

@@ -83,7 +83,26 @@ public sealed class HistoryPartEntryWaiterTests
     /// <summary>替换截图、点击和延时验证状态机，不依赖实机下载或真实计时。</summary>
     private static HistoryPartEntryWaiter Create(
         Func<CancellationToken, (HistoryStageObservation, DownloadDialogService.DownloadDialogButtons)> observe,
-        List<(int, int)> taps) => new(ct => Task.FromResult(observe(ct)),
+        List<(int, int)> taps)
+    {
+        long now = 0;
+        return new(ct => Task.FromResult(observe(ct)),
             (x, y, _) => { taps.Add((x, y)); return Task.CompletedTask; }, new TestLog(),
-            (_, ct) => { ct.ThrowIfCancellationRequested(); return Task.CompletedTask; });
+            (ms, ct) => { ct.ThrowIfCancellationRequested(); now += ms; return Task.CompletedTask; },
+            tickCount: () => now);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LastFrameCandidate_RequiresFreshMatchingWork(bool sameWork)
+    {
+        var reads = 0;
+        var taps = new List<(int, int)>();
+        var waiter = Create(_ => (Page(++reads == 4 || (reads == 5 && sameWork) ? 8 : 9), Empty), taps);
+        if (sameWork) await waiter.WaitAsync(8, true, default);
+        else await Assert.ThrowsAsync<InvalidOperationException>(() => waiter.WaitAsync(8, true, default));
+        Assert.Equal(5, reads);
+        Assert.Empty(taps);
+    }
 }

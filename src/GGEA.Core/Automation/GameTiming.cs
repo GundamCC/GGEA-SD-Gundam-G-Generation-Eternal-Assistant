@@ -10,10 +10,22 @@ public static class GameTiming
     public const int ConfirmationIntervalMs = 500;
     /// <summary>尚无目标时的默认重试间隔；候选复核使用短间隔，不能用此值替代就绪判断。</summary>
     public const int RecognitionIntervalMs = 5000;
+    /// <summary>短暂转场或页面证据缺失时的识别窗口；目标就绪即可继续。</summary>
+    public const int MinimumRecognitionWindowMs = 10000;
     /// <summary>部分流程的重试与动画观察预算；不是固定睡眠时长。</summary>
     public const int AnimationSettleMs = 10000;
     /// <summary>原十秒识别预算延长到十五秒，容纳慢加载与多次画面观察。</summary>
     public const int ShortRecognitionTimeoutMs = 15000;
     /// <summary>原十五秒识别预算延长到二十秒，不无限延长卡顿等待。</summary>
     public const int RecognitionTimeoutMs = 20000;
+
+    /// <summary>截短最后一次轮询间隔，醒来后仍读取最后一帧。截图和识别已耗尽预算时不再等待。</summary>
+    internal static async ValueTask<bool> WaitForNextObservationAsync(long deadline, int intervalMs, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var remaining = deadline - Environment.TickCount64;
+        if (remaining <= 0) return false;
+        await Task.Delay((int)Math.Min(remaining, Math.Max(1, intervalMs)), ct);
+        return true;
+    }
 }

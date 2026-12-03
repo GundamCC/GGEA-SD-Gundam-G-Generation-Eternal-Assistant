@@ -95,7 +95,8 @@ public sealed partial class AutomationService : IDisposable
         // 每次等待最多补充一次恢复预算，避免连续遮罩导致无限等待。
         var recoveryBudgetGranted = false;
 
-        while (Environment.TickCount64 < deadline)
+        var observe = wait.TimeoutMs > 0;
+        while (observe)
         {
             ct.ThrowIfCancellationRequested();
 
@@ -110,7 +111,7 @@ public sealed partial class AutomationService : IDisposable
             }
 
             // 专属流程可在候选出现后短间隔复核；截图、取消和总预算仍由本循环统一管理。
-            await Task.Delay(Math.Max(1, nextPollIntervalMs?.Invoke() ?? wait.PollIntervalMs), ct);
+            observe = await GameTiming.WaitForNextObservationAsync(deadline, nextPollIntervalMs?.Invoke() ?? wait.PollIntervalMs, ct);
         }
 
         _log.Warn($"等待图片超时（{wait.TimeoutMs}ms）: {templatePath}");

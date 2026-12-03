@@ -82,7 +82,8 @@ public sealed class WorkLogoNavigatorTests
         var prompt = new WorkLogoObservation(false, null, false, false,
             backgroundVisible ? [Match(2)] : []) { ScreenshotPng = png };
         var finalPrompt = backgroundVisible ? Confirmed with { ScreenshotPng = png } : prompt;
-        var test = new Scenario(prompt, prompt, finalPrompt, Canvas(Match()), Canvas(Match()), Confirmed)
+        // 最后一个提示消失后五秒内先闪回背景，十秒后真正稳定，才允许点击作品。
+        var test = new Scenario(prompt, prompt, finalPrompt, Canvas(Match(2)), Canvas(Match()), Canvas(Match()), Confirmed)
             { ObservationWaitMs = 15000, WaitContinuationCooldown = true, MaxAttempts = 3,
                 NavigationTimeoutMs = 8000, ObservationCostMs = 5000 };
         Assert.True((await test.Run()).Result.Success);

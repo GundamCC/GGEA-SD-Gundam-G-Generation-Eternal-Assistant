@@ -127,27 +127,28 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
         CancellationToken ct = default)
     {
         _lastFailure = null;
+        var deadline = Environment.TickCount64 + GameTiming.MinimumRecognitionWindowMs;
         var png = await _adb.ScreenshotAsync(serial, ct);
         var screen = ImageCodec.DecodePng(png);
         var first = RecognizeSelected(screen, work, ct);
-        if (first?.Position is null && _layout != StageNodeLayout.History)
+        // 旧节点、空轨道和新节点可能依次出现。窗口内寻找相邻两帧一致的编号，避免反复出击旧关。
+        var intervals = GameTiming.MinimumRecognitionWindowMs / GameTiming.ConfirmationIntervalMs;
+        for (var poll = 0; ; poll++)
         {
-            _lastFailure = new(serial, png, screen, []);
-            return null;
-        }
-        // 两帧同意才交给出击流程；页面滚动和动画过渡不能凭单帧产生可信编号。
-        // 活动与历史选关页会在结算返回后自动滚动，旧节点与新节点可先后出现在相邻帧中。
-        var remaining = _layout == StageNodeLayout.History ? 4 : 1;
-        for (var i = 0; i < remaining; i++)
-        {
-            await _delay(GameTiming.ConfirmationIntervalMs, ct);
+            var remaining = deadline - Environment.TickCount64;
+            var finalConfirmation = remaining <= 0 || poll == intervals;
+            if (finalConfirmation && first?.Position is null) break;
+            // 窗口末帧才首次看清编号时，再用一帧完成核对。不同编号不能重开窗口。
+            var pause = finalConfirmation ? GameTiming.ConfirmationIntervalMs : (int)Math.Min(GameTiming.ConfirmationIntervalMs, remaining);
+            await _delay(pause, ct);
             png = await _adb.ScreenshotAsync(serial, ct);
             screen = ImageCodec.DecodePng(png);
             var next = RecognizeSelected(screen, work, ct);
             if (first?.Position is not null && next?.Position is not null &&
                 first.Number == next.Number && first.Kind == next.Kind && first.State == next.State &&
                 Math.Abs(first.CenterX - next.CenterX) <= 8 && HasStableNumberPosition(first, next)) return next;
-            if (i == 0) _log.Info("关卡编号或选中状态尚未稳定，等待重新识别。");
+            if (poll == 0) _log.Info("关卡编号或选中状态尚未稳定，等待重新识别。");
+            if (finalConfirmation) break;
             first = next;
         }
         _lastFailure = new(serial, png, screen, []);

@@ -13,8 +13,7 @@ internal static class StableObservation
             var hit = await read();
             ct.ThrowIfCancellationRequested();
             if (hit is not null) return hit;
-            await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
-        } while (Environment.TickCount64 < deadline);
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct));
         return null;
     }
 }

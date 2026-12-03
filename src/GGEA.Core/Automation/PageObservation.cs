@@ -4,18 +4,21 @@ namespace GGEA.App.Automation;
 internal static class PageObservation
 {
     internal static async Task<(T Frame, bool Confirmed)> ConfirmAsync<T>(T first, Func<Task<T>> capture,
-        Func<T, bool, Task<bool>> confirm, int intervalMs, CancellationToken ct)
+        Func<T, bool, Task<bool>> confirm, int intervalMs, CancellationToken ct, int timeoutMs = GameTiming.MinimumRecognitionWindowMs)
     {
         var frame = first;
-        for (var attempt = 0; ; attempt++)
+        var deadline = Environment.TickCount64 + timeoutMs;
+        var retry = false;
+        do
         {
             ct.ThrowIfCancellationRequested();
-            var confirmed = await confirm(frame, attempt > 0);
+            if (retry) frame = await capture();
+            var confirmed = await confirm(frame, retry);
             ct.ThrowIfCancellationRequested();
-            if (confirmed || attempt == 2) return (frame, confirmed);
-            await Task.Delay(intervalMs, ct);
-            frame = await capture();
-        }
+            if (confirmed) return (frame, true);
+            retry = true;
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, intervalMs, ct));
+        return (frame, false);
     }
 
     /// <summary>只重做无输入的观察过程。第二帧缺失时整对作废，已确认错误身份或设备异常直接上抛。</summary>

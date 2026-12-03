@@ -14,18 +14,26 @@ public sealed class HistoryStageNodeRecognizer(AutomationService automation, Sta
 
     private async Task<StageNodeRecognition?> ReadSelectedAsync(string serial, HardStageEntry work, CancellationToken ct)
     {
+        var deadline = Environment.TickCount64 + GameTiming.ShortRecognitionTimeoutMs;
         var previous = await Read();
         StageNodeRecognition? stopEvidence = null;
         // 编号动画或背景叠色可能使单帧失败；有限采样寻找相邻两帧，不因第一帧缺号直接丢弃完成状态。
-        for (var attempt = 0; attempt < 3; attempt++)
+        while (true)
         {
-            await Task.Delay(previous is not null ? GameTiming.ConfirmationIntervalMs : GameTiming.RecognitionIntervalMs, ct);
+            var finalConfirmation = !await GameTiming.WaitForNextObservationAsync(deadline,
+                previous is not null ? GameTiming.ConfirmationIntervalMs : GameTiming.RecognitionIntervalMs, ct);
+            if (finalConfirmation)
+            {
+                if (previous is null) break;
+                await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
+            }
             var next = await Read();
             if (ConfirmObservation(previous, next) is { } stable)
             {
                 if (stable.Position is not null) return stable;
                 stopEvidence = stable;
             }
+            if (finalConfirmation) break;
             previous = next;
         }
         return stopEvidence;

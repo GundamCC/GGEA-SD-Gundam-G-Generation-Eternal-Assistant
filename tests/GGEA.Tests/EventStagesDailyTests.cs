@@ -127,6 +127,20 @@ public class EventStagesDailyTests
     }
 
     [Fact]
+    public async Task QueuedEvent_RecognizesStoryPageAfterSixSecondsWithoutNavigatingAway()
+    {
+        var story = File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/limited-daily-story_return.png"));
+        var transition = ImageCodec.EncodePng(TestImageFactory.CreateBgra(1920, 1080, 0), 1920, 1080);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var device = new FakeAdbService(transition) { ScreenshotProvider = () => clock.ElapsedMilliseconds >= 6000 ? story : transition };
+        using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
+        await new EventStagesService(automation, "test", ListFixtureActivity).NavigateAsync(EventStagesService.Destination.Stages,
+            _ => throw new InvalidOperationException("活动页面加载期间不应重新导航"), default);
+        Assert.Empty(device.Taps);
+        Assert.Empty(device.Swipes);
+    }
+
+    [Fact]
     public async Task QueuedEventVerifiesSelectedActivityWhenMultipleEventsShareTheStoryTitle()
     {
         byte[] Frame(string name) => File.ReadAllBytes(ConfigService.ResolvePath($"Fixtures/Navigation/{name}.png"));

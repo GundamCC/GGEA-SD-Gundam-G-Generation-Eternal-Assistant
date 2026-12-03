@@ -38,7 +38,7 @@ public sealed class EventStageDownloadTests
         {
             if (adb.Taps.Count == 0) return story;
             if (adb.Taps.Count == 1) return ++dialogFrames <= framesWithoutCancel ? downloadOnly : modal;
-            return ++afterDownload <= 2 ? modal : stages;
+            return ++afterDownload is 1 or 3 ? modal : stages;
         };
         var matcher = new TemplateMatcher();
         var log = new TestLog();
@@ -48,7 +48,7 @@ public sealed class EventStageDownloadTests
         if (allow)
         {
             Assert.True(await service.EnterAsync(false, default));
-            Assert.True(afterDownload >= 4);
+            Assert.Equal(5, afterDownload);
         }
         else
         {

@@ -1,4 +1,5 @@
 using System.IO;
+using GGEA.App.Automation;
 using GGEA.App.Tasks;
 using GGEA.App.Vision;
 
@@ -7,6 +8,30 @@ namespace GGEA.Tests;
 /// <summary>用户截图回放与推进策略回归，保护锁定、已通关及不重复消耗 AP 的边界。</summary>
 public sealed class FierceEnemyProgressTests
 {
+    /// <summary>详情页延迟出现，NORMAL 挑战仅亮一帧；识别当帧就出击一次。</summary>
+    [Fact]
+    public async Task ChallengeVisibleForOneFrame_UsesThatFrameOnce()
+    {
+        var expert = Panel("fierce-locked-expert-panel.png");
+        var normal = Panel("fierce-progress-locked.png");
+        var empty = ImageCodec.EncodePng(TestImageFactory.CreateBgra(1920, 1080, 20), 1920, 1080);
+        var readsAfterSwipe = 0;
+        var adb = new FakeAdbService(empty);
+        adb.ScreenshotProvider = () => adb.ScreenshotCount == 1 ? empty : adb.Swipes.Count == 0 ? expert :
+            ++readsAfterSwipe == 1 ? normal : empty;
+        var log = new TestLog();
+        var ocr = TapToNextOcrSamples.SharedOcr;
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
+        var service = new FierceEnemyProgressService(automation, log, ocr);
+        var expected = new FierceEnemyProgressRecognizer(ocr).Read(ImageCodec.DecodePng(normal), default)
+            .Single(x => x.Difficulty == FierceEnemyDifficulty.NORMAL).Challenge!;
+        var result = await service.RunDetailAsync("test", "测试", new(automation, log, ocr), null,
+            _ => Task.FromResult(new AutoProgressBattleResult(false, "回放结束")), _ => { }, default);
+        Assert.Contains("回放结束", result.Message);
+        Assert.Equal((expected.CenterX, expected.CenterY), Assert.Single(adb.Taps));
+        Assert.Equal(1, readsAfterSwipe);
+    }
+
     /// <summary>原像素的锁定 HARD 不可点，亮态 NORMAL 是唯一可推进目标。</summary>
     [Fact]
     public void LockedHardAndAvailableNormal_RecognizedFromUserFrame()
@@ -79,14 +104,16 @@ public sealed class FierceEnemyProgressTests
     }
 
     /// <summary>将用户提供的右侧裁剪以原始比例放回标准画布，空白部分不冒充实机截图。</summary>
-    private static IReadOnlyList<FierceEnemyProgressObservation> Recognize(string name)
+    private static IReadOnlyList<FierceEnemyProgressObservation> Recognize(string name) =>
+        new FierceEnemyProgressRecognizer(TapToNextOcrSamples.SharedOcr).Read(ImageCodec.DecodePng(Panel(name)), default);
+
+    private static byte[] Panel(string name)
     {
         var panel = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Navigation", name)));
         var pixels = TestImageFactory.CreateBgra(1920, 1080, 0);
         for (var y = 0; y < panel.Height; y++)
             Buffer.BlockCopy(panel.Bgra, y * panel.Width * 4, pixels, ((168 + y) * 1920 + 966) * 4, panel.Width * 4);
-        return new FierceEnemyProgressRecognizer(TapToNextOcrSamples.SharedOcr)
-            .Read(ImageCodec.DecodePng(ImageCodec.EncodePng(pixels, 1920, 1080)), default);
+        return ImageCodec.EncodePng(pixels, 1920, 1080);
     }
 
     /// <summary>策略测试只注入观察状态，不伪造按钮位置或生产识别结果。</summary>

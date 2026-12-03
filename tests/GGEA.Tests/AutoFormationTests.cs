@@ -174,6 +174,32 @@ public sealed class AutoFormationTests
         Assert.Equal(GameTiming.RecognitionIntervalMs, scene.Delays[0]);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TeamSwitch_WaitsThroughTransitionWithoutRepeatingInput(bool returns)
+    {
+        using var scene = new Scene(1);
+        var ready = scene.Adb.ScreenshotProvider!;
+        var transition = ImageCodec.EncodePng(TestImageFactory.CreateBgra(1920, 1080, 0), 1920, 1080);
+        var readsAfterTap = 0;
+        scene.Adb.ScreenshotProvider = () => scene.Adb.Taps.Count == 1 && (++readsAfterTap == 1 || !returns)
+            ? transition : ready();
+        var session = new AutoFormationSession();
+        var adjust = scene.Service.AdjustAsync("test", FormationIssue.EmptySlot, new(), session, _ => { }, default);
+        if (returns)
+        {
+            Assert.Equal(AutoFormationResult.Adjusted, await adjust);
+            Assert.Equal(new[] { (145, 445), Scene.AutoButton, Scene.ConfirmButton }, scene.Adb.Taps);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => adjust);
+            Assert.Null(session.CurrentTeam);
+            Assert.Equal(new[] { (145, 445) }, scene.Adb.Taps);
+        }
+    }
+
     /// <summary>未允许自由部队时不能通过切换来寻找目标；全部撤权时连截图都不需要。</summary>
     [Fact]
     public async Task Adjust_UnauthorizedTeams_NeverClicked()

@@ -78,7 +78,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
         }
         if (start.Target == Story)
         {
-            if (checkCompletion && await Observe(Story, [Complete], ct, 2000) is not null) return false;
+            if (checkCompletion && await Observe(Story, [Complete], ct, GameTiming.MinimumRecognitionWindowMs) is not null) return false;
             await automation.TapAsync(serial, 1240, 407, ct);
         }
         await WaitForEntryTitleAsync(Stage, ct);
@@ -96,7 +96,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
         var pageTitle = RecognitionRegions.Resolve(RecognitionRegion.PageTitle, 1920, 1080);
         var menu = new Target("stage/title_stage", StageMenuEntryService.TitleRegion, .85);
         var list = new Target("stage/event/title_event", pageTitle, .85);
-        var seen = await Observe(null, [receipt, Mission, Story, Stage, boss, supply, list, menu], ct, 3500);
+        var seen = await Observe(null, [receipt, Mission, Story, Stage, boss, supply, list, menu], ct, GameTiming.MinimumRecognitionWindowMs);
         var page = seen?.Target;
         // 多个活动共享页面标题。队列切换目标时，先在列表复核绑定的活动 LOGO。
         if (verifyActivity && (page == Story || page == Stage || page == boss || page == supply || page == Mission))
@@ -152,8 +152,11 @@ internal sealed class EventStagesService(AutomationService automation, string se
         var limit = deadline + 120_000;
         var capacity = new DownloadCapacityWatch(automation, automation.Log);
         var downloading = false;
-        while (Environment.TickCount64 < deadline)
+        var downloadDialogCleared = false;
+        int pollInterval;
+        do
         {
+            pollInterval = GameTiming.ConfirmationIntervalMs;
             var png = await automation.ScreenshotAsync(serial, ct);
             var screen = ImageCodec.DecodePng(png);
             // 下载窗口可透出后台的关卡标题，先处理弹窗，再识别目标页。
@@ -163,6 +166,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
                 var buttons = downloadDialog.RecognizeForNavigation(screen);
                 if (buttons.Download is { } button)
                 {
+                    downloadDialogCleared = false;
                     if (!allowDownload)
                     {
                         // 取消按钮可能晚于下载按钮出现，在原入场时限内继续等新帧。
@@ -180,19 +184,24 @@ internal sealed class EventStagesService(AutomationService automation, string se
                         deadline = Environment.TickCount64 + 600_000;
                         automation.Log.Info(L.Text("事件关卡已点击下载，最多等待十分钟确认关卡列表。"));
                     }
-                    await Task.Delay(GameTiming.RecognitionIntervalMs, ct);
+                    pollInterval = GameTiming.RecognitionIntervalMs;
                     continue;
                 }
+                if (downloading)
+                {
+                    // 标题在下载弹窗后方已可见，须用新帧复核弹窗确实消失，淡出期间不重复点下载。
+                    var wasClear = downloadDialogCleared;
+                    downloadDialogCleared = buttons.Cancel is null;
+                    if (!wasClear || !downloadDialogCleared) continue;
+                }
             }
-            var found = await Match(screen, title, ct) is not null;
-            if (found) return;
-            if (!found && await automation.GlobalScreens.HandleContinuationAsync(serial, png, ct,
+            if (await Match(screen, title, ct) is not null) return;
+            if (await automation.GlobalScreens.HandleContinuationAsync(serial, png, ct,
                 allowSkip: false, tapRegion: RecognitionRegion.ProgressTapToNext) == GlobalScreenResult.ActionSent)
             {
                 if (!downloading) deadline = Math.Min(limit, Environment.TickCount64 + GameTiming.RecognitionTimeoutMs);
             }
-            await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
-        }
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, pollInterval, ct));
         if (downloading) throw new InvalidOperationException(L.Text("事件关卡下载后等待关卡列表超过十分钟，已停止。"));
         throw new InvalidOperationException($"活动入场：等待 {title.Key} 超时，未确认已进入目标页。");
     }

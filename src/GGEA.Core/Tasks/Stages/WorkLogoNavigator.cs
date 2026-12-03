@@ -154,8 +154,8 @@ public sealed class WorkLogoNavigator : IWorkLogoNavigator
                 }
                 if (lastContinuationAt is long lastSeen)
                 {
-                    // 短暂动画空帧不等于弹层链结束；最后一次命中后持续观察五秒，每次新提示重新计时。
-                    if (_time.GetElapsedTime(lastSeen).TotalMilliseconds < GameTiming.RecognitionIntervalMs)
+                    // 短暂动画空帧不等于弹层链结束；十秒内重新出现提示就重新计时。
+                    if (_time.GetElapsedTime(lastSeen).TotalMilliseconds < GameTiming.MinimumRecognitionWindowMs)
                     {
                         attempt--;
                         await Delay(GameTiming.ConfirmationIntervalMs, token);

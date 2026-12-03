@@ -1,4 +1,5 @@
 using System.IO;
+using GGEA.App.Automation;
 using GGEA.App.Config;
 using GGEA.App.Tasks;
 using GGEA.App.Vision;
@@ -91,9 +92,23 @@ public sealed class HistoryStageNavigationTests
     public async Task MainStageEntry_MissingTemplate_UsesFixedPointThenContinues()
     {
         var main = new HistoryStageObservation(false, null, null, null, null, null) { MainStageTitle = true };
-        var test = new Scenario(main, main, Selected(9), Selected(9), Detail(9), Detail(9));
+        var mainFrames = 2 + GameTiming.MinimumRecognitionWindowMs / GameTiming.ConfirmationIntervalMs;
+        var test = new Scenario([.. Enumerable.Repeat(main, mainFrames), Selected(9), Selected(9), Detail(9), Detail(9)]);
         Assert.True((await test.Run()).Success);
         Assert.Equal(new[] { (551, 872), (1675, 895) }, test.Taps);
+        Assert.Equal(0, test.Scrolls);
+    }
+
+    [Fact]
+    public async Task DelayedEntryAndOverview_UseLiveCoordinatesAndRecoverIdentity()
+    {
+        var main = new HistoryStageObservation(false, null, null, null, null, null) { MainStageTitle = true };
+        var transition = new HistoryStageObservation(false, null, null, null, null, null);
+        var entry = main with { Entry = new(new(410, 835, 103, 52), .99) };
+        var test = new Scenario([.. Enumerable.Repeat(main, 14), entry, Selected(9), transition, Selected(9),
+            Detail(9), transition, Detail(9), Detail(9)]);
+        Assert.True((await test.Run()).Success);
+        Assert.Equal(new[] { (461, 861), (1675, 895) }, test.Taps);
         Assert.Equal(0, test.Scrolls);
     }
 

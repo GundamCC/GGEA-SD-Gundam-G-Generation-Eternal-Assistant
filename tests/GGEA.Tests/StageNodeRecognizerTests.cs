@@ -214,7 +214,7 @@ public sealed class StageNodeRecognizerTests : IDisposable
         Assert.Null(result.Number);
     }
 
-    /// <summary>两帧编号/选中节点一致才返回结果；关卡滚动中的不同编号由现有导航流程继续重试。</summary>
+    /// <summary>关卡滚动中的不同编号仅在后续新帧一致后才交给出击流程。</summary>
     [Theory]
     [InlineData(false, 9)]
     [InlineData(true, 9)]
@@ -232,12 +232,12 @@ public sealed class StageNodeRecognizerTests : IDisposable
         var result = await recognizer.RecognizeSelectedAsync("test", Work());
         if (changing)
         {
-            Assert.Null(result);
+            Assert.Equal(11, result?.Number);
             Assert.Contains(log.Entries, entry => entry.Level == "INFO" && entry.Message.Contains("尚未稳定"));
         }
         else Assert.Equal(number, result?.Number);
-        Assert.Equal(2, adb.ScreenshotCount);
-        Assert.Equal(new[] { 500 }, delays);
+        Assert.Equal(changing ? 3 : 2, adb.ScreenshotCount);
+        Assert.Equal(Enumerable.Repeat(500, changing ? 2 : 1), delays);
         Assert.Empty(adb.Taps);
     }
 
@@ -279,6 +279,9 @@ public sealed class StageNodeRecognizerTests : IDisposable
             (_, ct) => { ct.ThrowIfCancellationRequested(); return Task.CompletedTask; }, _ocr);
         if (!expected)
         {
+            var initial = ImageCodec.EncodePng(first.Bgra, first.Width, first.Height);
+            var shifted = ImageCodec.EncodePng(second.Bgra, second.Width, second.Height);
+            adb.ScreenshotProvider = () => adb.ScreenshotCount % 2 == 1 ? initial : shifted;
             var before = recognizer.RecognizeSelected(first, Work())!;
             var after = recognizer.RecognizeSelected(second, Work())!;
             // 动画偏移抵消实际移动时，仅看光圈会误认为稳定；编号的位置必须阻止这次确认。
@@ -286,8 +289,16 @@ public sealed class StageNodeRecognizerTests : IDisposable
             Assert.True(Math.Abs(before.NumberRegion!.Value.CenterY - after.NumberRegion!.Value.CenterY) > 12);
         }
         var result = await recognizer.RecognizeSelectedAsync("test", Work());
-        if (expected) Assert.Equal(18, result?.Number); else Assert.Null(result);
-        Assert.Equal(2, adb.ScreenshotCount);
+        if (expected)
+        {
+            Assert.Equal(18, result?.Number);
+            Assert.Equal(2, adb.ScreenshotCount);
+        }
+        else
+        {
+            Assert.Null(result);
+            Assert.InRange(adb.ScreenshotCount, 3, 22);
+        }
         Assert.Empty(adb.Taps);
     }
 

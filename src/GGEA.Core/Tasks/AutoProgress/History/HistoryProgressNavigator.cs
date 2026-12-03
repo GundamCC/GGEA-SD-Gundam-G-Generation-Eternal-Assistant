@@ -33,11 +33,18 @@ public sealed class HistoryProgressNavigator(AutomationService automation, Histo
     private async Task<HistoryProgressObservation> ReadOverviewPairAsync(CancellationToken ct)
     {
         var state = await WaitForPageAsync(HistoryPageKind.Overview, ct);
-        await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
-        var next = await ObserveAsync(ct);
-        Require(next, HistoryPageKind.Overview);
-        return state.Progress is not null && state.Progress == next.Progress ? state.Progress :
-            new(HistoryCompletion.Unknown, HistoryCompletion.Unknown);
+        var deadline = Environment.TickCount64 + GameTiming.MinimumRecognitionWindowMs;
+        HistoryProgressObservation? confirmed = null;
+        while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct))
+        {
+            var next = await ObserveAsync(ct);
+            Require(next, HistoryPageKind.Overview);
+            confirmed = state.Progress == next.Progress ? next.Progress : null;
+            if (confirmed is { Stage: not HistoryCompletion.Unknown, Boss: not HistoryCompletion.Unknown }) break;
+            state = next;
+        }
+        // 只攻略关卡时，两帧一致的关卡百分比就可交接；BOSS 数值缺失时仍不能授权挑战。
+        return confirmed ?? new(HistoryCompletion.Unknown, HistoryCompletion.Unknown);
     }
 
     /// <summary>固定按钮仅在目标作品总览及对应攻略度授权后点击；锁定 BOSS 永远不授权。</summary>
@@ -78,8 +85,10 @@ public sealed class HistoryProgressNavigator(AutomationService automation, Histo
             if (first.Page == HistoryPageKind.Overview && first.DetailWorkId == work.Id) return null;
             if (first.Page == HistoryPageKind.Unknown || first.DetailWorkId is null)
                 throw new MissingPageEvidenceException(L.Text("未确认本作品的节点或 BOSS 页，未点击返回。"));
-            if (first.DetailWorkId != work.Id || first.Page is not (HistoryPageKind.StageNodes or HistoryPageKind.Boss) || first.Back is null)
+            if (first.DetailWorkId != work.Id || first.Page is not (HistoryPageKind.StageNodes or HistoryPageKind.Boss))
                 throw new InvalidOperationException(L.Text("未确认本作品的节点或 BOSS 页，未点击返回。"));
+            if (first.Back is null)
+                throw new MissingPageEvidenceException(L.Text("未确认本作品的节点或 BOSS 页，未点击返回。"));
             return first.Back;
         }, ct);
         if (back is null) return await ReadOverviewAsync(ct);
@@ -91,14 +100,16 @@ public sealed class HistoryProgressNavigator(AutomationService automation, Histo
     public async Task<HistoryStageObservation> WaitForPageAsync(HistoryPageKind page, CancellationToken ct)
     {
         var confirmations = 0;
-        // 原十秒观察窗口改为十五秒，不能让轮询放慢后把二十次重试扩大到百秒。
-        for (var attempt = 0; attempt < GameTiming.ShortRecognitionTimeoutMs / GameTiming.RecognitionIntervalMs; attempt++)
+        var deadline = Environment.TickCount64 + GameTiming.ShortRecognitionTimeoutMs;
+        HistoryStageObservation state;
+        do
         {
-            var state = await ObserveAsync(ct);
+            state = await ObserveAsync(ct);
             confirmations = state.Page == page && state.DetailWorkId == work.Id ? confirmations + 1 : 0;
             if (confirmations >= 2) return state;
-            await Task.Delay(confirmations > 0 ? GameTiming.ConfirmationIntervalMs : GameTiming.RecognitionIntervalMs, ct);
-        }
+            if (confirmations == 1) await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
+        } while (confirmations == 1 || await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.RecognitionIntervalMs, ct));
+        log.Warn($"等待历史作品 {work.Id} 的 {page} 页超时，最后观察：{state.Page}，作品 ID {state.DetailWorkId}。");
         throw new InvalidOperationException(L.Format($"等待历史作品 {work.Work} 的 {page} 页超时，停止操作。"));
     }
 

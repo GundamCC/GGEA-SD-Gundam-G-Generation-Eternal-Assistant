@@ -71,7 +71,7 @@ public sealed class AutoFormationService
 
     /// <summary>轮询有固定上限；延时可替换以验证取消、权限和页面流转，不改变生产等待时间。</summary>
     public AutoFormationService(AutomationService automation, TemplateMatcher matcher, IGgeaLog log,
-        AutoFormationTemplates paths, Func<int, CancellationToken, Task>? delay = null, int maxPolls = GameTiming.RecognitionTimeoutMs / GameTiming.RecognitionIntervalMs)
+        AutoFormationTemplates paths, Func<int, CancellationToken, Task>? delay = null, int maxPolls = 1 + GameTiming.RecognitionTimeoutMs / GameTiming.RecognitionIntervalMs)
     {
         _automation = automation;
         _matcher = matcher;
@@ -97,7 +97,11 @@ public sealed class AutoFormationService
 
     /// <summary>在准备页确认出击按钮，但不点击；此步骤也保证截图规格和网络错误校验已经通过。</summary>
     public async Task<TemplateMatchResult> WaitForSortieAsync(string serial, CancellationToken ct)
-        => (await WaitForAsync(serial, _paths.Sortie, SortieRoi, "出击准备页的出击按钮", ct)).Match;
+        => (await WaitForPreparationAsync(serial, ct)).Match;
+
+    private Task<(ScreenImage Screen, TemplateMatchResult Match)> WaitForPreparationAsync(string serial, CancellationToken ct,
+        string target = "出击准备页的出击按钮", int timeoutMs = GameTiming.RecognitionTimeoutMs) =>
+        WaitForAsync(serial, target, frame => Match(frame, _paths.Sortie, SortieRoi, ct), ct, timeoutMs);
 
     /// <summary>恢复只读复核准备页的带 AP 出击按钮与自动编制按钮；单个相似橙框不能授权重新编制。</summary>
     public Task<bool> IsPreparationPageAsync(ScreenImage screen, CancellationToken ct)
@@ -213,17 +217,14 @@ public sealed class AutoFormationService
     private async Task<ScreenImage> SelectTeamAsync(string serial, FormationTeam team,
         AutoFormationSession session, CancellationToken ct)
     {
-        await WaitForSortieAsync(serial, ct);
-        if (session.CurrentTeam != team)
-        {
-            await _automation.TapAsync(serial, 145, team == FormationTeam.Free ? 680 : 445, ct);
-            await _delay(GameTiming.RecognitionIntervalMs, ct);
-            session.CurrentTeam = team;
-        }
-        var screen = await CaptureAsync(serial, ct);
-        if (Match(screen, _paths.Sortie, SortieRoi, ct) is null)
-            throw new InvalidOperationException("检查部队时未确认出击准备页，停止自动编制。");
-        return screen;
+        var ready = await WaitForPreparationAsync(serial, ct);
+        if (session.CurrentTeam == team) return ready.Screen;
+        await _automation.TapAsync(serial, 145, team == FormationTeam.Free ? 680 : 445, ct);
+        await _delay(GameTiming.RecognitionIntervalMs, ct);
+        // 切队只发送一次。转场上的空帧继续观察，准备页重新出现后才记录队伍并读取槽位。
+        var selected = await WaitForPreparationAsync(serial, ct, "切换部队后的出击准备页", GameTiming.MinimumRecognitionWindowMs);
+        session.CurrentTeam = team;
+        return selected.Screen;
     }
 
     /// <summary>准备页和弹窗恢复共用一次编制及确认链，资源与重试记录只由本关卡会话拥有。</summary>
@@ -235,7 +236,7 @@ public sealed class AutoFormationService
             ? $"历史首关初始化：正在自动编制{TeamName(team)}…"
             : $"{TeamName(team)}检测到{IssueName(issue)}，正在自动编制…");
         await ExecuteDialogAsync(serial, screen, ct);
-        var preparation = await WaitForAsync(serial, _paths.Sortie, SortieRoi, "出击准备页的出击按钮", ct);
+        var preparation = await WaitForPreparationAsync(serial, ct);
         session.Adjusted.Add((issue, team));
         // 同帧复查只报告剩余空位；是否满足至少一个单位由出击前的两队检查决定。
         if (settings.EmptySlotAction == FormationIssueAction.AutoForm && HasEmptySlot(preparation.Screen, ct))
@@ -253,20 +254,14 @@ public sealed class AutoFormationService
     {
         ct.ThrowIfCancellationRequested();
         ValidateDialog();
-        var button = Match(screen, _paths.AutoFormButton, BottomButtonsRoi, ct)
-            ?? throw new InvalidOperationException("未识别到底部自动编制按钮，已停止自动编制。");
+        var button = (await WaitForAsync(serial, "底部自动编制按钮", frame => Match(frame, _paths.AutoFormButton, BottomButtonsRoi, ct),
+            ct, GameTiming.MinimumRecognitionWindowMs, screen)).Match;
         await _automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
         // 标题缺失绝不点击“确定”；每次重试都重新截图，避免弹窗改变后使用旧坐标。
-        TemplateMatchResult? confirm = null;
-        for (var poll = 0; poll < _maxPolls; poll++)
-        {
-            var dialog = await CaptureAsync(serial, ct);
-            if (Match(dialog, _paths.AutoFormTitle, TitleRoi, ct) is not null)
-                confirm = Match(dialog, _paths.Confirm, BottomButtonsRoi, ct, ConfirmThreshold);
-            if (confirm is not null) break;
-            await _delay(GameTiming.RecognitionIntervalMs, ct);
-        }
-        if (confirm is null) throw new InvalidOperationException("未同时确认自动编制标题与底部确定按钮，已停止。");
+        var confirm = (await WaitForAsync(serial, "自动编制弹窗的底部确定按钮", dialog =>
+            Match(dialog, _paths.AutoFormTitle, TitleRoi, ct) is not null
+                ? Match(dialog, _paths.Confirm, BottomButtonsRoi, ct, ConfirmThreshold) : null,
+            ct, GameTiming.RecognitionTimeoutMs)).Match;
         await _automation.TapAsync(serial, confirm.CenterX, confirm.CenterY, ct);
         await _delay(GameTiming.RecognitionIntervalMs, ct);
     }
@@ -311,18 +306,25 @@ public sealed class AutoFormationService
         return screen;
     }
 
-    /// <summary>准备页等待最多约 15 秒，不借助任意全局点击来制造页面成功。</summary>
+    /// <summary>已有新帧时优先使用；首次落空后原地复拍，最后一次等待也有对应的观察。</summary>
     private async Task<(ScreenImage Screen, TemplateMatchResult Match)> WaitForAsync(
-        string serial, string path, Roi roi, string name, CancellationToken ct)
+        string serial, string name, Func<ScreenImage, TemplateMatchResult?> find, CancellationToken ct,
+        int timeoutMs, ScreenImage? first = null)
     {
-        for (var poll = 0; poll < _maxPolls; poll++)
+        var deadline = Environment.TickCount64 + timeoutMs;
+        var polls = Math.Min(_maxPolls, 1 + timeoutMs / GameTiming.RecognitionIntervalMs);
+        for (var poll = 0; poll < polls; poll++)
         {
-            var screen = await CaptureAsync(serial, ct);
-            var match = Match(screen, path, roi, ct);
+            ct.ThrowIfCancellationRequested();
+            var screen = poll == 0 && first is not null ? first : await CaptureAsync(serial, ct);
+            var match = find(screen);
+            ct.ThrowIfCancellationRequested();
             if (match is not null) return (screen, match);
-            await _delay(GameTiming.RecognitionIntervalMs, ct);
+            var remaining = deadline - Environment.TickCount64;
+            if (poll + 1 == polls || remaining <= 0) break;
+            await _delay((int)Math.Min(GameTiming.RecognitionIntervalMs, remaining), ct);
         }
-        throw new InvalidOperationException($"未识别到{name}，已停止。");
+        throw new InvalidOperationException($"等待{name}超时，最后一帧未命中，已停止。");
     }
 
     /// <summary>日志与界面共用部队显示名称。</summary>

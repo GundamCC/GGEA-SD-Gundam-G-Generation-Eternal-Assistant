@@ -16,7 +16,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
         // 本读取器不保存 AP 导航上下文；历史适配器在每张节点截图上额外复核作品身份。
         if (nodes is null) throw new InvalidOperationException("推图节点识别未配置。");
         if (nodes is StageNodeRecognizer recognizer) recognizer.ValidateForProgress();
-        // 编号是辅助观察，单次两帧识别失败后交由真实出击入口处理，不能在这里反复等待并终止队列。
+        // 观察窗口内仍无法确认编号时，交由真实出击入口判断，不能猜测关卡。
         var node = await ReadSelectedNodeAsync(serial, work, ct);
         if (waitForEventUnlock && node?.State == WorkStageNodeState.Locked)
         {
@@ -55,8 +55,12 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
     {
 
         ct.ThrowIfCancellationRequested();
-        var current = await ReadSelectedNodeAsync(serial, work, ct);
-        if (current?.Position is null || completed.Position is null)
+        var current = await StableObservation.FirstAsync(async () =>
+        {
+            var observed = await ReadSelectedNodeAsync(serial, work, ct);
+            return observed?.Position is not null ? observed : null;
+        }, GameTiming.MinimumRecognitionWindowMs, ct);
+        if (current is null || completed.Position is null)
             throw new InvalidOperationException("结算后未能复核当前关卡，停止重复出击，不猜测下一关。");
         // 游戏可能在读取间隙完成自动选关；此时保留其真实选择，不能额外跳过一关。
         if (current.Position != completed.Position || current.State == WorkStageNodeState.Locked ||
