@@ -66,6 +66,13 @@ public sealed partial class StageService
         UiLayout stageLayout, StageWorkPositionsData positions, IReadOnlyList<HardStageEntry> works,
         HardStageEntry work, CancellationToken ct)
     {
+        await OpenWorkTrackAsync(serial, mainLayout, stageLayout, positions, works, work, ct);
+        return await ReadCurrentWorkForProgressAsync(serial, work, ct);
+    }
+
+    internal async Task OpenWorkTrackAsync(string serial, UiLayout mainLayout, UiLayout stageLayout,
+        StageWorkPositionsData positions, IReadOnlyList<HardStageEntry> works, HardStageEntry work, CancellationToken ct)
+    {
         Context.Invalidate();
         if (_logoNavigator is null || _nodeRecognizer is null || positions.Find(work.Id) is null)
             throw new InvalidOperationException("推图作品导航、节点识别或作品坐标未配置完整。");
@@ -77,12 +84,17 @@ public sealed partial class StageService
         await GameTiming.DelayIfPositiveAsync(_options.PageSettleMs, ct);
         var opened = await _logoNavigator.OpenAsync(serial, mainLayout, stageLayout, positions, works, work, ct);
         if (!opened.Result.Success) throw new InvalidOperationException(opened.Result.Message);
-        return await ReadCurrentWorkForProgressAsync(serial, work, ct);
     }
 
     /// <summary>创建独立的原页推进读取器；历史节点只替换几何和身份校验，沿用 NEXT 与取消规则。</summary>
     public StageProgressReader CreateProgressReader(IStageNodeRecognizer nodes)
-        => new(_automation, nodes, _log, _options, ClearStageContinuationsAsync);
+        => new(_automation, nodes, _log, _options, (serial, token) =>
+        {
+            Context.Invalidate();
+            return ClearStageContinuationsAsync(serial, token);
+        });
+
+    internal StageProgressReader ProgressReader => _progressReader ?? throw new InvalidOperationException("推图节点识别未配置。");
 
     /// <summary>主线原页读取继续使用既有识别器，并撤销 AP 略过的旧导航上下文。</summary>
     public Task<StageNodeRecognition> ReadCurrentWorkForProgressAsync(string serial, HardStageEntry work, CancellationToken ct)

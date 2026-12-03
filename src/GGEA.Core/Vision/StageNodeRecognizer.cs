@@ -432,14 +432,31 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
             {
                 var left = arcs[leftIndex]; var right = arcs[rightIndex];
                 var gap = right.X - left.X - left.Width;
-                if (gap is < 40 or > 180 || Math.Abs(left.Width - right.Width) > 24 ||
+                if (gap is < 40 or > 180 ||
                     Math.Abs(left.CenterY - right.CenterY) > 12) continue;
                 var top = Math.Min(left.Y, right.Y);
                 var ring = new Roi(left.X, top, right.X + right.Width - left.X,
                     Math.Max(left.Y + left.Height, right.Y + right.Height) - top);
-                if (ring.Width is >= 160 and <= 260 && ring.Height <= 100) Consider(ring);
+                if (ring.Width is >= 160 and <= 260 && ring.Height <= 100 &&
+                    (Math.Abs(left.Width - right.Width) <= 24 || HasMirroredEdges(ring))) Consider(ring);
             }
         return rings;
+
+        // 缩放后的内外弧可能只在一侧粘连。用未膨胀黄边逐行核对对称性，不凭单侧亮条推算台座。
+        bool HasMirroredEdges(Roi ring)
+        {
+            var mirroredRows = 0;
+            var quarter = ring.Width / 4;
+            for (var y = ring.Y; y < ring.Y + ring.Height; y++)
+            {
+                var left = 0;
+                var right = 0;
+                while (left < quarter && !pixels[y * width + ring.X + left]) left++;
+                while (right < quarter && !pixels[y * width + ring.X + ring.Width - 1 - right]) right++;
+                if (left < quarter && right < quarter && Math.Abs(left - right) <= 4) mirroredRows++;
+            }
+            return mirroredRows >= Math.Max(20, (ring.Height + 1) / 2);
+        }
     }
 
     /// <summary>同一台座的内外环允许重复候选，分属不同台座的黄环必须拒绝，不能按面积排名。</summary>
@@ -667,6 +684,7 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
         var badgeArea = Clip(new Roi(roi.CenterX - 55, roi.Y, 110, roi.Height), screen.Width, screen.Height);
         if (Match(screen, badgeArea, templates, "new_badge", .95) is not null ||
             HasNormalGrayBase(screen, roi, templates, default) ||
+            Match(screen, badgeArea, templates, "normal_selected_pedestal", .95) is not null ||
             Match(screen, pedestalArea, templates, "incomplete_selected", .90) is not null ||
             Match(screen, roi, templates, "incomplete_unselected", .90) is not null)
             return WorkStageNodeState.Incomplete;

@@ -13,21 +13,27 @@ public sealed class StageNextNodeTests
     private static readonly HardStageEntry Work = new() { Id = 20, Work = "Mobile Suit Victory Gundam", NormalCount = 20, HardCount = 3 };
 
     [Fact]
-    public async Task EventAfterBattle_WaitsOnPageForHardOneUnlock()
+    public async Task SharedProgressSession_FollowsGameSelectionAfterUnlock()
     {
         var hard = new StageNodeRecognition(400, 880, WorkStageKind.Hard, 1,
             WorkStageNodeState.Incomplete, new(WorkStageKind.Hard, 1, 8), "HARD 1");
         var locked = hard with { State = WorkStageNodeState.Locked };
         var nodes = new FakeStageNodeRecognizer();
-        nodes.EnqueueResults(locked, locked, null, hard);
+        nodes.EnqueueResults(hard with { Number = 7, Kind = WorkStageKind.Boss, Position = new(WorkStageKind.Boss, 7, 7) }, locked, locked, null, hard);
         var adb = new FakeAdbService([]);
         var log = new TestLog();
         using var automation = new AutomationService(adb, new TemplateMatcher(), log);
         var reader = new StageProgressReader(automation, nodes, log, new StageNavigationOptions(),
             (_, _) => Task.CompletedTask);
         var work = new HardStageEntry { NormalCount = 7, HardCount = 4 };
-        Assert.Equal(hard, await reader.ReadCurrentWorkForProgressAsync("event", work, default, waitForEventUnlock: true));
-        Assert.Equal(4, nodes.CallCount);
+        var battles = new List<StageNodeRecognition>();
+        var opens = 0;
+        var session = new StageProgressSession("test", reader, (_, _) => { opens++; return Task.CompletedTask; },
+            (node, _) => { battles.Add(node); return Task.FromResult(new AutoProgressBattleResult(battles.Count == 1, "测试")); });
+        await session.RunAsync([work], _ => { }, default);
+        Assert.Equal(hard, battles[1]);
+        Assert.Equal(1, opens);
+        Assert.Equal(5, nodes.CallCount);
         Assert.Empty(adb.Taps);
     }
 

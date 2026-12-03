@@ -109,6 +109,19 @@ public sealed class StageNodeLiveFeedbackTests : IDisposable
         Assert.Equal(WorkStageNodeState.Incomplete, node.State);
     }
 
+    [Fact]
+    public void GundamX_NormalSix_IsBothSelectedAndNext()
+    {
+        using var recognizer = Recognizer(new FakeAdbService([]));
+        var frame = Frame("normal6", "gundamx");
+        var work = new HardStageEntry { Work = "After War Gundam X", NormalCount = 18, HardCount = 4 };
+        var current = recognizer.RecognizeSelected(frame, work);
+        var next = recognizer.RecognizeNext(frame, work);
+        Assert.Equal(new WorkStagePosition(WorkStageKind.Normal, 6, 6), current?.Position);
+        Assert.Equal(WorkStageNodeState.Incomplete, current!.State);
+        Assert.Equal(current.Position, next?.Position);
+    }
+
     [Theory]
     [InlineData("hard3", WorkStageKind.Hard, 3, WorkStageNodeState.Incomplete)]
     [InlineData("hard2-complete", WorkStageKind.Hard, 2, WorkStageNodeState.Completed)]

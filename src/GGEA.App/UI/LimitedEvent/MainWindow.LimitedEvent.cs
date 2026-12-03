@@ -131,17 +131,10 @@ public partial class MainWindow
             false, title.Recognize);
         battle.Validate(settings);
         var formation = new AutoFormationSession();
-        async Task<StageNodeRecognition> Read(HardStageEntry target, CancellationToken token)
-        {
-            await stages.EnterAsync(false, token);
-            return await reader.ReadCurrentWorkForProgressAsync(serial, target, token);
-        }
-        var runner = new AutoProgressRunner(Read,
-            (target, token) => reader.ReadCurrentWorkForProgressAsync(serial, target, token, waitForEventUnlock: true),
+        var runner = new StageProgressSession(serial, reader, (_, token) => stages.EnterAsync(false, token),
             (node, token) => battle.RunAsync(serial, settings, node.Kind, report, token,
                 initialFormation: node is { Kind: WorkStageKind.Normal, Number: 1 } ? formation : null),
-            (target, node, token) => reader.AdvanceAfterBattleAsync(serial, target, node, token),
-            async (_, token) => !await stages.EnterAsync(true, token));
+            restoreWork: async (_, token) => !await stages.EnterAsync(true, token));
         return await runner.RunAsync([work], report, ct);
     }
 }

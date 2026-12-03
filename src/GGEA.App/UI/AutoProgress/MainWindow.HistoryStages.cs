@@ -52,24 +52,19 @@ public partial class MainWindow
             if (title is null) throw new InvalidOperationException(L.Text("未确认主要关卡标题，停止历史导航。"));
         }, _downloadDialogService ?? throw new InvalidOperationException(L.Text("下载识别服务尚未初始化。")), _config.AllowGgeaDownload);
         var reader = stageService.CreateProgressReader(new HistoryStageNodeRecognizer(automation, nodes, navigation));
-        async Task<StageNodeRecognition> ReadNodes(HardStageEntry target, CancellationToken token)
-        {
-            await navigation.WaitForPageAsync(HistoryPageKind.StageNodes, token);
-            return await reader.ReadCurrentWorkForProgressAsync(serial, target, token);
-        }
         // 每个作品的关卡与 BOSS 分别拥有首关记录，重入导航时沿用，不能彼此抵消。
         var stageInitialFormation = new AutoFormationSession();
         var bossInitialFormation = new AutoFormationSession();
         return await new HistoryWorkProgressRunner(navigation.OpenOverviewAsync, async token =>
         {
             await navigation.OpenPartAsync(HistoryProgressStep.Stage, token);
-            var runner = new AutoProgressRunner(ReadNodes, ReadNodes, async (node, battleToken) =>
+            var runner = new StageProgressSession(serial, reader, (_, token) => navigation.WaitForPageAsync(HistoryPageKind.StageNodes, token), async (node, battleToken) =>
             {
                 await navigation.WaitForPageAsync(HistoryPageKind.StageNodes, battleToken);
                 var firstStage = node is { Kind: WorkStageKind.Normal, Number: 1, Position.OverallIndex: 1, HasPassed: false };
                 return await stageBattle.RunAsync(serial, settings, node.Kind, report, battleToken,
                     initialFormation: firstStage ? stageInitialFormation : null);
-            }, (target, completed, advanceToken) => reader.AdvanceAfterBattleAsync(serial, target, completed, advanceToken),
+            }, token => navigation.WaitForPageAsync(HistoryPageKind.StageNodes, token),
             async (_, restoreToken) =>
             {
                 var overview = await navigation.OpenOverviewAsync(restoreToken);

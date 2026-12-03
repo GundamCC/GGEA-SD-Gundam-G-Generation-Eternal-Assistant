@@ -188,15 +188,14 @@ public partial class MainWindow
             => CreateProgressBattle(serial, templates, requireSeriesReward, confirmStageNodes ?? returnMainNodes.HasSelectedNode);
         var battle = CreateBattle(progressTemplates, true);
         battle.Validate(settings);
-        var runner = new AutoProgressRunner(async (work, token) =>
+        var runner = new StageProgressSession(serial, stageService.ProgressReader, async (work, token) =>
             {
                 if (!await EnsureMainScreenAsync(serial, token))
                     throw new InvalidOperationException(L.Text("未确认主界面，停止作品导航。"));
-                return await stageService.EnterWorkForProgressAsync(serial, _mainLayout, _stageLayout,
+                await stageService.OpenWorkTrackAsync(serial, _mainLayout, _stageLayout,
                     _stagePositions, _hardStages, work, token);
-            }, (work, token) => stageService.ReadCurrentWorkForProgressAsync(serial, work, token),
+            },
             (node, token) => battle.RunAsync(serial, settings, node.Kind, report, token),
-            (work, completed, token) => stageService.AdvanceAfterBattleAsync(serial, work, completed, token),
             reopenOnStaleSelection: true);
         var result = new AutoProgressResult(true, 0, 0, "");
         foreach (var target in targets)

@@ -76,16 +76,14 @@ public sealed class AutoProgressRunner
                     report(L.Format($"结算后仍选中上次出击的 {node.Kind} {node.Number}，识别并选择下一关，避免重复出击…"));
                     node = await _advanceAfterBattle(work, node, ct);
                     ct.ThrowIfCancellationRequested();
-                    // 主线结算可能保留旧轨道。只重开一次该作品，要求游戏实际选中更靠后的有效节点。
+                    // 主线结算可能保留旧轨道。只重开一次该作品，跟随游戏当前选择，并保留已知旧关的去重记录。
                     if (_reopenOnStaleSelection && node.Position == lastBattlePosition && node.State != WorkStageNodeState.Locked)
                     {
                         report(L.Format($"结算后仍选中 {node.Kind} {node.Number}，重新进入作品核对当前进度。"));
                         node = await _openWork(work, ct);
                         ct.ThrowIfCancellationRequested();
-                        if (node.Position is not { } reopened || reopened.OverallIndex <= lastBattlePosition.OverallIndex ||
-                            node.State == WorkStageNodeState.Unknown || node.Number != reopened.Number || node.Kind != reopened.Kind ||
-                            !WorkStageSequencePlanner.TryGetPosition(work.NormalCount, work.SideStories, work.HardCount,
-                                node.Kind, reopened.Number, out var actual, work.InferFinalBoss) || actual != reopened)
+                        // 游戏负责自动选关；编号缺失交给实际入口，明确读到旧关仍受重复出击保护。
+                        if (node.Position is { } reopened && completedPositions.Contains(reopened))
                             return new(false, completedWorks, completedStages, L.Text("本轮关卡进度没有前进，已停止重复出击。"));
                     }
                 }

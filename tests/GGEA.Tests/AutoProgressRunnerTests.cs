@@ -382,6 +382,23 @@ public sealed class AutoProgressRunnerTests
         Assert.Equal(advanced ? new[] { original, next } : new[] { original }, battles);
     }
 
+    [Fact]
+    public async Task ReopenedMainStage_UnreadableNumberUsesGameSelection()
+    {
+        var original = Node(WorkStageKind.Normal, 1);
+        var opens = 0;
+        var battles = new List<StageNodeRecognition>();
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(++opens == 1 ? original : StageNodeRecognition.Unidentified),
+            (_, _) => Task.FromResult(original), (node, _) =>
+            {
+                battles.Add(node);
+                return Task.FromResult(new AutoProgressBattleResult(battles.Count == 1, "进入实际出击入口检查"));
+            }, (_, node, _) => Task.FromResult(node), reopenOnStaleSelection: true);
+        await runner.RunAsync([Work], _ => { }, default);
+        Assert.Equal(new[] { original, StageNodeRecognition.Unidentified }, battles);
+        Assert.Equal(2, opens);
+    }
+
     /// <summary>生成与作品配置一致的节点位置，模拟识别器的可信返回值。</summary>
     private static StageNodeRecognition Node(WorkStageKind kind, int number, WorkStageNodeState state = WorkStageNodeState.Incomplete)
     {
