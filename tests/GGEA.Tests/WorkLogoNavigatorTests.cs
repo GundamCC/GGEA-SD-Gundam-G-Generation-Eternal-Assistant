@@ -226,6 +226,15 @@ public sealed class WorkLogoNavigatorTests
         Assert.DoesNotContain((900, 500), test.Adb.Taps);
     }
 
+    [Fact]
+    public async Task SelectedWork_TitleArrivesBeforeButton_DoesNotReclickBackground()
+    {
+        var loading = new WorkLogoObservation(true, null, false, true, [Match()]);
+        var test = new Scenario(Canvas(Match()), Canvas(Match()), loading, loading, Confirmed);
+        Assert.True((await test.Run()).Result.Success);
+        Assert.Equal(new[] { (1000, 500), (Select.CenterX, Select.CenterY) }, test.Adb.Taps);
+    }
+
     /// <summary>作品点击被游戏吞掉后，重新获取两帧坐标再尝试。</summary>
     [Fact]
     public async Task DroppedTap_RechecksBeforeRetry()

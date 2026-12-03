@@ -178,8 +178,11 @@ public sealed class WorkLogoNavigator : IWorkLogoNavigator
                 }
 
                 // 点击后给网络加载和动画留出轮询时间，避免把迟到的页面当作点击失败。
-                if (awaitingOverview && Environment.TickCount64 - waitStarted < _options.WorkSelectWaitTimeoutMs)
+                // 已点目标且详情标题已出现时，等待选择按钮，避免再次点到背景画布的同款 Logo。
+                if (awaitingOverview && (state.TargetTitleVisible ||
+                    Environment.TickCount64 - waitStarted < _options.WorkSelectWaitTimeoutMs))
                 {
+                    lastMissingFrame = frame;
                     await Delay(_options.WorkSelectPollIntervalMs, token);
                     continue;
                 }

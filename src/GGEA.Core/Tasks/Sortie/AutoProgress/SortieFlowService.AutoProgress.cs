@@ -61,6 +61,8 @@ public sealed partial class SortieFlowService
         using var progressVision = new ProgressTemplateMatcher();
         var stageTitle = new SelectStageTitleRecognizer(templates.SelectStageTitle);
         var watchdog = new SortieStallWatchdog(recoveryTimeProvider);
+        var clock = recoveryTimeProvider ?? TimeProvider.System;
+        var preparationCheckAt = clock.GetTimestamp();
         var controls = new ProgressBattleControls(this, serial, watchdog, actionDelayMs, pollIntervalMs);
 
         // 新模板仅在本次关卡内缓存；普通刷本匹配、阈值和等待路径不受此入口影响。
@@ -157,6 +159,8 @@ public sealed partial class SortieFlowService
                 else if (watchdog.Attempts >= SortieStallWatchdog.MaximumAttempts)
                 {
                     _log.Warn("自动推图连续两次 2 分钟检查仍无正常流程进展，已停止当前任务并保留画面，不再点击或计为完成。");
+                    await _automation.RecognitionEvidence.SaveContextAsync("auto-progress-stalled", serial, screen,
+                        new { page = observed.Page.ToString(), returnEvidence, waitingForStageReturn, menuAttempted });
                     return SortieFlowResult.Stalled;
                 }
                 else
@@ -429,6 +433,21 @@ public sealed partial class SortieFlowService
                 continue;
             }
             if (auto is { State: not AutoButtonState.Unknown }) watchdog.Observe(SortiePage.Battle);
+            // 慢设备发出出击输入后可能仍在准备页。先处理弹窗和剧情，短等待后再交回原编制会话。
+            if (!watchEntry && !returnEvidence && !skippedEndingStory && auto is null && menu is null &&
+                confirmPreparation is not null && clock.GetElapsedTime(preparationCheckAt).TotalMilliseconds >= GameTiming.MinimumRecognitionWindowMs)
+            {
+                preparationCheckAt = clock.GetTimestamp();
+                if (await confirmPreparation(screen, ct))
+                {
+                    await Task.Delay(Math.Clamp(pollIntervalMs, 1, GameTiming.ConfirmationIntervalMs), ct);
+                    var fresh = await CaptureProgressScreenAsync(serial, ct);
+                    if (await HandleTerminalStateAsync(serial, fresh, ct) is { } interrupted) return interrupted;
+                    if (await confirmPreparation(fresh, ct)) return SortieFlowResult.ProgressResumePreparation;
+                    pendingFrame = fresh;
+                    continue;
+                }
+            }
             await Task.Delay(Math.Max(1, pollIntervalMs), ct);
         }
         _log.Warn(requireSeriesCompleteClose && seriesCloseAttempts == 0

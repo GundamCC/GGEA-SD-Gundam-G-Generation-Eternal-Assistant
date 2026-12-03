@@ -363,6 +363,25 @@ public sealed class AutoProgressRunnerTests
         Assert.Contains("重复出击", result.Message);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StaleMainStage_ReopensOnceAndRequiresForwardProgress(bool advanced)
+    {
+        var original = Node(WorkStageKind.Normal, 1);
+        var next = Node(WorkStageKind.Boss, 2);
+        var opens = 0;
+        var battles = new List<StageNodeRecognition>();
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(++opens == 2 && advanced ? next : original),
+            (_, _) => Task.FromResult(battles.Count == 2 ? Node(WorkStageKind.Hard, 1, WorkStageNodeState.Completed) : original),
+            (node, _) => { battles.Add(node); return Task.FromResult(new AutoProgressBattleResult(true, "结算")); },
+            (_, node, _) => Task.FromResult(node), reopenOnStaleSelection: true);
+        var result = await runner.RunAsync([Work], _ => { }, default);
+        Assert.Equal(advanced, result.Completed);
+        Assert.Equal(2, opens);
+        Assert.Equal(advanced ? new[] { original, next } : new[] { original }, battles);
+    }
+
     /// <summary>生成与作品配置一致的节点位置，模拟识别器的可信返回值。</summary>
     private static StageNodeRecognition Node(WorkStageKind kind, int number, WorkStageNodeState state = WorkStageNodeState.Incomplete)
     {

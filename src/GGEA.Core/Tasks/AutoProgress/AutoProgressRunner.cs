@@ -14,6 +14,7 @@ public sealed class AutoProgressRunner
     private readonly Func<HardStageEntry, CancellationToken, Task<StageNodeRecognition>> _readCurrentWork;
     private readonly Func<StageNodeRecognition, CancellationToken, Task<AutoProgressBattleResult>> _runStage;
     private readonly Func<HardStageEntry, StageNodeRecognition, CancellationToken, Task<StageNodeRecognition>>? _advanceAfterBattle;
+    private readonly bool _reopenOnStaleSelection;
     private readonly Func<HardStageEntry, CancellationToken, Task<bool>>? _restoreWork;
 
     /// <summary>首次进入、原页选关复核与战斗分别注入；原页读取不能暗中回退为主界面导航。</summary>
@@ -21,10 +22,11 @@ public sealed class AutoProgressRunner
         Func<HardStageEntry, CancellationToken, Task<StageNodeRecognition>> readCurrentWork,
         Func<StageNodeRecognition, CancellationToken, Task<AutoProgressBattleResult>> runStage,
         Func<HardStageEntry, StageNodeRecognition, CancellationToken, Task<StageNodeRecognition>>? advanceAfterBattle = null,
-        Func<HardStageEntry, CancellationToken, Task<bool>>? restoreWork = null)
+        Func<HardStageEntry, CancellationToken, Task<bool>>? restoreWork = null, bool reopenOnStaleSelection = false)
     {
         _openWork = openWork; _readCurrentWork = readCurrentWork; _runStage = runStage;
         _advanceAfterBattle = advanceAfterBattle; _restoreWork = restoreWork;
+        _reopenOnStaleSelection = reopenOnStaleSelection;
     }
 
     /// <summary>同一作品在选关页直接读取进度；仅首次、换作品或已确认退出作品页时重新导航。</summary>
@@ -74,6 +76,18 @@ public sealed class AutoProgressRunner
                     report(L.Format($"结算后仍选中上次出击的 {node.Kind} {node.Number}，识别并选择下一关，避免重复出击…"));
                     node = await _advanceAfterBattle(work, node, ct);
                     ct.ThrowIfCancellationRequested();
+                    // 主线结算可能保留旧轨道。只重开一次该作品，要求游戏实际选中更靠后的有效节点。
+                    if (_reopenOnStaleSelection && node.Position == lastBattlePosition && node.State != WorkStageNodeState.Locked)
+                    {
+                        report(L.Format($"结算后仍选中 {node.Kind} {node.Number}，重新进入作品核对当前进度。"));
+                        node = await _openWork(work, ct);
+                        ct.ThrowIfCancellationRequested();
+                        if (node.Position is not { } reopened || reopened.OverallIndex <= lastBattlePosition.OverallIndex ||
+                            node.State == WorkStageNodeState.Unknown || node.Number != reopened.Number || node.Kind != reopened.Kind ||
+                            !WorkStageSequencePlanner.TryGetPosition(work.NormalCount, work.SideStories, work.HardCount,
+                                node.Kind, reopened.Number, out var actual, work.InferFinalBoss) || actual != reopened)
+                            return new(false, completedWorks, completedStages, L.Text("本轮关卡进度没有前进，已停止重复出击。"));
+                    }
                 }
                 if (node.State == WorkStageNodeState.Locked)
                     return new(false, completedWorks, completedStages, L.Text("当前关卡已确认锁定，已停止。"));

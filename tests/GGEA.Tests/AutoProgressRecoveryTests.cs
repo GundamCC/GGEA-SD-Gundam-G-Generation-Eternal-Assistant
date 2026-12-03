@@ -260,14 +260,16 @@ public sealed partial class AutoProgressFlowTests
     }
 
     /// <summary>准备页只交回原编制会话，不在观察器中直接点击出击或把本关当作完成。</summary>
-    [Fact]
-    public async Task Recovery_Preparation_ReturnsToOriginalSession()
+    [Theory]
+    [InlineData(10)]
+    [InlineData(120)]
+    public async Task Recovery_Preparation_ReturnsToOriginalSession(int seconds)
     {
         using var scene = new Scene();
         var clock = new ManualProgressTime();
         scene.Steps(scene.Frame());
         scene.Adb.BeforeScreenshotAsync = (count, _) =>
-        { if (count == 2) clock.Advance(120); return Task.CompletedTask; };
+        { if (count == 2) clock.Advance(seconds); return Task.CompletedTask; };
         var checks = 0;
         Assert.Equal(SortieFlowResult.ProgressResumePreparation,
             await scene.Run(recoveryTime: clock, confirmPreparation: (_, _) => { checks++; return Task.FromResult(true); }));

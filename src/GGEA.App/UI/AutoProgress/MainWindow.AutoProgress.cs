@@ -196,7 +196,8 @@ public partial class MainWindow
                     _stagePositions, _hardStages, work, token);
             }, (work, token) => stageService.ReadCurrentWorkForProgressAsync(serial, work, token),
             (node, token) => battle.RunAsync(serial, settings, node.Kind, report, token),
-            (work, completed, token) => stageService.AdvanceAfterBattleAsync(serial, work, completed, token));
+            (work, completed, token) => stageService.AdvanceAfterBattleAsync(serial, work, completed, token),
+            reopenOnStaleSelection: true);
         var result = new AutoProgressResult(true, 0, 0, "");
         foreach (var target in targets)
         {
