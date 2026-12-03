@@ -100,6 +100,7 @@ public sealed class LimitedEventBossTests
     {
         var story = Frame((Assets + "story.png", 210, 3));
         var regular = Frame((Assets + "boss.png", 219, 8), ("Fixtures/Navigation/event-regular-card.png", 975, 135));
+        var cardOnly = Frame(("Fixtures/Navigation/event-regular-card.png", 975, 135));
         var rare = Frame((Assets + "boss.png", 219, 8), ("Fixtures/Navigation/event-card.png", 975, 120));
         var insufficient = Frame(("Fixtures/Navigation/event-dialog.png", 423, 165));
         byte[] Dialog(bool maxSelected) => Frame((Assets + "ticket_dialog.png", 740, 312),
@@ -116,12 +117,13 @@ public sealed class LimitedEventBossTests
         var result = Frame(("resources/templates/stage/skip/skip_result.png", 820, 30),
             ("resources/templates/dialog/button_ok.png", 1491, 927));
         byte[][] screens = [story, regular, initial, maximum, result, rare, maximum, result, regular, insufficient, regular];
-        int firstPreview = 0, secondPreview = 0;
+        int firstPreview = 0, secondPreview = 0, cardFrames = 0;
         var device = new FakeAdbService(story);
         var listWithoutTarget = Frame((Assets + "boss.png", 219, 8));
         device.ScreenshotProvider = () => initiallyOffscreen && device.Taps.Count == 1 && device.Swipes.Count == 0
             ? listWithoutTarget : device.Taps.Count switch
             {
+                1 when initiallyOffscreen && device.Swipes.Count == 1 => cardFrames++ == 0 ? cardOnly : listWithoutTarget,
                 4 when firstPreview++ < 3 => rare,
                 7 when secondPreview++ < 3 => regular,
                 _ => screens[device.Taps.Count]
@@ -138,6 +140,19 @@ public sealed class LimitedEventBossTests
         Assert.InRange(device.Taps[3].X, 1100, 1190);
         Assert.InRange(device.Taps[6].X, 1100, 1190);
         Assert.InRange(device.Taps[9].X, 710, 825);
+    }
+
+    [Fact]
+    public async Task BossReturnRetriesDroppedBackOnce()
+    {
+        var boss = Frame((Assets + "boss.png", 219, 8), ("resources/templates/stage/history_back.png", 20, 8));
+        var story = Frame((Assets + "story.png", 210, 3));
+        var device = new FakeAdbService(boss);
+        device.ScreenshotProvider = () => device.Taps.Count < 2 ? boss : story;
+        using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
+        await new EventStagesService(automation, "serial").ReturnFromBossAsync(default);
+        Assert.Equal(2, device.Taps.Count);
+        Assert.Equal(device.Taps[0], device.Taps[1]);
     }
 
     [Fact]

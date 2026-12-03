@@ -8,6 +8,8 @@ namespace GGEA.App.Tasks;
 
 public sealed partial class DevelopService
 {
+    private sealed class RoadmapDirectionLimitException(string message) : InvalidOperationException(message);
+
     private sealed class RoadmapPositionLostException(bool atEdge, int dx, int dy) : Exception
     {
         internal bool AtEdge => atEdge;
@@ -89,6 +91,10 @@ public sealed partial class DevelopService
 
         // 截图相似只说明未观察到位移，不能用一次未生效的手势直接授权换行或结束扫描。
         long positionX = 0, positionY = 0, startX = 0, startY = 0;
+        // 单向预算按实际手势计数，换起点、缩短步长或重对齐都不能为同一方向续期。
+        (int X, int Y) lastDirection = default;
+        int sameDirectionGestures = 0;
+        long directionStarted = 0;
         async Task<(bool Moved, bool Found)> DragAndMeasureAsync(int dx, int dy)
         {
             var before = previous!;
@@ -102,6 +108,24 @@ public sealed partial class DevelopService
                 // 换一个画布内的起点复核同一方向，避开原起点可能覆盖的节点/控件；不改变游戏缩放。
                 var sx = dx == 0 ? 1550 - attempt * 80 : 1140 - stepX / 2;
                 var sy = dy == 0 ? 840 - attempt * 50 : 590 - stepY / 2;
+                if (preferLeftEdge)
+                {
+                    var heading = (Math.Sign(dx), Math.Sign(dy));
+                    if (heading != lastDirection)
+                    {
+                        lastDirection = heading;
+                        sameDirectionGestures = 0;
+                        directionStarted = Environment.TickCount64;
+                    }
+                    if (sameDirectionGestures >= 12 || Environment.TickCount64 - directionStarted >= 60_000)
+                    {
+                        if (await InspectAsync()) return (false, true);
+                        await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-motion", serial,
+                            ImageCodec.DecodePng(previous!), new { direction, sameDirectionGestures, step = "同向搜索未确认边界" });
+                        throw new RoadmapDirectionLimitException(L.Format($"委托路线图连续向{L.Text(direction)}搜索仍未确认边界，已停止拖动。"));
+                    }
+                    sameDirectionGestures++;
+                }
                 var lastBefore = previous!;
                 _log.Info($"路线图精确拖动: ({sx},{sy}) → ({sx + stepX},{sy + stepY})，查看地图{direction}侧");
                 await _automation.DragAsync(serial, sx, sy, sx + stepX, sy + stepY, dragDurationMs, token);
@@ -120,12 +144,15 @@ public sealed partial class DevelopService
                     if (Environment.TickCount64 - settleStarted >= GameTiming.MinimumRecognitionWindowMs)
                         throw new InvalidOperationException("路线图拖动后未确认画布停稳，已停止扫描。");
                 }
-                var displacement = RoadmapMotion.Measure(before, previous!, stepX, stepY, out var stationary);
+                // 重试时先判断本次手势。首帧到当前帧的累计变化不能证明最后一次仍有进展。
+                var local = RoadmapMotion.Measure(lastBefore, previous!, stepX, stepY, out var localStationary);
+                bool stationary = localStationary;
+                var displacement = attempt == 0 ? local : RoadmapMotion.Measure(before, previous!, stepX, stepY, out stationary);
                 // 回弹时落点可在同一边缘附近摆动数十至数百像素；不能把这段摆动累计成新列。
                 var recoil = RoadmapMotion.Measure(released, previous!, -stepX, -stepY);
                 var rebounded = Math.Abs(recoil) >= Math.Max(16, Math.Abs(stepX + stepY) / 5)
                     && Math.Abs(displacement) < Math.Abs(recoil);
-                if (!rebounded && displacement != 0)
+                if (!rebounded && displacement != 0 && local != 0)
                 {
                     if (dx != 0) positionX += displacement;
                     else positionY += displacement;
@@ -139,8 +166,8 @@ public sealed partial class DevelopService
                 var edgeEvidence = stationary || rebounded;
                 if (attempt > 0 && !rebounded)
                 {
-                    var localShift = RoadmapMotion.Measure(lastBefore, previous!, stepX, stepY, out edgeEvidence);
-                    if (localShift != 0) throw new RoadmapPositionLostException(false, dx, dy);
+                    edgeEvidence = localStationary;
+                    if (local != 0) throw new RoadmapPositionLostException(false, dx, dy);
                 }
                 boundaryGestures = edgeEvidence ? boundaryGestures + 1 : 0;
                 if (boundaryGestures >= 2)
@@ -290,7 +317,17 @@ public sealed partial class DevelopService
         }
         async Task<TemplateMatchResult?> ScanAsync()
         {
-            if (!await ReachEdgeAsync(-advance.X, -advance.Y, aligning: true) || result is not null) return await FinishSearchAsync();
+            try
+            {
+                if (!await ReachEdgeAsync(-advance.X, -advance.Y, aligning: true) || result is not null) return await FinishSearchAsync();
+            }
+            catch (RoadmapDirectionLimitException ex) when (preferLeftEdge)
+            {
+                // 起始横向定位尚无已覆盖的列。从当前列改做纵向搜索，不能把预算耗尽记作找到左边界。
+                coverageUncertain = true;
+                _log.Warn(ex.Message);
+                _log.Info(L.Text("委托路线图未确认左边界，改从当前列纵向查找目标。"));
+            }
 
             byte[]? start = null;
             if (preferLeftEdge)

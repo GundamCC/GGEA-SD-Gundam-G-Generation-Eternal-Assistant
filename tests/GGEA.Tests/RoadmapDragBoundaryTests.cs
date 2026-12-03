@@ -47,6 +47,38 @@ public sealed class RoadmapDragBoundaryTests
         finally { temp.Delete(true); }
     }
 
+    [Fact]
+    public async Task RequestChangesAxisWhenSameDirectionKeepsReportingMovement()
+    {
+        var temp = Directory.CreateTempSubdirectory("ggea-roadmap-direction-");
+        try
+        {
+            var template = Path.Combine(temp.FullName, "unit.png");
+            File.WriteAllBytes(template, ImageCodec.EncodePng(TestImageFactory.CreateBgra(40, 30, 240), 40, 30));
+            var frames = Enumerable.Range(0, 13).Select(index =>
+            {
+                var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+                PaintBlue(pixels, 520 + 80 * index);
+                return ImageCodec.EncodePng(pixels, 1920, 1080);
+            }).ToArray();
+            var adb = new FakeAdbService(frames[0]);
+            var targetPixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+            TestImageFactory.PasteBlock(targetPixels, 1920, 40, 30, 810, 510, 240);
+            var nextColumn = ImageCodec.EncodePng(targetPixels, 1920, 1080);
+            adb.ScreenshotProvider = () => adb.Swipes.Any(s => s.Y1 != s.Y2)
+                ? nextColumn : frames[Math.Min(adb.Swipes.Count, 12)];
+            var log = new TestLog();
+            using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+            var match = await new DevelopService(automation, log).FindOnRoadmapAsync("test", template, "", preferLeftEdge: true);
+            Assert.NotNull(match);
+            Assert.Contains(log.Entries, e => e.Message.Contains("未确认左边界"));
+            Assert.InRange(adb.Swipes.Count(s => s.X2 > s.X1), 1, 12);
+            Assert.Single(adb.Swipes, s => s.Y1 != s.Y2);
+            Assert.Empty(adb.Taps);
+        }
+        finally { temp.Delete(true); }
+    }
+
     /// <summary>第一次扫描手势未改变截图时，应在画布另一位置有限重试，而非立即换行。</summary>
     [Fact]
     public async Task FirstScanGestureIgnored_RetriesAtAnotherOrigin()

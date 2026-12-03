@@ -73,7 +73,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
         while (true)
         {
             step = L.Text("查找当前难度的 BOSS 卡片与略过按钮");
-            var card = await Locate(difficulty, ct);
+            var card = await Locate(difficulty, lastFrame!, ct);
             if (card.Kind == "locked")
             {
                 SkipLockedOnList = true;
@@ -145,32 +145,39 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
     }
 
     /// <summary>先检查当前屏的稀有标记和目标难度，仅在没有可用目标时浏览其他卡片。</summary>
-    private async Task<Observation> Locate(FierceEnemyDifficulty difficulty, CancellationToken ct)
+    private async Task<Observation> Locate(FierceEnemyDifficulty difficulty, ScreenImage entryFrame, CancellationToken ct)
     {
         bool allowScroll = false;
         async Task<Observation?> Card(ScreenImage frame)
         {
             if (await ReadSkipResult(frame, ct) is { } result) return result;
-            if (await Find(frame, Event + "boss", Title, ct) is not { } title) return null;
-            var noCard = allowScroll ? new Observation("scroll", title) : null;
+            // 入场已确认列表；动态标题漏识别不能遮掉同一帧已确认的难度和略过按钮。
+            // 没有操作目标时仍须用本帧标题授权滚动。
+            async Task<Observation?> ScrollIfOnList() =>
+                allowScroll && await Find(frame, Event + "boss", Title, ct) is { } title ? new("scroll", title) : null;
             var rare = await FindRare(frame, ct);
             Roi? label = rare is null
                 ? await Task.Run(() => labels.Find(frame, difficulty, ct), ct)
                 : new Roi(1040, rare.Y + 55, 100, 30);
-            if (label is not { } found || FierceEnemyDifficultyRecognizer.GetSkipRegion(found) is not { } region) return noCard;
+            if (label is not { } found || FierceEnemyDifficultyRecognizer.GetSkipRegion(found) is not { } region) return await ScrollIfOnList();
             // 锁可能出现在整张卡片中央，或仅覆盖略过按钮。只检查本难度卡片内这两个位置。
             if (rare is null && await Find(frame, LimitedEntryLock.Template,
                 new Roi(1270, found.Y + 55, 330, 175), ct, .90) is { } locked) return new("locked", locked);
             var button = await Find(frame, "stage/event/button_skip", new Roi(region.X - 25, region.Y - 16, region.Width + 50, region.Height + 32), ct, .88);
-            return button is null ? noCard : new Observation(rare is null ? "regular" : "rare", button);
+            return button is null ? await ScrollIfOnList() : new Observation(rare is null ? "regular" : "rare", button);
         }
         // 先从当前可见卡片选择；每次未命中才滚动一次，再用新帧重新识别。
         int[] movements = [420, 420, -245, -245, -245, -245, -245];
         var recovered = false;
+        ScreenImage? first = entryFrame;
         for (int i = 0; i <= movements.Length;)
         {
             allowScroll = false;
-            var card = await WaitForObservation(Card, ct, 2500);
+            var card = first is null ? null : await Card(first);
+            // 入场帧只复用可立即操作的卡片。锁定会结束整个子任务，另取新帧以收尾迟到的结算。
+            if (card?.Kind == "locked") card = null;
+            first = null;
+            card ??= await WaitForObservation(Card, ct, 2500);
             if (card is null)
             {
                 // 没有确认卡片时先辨认当前页。只有新帧仍是列表才允许滚动。

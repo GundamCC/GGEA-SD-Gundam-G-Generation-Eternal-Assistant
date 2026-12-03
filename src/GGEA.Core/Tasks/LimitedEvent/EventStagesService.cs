@@ -206,11 +206,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
         throw new InvalidOperationException($"活动入场：等待 {title.Key} 超时，未确认已进入目标页。");
     }
 
-    internal async Task ReturnFromBossAsync(CancellationToken ct)
-    {
-        await Click(E("boss", Header, .90), Back, ct);
-        await Require(null, ct, Story);
-    }
+    internal Task ReturnFromBossAsync(CancellationToken ct) => ReturnToStoryAsync(E("boss", Header, .90), ct);
 
     private async Task ConfigureQuantity(bool maximum, CancellationToken ct)
     {
@@ -251,10 +247,10 @@ internal sealed class EventStagesService(AutomationService automation, string se
         }
     }
 
-    // HARD 收尾从已确认的选关页返回；仅当新帧仍在原页时补点一次。
-    private async Task ReturnAfterHardAsync(CancellationToken ct)
+    // 从已确认的关卡或 BOSS 列表返回；仅当新帧仍在原页时补点一次。
+    private async Task ReturnToStoryAsync(Target origin, CancellationToken ct)
     {
-        await Click(Stage, Back, ct);
+        await Click(origin, Back, ct);
         ScreenImage? last = null;
         bool retried = false;
         var retryAt = Environment.TickCount64 + GameTiming.MinimumRecognitionWindowMs;
@@ -262,7 +258,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
         {
             var frame = last = await automation.CaptureScreenAsync(serial, ct);
             if (await Match(frame, Story, ct) is { } reached) return reached;
-            if (!retried && Environment.TickCount64 >= retryAt && await Match(frame, Stage, ct) is not null
+            if (!retried && Environment.TickCount64 >= retryAt && await Match(frame, origin, ct) is not null
                 && await Match(frame, Back, ct) is { } back)
             {
                 retried = true;
@@ -272,9 +268,9 @@ internal sealed class EventStagesService(AutomationService automation, string se
         }, GameTiming.RecognitionTimeoutMs, ct);
         if (story is not null) return;
         if (last is not null)
-            await automation.RecognitionEvidence.SaveContextAsync("limited-hard-return", serial, last,
+            await automation.RecognitionEvidence.SaveContextAsync(origin == Stage ? "limited-hard-return" : "limited-boss-return", serial, last,
                 new { activity = Activity.Screenshot, retried });
-        throw new InvalidOperationException("活动 HARD 关卡收尾时未确认返回故事事件页面。");
+        throw new InvalidOperationException(origin == Stage ? "活动 HARD 关卡收尾时未确认返回故事事件页面。" : L.Text("活动 BOSS 收尾时未确认返回故事事件页面。"));
     }
 
     private async Task OpenMission(CancellationToken ct)
@@ -436,7 +432,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
                     if (!confirmed.Success) throw new InvalidOperationException(confirmed.Message);
                 }
             }
-            await ReturnAfterHardAsync(ct);
+            await ReturnToStoryAsync(Stage, ct);
             if (afterHard is not null) await afterHard(ct);
             await OpenMissionFromStory(ct);
             progress = await ReadMissionProgressAsync(ct);
