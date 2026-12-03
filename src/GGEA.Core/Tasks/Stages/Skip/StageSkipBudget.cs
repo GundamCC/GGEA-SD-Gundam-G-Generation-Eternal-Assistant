@@ -38,7 +38,7 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
 
     internal (int Ap, bool Capped)? ReadBalance(ScreenImage f, CancellationToken ct)
     {
-        var capacity = Read(f, new(1711, 31, 126, 32), false, ct)?.Split('/');
+        var capacity = UpgradeNumbers.Read(ocr, f, new(1711, 31, 126, 32), false, ct, out _, ignorePaddingConfidence: true)?.Split('/');
         if (capacity is not { Length: 2 }) return null;
         var capped = capacity[0] == "999+";
         if (!Parse(capped ? "999" : capacity[0], out var ap) ||

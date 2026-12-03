@@ -195,6 +195,16 @@ public sealed class StageSkipBudgetTests
         Assert.Equal(expected, new StageSkipBudget.Stage(ap, cost, remaining).CountFor(requested));
 
     [Fact]
+    public void RightAlignedSingleDigitBalanceIgnoresLowConfidencePadding()
+    {
+        var frame = Frame();
+        Paste(frame, Path.Combine(AppContext.BaseDirectory, "Fixtures/ApConsumption/ap-7-of-157.png"), 1711, 31);
+        using var ocr = new OnnxTextRecognizer();
+        var budget = new StageSkipBudget(ocr, ConfigService.Resources);
+        Assert.Equal((7, false), budget.ReadBalance(frame, default));
+    }
+
+    [Fact]
     public void JapaneseHardReadsApAboveNaturalCap()
     {
         using var ocr = new OnnxTextRecognizer();
