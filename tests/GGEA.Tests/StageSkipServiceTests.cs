@@ -519,6 +519,34 @@ public partial class StageSkipServiceTests
         Assert.Equal(1 + Math.Min(6, before + after), adb.Taps.Count);
     }
 
+    [Fact]
+    public async Task UnitRewardReturnsToResult_AcknowledgesThenConfirmsStage()
+    {
+        var capture = Environment.GetEnvironmentVariable("GGEA_TEST_REPEAT_SKIP_RESULT") ??
+            Path.Combine(AppContext.BaseDirectory, "Fixtures", "Sortie", "skip-result-narrative-mumu5556.png");
+        var raw = File.ReadAllBytes(capture);
+        var result = GameResolution.ReadPng(raw).Normalize(raw);
+        var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+        TapToNextOcrSamples.Paste(pixels, 1920, 400, 70, 760, 930);
+        var reward = ImageCodec.EncodePng(pixels, 1920, 1080);
+        var stage = ImageCodec.EncodePng(TestImageFactory.CreateBgra(1920, 1080, 200), 1920, 1080);
+        var adb = new FakeAdbService(result);
+        adb.ScreenshotProvider = () => adb.Taps.Count switch { 0 or 2 => result, 1 => reward, _ => stage };
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log, textOcr: TapToNextOcrSamples.SharedOcr);
+        var service = new StageSkipService(automation, log, new StageSkipOptions
+        {
+            ContinueUnitAcquisition = true, SettleAfterOkMs = 0, SkipResultTimeoutMs = 4000,
+            SkipResultTemplatePath = ConfigService.ResolvePath("resources/templates/stage/skip/skip_result.png"),
+            PostSkipConfirmation = (screen, _) => screen.Bgra[0] == 200,
+        });
+        Assert.True((await service.CompleteExecutedSkipAsync("serial", CreateLayout())).Success);
+        Assert.Equal(3, adb.Taps.Count);
+        Assert.Equal((1676, 988), adb.Taps[0]);
+        Assert.InRange(adb.Taps[2].X, 1640, 1712);
+        Assert.DoesNotContain(log.Entries, e => e.Message.Contains("开始一次恢复检查"));
+    }
+
     private static StageSkipService CreateService(
         FakeAdbService adb,
         TestLog log,

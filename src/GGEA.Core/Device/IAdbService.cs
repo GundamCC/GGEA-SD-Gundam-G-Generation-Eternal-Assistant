@@ -5,6 +5,9 @@ namespace GGEA.App.Device;
 /// </summary>
 public interface IAdbService
 {
+    /// <summary>当前实例的有效执行时间，用于不应计入诊断暂停的识别预算。</summary>
+    long ActiveTickCount => Environment.TickCount64;
+
     /// <summary>列出所有 ADB 设备。</summary>
     Task<IReadOnlyList<AdbDevice>> ListDevicesAsync(CancellationToken ct = default);
 

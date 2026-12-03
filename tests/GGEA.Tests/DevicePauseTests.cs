@@ -44,7 +44,10 @@ public class DevicePauseTests
     {
         var gate = new DevicePauseGate();
         gate.Pause();
+        var pausedAt = gate.ActiveTickCount;
+        await Task.Delay(32);
         gate.Pause();
+        Assert.Equal(pausedAt, gate.ActiveTickCount);
         using var stop = new CancellationTokenSource();
         var waiting = gate.WaitForRunningAsync(stop.Token);
         await new DevicePauseGate().WaitForRunningAsync(default);

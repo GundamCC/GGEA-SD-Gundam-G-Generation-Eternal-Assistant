@@ -10,6 +10,7 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService
     internal readonly record struct Target(string Serial, int Display, ulong? Physical, GameResolution Resolution);
     private readonly ConcurrentDictionary<string, Target> _targets = new(StringComparer.Ordinal);
     internal DevicePauseGate PauseGate { get; } = new();
+    public long ActiveTickCount => PauseGate.ActiveTickCount;
     internal AdbService Transport => transport;
     internal IAdbExecutionObserver? ExecutionObserver { get; set; }
 

@@ -6,6 +6,13 @@ internal sealed class DevicePauseGate
     private readonly object _sync = new();
     private TaskCompletionSource? _resume;
     private int _inFlight;
+    private long _pausedAt;
+    private long _totalPaused;
+
+    internal long ActiveTickCount
+    {
+        get { lock (_sync) return (_resume is null ? Environment.TickCount64 : _pausedAt) - _totalPaused; }
+    }
 
     internal string State
     {
@@ -14,14 +21,21 @@ internal sealed class DevicePauseGate
 
     internal void Pause()
     {
-        lock (_sync) _resume ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_sync)
+        {
+            if (_resume is not null) return;
+            _pausedAt = Environment.TickCount64;
+            _resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
     }
 
     internal void Resume()
     {
         lock (_sync)
         {
-            _resume?.TrySetResult();
+            if (_resume is null) return;
+            _totalPaused += Environment.TickCount64 - _pausedAt;
+            _resume.TrySetResult();
             _resume = null;
         }
     }

@@ -18,8 +18,8 @@ public sealed partial class StageSkipService
         if (!string.IsNullOrWhiteSpace(_options.PostSkipPageTemplatePath))
         {
             // 强化培育只确认返回标题；使用单次识别轮询，不触发全局继续提示或玩家升级识别。
-            var deadline = Environment.TickCount64 + Math.Max(0, timeoutMs);
-            while (Environment.TickCount64 < deadline)
+            var deadline = _automation.ActiveTickCount + Math.Max(0, timeoutMs);
+            while (_automation.ActiveTickCount < deadline)
             {
                 ct.ThrowIfCancellationRequested();
                 var match = await _automation.FindImageAsync(serial, _options.PostSkipPageTemplatePath,
@@ -44,42 +44,44 @@ public sealed partial class StageSkipService
         {
             var count = returned is null ? LoadPostSkipTemplate(_options.SkipCountLimitTemplatePath) : null;
             var matcher = new TemplateMatcher();
-            var deadline = Environment.TickCount64 + Math.Max(0, timeoutMs);
-            var nextRankCheck = Environment.TickCount64 + Math.Max(0, _options.PlayerRankUpCheckDelayMs);
+            var deadline = _automation.ActiveTickCount + Math.Max(0, timeoutMs);
+            var nextRankCheck = _automation.ActiveTickCount + Math.Max(0, _options.PlayerRankUpCheckDelayMs);
             // 返回确认不能比配置的升级轮询更慢，强敌连续展示按确认帧间隔采样。
             var pollMs = continueUnits ? GameTiming.ConfirmationIntervalMs
                 : Math.Clamp(_options.PlayerRankUpPollIntervalMs, GameTiming.ConfirmationIntervalMs, GameTiming.RecognitionIntervalMs);
             var rankUpSeen = false;
             var recovering = false;
             var retriedResultOk = false;
+            var rewardAdvanced = false;
             ScreenImage? lastFrame = null;
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
-                if (Environment.TickCount64 >= deadline)
+                if (_automation.ActiveTickCount >= deadline)
                 {
                     if (!detectRank || recovering || timeoutMs <= 0) break;
                     // 已结算的略过只恢复返回确认，保留奖励点击额度，绝不重发消耗 AP 的执行。
                     recovering = true;
-                    deadline = Environment.TickCount64 + Math.Min(timeoutMs, 10000);
+                    deadline = _automation.ActiveTickCount + Math.Min(timeoutMs, 10000);
                     _log.Warn("略过结果 OK 后返回确认超时，开始一次恢复检查，重新识别升级提示和目标关卡。");
                 }
                 var screen = lastFrame = await _automation.CaptureScreenAsync(serial, ct);
-                // 返回预算用尽后，仅在同帧确认奖励标题与 OK 字形时补点一次。
-                if (recovering && !retriedResultOk && !string.IsNullOrWhiteSpace(_options.SkipResultTemplatePath)
+                // 机体展示结束可能再次弹出结算。每次展示后或首次超时恢复时凭同帧标题和按钮确认一次。
+                if ((rewardAdvanced || (recovering && !retriedResultOk)) && !string.IsNullOrWhiteSpace(_options.SkipResultTemplatePath)
                     && stageLayout.Find("skipResultTitle") is { } resultTitle && stageLayout.Find("skipResultOk") is { } resultOk
                     && await _automation.MatchImageAsync(screen, _options.SkipResultTemplatePath,
                         new WaitOptions { Roi = resultTitle.Roi, Threshold = _options.SkipResultThreshold }, ct) is not null
                     && await _automation.MatchImageAsync(screen, "resources/templates/stage/skip/result_ok_text.png",
                         new WaitOptions { Roi = resultOk.Roi, Threshold = .92 }, ct) is { } ok)
                 {
+                    rewardAdvanced = false;
                     retriedResultOk = true;
                     await _automation.TapAsync(serial, ok.CenterX, ok.CenterY, ct);
                     _log.Info("奖励结算仍在显示，已再次点击结果 OK，等待返回关卡。");
                     await DelayWithinBudgetAsync(deadline, GameTiming.ConfirmationIntervalMs, ct);
                     continue;
                 }
-                var checkRank = rankUpSeen || recovering || continueUnits || Environment.TickCount64 >= nextRankCheck;
+                var checkRank = rankUpSeen || recovering || continueUnits || _automation.ActiveTickCount >= nextRankCheck;
                 var state = await Task.Run(() =>
                 {
                     // SSD 对暗色模板可能误命中纯色过渡画面，再核对纹理，防止提前报告成功。
@@ -113,7 +115,7 @@ public sealed partial class StageSkipService
                 ct.ThrowIfCancellationRequested();
                 if (state.Complete) return true;
                 if (checkRank)
-                    nextRankCheck = Environment.TickCount64 + Math.Max(0, _options.PlayerRankUpPollIntervalMs);
+                    nextRankCheck = _automation.ActiveTickCount + Math.Max(0, _options.PlayerRankUpPollIntervalMs);
                 if (state.RankUp && !rankUpSeen)
                 {
                     rankUpSeen = true;
@@ -122,7 +124,7 @@ public sealed partial class StageSkipService
                     if (!recovering) deadline += animationWait;
                     _log.Info("检测到玩家升级，正在确认继续提示…");
                     await DelayWithinBudgetAsync(deadline, animationWait <= 5000 ? animationWait : GameTiming.ConfirmationIntervalMs, ct);
-                    nextRankCheck = Environment.TickCount64;
+                    nextRankCheck = _automation.ActiveTickCount;
                     continue;
                 }
                 // 强敌奖励可能晚于结果 OK。与结果前共用点击额度，只有新帧确认提示才续期。
@@ -134,8 +136,9 @@ public sealed partial class StageSkipService
                         ct.ThrowIfCancellationRequested();
                         await _automation.TapAsync(serial, reward.CenterX, reward.CenterY, ct);
                         acquisitionContinueCount++;
+                        rewardAdvanced = true;
                         _log.Info($"结果 OK 后已点击机体奖励 TAP TO NEXT（{acquisitionContinueCount}/6），继续确认返回关卡。");
-                        if (!recovering) deadline = Environment.TickCount64 + Math.Max(0, timeoutMs);
+                        if (!recovering) deadline = _automation.ActiveTickCount + Math.Max(0, timeoutMs);
                         await DelayWithinBudgetAsync(deadline, GameTiming.ConfirmationIntervalMs, ct);
                         continue;
                     }
@@ -157,8 +160,8 @@ public sealed partial class StageSkipService
 
         if (returned is not null)
         {
-            var deadline = Environment.TickCount64 + Math.Max(0, timeoutMs);
-            while (Environment.TickCount64 < deadline)
+            var deadline = _automation.ActiveTickCount + Math.Max(0, timeoutMs);
+            while (_automation.ActiveTickCount < deadline)
             {
                 var screen = await _automation.CaptureScreenAsync(serial, ct);
                 if (await Task.Run(() => returned(screen, ct), ct)) return true;

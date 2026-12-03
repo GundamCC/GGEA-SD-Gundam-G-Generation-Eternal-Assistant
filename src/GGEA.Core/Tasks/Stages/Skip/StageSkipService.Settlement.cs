@@ -46,20 +46,20 @@ public sealed partial class StageSkipService
             var recoveringLateResult = false;
             var executionRetried = false;
             var executionDialogDeparted = false;
-            var deadline = Environment.TickCount64 + Math.Max(0, _options.SkipResultTimeoutMs);
-            var nextProgressAt = Environment.TickCount64 + 15000;
+            var deadline = _automation.ActiveTickCount + Math.Max(0, _options.SkipResultTimeoutMs);
+            var nextProgressAt = _automation.ActiveTickCount + 15000;
             ScreenImage? lastScreen = null;
             _log.Info($"等待 SKIP RESULT…（最长 {_options.SkipResultTimeoutMs / 1000.0:F1} 秒）");
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
-                if (Environment.TickCount64 >= deadline)
+                if (_automation.ActiveTickCount >= deadline)
                 {
                     // 保留略过上下文处理迟到结果；只有结果标题成立才允许 OK，不能盲目返回主页。
                     if (recoveringLateResult || resultTitle is null || _options.LateResultRecoveryTimeoutMs <= 0)
                         break;
                     recoveringLateResult = true;
-                    deadline = Environment.TickCount64 + _options.LateResultRecoveryTimeoutMs;
+                    deadline = _automation.ActiveTickCount + _options.LateResultRecoveryTimeoutMs;
                     _log.Warn($"略过正常等待超时，开始迟到结果恢复（最多 {_options.LateResultRecoveryTimeoutMs}ms）；按当前画面复核恢复动作。");
                 }
 
@@ -155,8 +155,8 @@ public sealed partial class StageSkipService
                         // 以点击次数限制续期，静止提示或丢失点击也不会导致无限等待。
                         acquisitionContinueCount++;
                         if (!recoveringLateResult)
-                            deadline = Environment.TickCount64 + Math.Max(0, _options.SkipResultTimeoutMs);
-                        _log.Info($"奖励继续 {acquisitionContinueCount}/6：继续等待下一台机体或 SKIP RESULT，剩余预算 {Math.Max(0, deadline - Environment.TickCount64)}ms。");
+                            deadline = _automation.ActiveTickCount + Math.Max(0, _options.SkipResultTimeoutMs);
+                        _log.Info($"奖励继续 {acquisitionContinueCount}/6：继续等待下一台机体或 SKIP RESULT，剩余预算 {Math.Max(0, deadline - _automation.ActiveTickCount)}ms。");
                         await DelayWithinBudgetAsync(deadline, resultPollMs, ct);
                         continue;
                     }
@@ -180,16 +180,16 @@ public sealed partial class StageSkipService
                         _log.Info("略过恢复已连续确认原执行弹窗、次数与 AP 未变，补点执行一次并重新等待结果。");
                         await _automation.TapAsync(serial, fresh.Execute.CenterX, fresh.Execute.CenterY, ct);
                         // 补点后的请求拥有一次完整结果等待，但不能再次补点或续开迟到恢复。
-                        deadline = Environment.TickCount64 + Math.Max(0, _options.SkipResultTimeoutMs);
+                        deadline = _automation.ActiveTickCount + Math.Max(0, _options.SkipResultTimeoutMs);
                         await DelayWithinBudgetAsync(deadline, Math.Min(resultPollMs, GameTiming.ConfirmationIntervalMs), ct);
                         continue;
                     }
                 }
 
-                if (Environment.TickCount64 >= nextProgressAt)
+                if (_automation.ActiveTickCount >= nextProgressAt)
                 {
                     _log.Info("略过执行后尚未确认 SKIP RESULT 或 AP 弹窗，继续等待加载/奖励动画…");
-                    nextProgressAt = Environment.TickCount64 + 15000;
+                    nextProgressAt = _automation.ActiveTickCount + 15000;
                 }
                 await DelayWithinBudgetAsync(deadline, resultPollMs, ct);
             }

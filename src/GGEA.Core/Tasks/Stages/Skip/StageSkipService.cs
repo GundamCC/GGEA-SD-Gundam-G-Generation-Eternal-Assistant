@@ -117,8 +117,8 @@ public sealed partial class StageSkipService
         SkipExecutionDialog? originalDialog = null;
         if (_executionDialog is not null)
         {
-            var dialogDeadline = Environment.TickCount64 + GameTiming.ShortRecognitionTimeoutMs;
-            while (Environment.TickCount64 < dialogDeadline)
+            var dialogDeadline = _automation.ActiveTickCount + GameTiming.ShortRecognitionTimeoutMs;
+            while (_automation.ActiveTickCount < dialogDeadline)
             {
                 var screen = await _automation.CaptureScreenAsync(serial, ct);
                 var observed = await Task.Run(() => _executionDialog.Recognize(screen, ct), ct);
@@ -173,12 +173,12 @@ public sealed partial class StageSkipService
     }
 
     /// <summary>轮询睡眠只消费剩余预算，避免短超时被完整轮询间隔拖长；用户取消正常传播。</summary>
-    private static async Task DelayWithinBudgetAsync(long deadline, int intervalMs, CancellationToken ct)
+    private async Task DelayWithinBudgetAsync(long deadline, int intervalMs, CancellationToken ct)
     {
-        var wakeAt = Math.Min(deadline, Environment.TickCount64 + Math.Max(0, intervalMs));
+        var wakeAt = Math.Min(deadline, _automation.ActiveTickCount + Math.Max(0, intervalMs));
         ct.ThrowIfCancellationRequested();
         // 定时器可能略早唤醒；按单调时钟补足同一采样间隔，不能在截止前额外截取一帧。
-        while (wakeAt - Environment.TickCount64 is var remaining && remaining > 0)
+        while (wakeAt - _automation.ActiveTickCount is var remaining && remaining > 0)
             await Task.Delay((int)Math.Min(int.MaxValue, remaining), ct);
         ct.ThrowIfCancellationRequested();
     }
