@@ -49,6 +49,7 @@ public partial class MainWindow
         var atBaseAfterHarvest = false;
         foreach (var task in dailyPlan.Where(task => task.Kind != DailyTaskKind.ClaimMissionReward))
         {
+            await _adb!.PauseGate.WaitForRunningAsync(ct);
             run.Begin(task);
             ct.ThrowIfCancellationRequested();
 

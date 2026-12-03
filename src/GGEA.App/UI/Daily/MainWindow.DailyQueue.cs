@@ -112,7 +112,11 @@ public partial class MainWindow
             // 普通队列提前结束也进入收尾；安全停止和异常仍保留原有停止边界。
             var queueOutcome = await DailyQueueRunner.RunAsync(
                 () => ExecuteDailyPlanAsync(serial, dailyPlan, apTaskChain, rewardPlan, run, ct),
-                () => FinalizeDailyRewardsAsync(serial, dailyPlan, run, ct), ct);
+                async () =>
+                {
+                    await _adb!.PauseGate.WaitForRunningAsync(ct);
+                    await FinalizeDailyRewardsAsync(serial, dailyPlan, run, ct);
+                }, ct);
             if (queueOutcome != DailyQueueOutcome.Completed || summary.GetInterruptionMessage() is not null) return;
 
             ct.ThrowIfCancellationRequested();
@@ -187,6 +191,7 @@ public partial class MainWindow
 
             // 最后一条日志保留每日中断及收尾状态，不能仅剩“AP 成功0、失败0”。
             if (interruption is not null) _logger?.Warn(AccountStatusText.Text);
+            _adb?.PauseGate.Resume();
             _dailyRunning = false;
             _dailyCts?.Dispose();
             _dailyCts = null;

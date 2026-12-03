@@ -20,6 +20,7 @@ public partial class MainWindow
                 return new { ok = true, pid = Environment.ProcessId, session = _controlSession,
                     version = typeof(MainWindow).Assembly.GetName().Version?.ToString(),
                     serial = device?.Serial, device = device?.ToString(), busy = _busy, dailyRunning = _dailyRunning,
+                    pauseState = _dailyRunning ? _adb?.PauseGate.State : "idle",
                     stopping = _dailyCts?.IsCancellationRequested == true, status = AccountStatusText.Text,
                     tasks = _dailyTasks.Where(t => t.IsChecked && IsDailyTaskAvailable(t)).Select(t => t.Name).ToArray() };
             case "devices":
@@ -50,10 +51,24 @@ public partial class MainWindow
                 var entries = LogList.Items.Cast<LogEntry>().Skip((int)(cursor - oldest)).Take(100).ToArray();
                 return new { ok = true, session = _controlSession, gap = request.After < oldest, entries,
                     next = cursor + entries.Length, more = cursor + entries.Length < _logSequence };
+            case "pause":
+            case "resume":
             case "start":
             case "stop":
                 if (request.Session != _controlSession || device is null || request.Serial != device.Serial)
                     return new { ok = false, error = "target_mismatch" };
+                if (request.Action is "pause" or "resume")
+                {
+                    if (!_dailyRunning || _adb is null) return new { ok = false, error = "not_running" };
+                    if (_dailyCts?.IsCancellationRequested != false) return new { ok = false, error = "stopping" };
+                    var gate = _adb.PauseGate;
+                    var previous = gate.State;
+                    if (request.Action == "pause") gate.Pause();
+                    else gate.Resume();
+                    if (previous != gate.State)
+                        _logger?.Info($"本机 API {request.Action}：设备 {device.Serial}，当前阶段：{AccountStatusText.Text}");
+                    return new { ok = true, state = gate.State, after = _logSequence };
+                }
                 if (request.Action == "stop")
                 {
                     if (!_dailyRunning) return new { ok = false, error = "not_running" };

@@ -9,6 +9,7 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService
 {
     internal readonly record struct Target(string Serial, int Display, ulong? Physical, GameResolution Resolution);
     private readonly ConcurrentDictionary<string, Target> _targets = new(StringComparer.Ordinal);
+    internal DevicePauseGate PauseGate { get; } = new();
     internal AdbService Transport => transport;
     internal IAdbExecutionObserver? ExecutionObserver { get; set; }
 
@@ -34,6 +35,7 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService
 
     internal async Task<byte[]> CaptureNormalizedAsync(string serial, CancellationToken ct)
     {
+        using var operation = await PauseGate.EnterAsync(ct);
         var (target, raw) = await CaptureAsync(serial, ct);
         return await Task.Run(() => target.Resolution.Normalize(raw), ct);
     }
@@ -54,6 +56,7 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService
 
     public async Task TapAsync(string serial, int x, int y, CancellationToken ct = default)
     {
+        using var operation = await PauseGate.EnterAsync(ct);
         var (target, _) = await CaptureAsync(serial, ct);
         var point = target.Resolution.ToDevice(x, y);
         await transport.FrameInputAsync(serial, target.Display, target.Physical,
@@ -63,6 +66,7 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService
 
     public async Task SwipeAsync(string serial, int x1, int y1, int x2, int y2, int durationMs, CancellationToken ct = default)
     {
+        using var operation = await PauseGate.EnterAsync(ct);
         var (target, _) = await CaptureAsync(serial, ct);
         var first = target.Resolution.ToDevice(x1, y1);
         var last = target.Resolution.ToDevice(x2, y2);
@@ -73,6 +77,7 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService
 
     public async Task DragAsync(string serial, int x1, int y1, int x2, int y2, int durationMs, CancellationToken ct = default)
     {
+        using var operation = await PauseGate.EnterAsync(ct);
         var (target, _) = await CaptureAsync(serial, ct);
         var first = target.Resolution.ToDevice(x1, y1);
         var last = target.Resolution.ToDevice(x2, y2);
@@ -82,6 +87,7 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService
 
     public async Task PinchInAsync(string serial, int durationMs = 500, CancellationToken ct = default)
     {
+        using var operation = await PauseGate.EnterAsync(ct);
         var (target, _) = await CaptureAsync(serial, ct);
         if (target.Display != 0) throw new AdbException("独立显示屏不支持原始双指事件");
         // 原始触摸轴本身以设备量程生成两指轨迹，不再换算为基准像素。
@@ -94,9 +100,14 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService
     public Task<string> GetBootIdAsync(string serial, CancellationToken ct = default) => transport.GetBootIdAsync(serial, ct);
     public Task<string> GetSystemPropertyAsync(string serial, string property, CancellationToken ct = default) => transport.GetSystemPropertyAsync(serial, property, ct);
     public Task<string> ConnectAsync(string host, int port, CancellationToken ct = default) => transport.ConnectAsync(host, port, ct);
-    public Task LaunchAppAsync(string serial, string package, CancellationToken ct = default) => transport.LaunchAppAsync(serial, package, ct);
+    public async Task LaunchAppAsync(string serial, string package, CancellationToken ct = default)
+    {
+        using var operation = await PauseGate.EnterAsync(ct);
+        await transport.LaunchAppAsync(serial, package, ct);
+    }
     public async Task KeyEventAsync(string serial, string keyCode, CancellationToken ct = default)
     {
+        using var operation = await PauseGate.EnterAsync(ct);
         await transport.KeyEventAsync(serial, keyCode, ct);
         ExecutionObserver?.OnInputCompleted(serial);
     }
