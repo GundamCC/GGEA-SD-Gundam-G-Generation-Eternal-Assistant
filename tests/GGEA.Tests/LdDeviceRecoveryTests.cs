@@ -28,7 +28,8 @@ public sealed class LdDeviceRecoveryTests
                 {
                     "-s 0 cat /proc/sys/kernel/random/boot_id" => id.ToString(),
                     "showvminfo leidian0 --machinereadable" => "nic1=\"natnetwork\"\nnat-network1=\"LdNatNetwork0\"",
-                    "-s 0 ip -o -4 addr show scope global" => "eth0 inet 172.16.1.4/24",
+                    "-s 0 ip -o -4 addr show scope global" => "tun0 inet 172.20.0.1/30\nwlan0 inet 172.16.1.4/24",
+                    "natnetwork list" => "Name: Other\nNetwork: 172.20.0.0/30\n\nName: LdNatNetwork0\nNetwork: 172.16.1.0/24\n",
                     "-s 0 settings get global adb_enabled" => "0",
                     "-s 0 settings put global adb_enabled 1" => "",
                     "natnetwork modify --netname LdNatNetwork0 --port-forward-4 ggea-ld0-adb:tcp:[127.0.0.1]:5555:[172.16.1.4]:5555" => "",

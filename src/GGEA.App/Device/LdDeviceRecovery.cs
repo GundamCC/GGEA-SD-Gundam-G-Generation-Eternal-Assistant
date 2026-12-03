@@ -117,6 +117,18 @@ internal sealed class LdDeviceRecovery(IAdbService adb, IGgeaLog log)
             throw new InvalidOperationException("请先在雷电设置中启用本地 ADB 调试");
         var addresses = await Guest("ip", "-o", "-4", "addr", "show", "scope", "global");
         var ips = Regex.Matches(addresses, @"\binet (\d+\.\d+\.\d+\.\d+)/").Select(m => m.Groups[1].Value).Distinct().ToArray();
+        if (ips.Length > 1)
+        {
+            // VPN 等虚拟网卡也会报告全局地址，只接受实例所属 NAT 子网中唯一的候选。
+            var listing = await run(manager, ["natnetwork", "list"], ct);
+            var name = network.Groups[1].Value;
+            var blocks = Regex.Split(listing, @"(?m)(?=^Name:[ \t]*)");
+            var block = blocks.SingleOrDefault(b => Regex.IsMatch(b, $@"^Name:[ \t]*{Regex.Escape(name)}[ \t]*\r?$", RegexOptions.Multiline));
+            var cidr = Regex.Match(block ?? "", @"(?m)^Network:[ \t]*(\S+)[ \t]*\r?$");
+            if (!System.Net.IPNetwork.TryParse(cidr.Groups[1].Value, out var subnet))
+                throw new InvalidOperationException("无法确认雷电实例所属的 NAT 子网");
+            ips = ips.Where(address => IPAddress.TryParse(address, out var candidate) && subnet.Contains(candidate)).ToArray();
+        }
         if (ips.Length != 1 || !IPAddress.TryParse(ips[0], out var ip) || ip.AddressFamily != AddressFamily.InterNetwork)
             throw new InvalidOperationException("无法确认雷电实例当前的 NAT 地址");
         if ((await Guest("settings", "get", "global", "adb_enabled")).Trim() != "1")
