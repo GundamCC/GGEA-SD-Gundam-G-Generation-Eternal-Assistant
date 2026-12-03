@@ -72,7 +72,7 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
 
         // 720p 的窄笔画缩放后可能无法匹配 LV 素材，此时用完整英文等级行确认首卡。
         var mask = OnnxTextRecognizer.CreateWhiteMask(frame, FirstLevel, ct);
-        var text = ocr.Recognize(mask, FirstLevel.Width, new Roi(0, 0, FirstLevel.Width, FirstLevel.Height), ct);
+        var text = ocr.RecognizeNumberLine(mask, FirstLevel.Width, new Roi(0, 0, FirstLevel.Width, FirstLevel.Height), ct);
         var level = text.Text.AsSpan().Trim();
         if (text.MinimumConfidence < .85 || !level.StartsWith("LV", StringComparison.Ordinal) ||
             !int.TryParse(level[2..], NumberStyles.None,

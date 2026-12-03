@@ -29,7 +29,7 @@ internal sealed class MasterLeagueNumberRecognizer(OnnxTextRecognizer ocr)
         }
         var bounds = IsolateDigits(mask, roi.Width, roi.Height, ct);
         if (bounds is null) return null;
-        var observed = ocr.Recognize(mask, roi.Width, bounds.Value, ct);
+        var observed = ocr.RecognizeNumberLine(mask, roi.Width, bounds.Value, ct);
         var decoded = Decode(observed);
         if (decoded is not null) return decoded;
         // 千位逗号被移除后留下宽空隙，可能产生低置信度空格；只重排字距，不修改字形或放宽门槛。
@@ -37,7 +37,7 @@ internal sealed class MasterLeagueNumberRecognizer(OnnxTextRecognizer ocr)
         if (originalDigits.Length is < 2 or > 7 || !originalDigits.All(char.IsAsciiDigit)) return null;
         var packed = PackDigitSpacing(mask, roi.Width, roi.Height, ct);
         if (packed is null) return null;
-        var retry = ocr.Recognize(packed.Value.Pixels, packed.Value.Width,
+        var retry = ocr.RecognizeNumberLine(packed.Value.Pixels, packed.Value.Width,
             new Roi(0, bounds.Value.Y, packed.Value.Width, bounds.Value.Height), ct);
         var retried = Decode(retry);
         return retried is not null && retried == int.Parse(originalDigits, CultureInfo.InvariantCulture) ? retried : null;

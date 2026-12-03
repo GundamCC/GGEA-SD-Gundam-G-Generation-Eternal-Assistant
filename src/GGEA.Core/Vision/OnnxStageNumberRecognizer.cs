@@ -54,7 +54,7 @@ public sealed class OnnxStageNumberRecognizer : IStageNumberRecognizer, IDisposa
             ct.ThrowIfCancellationRequested();
             var bounds = LocateNumberLine(mask, roi, selectedCenterX, out var digitCount, out var reason);
             if (bounds is null) return new(null, reason);
-            var decoded = OcrNumberDecoder.Decode(_ocr.Recognize(gray, roi.Width, bounds.Value, ct));
+            var decoded = OcrNumberDecoder.Decode(_ocr.RecognizeNumberLine(gray, roi.Width, bounds.Value, ct));
             // 高置信度也不能把完整两位编号读成一位或额外补字。
             if (decoded.Number is not null && decoded.Number.Value.ToString(CultureInfo.InvariantCulture).Length != digitCount)
                 return new(null, $"OCR 读取 {decoded.Number}，文字长度与完整编号字形数量 {digitCount} 不符，等待重新识别。");
@@ -164,7 +164,7 @@ public static class OcrNumberDecoder
 {
     /// <summary>解码接口保留用于测试 CTC 重复数字行为。</summary>
     public static StageNumberRecognition Decode(Tensor<float> output, IReadOnlyList<string> characters)
-        => Decode(OcrTextDecoder.Decode(output, characters));
+        => Decode(OcrTextDecoder.Decode(output, characters, trimPadding: true));
 
     /// <summary>只接受一至两位、非零开头的高置信度数字。</summary>
     public static StageNumberRecognition Decode(OcrTextRecognition result)

@@ -7,7 +7,7 @@ namespace GGEA.App.Tasks;
 internal static class UpgradeNumbers
 {
     internal static string? Read(OnnxTextRecognizer ocr, ScreenImage screen, Roi roi, bool darkInk,
-        CancellationToken ct, out int contrast, bool ignorePaddingConfidence = false)
+        CancellationToken ct, out int contrast)
     {
         var line = new byte[roi.Width * roi.Height];
         for (var y = 0; y < roi.Height; y++)
@@ -24,10 +24,8 @@ internal static class UpgradeNumbers
         if (contrast < 20) return null;
         for (var i = 0; i < line.Length; i++)
             line[i] = (byte)Math.Clamp((line[i] - background - 3) * 255 / (contrast - 3), 0, 255);
-        var result = ocr.Recognize(line, roi.Width, new Roi(0, 0, roi.Width, roi.Height), ct);
-        // 右对齐的 AP 行可能在左侧留白中读出空格；数字、斜杠和加号仍须逐字达到阈值。
-        var minimum = ignorePaddingConfidence ? result.MinimumContentConfidence ?? result.MinimumConfidence : result.MinimumConfidence;
-        return minimum >= .80 ? result.Text.Trim() : null;
+        var result = ocr.RecognizeNumberLine(line, roi.Width, new Roi(0, 0, roi.Width, roi.Height), ct);
+        return result.MinimumConfidence >= .80 ? result.Text : null;
     }
 
     internal static bool TryReadPair(string? text, out int left, out int right)

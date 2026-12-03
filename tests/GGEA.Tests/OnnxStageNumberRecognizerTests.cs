@@ -9,6 +9,41 @@ public sealed class OnnxStageNumberRecognizerTests
 {
     private static readonly string[] Characters = ["", "0", "1", "8", "O", "l", "9"];
 
+    [Theory]
+    [InlineData(" 3/6 ", -1)]
+    [InlineData(" 3/6 ", 1)]
+    [InlineData(" 3/6 ", 2)]
+    [InlineData(" 999+ ", 4)]
+    [InlineData(" 1,250 ", 2)]
+    [InlineData(" 95% ", 3)]
+    [InlineData(" 16 ", -1)]
+    [InlineData(" 1 6 ", 2)]
+    [InlineData(" ", -1)]
+    public void NumericLineScoresOnlyIgnoreOuterWhitespace(string line, int weakIndex)
+    {
+        string[] dictionary = ["", .. line.Distinct().Select(c => c.ToString())];
+        var output = new DenseTensor<float>(new[] { 1, line.Length * 2, dictionary.Length });
+        for (var i = 0; i < line.Length; i++)
+        {
+            output[0, i * 2, Array.IndexOf(dictionary, line[i].ToString())] =
+                i == 0 || i == line.Length - 1 || i == weakIndex ? .54f : .99f;
+            output[0, i * 2 + 1, 0] = 1;
+        }
+        var numeric = OcrTextDecoder.Decode(output, dictionary, trimPadding: true);
+        var expected = line.Trim();
+        Assert.Equal(expected, numeric.Text);
+        if (expected.Length == 0)
+        {
+            Assert.Equal(0, numeric.MinimumConfidence);
+            Assert.Equal(0, numeric.Confidence);
+            return;
+        }
+        Assert.Equal(weakIndex < 0 ? .99 : .54, numeric.MinimumConfidence, 3);
+        var expectedMean = .99 - (weakIndex < 0 ? 0 : .45 / expected.Length);
+        Assert.InRange(numeric.Confidence, expectedMean - 1e-6, expectedMean + 1e-6);
+        Assert.Equal(.54, OcrTextDecoder.Decode(output, dictionary).MinimumConfidence, 3);
+    }
+
     /// <summary>真实浅色山体和沙漠光柱均走生产定位及 OCR，不能用当前进度修正为期望数字。</summary>
     [Theory]
     [InlineData("history-08th-hard3-nodes.png", 290, 790, 405, 130, 3, 0)]

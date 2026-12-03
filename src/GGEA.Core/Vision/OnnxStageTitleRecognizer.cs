@@ -31,7 +31,7 @@ public sealed class OnnxStageTitleRecognizer : IStageTitleRecognizer
             var matches = new List<StageTitleMatch>();
             foreach (var bounds in LocateTitleLines(binary, titleRoi, _eventSuffix ? 5 : 10))
             {
-                var text = _ocr.Recognize(binary, titleRoi.Width, bounds, ct);
+                var text = _ocr.RecognizeNumberLine(binary, titleRoi.Width, bounds, ct);
                 var index = OcrStageTitleDecoder.Decode(text, threshold, _eventSuffix);
                 _log.Info($"HARD 标题 {text.Diagnostic}，最低字母/数字 {text.MinimumContentConfidence ?? text.MinimumConfidence:P1}；{(index is null ? "格式或置信度未达标，等待重新识别" : $"确认 HARD STAGE {index}")}。");
                 if (index is null) continue;

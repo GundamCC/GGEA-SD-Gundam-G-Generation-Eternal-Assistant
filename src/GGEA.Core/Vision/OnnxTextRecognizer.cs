@@ -74,6 +74,12 @@ public sealed class OnnxTextRecognizer : IDisposable
 
     /// <summary>读取定位后的亮字灰度行（兼容二值掩码）；串行使用会话，取消通过原生 RunOptions 传递。</summary>
     public OcrTextRecognition Recognize(byte[] binary, int stride, Roi bounds, CancellationToken ct = default)
+        => RecognizeCore(binary, stride, bounds, ct, trimPadding: false);
+
+    internal OcrTextRecognition RecognizeNumberLine(byte[] binary, int stride, Roi bounds, CancellationToken ct)
+        => RecognizeCore(binary, stride, bounds, ct, trimPadding: true);
+
+    private OcrTextRecognition RecognizeCore(byte[] binary, int stride, Roi bounds, CancellationToken ct, bool trimPadding)
     {
         ct.ThrowIfCancellationRequested();
         if (stride <= 0 || binary.Length == 0 || binary.Length % stride != 0 ||
@@ -92,7 +98,7 @@ public sealed class OnnxTextRecognizer : IDisposable
                 using var output = _session!.Run([NamedOnnxValue.CreateFromTensor(_inputName, input)],
                     _session.OutputNames, runOptions);
                 ct.ThrowIfCancellationRequested();
-                return OcrTextDecoder.Decode(output.Single().AsTensor<float>(), _characters);
+                return OcrTextDecoder.Decode(output.Single().AsTensor<float>(), _characters, trimPadding);
             }
             catch (OnnxRuntimeException) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
         }
@@ -155,10 +161,14 @@ public static class OcrTextDecoder
 {
     /// <summary>零号 blank 不输出，相邻重复折叠，不执行字母与数字替换。</summary>
     public static OcrTextRecognition Decode(Tensor<float> output, IReadOnlyList<string> characters)
+        => Decode(output, characters, trimPadding: false);
+
+    internal static OcrTextRecognition Decode(Tensor<float> output, IReadOnlyList<string> characters, bool trimPadding)
     {
         if (output.Dimensions.Length != 3 || output.Dimensions[0] != 1 || output.Dimensions[2] != characters.Count)
             throw new InvalidOperationException("离线 OCR 输出规格不符。");
         var text = ""; var scores = new List<float>(); var contentScores = new List<float>(); var previous = -1;
+        int firstContent = -1, endContent = 0;
         for (var time = 0; time < output.Dimensions[1]; time++)
         {
             var best = 0;
@@ -170,7 +180,12 @@ public static class OcrTextDecoder
             {
                 text += characters[best]; scores.Add(score);
                 // 标题允许省略词间空格，空格低分不能代替字母/数字低分；原始平均与最低分仍完整保留。
-                if (!string.IsNullOrWhiteSpace(characters[best])) contentScores.Add(score);
+                if (!string.IsNullOrWhiteSpace(characters[best]))
+                {
+                    if (firstContent < 0) firstContent = scores.Count - 1;
+                    endContent = scores.Count;
+                    contentScores.Add(score);
+                }
             }
             else if (best != 0)
             {
@@ -181,6 +196,12 @@ public static class OcrTextDecoder
                     contentScores[^1] = Math.Max(contentScores[^1], score);
             }
             previous = best;
+        }
+        // 数值行在计算平均分和最低分前去掉两端的留白；内部空格和所有标点仍按各自的 CTC 分数计算。
+        if (trimPadding && (firstContent != 0 || endContent != scores.Count))
+        {
+            text = text.Trim();
+            scores = firstContent < 0 ? [] : scores.GetRange(firstContent, endContent - firstContent);
         }
         var mean = scores.Count == 0 ? 0 : scores.Average();
         var minimum = scores.Count == 0 ? 0 : scores.Min();
