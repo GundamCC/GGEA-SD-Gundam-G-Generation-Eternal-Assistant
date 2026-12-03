@@ -25,7 +25,7 @@ public sealed class AutoProgressRunnerTests
             }, restoreWork: (_, _) => throw new InvalidOperationException("缺号不能触发总览恢复"));
         var result = await runner.RunAsync([Work], _ => { }, default);
         Assert.True(result.Completed);
-        Assert.Equal(2, result.CompletedStages);
+        Assert.Equal(0, result.CompletedStages);
         Assert.Equal(2, battles.Count);
         Assert.Equal(StageNodeRecognition.Unidentified, battles[1]);
     }
@@ -75,7 +75,7 @@ public sealed class AutoProgressRunnerTests
         Assert.Empty(nodes);
     }
 
-    /// <summary>同一作品一直请求恢复不能无限重新出击；已经完成的关卡也不能借恢复清除去重记录。</summary>
+    /// <summary>同一作品连续请求恢复有界；已经确认的推进在恢复过程中只计一次。</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -94,8 +94,8 @@ public sealed class AutoProgressRunnerTests
         var result = await runner.RunAsync([Work], _ => { }, default);
         Assert.False(result.Completed);
         Assert.Equal(duplicate ? 1 : 0, result.CompletedStages);
-        Assert.Equal(duplicate ? 2 : 4, calls);
-        Assert.Contains(duplicate ? "重复出击" : "恢复", result.Message);
+        Assert.Equal(duplicate ? 5 : 4, calls);
+        Assert.Contains("恢复", result.Message);
     }
 
     /// <summary>最后一个普通关卡返回奖励包后仍留在原作品，三个 HARD 都推进并确认终点后才切换作品。</summary>
@@ -145,9 +145,7 @@ public sealed class AutoProgressRunnerTests
         Assert.Equal(new (WorkStageKind, int?)[] {
             (WorkStageKind.Boss, normalCount), (WorkStageKind.Hard, 1),
             (WorkStageKind.Hard, 2), (WorkStageKind.Hard, 3) }, battles);
-        Assert.True(reports.FindIndex(message => message.Contains("继续同一作品的 HARD")) <
-            reports.FindIndex(message => message.Contains("已确认完成 HARD 3")));
-        Assert.Contains(reports, message => message.Contains("继续同一作品的 HARD"));
+        Assert.Contains(reports, message => message.Contains("已确认完成 HARD 3"));
         Assert.Empty(nodes);
     }
 
@@ -172,7 +170,7 @@ public sealed class AutoProgressRunnerTests
         Assert.Equal(3, calls);
         Assert.Equal(1, opens);
         Assert.Equal(3, reads);
-        Assert.Contains(reports, message => message.Contains("通关状态（本关已结算，不重复出击）"));
+        Assert.Contains(reports, message => message.Contains("已确认完成 HARD 1"));
         Assert.Empty(nodes);
     }
 
@@ -199,9 +197,9 @@ public sealed class AutoProgressRunnerTests
         Assert.Empty(nodes);
     }
 
-    /// <summary>确认相同未完成节点、已完成非终点或锁定状态时不得再次战斗。</summary>
+    /// <summary>未通关的当前节点继续出击并受作品次数上限约束；已通关或锁定节点不出击。</summary>
     [Theory]
-    [InlineData(WorkStageNodeState.Incomplete, 1)]
+    [InlineData(WorkStageNodeState.Incomplete, 3)]
     [InlineData(WorkStageNodeState.Completed, 0)]
     [InlineData(WorkStageNodeState.Locked, 0)]
     public async Task Run_UnconfirmedProgress_Stops(WorkStageNodeState state, int expectedBattles)
@@ -289,7 +287,7 @@ public sealed class AutoProgressRunnerTests
         var result = await runner.RunAsync([Work], _ => { }, default);
         Assert.True(result.Completed);
         Assert.Equal(1, result.CompletedWorks);
-        Assert.Equal(unknownAtEntry ? 1 : 2, result.CompletedStages);
+        Assert.Equal(0, result.CompletedStages);
         Assert.Equal(StageNodeRecognition.Unidentified, battles[^1]);
         Assert.Equal(1, opens);
         Assert.Empty(nodes);
@@ -309,94 +307,42 @@ public sealed class AutoProgressRunnerTests
         Assert.False(result.Completed);
         Assert.Equal(0, result.CompletedWorks);
         Assert.Equal(battleFails ? 1 : 3, battles);
-        Assert.Equal(battleFails ? 0 : 3, result.CompletedStages);
+        Assert.Equal(0, result.CompletedStages);
         Assert.Contains(battleFails ? "出击入口不可用" : "战斗次数上限", result.Message);
     }
 
-    /// <summary>已确认最终 HARD 且本场完成结算后，下一帧编号未知不能诱发重复出击或报告失败。</summary>
+    /// <summary>最终 HARD 返回后缺少通关证据时，保留未完成状态，不再盲目出击。</summary>
     [Fact]
-    public async Task Run_FinalHardSettledDoesNotRequireAnotherReadableNumber()
+    public async Task Run_FinalHardWithoutClearEvidenceDoesNotClaimCompletion()
     {
         var battles = 0;
         var runner = new AutoProgressRunner((_, _) => Task.FromResult(Node(WorkStageKind.Hard, 1)),
             (_, _) => Task.FromResult(StageNodeRecognition.Unidentified), (_, _) =>
             { battles++; return Task.FromResult(new AutoProgressBattleResult(true, "实际结算完成")); });
         var result = await runner.RunAsync([Work], _ => { }, default);
-        Assert.True(result.Completed);
-        Assert.Equal(1, result.CompletedWorks);
-        Assert.Equal(1, result.CompletedStages);
-        Assert.Equal(1, battles);
-    }
-
-    /// <summary>只有成功结算后再次读到同一编号才要求手动推进；不依赖 CLEAR 或 COMPLETE 字样，也不重复战斗。</summary>
-    [Theory]
-    [InlineData(WorkStageNodeState.Cleared)]
-    [InlineData(WorkStageNodeState.Incomplete)]
-    public async Task Run_RepeatedSettledStage_RequestsAdvanceBeforeNextBattle(WorkStageNodeState returnedState)
-    {
-        var reads = 0; var advances = 0;
-        var battles = new List<WorkStagePosition>();
-        var runner = new AutoProgressRunner((_, _) => Task.FromResult(Node(WorkStageKind.Normal, 1)),
-            (_, _) => Task.FromResult(++reads == 1 ? Node(WorkStageKind.Normal, 1, returnedState)
-                : Node(WorkStageKind.Hard, 1, WorkStageNodeState.Cleared)),
-            (node, _) => { battles.Add(node.Position!); return Task.FromResult(new AutoProgressBattleResult(true, "结算完成")); },
-            (_, node, _) => { advances++; Assert.Equal(1, node.Number); return Task.FromResult(Node(WorkStageKind.Boss, 2)); });
-        var result = await runner.RunAsync([Work], _ => { }, default);
-        Assert.True(result.Completed);
-        Assert.Equal(1, advances);
-        Assert.Equal(new[] { Node(WorkStageKind.Normal, 1).Position, Node(WorkStageKind.Boss, 2).Position }, battles);
-        Assert.Equal(2, result.CompletedStages);
-    }
-
-    /// <summary>推进没有改变实际编号时仍停止，不能把调用推进动作本身视为成功。</summary>
-    [Fact]
-    public async Task Run_AdvanceDidNotChangeStage_DoesNotRepeatBattle()
-    {
-        var battles = 0;
-        var runner = new AutoProgressRunner((_, _) => Task.FromResult(Node(WorkStageKind.Normal, 1)),
-            (_, _) => Task.FromResult(Node(WorkStageKind.Normal, 1)),
-            (_, _) => { battles++; return Task.FromResult(new AutoProgressBattleResult(true, "结算完成")); },
-            (_, node, _) => Task.FromResult(node));
-        var result = await runner.RunAsync([Work], _ => { }, default);
         Assert.False(result.Completed);
+        Assert.Equal(0, result.CompletedWorks);
+        Assert.Equal(0, result.CompletedStages);
         Assert.Equal(1, battles);
-        Assert.Contains("重复出击", result.Message);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task StaleMainStage_ReopensOnceAndRequiresForwardProgress(bool advanced)
-    {
-        var original = Node(WorkStageKind.Normal, 1);
-        var next = Node(WorkStageKind.Boss, 2);
-        var opens = 0;
-        var battles = new List<StageNodeRecognition>();
-        var runner = new AutoProgressRunner((_, _) => Task.FromResult(++opens == 2 && advanced ? next : original),
-            (_, _) => Task.FromResult(battles.Count == 2 ? Node(WorkStageKind.Hard, 1, WorkStageNodeState.Completed) : original),
-            (node, _) => { battles.Add(node); return Task.FromResult(new AutoProgressBattleResult(true, "结算")); },
-            (_, node, _) => Task.FromResult(node), reopenOnStaleSelection: true);
-        var result = await runner.RunAsync([Work], _ => { }, default);
-        Assert.Equal(advanced, result.Completed);
-        Assert.Equal(2, opens);
-        Assert.Equal(advanced ? new[] { original, next } : new[] { original }, battles);
     }
 
     [Fact]
-    public async Task ReopenedMainStage_UnreadableNumberUsesGameSelection()
+    public async Task SameUnclearedStage_OnlyCreditsOnceAfterGameAdvances()
     {
-        var original = Node(WorkStageKind.Normal, 1);
-        var opens = 0;
+        var one = Node(WorkStageKind.Normal, 1);
+        var two = Node(WorkStageKind.Boss, 2);
+        var observations = new Queue<StageNodeRecognition>([one, one, two]);
         var battles = new List<StageNodeRecognition>();
-        var runner = new AutoProgressRunner((_, _) => Task.FromResult(++opens == 1 ? original : StageNodeRecognition.Unidentified),
-            (_, _) => Task.FromResult(original), (node, _) =>
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(observations.Dequeue()),
+            (_, _) => Task.FromResult(observations.Dequeue()), (node, _) =>
             {
                 battles.Add(node);
-                return Task.FromResult(new AutoProgressBattleResult(battles.Count == 1, "进入实际出击入口检查"));
-            }, (_, node, _) => Task.FromResult(node), reopenOnStaleSelection: true);
-        await runner.RunAsync([Work], _ => { }, default);
-        Assert.Equal(new[] { original, StageNodeRecognition.Unidentified }, battles);
-        Assert.Equal(2, opens);
+                return Task.FromResult(new AutoProgressBattleResult(battles.Count < 3, "结束回放"));
+            });
+        var result = await runner.RunAsync([Work], _ => { }, default);
+        Assert.Equal(new[] { one, one, two }, battles);
+        Assert.Equal(1, result.CompletedStages);
+        Assert.False(result.Completed);
     }
 
     /// <summary>生成与作品配置一致的节点位置，模拟识别器的可信返回值。</summary>

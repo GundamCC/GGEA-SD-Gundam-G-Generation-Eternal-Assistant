@@ -308,8 +308,8 @@ public sealed partial class SortieFlowService
                 {
                     ct.ThrowIfCancellationRequested();
                     _log.Info(seriesCloseAttempts > 0
-                        ? "已关闭系列完成提示并确认返回主界面或主要关卡，本关推进完成，继续作品导航。"
-                        : "剧情略过后已确认返回主要关卡，本关推进完成，继续作品导航。");
+                        ? "已关闭系列完成提示并确认返回主界面或主要关卡，继续作品导航。"
+                        : "剧情略过后已确认返回主要关卡，继续作品导航。");
                     return SortieFlowResult.ProgressWorkNavigationRequired;
                 }
             }
@@ -317,8 +317,8 @@ public sealed partial class SortieFlowService
             if (canConfirmReturn && (returnEvidence || skippedEndingStory) && IsProgressStageReady(screen, ct, confirmSelectedNode))
             {
                 _log.Info(stageTitle.Recognize(screen, ct)
-                    ? "自动推图已确认返回选择关卡页面，本关推进完成。"
-                    : "选关标题暂未识别，已通过实际入口或选中关卡确认返回，本关推进完成。");
+                    ? "自动推图已返回选择关卡页面，读取游戏当前选中的关卡。"
+                    : "选关标题暂未识别，已通过实际入口或选中关卡确认返回。");
                 return SortieFlowResult.ProgressStageCompleted;
             }
 

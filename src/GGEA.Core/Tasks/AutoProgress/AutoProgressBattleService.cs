@@ -203,9 +203,9 @@ public sealed class AutoProgressBattleService
         => result == SortieFlowResult.Stalled
             ? new(false, L.Text("连续两次 2 分钟检查仍无正常流程进展，已停止自动推图并保留当前画面。"))
             : result == SortieFlowResult.ProgressStageCompleted
-                ? new(true, L.Text("本关推进完成，已确认返回当前作品选关页。"))
+                ? new(true, L.Text("已返回当前作品选关页，等待读取关卡进度。"))
                 : result == SortieFlowResult.ProgressWorkNavigationRequired
-                    ? new(true, L.Text("本关推进完成，已确认返回主界面或主要关卡，需要重入当前作品。"), NeedsWorkNavigation: true)
+                    ? new(true, L.Text("已返回主界面或主要关卡，需要重入当前作品核对进度。"), NeedsWorkNavigation: true)
                     : result is SortieFlowResult.ProgressResumeStage or SortieFlowResult.ProgressResumeWork
                         ? new(false, L.Text("卡顿恢复已确认导航页面，重新读取当前作品的真实进度。"),
                             NeedsWorkNavigation: result == SortieFlowResult.ProgressResumeWork, ResumeRequested: true)

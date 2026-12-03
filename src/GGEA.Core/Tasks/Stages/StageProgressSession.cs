@@ -8,7 +8,7 @@ internal sealed class StageProgressSession(string serial, StageProgressReader re
     Func<HardStageEntry, CancellationToken, Task> openTrack,
     Func<StageNodeRecognition, CancellationToken, Task<AutoProgressBattleResult>> battle,
     Func<CancellationToken, Task>? waitForTrack = null,
-    Func<HardStageEntry, CancellationToken, Task<bool>>? restoreWork = null, bool reopenOnStaleSelection = false)
+    Func<HardStageEntry, CancellationToken, Task<bool>>? restoreWork = null)
 {
     public Task<AutoProgressResult> RunAsync(IReadOnlyList<HardStageEntry> works, Action<string> report, CancellationToken ct)
     {
@@ -20,8 +20,7 @@ internal sealed class StageProgressSession(string serial, StageProgressReader re
         {
             if (waitForTrack is not null) await waitForTrack(token);
             return await reader.ReadAfterBattleAsync(serial, work, token);
-        }, battle, (work, node, token) => reader.AdvanceAfterBattleAsync(serial, work, node, token),
-            restoreWork, reopenOnStaleSelection);
+        }, battle, restoreWork);
         return runner.RunAsync(works, report, ct);
     }
 }

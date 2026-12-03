@@ -195,8 +195,7 @@ public partial class MainWindow
                 await stageService.OpenWorkTrackAsync(serial, _mainLayout, _stageLayout,
                     _stagePositions, _hardStages, work, token);
             },
-            (node, token) => battle.RunAsync(serial, settings, node.Kind, report, token),
-            reopenOnStaleSelection: true);
+            (node, token) => battle.RunAsync(serial, settings, node.Kind, report, token));
         var result = new AutoProgressResult(true, 0, 0, "");
         foreach (var target in targets)
         {
