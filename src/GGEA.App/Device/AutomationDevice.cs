@@ -47,6 +47,9 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService
         return (new Target(serial, display, physical, size), await Task.Run(() => size.Normalize(png), ct));
     }
 
+    public GameResolution? LastCaptureResolution(string serial) =>
+        _targets.TryGetValue(serial, out var target) ? target.Resolution : null;
+
     internal void BindPreview(Target target) => _targets[target.Serial] = target;
 
     public async Task TapAsync(string serial, int x, int y, CancellationToken ct = default)

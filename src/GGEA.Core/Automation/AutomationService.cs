@@ -19,6 +19,7 @@ public sealed partial class AutomationService : IDisposable
     internal void ReportCapacityWarning(string message) => CapacityWarning?.Invoke(message);
 
     private readonly IAdbService _adb;
+    internal GameResolution? LastCaptureResolution(string serial) => _adb.LastCaptureResolution(serial);
     private readonly TemplateMatcher _matcher;
     private readonly ResourceResolver _resources;
     internal ResourceResolver Resources => _resources;

@@ -11,6 +11,9 @@ public interface IAdbService
     /// <summary>业务自动化截图统一返回 1920×1080 PNG，包含 OCR 与模板匹配所用的同一坐标空间。</summary>
     Task<byte[]> ScreenshotAsync(string serial, CancellationToken ct = default);
 
+    /// <summary>最近一次截图归一化前的像素尺寸，未记录原图时为空。</summary>
+    GGEA.App.Vision.GameResolution? LastCaptureResolution(string serial) => null;
+
     /// <summary>在指定设备上点击坐标。</summary>
     Task TapAsync(string serial, int x, int y, CancellationToken ct = default);
 

@@ -110,53 +110,84 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
 
     private async Task ReturnAfterSkip(CancellationToken ct)
     {
-        // 结算可能直接回列表，也可能出现 SKIP RESULT 和稀有登场。每种过场最多确认一次。
+        // 执行后列表会先于结算出现。只有关闭本批结果后，列表标题才表示已返回。
         bool resultClosed = false, warningClosed = false;
         for (int i = 0; i < 3; i++)
         {
             var state = await WaitForObservation(async frame =>
             {
-                if (!resultClosed && await Find(frame, "stage/skip/skip_result", new(820, 30, 330, 80), ct, .85) is not null &&
-                    await Find(frame, "dialog/button_ok", new(1440, 895, 460, 185), ct, .86) is { } ok)
-                    return new Observation("result", ok);
+                if (await ReadSkipResult(frame, ct) is { } result)
+                    return !resultClosed && result.Kind == "result" ? result : null;
                 if (!warningClosed && await Find(frame, Event + "rare_warning_title", new(740, 40, 480, 150), ct, .90) is not null &&
                     automation.TapToNext.Recognize(frame, ct) is { } next)
                     return new Observation("warning", next);
-                return await Find(frame, Event + "boss", Title, ct) is { } boss ? new Observation("boss", boss) : null;
+                return resultClosed && await Find(frame, Event + "boss", Title, ct) is { } boss ? new Observation("boss", boss) : null;
             }, ct, 90000) ?? throw Unknown();
-            if (state.Kind == "boss") return;
+            if (state.Kind == "boss")
+            {
+                log.Info(L.Text("已关闭 SKIP RESULT 并确认返回 BOSS 列表。"));
+                return;
+            }
             if (state.Kind == "result") resultClosed = true;
             else warningClosed = true;
             await Tap(state.Button, ct);
+            if (state.Kind == "result") log.Info(L.Text("已确认 BOSS 略过结果并点击 OK。"));
         }
         throw Unknown();
+    }
+
+    // 标题出现、按钮未就绪时也应阻止背景列表授权滚动或选择卡片。
+    private async Task<Observation?> ReadSkipResult(ScreenImage frame, CancellationToken ct)
+    {
+        if (await Find(frame, "stage/skip/skip_result", new(820, 30, 330, 80), ct, .85) is not { } title) return null;
+        return await Find(frame, "dialog/button_ok", new(1440, 895, 460, 185), ct, .86) is { } ok
+            ? new("result", ok) : new("pending", title);
     }
 
     /// <summary>先检查当前屏的稀有标记和目标难度，仅在没有可用目标时浏览其他卡片。</summary>
     private async Task<Observation> Locate(FierceEnemyDifficulty difficulty, CancellationToken ct)
     {
+        bool allowScroll = false;
         async Task<Observation?> Card(ScreenImage frame)
         {
-            if (await Find(frame, Event + "boss", Title, ct) is null) return null;
+            if (await ReadSkipResult(frame, ct) is { } result) return result;
+            if (await Find(frame, Event + "boss", Title, ct) is not { } title) return null;
+            var noCard = allowScroll ? new Observation("scroll", title) : null;
             var rare = await FindRare(frame, ct);
             Roi? label = rare is null
                 ? await Task.Run(() => labels.Find(frame, difficulty, ct), ct)
                 : new Roi(1040, rare.Y + 55, 100, 30);
-            if (label is not { } found || FierceEnemyDifficultyRecognizer.GetSkipRegion(found) is not { } region) return null;
+            if (label is not { } found || FierceEnemyDifficultyRecognizer.GetSkipRegion(found) is not { } region) return noCard;
             // 锁可能出现在整张卡片中央，或仅覆盖略过按钮。只检查本难度卡片内这两个位置。
             if (rare is null && await Find(frame, LimitedEntryLock.Template,
                 new Roi(1270, found.Y + 55, 330, 175), ct, .90) is { } locked) return new("locked", locked);
             var button = await Find(frame, "stage/event/button_skip", new Roi(region.X - 25, region.Y - 16, region.Width + 50, region.Height + 32), ct, .88);
-            return button is null ? null : new Observation(rare is null ? "regular" : "rare", button);
+            return button is null ? noCard : new Observation(rare is null ? "regular" : "rare", button);
         }
         // 先从当前可见卡片选择；每次未命中才滚动一次，再用新帧重新识别。
         int[] movements = [420, 420, -245, -245, -245, -245, -245];
-        for (int i = 0; i <= movements.Length; i++)
+        var recovered = false;
+        for (int i = 0; i <= movements.Length;)
         {
-            if (await WaitForObservation(Card, ct, 2500) is { } card) return card;
+            allowScroll = false;
+            var card = await WaitForObservation(Card, ct, 2500);
+            if (card is null)
+            {
+                // 没有确认卡片时先辨认当前页。只有新帧仍是列表才允许滚动。
+                allowScroll = true;
+                card = await WaitForObservation(Card, ct) ?? throw Unknown();
+            }
+            if (card.Kind is "result" or "pending")
+            {
+                if (recovered) throw Unknown();
+                recovered = true;
+                log.Info(L.Text("查找 BOSS 卡片时发现略过结果，先完成结算。"));
+                await ReturnAfterSkip(ct);
+                continue;
+            }
+            if (card.Kind != "scroll") return card;
             if (i == movements.Length) break;
-            await Scroll(movements[i], ct);
-            await WaitBoss(ct);
+            await Scroll(movements[i++], ct);
         }
         throw Unknown();
     }
@@ -200,7 +231,9 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
 
     private async Task<ScreenImage> Capture(CancellationToken ct)
     {
+        var first = lastFrame is null;
         var frame = lastFrame = await automation.CaptureScreenAsync(serial, ct);
+        if (first) log.Info(FrameSizes());
         if (frame.Width != 1920 || frame.Height != 1080) throw Unknown();
         return frame;
     }
@@ -213,7 +246,14 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
         return automation.MatchImageAsync(frame, ConfigService.ResolvePath($"resources/templates/{key}.png"),
             new WaitOptions { Roi = roi, Threshold = threshold }, ct);
     }
-    private InvalidOperationException Unknown() => new(L.Format($"限时活动 BOSS：{step}未完成。最后检查 {lastTarget}，画面 {lastFrame?.Width}×{lastFrame?.Height}。"));
+    private string FrameSizes()
+    {
+        var raw = automation.LastCaptureResolution(serial);
+        var size = raw is { } r ? $"{r.Width}×{r.Height}" : L.Text("未知");
+        return L.Format($"原始截图尺寸 {size}，识图尺寸 {lastFrame?.Width}×{lastFrame?.Height}");
+    }
+
+    private InvalidOperationException Unknown() => new(L.Format($"限时活动 BOSS：{step}未完成。最后检查 {lastTarget}，{FrameSizes()}。"));
 
     private sealed record Observation(string Kind, TemplateMatchResult Button);
 

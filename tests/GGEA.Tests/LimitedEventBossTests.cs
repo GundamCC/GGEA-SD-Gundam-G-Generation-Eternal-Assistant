@@ -113,21 +113,31 @@ public sealed class LimitedEventBossTests
             projected.Bgra[(y * projected.Width + x) * 4 + 2] = 255;
         var initial = ImageCodec.EncodePng(projected.Bgra, projected.Width, projected.Height);
         var maximum = Dialog(true);
-        byte[][] screens = [story, regular, initial, maximum, rare, maximum, regular, insufficient, regular];
+        var result = Frame(("resources/templates/stage/skip/skip_result.png", 820, 30),
+            ("resources/templates/dialog/button_ok.png", 1491, 927));
+        byte[][] screens = [story, regular, initial, maximum, result, rare, maximum, result, regular, insufficient, regular];
+        int firstPreview = 0, secondPreview = 0;
         var device = new FakeAdbService(story);
         var listWithoutTarget = Frame((Assets + "boss.png", 219, 8));
         device.ScreenshotProvider = () => initiallyOffscreen && device.Taps.Count == 1 && device.Swipes.Count == 0
-            ? listWithoutTarget : screens[device.Taps.Count];
+            ? listWithoutTarget : device.Taps.Count switch
+            {
+                4 when firstPreview++ < 3 => rare,
+                7 when secondPreview++ < 3 => regular,
+                _ => screens[device.Taps.Count]
+            };
         using var ocr = new OnnxTextRecognizer();
         var log = new TestLog();
         using var automation = new AutomationService(device, new TemplateMatcher(), log);
         await new LimitedEventBossService(automation, ocr, log, "serial").RunAsync(FierceEnemyDifficulty.EXPERT, default);
         Assert.Equal(initiallyOffscreen ? 1 : 0, device.Swipes.Count);
-        Assert.Equal(8, device.Taps.Count);
+        Assert.Equal(10, device.Taps.Count);
+        Assert.Equal((1674, 989), device.Taps[4]);
+        Assert.Equal(device.Taps[4], device.Taps[7]);
         Assert.InRange(device.Taps[2].X, 1280, 1360);
         Assert.InRange(device.Taps[3].X, 1100, 1190);
-        Assert.InRange(device.Taps[5].X, 1100, 1190);
-        Assert.InRange(device.Taps[7].X, 710, 825);
+        Assert.InRange(device.Taps[6].X, 1100, 1190);
+        Assert.InRange(device.Taps[9].X, 710, 825);
     }
 
     [Fact]
@@ -147,8 +157,10 @@ public sealed class LimitedEventBossTests
         Assert.Equal(device.Taps[0], device.Taps[1]);
     }
 
-    [Fact]
-    public async Task DifferentPosterWithLockedExpertCardSkipsWithoutInput()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DifferentPosterWithLockedExpertCardSkipsWithoutInput(bool delayedResult)
     {
         var frame = ImageCodec.DecodePng(Frame(("Fixtures/Navigation/event-regular-card.png", 975, 135)));
         var title = ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath(Assets + "boss.png")));
@@ -168,12 +180,18 @@ public sealed class LimitedEventBossTests
         var label = new FierceEnemyDifficultyRecognizer(ocr, new(1035, 128, 125, 776)).Find(frame, difficulty);
         Assert.NotNull(label);
         DismantleEntryTests.Paste(frame.Bgra, "resources/templates/stage/history_boss_lock.png", 1415, label.Value.Y + 100);
-        var device = new FakeAdbService(ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height));
+        var list = ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height);
+        var result = Frame(("resources/templates/stage/skip/skip_result.png", 820, 30),
+            ("resources/templates/dialog/button_ok.png", 1491, 927));
+        var device = new FakeAdbService(list);
+        var reads = 0;
+        device.ScreenshotProvider = () => delayedResult && ++reads > 1 && device.Taps.Count == 0 ? result : list;
         using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
         var service = new LimitedEventBossService(automation, ocr, new TestLog(), "replay");
         Assert.False(await service.RunAsync(difficulty, default));
         Assert.True(service.SkipLockedOnList);
-        Assert.Empty(device.Taps);
+        if (delayedResult) Assert.Equal((1674, 989), Assert.Single(device.Taps));
+        else Assert.Empty(device.Taps);
         Assert.Empty(device.Swipes);
     }
 
