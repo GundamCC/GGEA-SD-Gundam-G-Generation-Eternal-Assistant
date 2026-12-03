@@ -64,7 +64,6 @@ public sealed partial class StageSkipService
                 }
 
                 // 同帧比较结果与 AP 弹窗，避免每轮两次 ADB 截图把短暂结果帧只交给 AP 检测而丢掉。
-                // 公共截图入口仍先校验规格和网络错误；取消后不能发送结果 OK。
                 var screen = await _automation.CaptureScreenAsync(serial, ct);
                 lastScreen = screen;
 
@@ -138,6 +137,9 @@ public sealed partial class StageSkipService
                         return StageSkipResult.ApInsufficient("AP 不足，当前略过任务结束");
                     }
                 }
+
+                // 执行后没有结果或 AP 弹窗时，错误提示可能先于超时消失。用当前帧诊断，再决定是否推进或补点。
+                await _automation.GlobalScreens.CheckAbnormalScreenAsync(screen, ct);
 
                 // 获得单位展示可能先于 SKIP RESULT；结果和 AP 检查优先，不以继续提示代替成功证据。
                 if (continueUnits && acquisitionContinueCount < 6)

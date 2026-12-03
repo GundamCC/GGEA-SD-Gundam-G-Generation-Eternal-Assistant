@@ -1,5 +1,6 @@
 using System.IO;
 using GGEA.App.Config;
+using GGEA.App.Automation;
 using GGEA.App.Tasks;
 using GGEA.App.Vision;
 
@@ -7,6 +8,24 @@ namespace GGEA.Tests;
 
 public partial class StageSkipServiceTests
 {
+    [Fact]
+    public async Task TransientNetworkDialogDuringSettlement_StopsBeforeRecovery()
+    {
+        var error = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Navigation/zh-connection-error.png"));
+        var blank = CreateBlankPng();
+        var adb = new FakeAdbService(error);
+        var reads = 0;
+        adb.ScreenshotProvider = () => ++reads == 1 ? error : blank;
+        var log = new TestLog();
+        var matcher = new TemplateMatcher();
+        var detector = new ConnectionErrorDetector(adb, matcher, log, ConfigService.ResolvePath("resources/templates/entry/connection_error.png"));
+        using var automation = new AutomationService(adb, matcher, log, connectionErrorDetector: detector);
+        var service = new StageSkipService(automation, log, ExecutionRecoveryOptions());
+        await Assert.ThrowsAsync<ConnectionErrorException>(() => service.CompleteExecutedSkipAsync("serial", CreateLayout()));
+        Assert.Equal(1, reads);
+        Assert.Empty(adb.Taps);
+    }
+
     /// <summary>浅色数字的局部改变也必须撤销恢复资格，不能让整块相似度将其稀释。</summary>
     [Theory]
     [InlineData(1280, 720)]
