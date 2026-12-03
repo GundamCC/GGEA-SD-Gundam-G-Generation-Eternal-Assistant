@@ -323,11 +323,13 @@ public sealed class WorkLogoVision : IWorkLogoVision
         // V 高达原素材的半透明白边在画布蓝色光带上混色明显，固定灰底不能代表实机背景。
         // 仅画布改用不透明主体并内缩边缘；保留原相关性阈值、完整图形及详情页光晕匹配。
         var opaqueCanvasCore = !overview && Path.GetFileName(path) == "logo_l_series_1750.webp";
-        var minimumOpacity = opaqueCanvasCore ? 254 : background == 255 ? 245 : 128;
+        // ZZ 详情页的透明区域透出动态画面，按黑底匹配整块矩形会把已打开的作品判成其他作品。
+        var zzOverview = overview && Path.GetFileName(path) == "logo_l_series_0950.webp";
+        var minimumOpacity = zzOverview ? 201 : opaqueCanvasCore ? 254 : background == 255 ? 245 : 128;
         for (var i = 0; i < pixels.Length; i++)
         {
             var opacity = maskBytes[i];
-            maskBytes[i] = overview || opacity >= minimumOpacity ? (byte)255 : (byte)0;
+            maskBytes[i] = (overview && !zzOverview) || opacity >= minimumOpacity ? (byte)255 : (byte)0;
         }
         if (opaqueCanvasCore)
         {

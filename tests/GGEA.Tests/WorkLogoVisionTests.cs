@@ -9,6 +9,20 @@ namespace GGEA.Tests;
 /// <summary>真实 WebP 素材与小尺寸实机裁剪样本验证，不依赖运行中的模拟器。</summary>
 public sealed class WorkLogoVisionTests
 {
+    [Theory]
+    [InlineData("zz_overview_ld.png", true)]
+    [InlineData("f91_title.png", false)]
+    public void ZzOverview_ChecksWorkIdentityWithSelectButton(string fixture, bool expected)
+    {
+        var (vision, works, resources) = CreateVision();
+        var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+        Paste(pixels, Fixture(fixture), 123, 120);
+        Paste(pixels, Path.Combine(resources, "templates/stage/select.png"), 1494, 831);
+        var observation = vision.Inspect(ImageCodec.EncodePng(pixels, 1920, 1080), works.Single(w => w.Id == 3), works);
+        Assert.NotNull(observation.SelectButton);
+        Assert.Equal(expected, observation.TargetTitleVisible);
+    }
+
     /// <summary>雷电失败帧和独立重采帧均保留真实渲染；画布修正不能取消 .80 门槛或跳过详情身份确认。</summary>
     [Theory]
     [InlineData("victory_canvas_failure.png", 1208)]
