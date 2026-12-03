@@ -25,13 +25,23 @@ public partial class MainWindow
             case "devices":
                 return new { ok = true, devices = DeviceCombo.Items.OfType<AdbDevice>()
                     .Select(d => new { d.Serial, d.Brand, d.Model, d.State }).ToArray() };
-            case "select":
+            case "refresh":
                 if (request.Session != _controlSession) return new { ok = false, error = "instance_changed" };
                 if (_busy) return new { ok = false, error = "busy" };
+                _ = RunWindowTaskAsync(() => RefreshButton_ClickCoreAsync(RefreshButton, new()));
+                return new { ok = true, state = "submitted" };
+            case "select":
+                if (request.Session != _controlSession) return new { ok = false, error = "instance_changed" };
+                if (_busy && !_scanningFromRefreshButton) return new { ok = false, error = "busy" };
                 var target = DeviceCombo.Items.OfType<AdbDevice>().FirstOrDefault(d => d.Serial == request.Serial && d.IsAvailable);
                 if (target is null) return new { ok = false, error = "device_unavailable" };
                 // 触发窗口现有的设备绑定及服务同步，启动时仍会重新校验在线身份。
-                DeviceCombo.SelectedItem = target;
+                _pendingDeviceSelection = null;
+                _selectionSource = "API 选择";
+                try { DeviceCombo.SelectedItem = target; }
+                finally { _selectionSource = "手动选择"; }
+                if (_pendingDeviceSelection == target) return new { ok = true, state = "queued", serial = device?.Serial };
+                if (!ReferenceEquals(DeviceCombo.SelectedItem, target)) return new { ok = false, error = "selection_rejected" };
                 return new { ok = true, serial = target.Serial, busy = _busy };
             case "logs":
                 var oldest = _logSequence - LogList.Items.Count;

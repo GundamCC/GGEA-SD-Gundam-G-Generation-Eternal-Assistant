@@ -84,7 +84,7 @@ internal static class EmulatorDeviceSelector
         string? previousSerial,
         Guid previousBootId = default)
     {
-        if (devices is [var only]) return only.IsAvailable ? only : null;
+        if (previousSerial is null && previousBootId == Guid.Empty && devices is [var only]) return only.IsAvailable ? only : null;
 
         var previous = devices.FirstOrDefault(device =>
             device.IsAvailable &&

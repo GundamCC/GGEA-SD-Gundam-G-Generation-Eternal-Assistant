@@ -1,7 +1,7 @@
 ﻿# GGEA 本机控制客户端。指定 PID 和设备才能启动或停止任务。
 [CmdletBinding()]
 param(
-    [ValidateSet('list','status','devices','select','logs','start','stop')][string]$Action = 'list',
+    [ValidateSet('list','status','devices','refresh','select','logs','start','stop')][string]$Action = 'list',
     [int]$InstanceId,
     [string]$Serial,
     [long]$After = 0,
@@ -38,8 +38,10 @@ if ($InstanceId -le 0) { throw '请用 -InstanceId 指定 list 返回的进程 P
 $request = @{action=$Action}
 if ($Action -in 'start','stop','select') {
     if (!$Serial) { throw '请用 -Serial 指定要操作的已选设备' }
-    if (!$Session) { $Session = (Invoke-GgeaRequest $InstanceId @{action='status'}).session }
     $request.serial = $Serial
+}
+if (!$Session -and $Action -in 'start','stop','select','refresh') {
+    $Session = (Invoke-GgeaRequest $InstanceId @{action='status'}).session
 }
 if ($Session) { $request.session = $Session }
 if ($Action -eq 'logs') { $request.after = $After }

@@ -406,7 +406,8 @@ public class EmulatorServiceTests
         var multiple = new[] { device, new AdbDevice("other", "device", "") };
         Assert.Equal(device, EmulatorDeviceSelector.SelectForRefresh(multiple, "127.0.0.1:16384", id));
         Assert.Null(EmulatorDeviceSelector.SelectForRefresh(multiple, device.Serial, Guid.NewGuid()));
-        Assert.Same(device, EmulatorDeviceSelector.SelectForRefresh([device], device.Serial, Guid.NewGuid()));
+        Assert.Null(EmulatorDeviceSelector.SelectForRefresh([device], device.Serial, Guid.NewGuid()));
+        Assert.Null(EmulatorDeviceSelector.SelectForRefresh([device], "other"));
         Assert.Null(EmulatorDeviceSelector.SelectForRefresh(multiple, "127.0.0.1:16384"));
         Assert.Null(EmulatorDeviceSelector.SelectForRefresh([device, device with { Serial = "other" }], "missing", id));
     }

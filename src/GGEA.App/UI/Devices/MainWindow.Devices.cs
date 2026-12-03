@@ -12,7 +12,30 @@ public partial class MainWindow
     /// <summary>设备刷新时每个适配器最多探测前 3 个实例，避免空端口拖慢刷新。</summary>
     private const int EmulatorScanMaxInstances = 3;
     private bool _refreshingDeviceSelection;
+    private bool _scanningFromRefreshButton;
     private string? _preferredDeviceSerial;
+    private AdbDevice? _pendingDeviceSelection;
+    private string _selectionSource = "手动选择";
+
+    private void LogBinding(string reason, AdbDevice? before, AdbDevice? after) =>
+        _logger?.Info($"设备绑定 [{Environment.ProcessId}] {before?.Serial ?? "无"} → {after?.Serial ?? "无"}（{reason}）");
+
+    // 运行中的任务继续占用原设备。释放租约后只接受仍能核对身份的最后一次选择。
+    private void ApplyPendingDeviceSelection()
+    {
+        if (_busy || _pendingDeviceSelection is not { } pending) return;
+        _pendingDeviceSelection = null;
+        var target = EmulatorDeviceSelector.SelectForRefresh(DeviceCombo.Items.Cast<AdbDevice>().ToArray(),
+            pending.Serial, pending.BootId);
+        if (target is null)
+        {
+            _logger?.Warn($"设备绑定：忙时选择的 {pending.Serial} 已不可用或身份变化，保留当前绑定。");
+            return;
+        }
+        _selectionSource = "窗口空闲，应用暂存选择";
+        try { DeviceCombo.SelectedItem = target; }
+        finally { _selectionSource = "手动选择"; }
+    }
 
     /// <summary>与用户选择绑定的启动身份，防止串口被另一实例复用或去重别名导致误选。</summary>
     private Guid _preferredDeviceBootId;
@@ -29,7 +52,9 @@ public partial class MainWindow
         using var execution = TryBeginExecution();
         if (execution is null) return;
 
-        await RefreshDevicesAsync(recoverLd: true);
+        _scanningFromRefreshButton = true;
+        try { await RefreshDevicesAsync(recoverLd: true); }
+        finally { _scanningFromRefreshButton = false; }
     }
 
     /// <summary>重连纳入窗口生命周期与设备互斥，只处理点击时明确选中的离线地址。</summary>
@@ -47,13 +72,14 @@ public partial class MainWindow
         {
             // 重连只恢复通道，重新枚举后再确定当前目标。
             _refreshingDeviceSelection = true;
+            LogBinding("重连前解除绑定", selected, null);
             try { DeviceCombo.SelectedItem = null; }
             finally { _refreshingDeviceSelection = false; }
             _preferredDeviceSerial = selected.Serial;
             _preferredDeviceBootId = selected.BootId;
             await SyncDeviceServicesAsync(null, ct: _windowTasks.Token);
             await _adb.Transport.ReconnectDeviceAsync(selected, _windowTasks.Token);
-            if (await RefreshDevicesAsync(_windowTasks.Token, preserveSelection: false) && DeviceCombo.SelectedItem is null)
+            if (await RefreshDevicesAsync(_windowTasks.Token, preserveSelection: true) && DeviceCombo.SelectedItem is null)
                 ConnectionStateText.Text = L.Text("重连成功，请重新选择设备");
         }
         catch (OperationCanceledException)
@@ -148,13 +174,14 @@ public partial class MainWindow
             {
                 devices = (await _emulatorAdapter.DiscoverDevicesAsync(EmulatorScanMaxInstances, ct, previousSerial)).ToList();
             }
+            var before = DeviceCombo.SelectedItem as AdbDevice;
             AdbDevice? selected;
             _refreshingDeviceSelection = true;
             try
             {
                 DeviceCombo.ItemsSource = devices;
                 selected = EmulatorDeviceSelector.SelectForRefresh(devices,
-                    preserveSelection ? previousSerial : null, preserveSelection ? _preferredDeviceBootId : Guid.Empty);
+                    preserveSelection ? _preferredDeviceSerial ?? before?.Serial : null, preserveSelection ? _preferredDeviceBootId : Guid.Empty);
                 DeviceCombo.SelectedItem = selected;
             }
             finally
@@ -168,6 +195,7 @@ public partial class MainWindow
                 _preferredDeviceSerial = selected.Serial;
                 _preferredDeviceBootId = selected.BootId;
             }
+            LogBinding(selected is null ? $"刷新未恢复目标 {_preferredDeviceSerial ?? "无"}，候选 {devices.Count} 个" : "刷新确认设备身份", before, selected);
             UpdateSelectedDeviceState(selected);
             DeviceStatusText.Text = devices.Count == 0
                 ? _emulatorAdapter.NoDeviceMessage
@@ -215,17 +243,20 @@ public partial class MainWindow
         using var execution = TryBeginExecution();
         if (execution is null)
         {
-            // 即使程序触发 SelectionChanged，也恢复会话目标；不能只依赖控件禁用。
-            _refreshingDeviceSelection = true;
-            try
+            var prior = e.RemovedItems.OfType<AdbDevice>().FirstOrDefault();
+            if (_busy && !_windowTasks.IsStopping && DeviceCombo.SelectedItem is AdbDevice requested)
             {
-                DeviceCombo.SelectedItem = DeviceCombo.Items.Cast<AdbDevice>()
-                    .FirstOrDefault(device => device.Serial == _preferredDeviceSerial);
+                _pendingDeviceSelection = requested;
+                _logger?.Info($"设备绑定：窗口忙，暂存选择 {requested.Serial}，当前仍绑定 {prior?.Serial ?? "无"}。");
             }
+            _refreshingDeviceSelection = true;
+            try { DeviceCombo.SelectedItem = prior; }
             finally { _refreshingDeviceSelection = false; }
             return;
         }
         var selected = DeviceCombo.SelectedItem as AdbDevice;
+        _pendingDeviceSelection = null;
+        LogBinding(_selectionSource, e.RemovedItems.OfType<AdbDevice>().FirstOrDefault(), selected);
         _preferredDeviceSerial = selected?.Serial;
         _preferredDeviceBootId = selected?.BootId ?? Guid.Empty;
         UpdateSelectedDeviceState(selected);
@@ -277,12 +308,13 @@ public partial class MainWindow
 
         // 先撤销旧选择。即使重新发现设备失败，旧行也不能继续作为有效目标。
         _refreshingDeviceSelection = true;
+        LogBinding(issue, selected, null);
         try { DeviceCombo.ItemsSource = null; }
         finally { _refreshingDeviceSelection = false; }
         UpdateSelectedDeviceState(null);
         Report(issue);
         await SyncDeviceServicesAsync(null, ct);
-        await RefreshDevicesAsync(ct, preserveSelection: false);
+        await RefreshDevicesAsync(ct);
         taskStatus.Text = issue;
         AccountStatusText.Text = issue;
         return null;

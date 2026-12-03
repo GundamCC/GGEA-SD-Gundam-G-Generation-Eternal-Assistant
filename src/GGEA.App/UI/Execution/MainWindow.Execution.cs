@@ -74,10 +74,14 @@ public partial class MainWindow
     {
         var busy = _executionGate.IsHeld || _windowTasks.IsStopping || _starting || _dailyRunning || _autoFarmRunning || _scoutRunning || _ballFactoryRunning || _autoProgressRunning;
         _busy = busy;
-        if (!busy) _waitingForIdle?.TrySetResult();
+        if (!busy)
+        {
+            _waitingForIdle?.TrySetResult();
+            if (_pendingDeviceSelection is not null) Dispatcher.InvokeAsync(ApplyPendingDeviceSelection);
+        }
         SettingsButton.IsEnabled = !busy;
         DeliveryOptions.IsEnabled = !busy;
-        DeviceCombo.IsEnabled = !busy;
+        DeviceCombo.IsEnabled = !busy || (_scanningFromRefreshButton && !_windowTasks.IsStopping);
         RefreshButton.IsEnabled = !busy;
         ReconnectButton.IsEnabled = !busy && DeviceCombo.SelectedItem is AdbDevice { CanReconnect: true };
         ScreenshotView.ScreenshotButton.IsEnabled = !busy;
