@@ -99,6 +99,7 @@ public sealed class ConfigService
                 string.Equals(bulk, Path.Combine(AppContext.BaseDirectory, "resources/common/templates/develop/button_develop_all.png").Replace('\\', '/'), StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(bulk, Path.Combine(AppContext.BaseDirectory, oldBulk).Replace('\\', '/'), StringComparison.OrdinalIgnoreCase))
                 config.DevelopAllTemplate = new AppConfig().DevelopAllTemplate;
+            if (config.DevelopTitleThreshold == .85) config.DevelopTitleThreshold = .84;
             // 仅迁移随包素材的精确旧路径，两字段独立处理，保留同名自定义文件。
             config.DevelopMsTemplate = MigrateDevelopUnitPath(config.DevelopMsTemplate);
             config.DevelopMsLargeTemplate = MigrateDevelopUnitPath(config.DevelopMsLargeTemplate);

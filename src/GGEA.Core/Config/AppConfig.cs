@@ -548,7 +548,7 @@ public sealed class AppConfig
 
     /// <summary>开发页标题匹配置信度阈值。</summary>
     [JsonPropertyName("developTitleThreshold")]
-    public double DevelopTitleThreshold { get; set; } = 0.85;
+    public double DevelopTitleThreshold { get; set; } = 0.84;
 
     /// <summary>进入开发页后等待标题出现的总超时（毫秒）。</summary>
     [JsonPropertyName("developTitleWaitMs")]

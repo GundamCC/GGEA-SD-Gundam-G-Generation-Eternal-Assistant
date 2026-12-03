@@ -75,7 +75,7 @@
   "developShowcaseTapTemplate": "resources/templates/develop/tap_to_next_showcase.png",
   "developBackTemplate": "resources/templates/develop/button_back.png",
   "developTitleTemplate": "resources/templates/develop/title_develop.png",
-  "developTitleThreshold": 0.85,
+  "developTitleThreshold": 0.84,
   "developTitleWaitMs": 15000,
   "developRoadmapDisplaySettingsTitleTemplate": "resources/templates/develop/title_roadmap_display_settings.png",
   "stageTemplateDirectory": "resources/templates/logo",

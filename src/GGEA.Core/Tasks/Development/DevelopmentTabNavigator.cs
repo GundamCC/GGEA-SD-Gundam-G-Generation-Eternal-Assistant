@@ -51,7 +51,8 @@ internal sealed class DevelopmentTabNavigator(AutomationService automation)
         return new(bounds, false);
     }
 
-    internal async Task<bool> SelectAsync(string serial, DevelopmentDiagram diagram, string titlePath, double titleThreshold, CancellationToken ct)
+    internal async Task<bool> SelectAsync(string serial, DevelopmentDiagram diagram, string titlePath, double titleThreshold, CancellationToken ct,
+        Func<byte[], Task<bool>>? matchesUnit = null)
     {
         var title = new TemplateImages(string.IsNullOrWhiteSpace(titlePath)
             ? ConfigService.ResolvePath("resources/templates/develop/title_develop.png") : titlePath);
@@ -62,10 +63,12 @@ internal sealed class DevelopmentTabNavigator(AutomationService automation)
         {
             var result = await StableObservation.FirstAsync(async () =>
             {
-                var f = lastFrame = await automation.CaptureScreenAsync(serial, ct);
-                if (title.Match(matcher, f, titleThreshold, new(200, 0, 650, 150), ct) is null)
+                var png = await automation.ScreenshotAsync(serial, ct);
+                var f = lastFrame = ImageCodec.DecodePng(png);
+                if (title.Match(matcher, f, titleThreshold, new(200, 0, 650, 150), ct) is null &&
+                    (matchesUnit is null || !await matchesUnit(png)))
                 {
-                    reason = $"开发页标题未达到 {titleThreshold:P1}";
+                    reason = $"路线图标题未达到 {titleThreshold:P1}，也未识别到目标机体";
                     return null;
                 }
                 var tab = Read(f, diagram, ct);

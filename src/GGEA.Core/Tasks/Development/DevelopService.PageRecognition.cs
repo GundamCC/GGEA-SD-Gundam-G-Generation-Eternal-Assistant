@@ -1,29 +1,31 @@
 using GGEA.App.Automation;
 using GGEA.App.UI;
+using GGEA.App.Vision;
 
 namespace GGEA.App.Tasks;
 
 public sealed partial class DevelopService
 {
+    internal async Task<bool> MatchesRoadmapUnitAsync(byte[] png, string unit, string large, double threshold, CancellationToken ct)
+    {
+        if (!File.Exists(unit) && !File.Exists(large)) return false;
+        var options = new WaitOptions { Roi = new(150, 104, 1730, 836), Threshold = Math.Max(.86, threshold),
+            RoadmapFixedScales = _fixedUnitScales, RoadmapAdaptiveSmall = _fixedUnitScales };
+        return await FindMsMatchAsync(png, large, unit, options, ct) is not null;
+    }
+
     /// <summary>
-    /// 识别开发页左上角页面标题，确认已进入开发页。
-    /// 标题模板未配置时跳过（返回 true，不阻断流程）。
+    /// 标题或当前任务机体任一命中即可确认路线图；退出时还须在同一帧确认返回按钮。
     /// </summary>
-    private async Task<bool> WaitForDevelopTitleAsync(
+    private async Task<bool> WaitForRoadmapAsync(
         string serial,
         string developTitleTemplatePath,
         UiLayout developLayout,
         double titleThreshold,
         int titleWaitMs,
         string roadmapDisplaySettingsTitleTemplatePath,
-        CancellationToken ct)
+        CancellationToken ct, string unitPath, string largeUnitPath, double unitThreshold, string? backPath = null)
     {
-        if (string.IsNullOrEmpty(developTitleTemplatePath))
-        {
-            _log.Info("未配置开发页标题模板，跳过标题识别");
-            return true;
-        }
-
         var titleAnchor = developLayout.Find("developTitle");
         var titleWait = new WaitOptions
         {
@@ -47,19 +49,32 @@ public sealed partial class DevelopService
         {
             ct.ThrowIfCancellationRequested();
 
-            var match = await _automation.FindImageAsync(serial, developTitleTemplatePath, titleWait, ct);
-            if (match is not null)
+            var png = await _automation.ScreenshotAsync(serial, ct);
+            var frame = ImageCodec.DecodePng(png);
+            var title = string.IsNullOrEmpty(developTitleTemplatePath) ? null :
+                await _automation.MatchImageAsync(frame, developTitleTemplatePath, titleWait, ct);
+            if (title is not null || await MatchesRoadmapUnitAsync(png, unitPath, largeUnitPath, unitThreshold, ct))
             {
-                _log.Info($"已识别开发页标题: {match}");
-                return true;
+                if (backPath is null)
+                {
+                    _log.Info(title is null ? "已通过目标机体确认开发路线图。" : $"已识别开发页标题: {title}");
+                    return true;
+                }
+                var back = await _automation.MatchImageAsync(frame, backPath,
+                    new WaitOptions { Roi = new(0, 0, 240, 130), Threshold = .89 }, ct);
+                if (back is not null)
+                {
+                    await _automation.TapAsync(serial, back.CenterX, back.CenterY, ct);
+                    return true;
+                }
             }
 
             // 首次进入具体作品的路线图时，游戏会用全屏设置页阻挡真实路线图。
             // 只在专用标题模板命中后点击固定的底部确认锚点，避免误触其它弹窗。
             if (!settingsHandled && !string.IsNullOrEmpty(roadmapDisplaySettingsTitleTemplatePath))
             {
-                var settingsMatch = await _automation.FindImageAsync(
-                    serial,
+                var settingsMatch = await _automation.MatchImageAsync(
+                    frame,
                     roadmapDisplaySettingsTitleTemplatePath,
                     settingsWait,
                     ct);
@@ -85,7 +100,9 @@ public sealed partial class DevelopService
             await Task.Delay(titleWait.PollIntervalMs, ct);
         }
 
-        _log.Warn($"未识别到开发页左上角标题（{titleWaitMs}ms），可能未进入开发页");
+        _log.Warn(backPath is null
+            ? $"未识别到路线图标题或目标机体（{titleWaitMs}ms）。"
+            : $"未在同一帧确认路线图和返回按钮（{titleWaitMs}ms）。");
         return false;
     }
 

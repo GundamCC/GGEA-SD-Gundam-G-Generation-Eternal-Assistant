@@ -39,7 +39,7 @@ public sealed partial class DevelopService
         double threshold = 0.86,
         int stepDelayMs = 2500,
         int networkSettleDelayMs = 3000,
-        double titleThreshold = 0.85,
+        double titleThreshold = 0.84,
         int titleWaitMs = GameTiming.ShortRecognitionTimeoutMs,
         string roadmapDisplaySettingsTitleTemplatePath = "",
         CancellationToken ct = default)
@@ -86,9 +86,9 @@ public sealed partial class DevelopService
             if (roadmapFound is null)
             {
                 // 入口偶发停留在未完整载入的中间页面；恢复点击会直接进入路线图页，
-                // 因此随后必须用路线图标题确认页面，而不能再次等待入口卡片模板。
+                // 因此随后需要用标题或目标机体确认页面，而不能再次等待入口卡片模板。
                 _log.Warn(
-                    $"未检测到开发路线图，点击 ({RoadmapRecoveryTapX},{RoadmapRecoveryTapY}) 后检测路线图标题");
+                    $"未检测到开发路线图，点击 ({RoadmapRecoveryTapX},{RoadmapRecoveryTapY}) 后核验路线图");
                 await _automation.TapAsync(serial, RoadmapRecoveryTapX, RoadmapRecoveryTapY, ct);
                 await Task.Delay(stepDelayMs, ct);
             }
@@ -100,17 +100,17 @@ public sealed partial class DevelopService
             }
         }
 
-        // 3. 识别路线图页左上角标题，确认已进入开发路线图（标题模板为空时跳过）
-        if (!await WaitForDevelopTitleAsync(
+        // 3. 用路线图标题或目标机体确认页面；自定义入口可关闭这一步
+        if (!string.IsNullOrEmpty(developTitleTemplatePath) && !await WaitForRoadmapAsync(
                 serial,
                 developTitleTemplatePath,
                 developLayout,
                 titleThreshold,
                 titleWaitMs,
                 roadmapDisplaySettingsTitleTemplatePath,
-                ct))
+                ct, msTemplatePath, msLargeTemplatePath, threshold))
         {
-            _log.Warn("未确认开发路线图页标题，流程中断");
+            _log.Warn("未确认开发路线图标题或目标机体，流程中断");
             return null;
         }
 
@@ -122,7 +122,8 @@ public sealed partial class DevelopService
             var normal = map.Diagrams.Where(g => !g.Ultimate && (known is null || g.Id == known.DiagramId));
             foreach (var diagram in normal)
             {
-                if (map.Diagrams.Length > 1 && !await tabs.SelectAsync(serial, diagram, developTitleTemplatePath, titleThreshold, ct))
+                if (map.Diagrams.Length > 1 && !await tabs.SelectAsync(serial, diagram, developTitleTemplatePath, titleThreshold, ct,
+                        png => MatchesRoadmapUnitAsync(png, msTemplatePath, msLargeTemplatePath, threshold, ct)))
                     continue;
                 match = await SearchAsync();
                 if (match is not null) break;

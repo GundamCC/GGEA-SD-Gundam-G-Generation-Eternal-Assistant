@@ -12,16 +12,17 @@ public sealed partial class DevelopService
     {
         var amount = order.Offer.Amount - order.Progress;
         if (amount is < 1 or > 32) throw new ArgumentOutOfRangeException(nameof(order));
+        var unitPath = ConfigService.ResolvePath(order.Offer.Template);
         var title = string.IsNullOrWhiteSpace(request.DevelopTitleTemplatePath)
             ? ConfigService.ResolvePath("resources/templates/develop/title_develop.png") : request.DevelopTitleTemplatePath;
-        if (!await WaitForDevelopTitleAsync(serial, title, request.DevelopLayout, request.TitleThreshold, request.TitleWaitMs,
-                request.RoadmapDisplaySettingsTitleTemplatePath, ct)) throw new InvalidOperationException(L.Text("未进入委托开发路线图。"));
+        if (!await WaitForRoadmapAsync(serial, title, request.DevelopLayout, request.TitleThreshold, request.TitleWaitMs,
+                request.RoadmapDisplaySettingsTitleTemplatePath, ct, unitPath, "", request.Threshold)) throw new InvalidOperationException(L.Text("未进入委托开发路线图。"));
         // 委托挑战已定位到正确作品。第一项位于固定位置，直接切回后从新画面找基准机体。
         const int firstTabX = 198, firstTabY = 255;
         await _automation.TapAsync(serial, firstTabX, firstTabY, ct);
         _log.Info(L.Format($"委托开发：点击左侧第一张路线图 ({firstTabX},{firstTabY})。"));
         await GameTiming.DelayIfPositiveAsync(request.StepDelayMs, ct);
-        var unit = await FindOnRoadmapAsync(serial, ConfigService.ResolvePath(order.Offer.Template), "",
+        var unit = await FindOnRoadmapAsync(serial, unitPath, "",
             request.MaxDragsPerDirection, request.DragDurationMs, request.Threshold, title, request.TitleThreshold, ct,
             preferLeftEdge: true) ?? throw new InvalidOperationException(L.Text("未找到委托指定的基准机体。"));
         await _automation.TapAsync(serial, unit.CenterX, unit.CenterY, ct);
@@ -36,16 +37,14 @@ public sealed partial class DevelopService
             throw new InvalidOperationException(L.Text("委托的批量开发未完成，请查看开发步骤日志。"));
 
         // 确认开发后只退出一次路线图。角色详情及委托进度由调用方重新识别。
-        if (!await WaitForDevelopTitleAsync(serial, title, request.DevelopLayout, request.TitleThreshold,
-                request.DevelopWaitTimeoutMs, "", ct)) throw new InvalidOperationException(L.Text("批量开发后未返回路线图。"));
-        var back = await _automation.WaitForImageAsync(serial, request.BackButtonTemplatePath,
-            new WaitOptions { Roi = new(0, 0, 240, 130), Threshold = .89, TimeoutMs = request.DevelopWaitTimeoutMs }, ct)
-            ?? throw new InvalidOperationException(L.Text("开发完成后未找到路线图返回按钮。"));
-        await _automation.TapAsync(serial, back.CenterX, back.CenterY, ct);
+        if (!await WaitForRoadmapAsync(serial, title, request.DevelopLayout, request.TitleThreshold,
+                request.DevelopWaitTimeoutMs, "", ct, unitPath, "", request.Threshold, request.BackButtonTemplatePath))
+            throw new InvalidOperationException(L.Text("批量开发后未返回路线图。"));
         return result == DevelopResult.Completed;
     }
 
-    internal Task<bool> WaitForRequestRoadmapAsync(string serial, DevelopRequest request, CancellationToken ct) =>
-        WaitForDevelopTitleAsync(serial, request.DevelopTitleTemplatePath, request.DevelopLayout, request.TitleThreshold,
-            request.TitleWaitMs, request.RoadmapDisplaySettingsTitleTemplatePath, ct);
+    internal Task<bool> WaitForRequestRoadmapAsync(string serial, DevelopRequest request, string unitPath, CancellationToken ct, bool exit = false) =>
+        WaitForRoadmapAsync(serial, request.DevelopTitleTemplatePath, request.DevelopLayout, request.TitleThreshold,
+            request.TitleWaitMs, request.RoadmapDisplaySettingsTitleTemplatePath, ct, unitPath, "", request.Threshold,
+            exit ? request.BackButtonTemplatePath : null);
 }

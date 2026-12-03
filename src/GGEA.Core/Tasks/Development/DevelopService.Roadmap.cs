@@ -23,7 +23,7 @@ public sealed partial class DevelopService
     public async Task<TemplateMatchResult?> FindOnRoadmapAsync(string serial,
         string msTemplatePath, string msLargeTemplatePath, int maxDragsPerDirection = 0,
         int dragDurationMs = 700, double threshold = 0.86, string titleTemplatePath = "",
-        double titleThreshold = 0.85, CancellationToken ct = default, bool preferLeftEdge = false)
+        double titleThreshold = 0.84, CancellationToken ct = default, bool preferLeftEdge = false)
     {
         if (maxDragsPerDirection is < 0 or > 30) throw new ArgumentOutOfRangeException(nameof(maxDragsPerDirection));
         if (!double.IsFinite(threshold) || threshold is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(threshold));
@@ -59,13 +59,14 @@ public sealed partial class DevelopService
             if (titleConfirmed || string.IsNullOrEmpty(titleTemplatePath)) return;
             var options = new WaitOptions { Threshold = titleThreshold, Roi = new Roi(200, 0, 650, 150) };
             var deadline = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
-            while (await _automation.MatchImageAsync(ImageCodec.DecodePng(previous), titleTemplatePath, options, token) is null)
+            while (await _automation.MatchImageAsync(ImageCodec.DecodePng(previous), titleTemplatePath, options, token) is null &&
+                !await MatchesRoadmapUnitAsync(previous, msTemplatePath, msLargeTemplatePath, threshold, token))
             {
                 if (Environment.TickCount64 >= deadline)
                 {
                     await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-title", serial,
                         ImageCodec.DecodePng(previous), new { step = "进入路线图", title = Path.GetFileName(titleTemplatePath), titleThreshold });
-                    throw new InvalidOperationException($"进入路线图超时：未命中 {Path.GetFileName(titleTemplatePath)}（阈值 {titleThreshold:F2}）。");
+                    throw new InvalidOperationException($"进入路线图超时：未命中 {Path.GetFileName(titleTemplatePath)}（阈值 {titleThreshold:F2}），也未识别到目标机体。");
                 }
                 await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
                 previous = await Capture();

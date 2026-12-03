@@ -80,7 +80,7 @@ public sealed partial class DevelopService : IDevelopService
         int stepDelayMs = 2500,
         int developWaitTimeoutMs = 30000,
         int networkSettleDelayMs = 3000,
-        double titleThreshold = 0.85,
+        double titleThreshold = 0.84,
         int titleWaitMs = GameTiming.ShortRecognitionTimeoutMs,
         string roadmapDisplaySettingsTitleTemplatePath = "",
         CancellationToken ct = default)

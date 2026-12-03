@@ -178,7 +178,6 @@ public class DevelopServiceTests
         var fakeAdb = new FakeAdbService(ImageCodec.EncodePng(entry, 1920, 1080));
         fakeAdb.EnqueueScreenshots(
             ImageCodec.EncodePng(settings, 1920, 1080),
-            ImageCodec.EncodePng(settings, 1920, 1080),
             ImageCodec.EncodePng(roadmap, 1920, 1080));
         var log = new TestLog();
         var automation = new AutomationService(fakeAdb, new TemplateMatcher(), log);
@@ -284,13 +283,15 @@ public class DevelopServiceTests
         Assert.Equal(new[] { (714, 977), (629, 339) }, fakeAdb.Taps);
     }
 
-    [Fact]
-    public async Task FindAndTapMsAsync_TitleNotRecognized_AbortsAfterRoadmap()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FindAndTapMsAsync_TitleNotRecognized_ChecksUnitBeforeActing(bool unitVisible)
     {
-        // 进入路线图后页面里没有标题，配置了标题模板时应中止，不能继续缩放搜索
+        // 两项证据均缺失时禁止操作；目标机体可独立确认路线图。
         var screen = TestImageFactory.CreateBgra(1920, 1080, 20);
         TestImageFactory.PasteBlock(screen, 1920, 200, 100, 519, 257, 200); // 路线图
-        TestImageFactory.PasteBlock(screen, 1920, 100, 100, 500, 600, 150); // 目标机体
+        if (unitVisible) TestImageFactory.PasteBlock(screen, 1920, 100, 100, 500, 600, 150); // 目标机体
 
         using var temp = new TempDirectory();
         var files = CreateTemplateFiles(temp);
@@ -317,9 +318,8 @@ public class DevelopServiceTests
             titleThreshold: 0.9,
             titleWaitMs: 500);
 
-        Assert.Null(match);
-        // 标题识别失败即中断：点击了 navDevelop 和第一个路线图，但未进入缩放搜索
-        Assert.Equal(new[] { (714, 977), (629, 339) }, fakeAdb.Taps);
+        Assert.Equal(unitVisible, match is not null);
+        Assert.Equal(unitVisible ? new[] { (714, 977), (629, 339), (550, 650) } : new[] { (714, 977), (629, 339) }, fakeAdb.Taps);
         Assert.Empty(fakeAdb.Swipes);
     }
 

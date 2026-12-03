@@ -29,12 +29,14 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         var navigator = new DevelopmentSeriesNavigator(automation, log);
         if (!await navigator.OpenAsync(serial, target.Route.SeriesId, ct)) return false;
         var develop = new DevelopService(automation, log, fixedUnitScales: true);
-        if (!await develop.WaitForRequestRoadmapAsync(serial, request, ct)) throw Unknown();
+        var unitPath = ConfigService.ResolvePath(target.Template);
+        if (!await develop.WaitForRequestRoadmapAsync(serial, request, unitPath, ct)) throw Unknown();
         log.Info(L.Format($"补开发机体 {target.UnitId}，作品 {target.Route.SeriesId}，路线图 {target.Route.DiagramId}。"));
         var map = DevelopmentMaps.Get(target.Route.SeriesId);
         var diagram = map.Diagrams.Single(g => g.Id == target.Route.DiagramId && g.Tab == target.Route.Tab);
         var ready = map.Diagrams.Length == 1 || await new DevelopmentTabNavigator(automation)
-            .SelectAsync(serial, diagram, request.DevelopTitleTemplatePath, request.TitleThreshold, ct);
+            .SelectAsync(serial, diagram, request.DevelopTitleTemplatePath, request.TitleThreshold, ct,
+                png => develop.MatchesRoadmapUnitAsync(png, unitPath, "", request.Threshold, ct));
         var made = false;
         if (ready)
         {
@@ -48,9 +50,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
                 made = await FromUnitDetailAsync(serial, request, develop, ct);
             }
         }
-        if (!await develop.WaitForRequestRoadmapAsync(serial, request, ct)) throw Unknown();
-        await TapOnPageAsync(serial, new(request.DevelopTitleTemplatePath), new(200, 0, 370, 125),
-            new(request.BackButtonTemplatePath), new(0, 0, 225, 120), ct, .87, pageThreshold: request.TitleThreshold);
+        if (!await develop.WaitForRequestRoadmapAsync(serial, request, unitPath, ct, exit: true)) throw Unknown();
         await navigator.ConfirmListAsync(serial, ct);
         return made;
     }

@@ -66,7 +66,7 @@ public sealed record DevelopRequest
     public int NetworkSettleDelayMs { get; init; } = 3000;
 
     /// <summary>开发页标题匹配置信度阈值。</summary>
-    public double TitleThreshold { get; init; } = 0.85;
+    public double TitleThreshold { get; init; } = 0.84;
 
     /// <summary>进入开发页后等待标题出现的总超时。</summary>
     public int TitleWaitMs { get; init; } = GameTiming.ShortRecognitionTimeoutMs;

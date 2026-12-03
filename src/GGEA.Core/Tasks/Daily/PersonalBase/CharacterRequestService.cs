@@ -530,7 +530,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             var frame = await automation.CaptureScreenAsync(serial, ct);
             if (destination(frame) is { } arrived) return arrived;
             if (!retried && Environment.TickCount64 - started >= GameTiming.RecognitionTimeoutMs &&
-                title.Match(_matcher, frame, development?.TitleThreshold ?? .85, new(200, 0, 370, 125), ct) is not null &&
+                title.Match(_matcher, frame, development?.TitleThreshold ?? .84, new(200, 0, 370, 125), ct) is not null &&
                 back.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(0, 0, 225, 120), ct) is { } button)
             {
                 if (!isCurrent()) throw Unknown();
