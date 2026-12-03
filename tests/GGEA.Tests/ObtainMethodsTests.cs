@@ -38,13 +38,13 @@ public partial class CharacterRequestPageTests
     [InlineData(true, false)]
     [InlineData(true, true)]
     [InlineData(false, true)]
-    public async Task DeliveryLanding_IgnoresIdenticalNeighbor(bool centerPresent, bool duplicate)
+    public async Task DeliveryLanding_PrefersCenterThenFindsEdge(bool centerPresent, bool duplicate)
     {
         var path = Environment.GetEnvironmentVariable("GGEA_TEST_DELIVERY_FRAME");
         var native = File.ReadAllBytes(string.IsNullOrEmpty(path)
             ? Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/ld-messer-landing.png") : path);
         var frame = ImageCodec.DecodePng(GameResolution.ReadPng(native).Normalize(native));
-        // 把目标完整复制到相邻节点；去掉中央机体后，相同立绘仍不能授权点击。
+        // 中央和右侧都有目标时优先中央；仅右侧有目标时验证扩大搜索。
         for (int y = 235; duplicate && y < 640; y++)
         {
             var offset = (y * frame.Width + 845) * 4;
@@ -62,7 +62,11 @@ public partial class CharacterRequestPageTests
             Assert.InRange(landing.Unit!.Value.CenterX, 980, 1170);
             Assert.InRange(landing.Unit.Value.CenterY, 350, 540);
         }
-        else Assert.Null(landing.Unit);
+        else
+        {
+            Assert.InRange(landing.Unit!.Value.CenterX, 1515, 1705);
+            Assert.InRange(landing.Unit.Value.CenterY, 350, 540);
+        }
     }
 
     [Theory]

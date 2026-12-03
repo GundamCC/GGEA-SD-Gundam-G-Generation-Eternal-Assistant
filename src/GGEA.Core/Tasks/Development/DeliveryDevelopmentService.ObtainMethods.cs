@@ -22,12 +22,9 @@ internal sealed partial class DeliveryDevelopmentService
         var unitPath = ConfigService.ResolvePath(template);
         var title = new TemplateImages(request.DevelopTitleTemplatePath);
         var routes = DevelopmentRequestIndex.DeliveryTargets(offer, protection);
-        // AGE 的加夫兰位于第二分图左端；获取途径打开后该节点仍在中央区域以左。
-        var leftLanding = offer.UnitId == "1400003400" && routes.Any(r => r.Route.DiagramId == "140002")
-            ? DevelopmentMaps.Get("4000").Diagrams.Single(d => d.Id == "140002") : null;
         var landing = await ObserveLandingAsync(serial, title, template,
             request.Threshold, request.TitleThreshold, ct, frame => develop.ConfirmRoadmapSettingsAsync(serial, frame,
-                request.DevelopLayout, request.RoadmapDisplaySettingsTitleTemplatePath, request.TitleThreshold, ct), leftLanding);
+                request.DevelopLayout, request.RoadmapDisplaySettingsTitleTemplatePath, request.TitleThreshold, ct));
         if (landing.Unit is not null) log.Info($"已在路线图落点识别交付机体 {offer.UnitId}。");
         var result = ObtainResult.UnitNotRecognized;
         if (landing.Unit is {} unit)
@@ -50,11 +47,11 @@ internal sealed partial class DeliveryDevelopmentService
     }
 
     internal async Task<Landing> ObserveLandingAsync(string serial, TemplateImages title, string template, double threshold,
-        double titleThreshold, CancellationToken ct, Func<ScreenImage, Task<bool>>? confirmSettings = null,
-        DevelopmentDiagram? leftLanding = null)
+        double titleThreshold, CancellationToken ct, Func<ScreenImage, Task<bool>>? confirmSettings = null)
     {
         // 游戏按可滚动画布的中心定位节点，左侧分图栏和上下控件不属于画布。
         var wait = new WaitOptions { Threshold = Math.Max(.86, threshold), Roi = new(845, 235, 495, 405), RoadmapFixedScales = true };
+        var expanded = wait with { Roi = new(360, 104, 1560, 836) };
         var path = ConfigService.ResolvePath(template);
         Landing? previous = null;
         int misses = 0;
@@ -67,15 +64,11 @@ internal sealed partial class DeliveryDevelopmentService
             var frame = ImageCodec.DecodePng(png);
             var match = await automation.MatchRoadmapImageAsync(png, path, wait, ct);
             if (match is not null) return new(match.Region, frame);
-            if (leftLanding is not null && DevelopmentTabNavigator.Read(frame, leftLanding, ct) is { Selected: true })
+            match = await automation.MatchRoadmapImageAsync(png, path, expanded, ct);
+            if (match is not null)
             {
-                var left = await automation.MatchRoadmapImageAsync(png, path,
-                    new WaitOptions { Threshold = wait.Threshold, Roi = new(360, 235, 485, 405), RoadmapFixedScales = true }, ct);
-                if (left is not null)
-                {
-                    log.Info($"交付落点：分图 {leftLanding.Id} 左侧目标 {left}");
-                    return new(left.Region, frame);
-                }
+                log.Info($"交付落点：扩大画布范围后命中目标 {match}");
+                return new(match.Region, frame);
             }
             if (Visible(title, frame, new(200, 0, 370, 125), ct, titleThreshold))
             {

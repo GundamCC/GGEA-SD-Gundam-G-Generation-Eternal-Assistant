@@ -73,7 +73,7 @@ public partial class CharacterRequestPageTests
         if (entry == "delivery" && unitId == "1400003400")
         {
             Assert.Equal((625, 413), adb.Taps.Last());
-            Assert.Contains(log.Entries, e => e.Message.Contains("分图 140002 左侧目标"));
+            Assert.Contains(log.Entries, e => e.Message.Contains("扩大画布范围后命中目标"));
         }
         if (entry == "delivery") Assert.Contains(log.Entries, e => e.Message.Contains($"已在路线图落点识别交付机体 {unitId}"));
         else if (hideTitle) Assert.Contains(log.Entries, e => e.Message.Contains("已通过目标机体确认"));
