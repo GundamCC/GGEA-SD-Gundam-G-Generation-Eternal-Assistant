@@ -124,13 +124,6 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     }
                     catch (InvalidOperationException ex)
                     {
-                        // 慢转场可能在观察超时后才显示领取结果。只续收已确认的弹窗，并核对原栏位。
-                        var frame = await automation.CaptureScreenAsync(serial, ct);
-                        if (MatchClaimTitle(frame, ct) is not null && _ok.Match(_matcher, frame, .87, DialogOkArea, ct) is not null)
-                        {
-                            await CollectAsync(slot);
-                            continue;
-                        }
                         var reason = L.Format($"第 {slot + 1} 栏未完成：{ex.Message}");
                         log.Warn(reason);
                         // 只撤回可识别的页面，不重放可能已经生效的承接、开发或交付。
@@ -679,7 +672,11 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 if (_page.HasTitle(frame, ct))
                 {
                     if (_page.ReadList(frame, ct) is not null)
+                    {
+                        // 报告后，已清空栏位的列表可能先于领取结果出现。继续观察，避免把迟到的弹窗归给下一栏。
+                        if (reporting && !closedReward && isCurrent?.Invoke() != false) return null;
                         return new Arrival(ArrivalKind.List);
+                    }
                     var detail = ReadDetail(frame, ct);
                     if (detail is null) return null;
                     if (isCurrent?.Invoke() == false || (!reporting && detail.Action != Control.Accept))
@@ -689,7 +686,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 // 已进入台词或预告阶段；领奖转场时中央可能已出现可点击的道具。
                 return new Arrival(ArrivalKind.Advance);
             }, ct, budget);
-            if (state is null || Environment.TickCount64 >= deadline) break;
+            if (state is null) continue;
             settled |= state.Settled || state.Kind is ArrivalKind.Reward or ArrivalKind.WeeklyReward;
             if (state.Kind is ArrivalKind.List or ArrivalKind.Detail) return state with { Settled = settled };
             if (state.Kind == ArrivalKind.Reward)

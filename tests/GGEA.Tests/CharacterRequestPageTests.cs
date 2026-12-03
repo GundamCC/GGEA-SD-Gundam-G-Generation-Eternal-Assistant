@@ -359,7 +359,10 @@ public partial class CharacterRequestPageTests
         Paste(reward, ok, 960 - image.Width / 2, 995 - image.Height / 2);
         var frames = new[] { initial, Encode(detail), Encode(reward), done };
         var adb = new FakeAdbService(initial);
-        adb.ScreenshotProvider = () => frames[Math.Min(adb.Taps.Count, frames.Length - 1)];
+        // 慢转场时游戏先画出已完成的列表，随后才覆盖领取结果。
+        var previewFrames = 0;
+        adb.ScreenshotProvider = () => adb.Taps.Count == 2 && previewFrames++ < 3
+            ? done : frames[Math.Min(adb.Taps.Count, frames.Length - 1)];
         var log = new TestLog();
         using var ocr = new OnnxTextRecognizer();
         using var automation = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
