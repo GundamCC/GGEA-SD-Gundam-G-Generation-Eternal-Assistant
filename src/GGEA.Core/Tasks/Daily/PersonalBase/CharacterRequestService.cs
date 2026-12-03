@@ -616,7 +616,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
 
     private async Task<bool> FinishReportAsync(string serial, int slot, Func<bool> isCurrent, CancellationToken ct, bool delivering = false)
     {
-        var arrival = await FollowDialogueAsync(serial, reporting: true, ct, delivering, isCurrent);
+        var arrival = await FollowDialogueAsync(serial, reporting: true, ct, delivering, isCurrent, slot);
         // 跨点后新卡可能已经可承接，旧委托只凭已看到的结算计数。
         if (!isCurrent()) return arrival.Settled;
         var list = await WaitThroughUnlockAsync(serial, frame =>
@@ -637,7 +637,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         }, ct);
 
     // 只在已确认的承接、报告或交付之后推进。角色页优先停止，奖励按钮优先于背景台词。
-    private async Task<Arrival> FollowDialogueAsync(string serial, bool reporting, CancellationToken ct, bool delivering = false, Func<bool>? isCurrent = null)
+    private async Task<Arrival> FollowDialogueAsync(string serial, bool reporting, CancellationToken ct, bool delivering = false, Func<bool>? isCurrent = null, int? reportedSlot = null)
     {
         bool settled = false;
         var deadline = Environment.TickCount64 + 2 * GameTiming.RecognitionTimeoutMs;
@@ -706,6 +706,17 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 // 1920×1080 下周奖励道具占据中央，卡底约为 y=625。
                 await automation.TapAsync(serial, 960, 675, ct);
             }
+        }
+        // 已等待完整领奖窗口。仅复核本期刚报告的原栏位，随后 FinishReportAsync 还会重新截图确认。
+        if (reporting && reportedSlot is int slot && isCurrent?.Invoke() == true)
+        {
+            var frame = await automation.CaptureScreenAsync(serial, ct);
+            await automation.GlobalScreens.CheckAbnormalScreenAsync(frame, ct);
+            if (MatchClaimTitle(frame, ct) is null &&
+                MatchRewardTitle(_weeklyReward, frame, new(801, 329, 314, 103), ct) is null &&
+                _page.ReadList(frame, ct) is { } list && slot < list.Count &&
+                (list.ActiveMask & (1 << slot)) == 0 && isCurrent())
+                return new Arrival(ArrivalKind.List);
         }
         throw Unknown();
     }

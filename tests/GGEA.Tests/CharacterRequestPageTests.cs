@@ -337,8 +337,10 @@ public partial class CharacterRequestPageTests
         Assert.Equal(expireAtOldDelivery ? new[] { 427, 962, 1497, 427, 962, 1497 } : new[] { 427, 962, 427, 962, 1497 }, adb.Taps.Where(t => t.Y == 410).Select(t => t.X));
     }
 
-    [Fact]
-    public async Task CompletedCaptureReportsFromOriginalSlotWithoutSpendingAp()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CompletedCaptureReportsFromOriginalSlotWithoutSpendingAp(bool showsReward)
     {
         var list = CreateList(true, false, true);
         void MarkCompleted(int slot)
@@ -361,7 +363,7 @@ public partial class CharacterRequestPageTests
         var adb = new FakeAdbService(initial);
         // 慢转场时游戏先画出已完成的列表，随后才覆盖领取结果。
         var previewFrames = 0;
-        adb.ScreenshotProvider = () => adb.Taps.Count == 2 && previewFrames++ < 3
+        adb.ScreenshotProvider = () => adb.Taps.Count == 2 && (!showsReward || previewFrames++ < 3)
             ? done : frames[Math.Min(adb.Taps.Count, frames.Length - 1)];
         var log = new TestLog();
         using var ocr = new OnnxTextRecognizer();
@@ -375,11 +377,11 @@ public partial class CharacterRequestPageTests
         var result = await service.RunFromListAsync("replay");
         Assert.Equal(1, result.Reported);
         Assert.Empty(result.FailedRoles);
-        Assert.Equal(3, adb.Taps.Count);
+        Assert.Equal(showsReward ? 3 : 2, adb.Taps.Count);
         Assert.Equal((427, 410), adb.Taps[0]);
         Assert.InRange(adb.Taps[1].X, 1600, 1640);
         Assert.InRange(adb.Taps[1].Y, 840, 875);
-        Assert.Equal((960, 995), adb.Taps[2]);
+        if (showsReward) Assert.Equal((960, 995), adb.Taps[2]);
     }
 
     [Theory]
