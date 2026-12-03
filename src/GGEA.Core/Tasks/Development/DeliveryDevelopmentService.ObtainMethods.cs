@@ -20,10 +20,11 @@ internal sealed partial class DeliveryDevelopmentService
         var develop = new DevelopService(automation, log, fixedUnitScales: true);
         var template = DevelopmentRequestIndex.DeliveryTemplate(offer.UnitId);
         var unitPath = ConfigService.ResolvePath(template);
-        if (!await develop.WaitForRequestRoadmapAsync(serial, request, unitPath, ct)) throw Unknown();
         var title = new TemplateImages(request.DevelopTitleTemplatePath);
         var landing = await ObserveLandingAsync(serial, title, template,
-            request.Threshold, request.TitleThreshold, ct);
+            request.Threshold, request.TitleThreshold, ct, frame => develop.ConfirmRoadmapSettingsAsync(serial, frame,
+                request.DevelopLayout, request.RoadmapDisplaySettingsTitleTemplatePath, request.TitleThreshold, ct));
+        if (landing.Unit is not null) log.Info($"已在路线图落点识别交付机体 {offer.UnitId}。");
         var result = ObtainResult.UnitNotRecognized;
         if (landing.Unit is {} unit)
         {
@@ -46,7 +47,7 @@ internal sealed partial class DeliveryDevelopmentService
     }
 
     internal async Task<Landing> ObserveLandingAsync(string serial, TemplateImages title, string template, double threshold,
-        double titleThreshold, CancellationToken ct)
+        double titleThreshold, CancellationToken ct, Func<ScreenImage, Task<bool>>? confirmSettings = null)
     {
         // 游戏按可滚动画布的中心定位节点，左侧分图栏和上下控件不属于画布。
         var wait = new WaitOptions { Threshold = Math.Max(.86, threshold), Roi = new(845, 235, 495, 405), RoadmapFixedScales = true };
@@ -69,6 +70,11 @@ internal sealed partial class DeliveryDevelopmentService
             }
             else
             {
+                if (confirmSettings is not null && await confirmSettings(frame))
+                {
+                    confirmSettings = null;
+                    deadline = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
+                }
                 previous = null;
                 misses = 0;
             }

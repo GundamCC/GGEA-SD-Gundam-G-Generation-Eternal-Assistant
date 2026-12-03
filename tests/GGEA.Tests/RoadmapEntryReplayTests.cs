@@ -52,7 +52,7 @@ public partial class CharacterRequestPageTests
         var develop = new DevelopService(auto, log, fixedUnitScales: true);
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         // 通过实际入口后，在下一次操作前停止。回放只核验页面，不执行开发或交付。
-        bool Passed() => log.Entries.Any(e => e.Message.Contains("已通过目标机体确认") || e.Message.Contains("已识别开发页标题"));
+        bool Passed() => log.Entries.Any(e => e.Message.Contains("已在路线图落点识别交付机体") || e.Message.Contains("已通过目标机体确认") || e.Message.Contains("已识别开发页标题"));
         adb.BeforeScreenshotAsync = (_, token) => { if (Passed()) stop.Cancel(); token.ThrowIfCancellationRequested(); return Task.CompletedTask; };
         adb.TapFailure = (_, _) => { if (Passed()) stop.Cancel(); return null; };
         using var ocr = new OnnxTextRecognizer();
@@ -69,7 +69,8 @@ public partial class CharacterRequestPageTests
         }
         await Assert.ThrowsAnyAsync<OperationCanceledException>(Run);
         Assert.True(Passed(), string.Join("\n", log.Entries.Select(e => e.Message)));
-        if (hideTitle) Assert.Contains(log.Entries, e => e.Message.Contains("已通过目标机体确认"));
+        if (entry == "delivery") Assert.Contains(log.Entries, e => e.Message.Contains($"已在路线图落点识别交付机体 {unitId}"));
+        else if (hideTitle) Assert.Contains(log.Entries, e => e.Message.Contains("已通过目标机体确认"));
         else if (path is not null) Assert.Contains(log.Entries, e => e.Message.Contains("已识别开发页标题"));
     }
 }
