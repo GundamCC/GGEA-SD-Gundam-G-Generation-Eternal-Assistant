@@ -14,7 +14,7 @@ public sealed class PlayerRankUpTests
         new() { Name = "stageSkip", X = 1600, Y = 700 },
         new() { Name = "skipDialogCancel", X = 770, Y = 850 },
         new() { Name = "skipDialogExecute", X = 1150, Y = 850 },
-        new() { Name = "skipResultOk", X = 1676, Y = 988 },
+        new() { Name = "skipResultOk", X = 1640, Y = 960, Width = 72, Height = 56 },
         new() { Name = "skipResultTitle", X = 820, Y = 30, Width = 330, Height = 80 },
         new() { Name = "skipCountLimit", X = 1590, Y = 680, Width = 160, Height = 60 }] };
 
@@ -28,6 +28,22 @@ public sealed class PlayerRankUpTests
         adb.EnqueueScreenshots(ImageCodec.EncodePng(result, 1920, 1080), Screen(true, true), Screen(true, true), Screen(count: true));
         Assert.True((await Service(adb).SkipCurrentAsync("serial", Layout)).Success);
         Assert.Equal(new[] { (1600, 700), (1150, 850), (1676, 988), (960, 973) }, adb.Taps);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ResultRecovery_RequiresTitleAndButtonOnSameFrame(bool hasButton)
+    {
+        var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+        Paste(pixels, "skip_result.png", 820, 30);
+        if (hasButton) Paste(pixels, "result_ok_text.png", 1648, 971);
+        var result = ImageCodec.EncodePng(pixels, 1920, 1080);
+        var returned = Screen(count: true);
+        var adb = new FakeAdbService(result);
+        adb.ScreenshotProvider = () => adb.Taps.Count == 0 ? result : returned;
+        Assert.Equal(hasButton, await Service(adb, timeout: 1500).ConfirmPostSkipAsync("serial", Layout));
+        Assert.Equal(hasButton ? 1 : 0, adb.Taps.Count);
     }
 
     /// <summary>网络延迟及第一次继续点击被吞掉时，重新截图后重试，不提前报告成功。</summary>

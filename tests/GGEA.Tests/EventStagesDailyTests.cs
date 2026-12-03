@@ -200,6 +200,8 @@ public class EventStagesDailyTests
                 Execute(i == 1 ? "nativehard1" : $"hard{i}", i == 2 && !combined ? "hardSkipOne" : "skip1");
         }
         steps.Add((selectedPage,122,48));
+        // 组合任务的首个返回输入丢失，仍显示 HARD 2，补点后才进入活动主页。
+        if (combined) steps.Add((selectedPage,122,48));
         int afterHardIndex = steps.Count;
         Mission($"progress{finalCount}");
         if (finalCount < 10)

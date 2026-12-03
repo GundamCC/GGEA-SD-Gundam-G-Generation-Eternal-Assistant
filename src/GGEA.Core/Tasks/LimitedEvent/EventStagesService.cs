@@ -251,6 +251,32 @@ internal sealed class EventStagesService(AutomationService automation, string se
         }
     }
 
+    // HARD 收尾从已确认的选关页返回；仅当新帧仍在原页时补点一次。
+    private async Task ReturnAfterHardAsync(CancellationToken ct)
+    {
+        await Click(Stage, Back, ct);
+        ScreenImage? last = null;
+        bool retried = false;
+        var retryAt = Environment.TickCount64 + GameTiming.MinimumRecognitionWindowMs;
+        var story = await StableObservation.FirstAsync<TemplateMatchResult>(async () =>
+        {
+            var frame = last = await automation.CaptureScreenAsync(serial, ct);
+            if (await Match(frame, Story, ct) is { } reached) return reached;
+            if (!retried && Environment.TickCount64 >= retryAt && await Match(frame, Stage, ct) is not null
+                && await Match(frame, Back, ct) is { } back)
+            {
+                retried = true;
+                await automation.TapAsync(serial, back.CenterX, back.CenterY, ct);
+            }
+            return null;
+        }, GameTiming.RecognitionTimeoutMs, ct);
+        if (story is not null) return;
+        if (last is not null)
+            await automation.RecognitionEvidence.SaveContextAsync("limited-hard-return", serial, last,
+                new { activity = Activity.Screenshot, retried });
+        throw new InvalidOperationException("活动 HARD 关卡收尾时未确认返回故事事件页面。");
+    }
+
     private async Task OpenMission(CancellationToken ct)
     {
         await Click(Stage, Back, ct);
@@ -410,14 +436,9 @@ internal sealed class EventStagesService(AutomationService automation, string se
                     if (!confirmed.Success) throw new InvalidOperationException(confirmed.Message);
                 }
             }
-            if (afterHard is null) await OpenMission(ct);
-            else
-            {
-                await Click(Stage, Back, ct);
-                await Require(null, ct, Story);
-                await afterHard(ct);
-                await OpenMissionFromStory(ct);
-            }
+            await ReturnAfterHardAsync(ct);
+            if (afterHard is not null) await afterHard(ct);
+            await OpenMissionFromStory(ct);
             progress = await ReadMissionProgressAsync(ct);
             if (!noAp && progress is >= 0 and < 10)
             {

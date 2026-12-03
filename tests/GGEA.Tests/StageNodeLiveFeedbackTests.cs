@@ -98,6 +98,17 @@ public sealed class StageNodeLiveFeedbackTests : IDisposable
     }
 
     /// <summary>同一节点的真实两帧都应可用：高光柱、已通关分裂环和台座碎片不能导致等待耗尽。</summary>
+    [Fact]
+    public void ZzNormalSixteen_RecognizesUnclearedSelectedNode()
+    {
+        using var recognizer = Recognizer(new FakeAdbService([]));
+        var node = recognizer.RecognizeSelected(Frame("normal16", "zz"),
+            new HardStageEntry { Work = "Mobile Suit Gundam ZZ", NormalCount = 18, HardCount = 3 });
+        Assert.NotNull(node);
+        Assert.Equal(new WorkStagePosition(WorkStageKind.Normal, 16, 16), node.Position);
+        Assert.Equal(WorkStageNodeState.Incomplete, node.State);
+    }
+
     [Theory]
     [InlineData("hard3", WorkStageKind.Hard, 3, WorkStageNodeState.Incomplete)]
     [InlineData("hard2-complete", WorkStageKind.Hard, 2, WorkStageNodeState.Completed)]

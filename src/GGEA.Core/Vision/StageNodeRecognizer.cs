@@ -663,7 +663,10 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
         if (kind != WorkStageKind.Normal) return WorkStageNodeState.Incomplete;
         // 完整的选中态素材含上方光柱，光圈重心随动画下移时仍须容纳整张素材。
         var pedestalArea = Clip(new Roi(roi.X, roi.Y - 20, roi.Width, roi.Height + 20), screen.Width, screen.Height);
-        if (HasNormalGrayBase(screen, roi, templates, default) ||
+        // NEW 覆盖普通关台座的中央纹理；只在当前台座中央核对完整标记。
+        var badgeArea = Clip(new Roi(roi.CenterX - 55, roi.Y, 110, roi.Height), screen.Width, screen.Height);
+        if (Match(screen, badgeArea, templates, "new_badge", .95) is not null ||
+            HasNormalGrayBase(screen, roi, templates, default) ||
             Match(screen, pedestalArea, templates, "incomplete_selected", .90) is not null ||
             Match(screen, roi, templates, "incomplete_unselected", .90) is not null)
             return WorkStageNodeState.Incomplete;

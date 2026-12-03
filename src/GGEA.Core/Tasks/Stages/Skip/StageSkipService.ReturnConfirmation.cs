@@ -51,6 +51,7 @@ public sealed partial class StageSkipService
                 : Math.Clamp(_options.PlayerRankUpPollIntervalMs, GameTiming.ConfirmationIntervalMs, GameTiming.RecognitionIntervalMs);
             var rankUpSeen = false;
             var recovering = false;
+            var retriedResultOk = false;
             ScreenImage? lastFrame = null;
             while (true)
             {
@@ -64,6 +65,20 @@ public sealed partial class StageSkipService
                     _log.Warn("略过结果 OK 后返回确认超时，开始一次恢复检查，重新识别升级提示和目标关卡。");
                 }
                 var screen = lastFrame = await _automation.CaptureScreenAsync(serial, ct);
+                // 返回预算用尽后，仅在同帧确认奖励标题与 OK 字形时补点一次。
+                if (recovering && !retriedResultOk && !string.IsNullOrWhiteSpace(_options.SkipResultTemplatePath)
+                    && stageLayout.Find("skipResultTitle") is { } resultTitle && stageLayout.Find("skipResultOk") is { } resultOk
+                    && await _automation.MatchImageAsync(screen, _options.SkipResultTemplatePath,
+                        new WaitOptions { Roi = resultTitle.Roi, Threshold = _options.SkipResultThreshold }, ct) is not null
+                    && await _automation.MatchImageAsync(screen, "resources/templates/stage/skip/result_ok_text.png",
+                        new WaitOptions { Roi = resultOk.Roi, Threshold = .92 }, ct) is { } ok)
+                {
+                    retriedResultOk = true;
+                    await _automation.TapAsync(serial, ok.CenterX, ok.CenterY, ct);
+                    _log.Info("奖励结算仍在显示，已再次点击结果 OK，等待返回关卡。");
+                    await DelayWithinBudgetAsync(deadline, GameTiming.ConfirmationIntervalMs, ct);
+                    continue;
+                }
                 var checkRank = rankUpSeen || recovering || continueUnits || Environment.TickCount64 >= nextRankCheck;
                 var state = await Task.Run(() =>
                 {
