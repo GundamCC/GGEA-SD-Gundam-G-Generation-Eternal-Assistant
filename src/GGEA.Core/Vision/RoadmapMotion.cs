@@ -50,7 +50,8 @@ internal static class RoadmapMotion
         if (measured.HasValue)
         {
             stationary = measured == 0;
-            return measured.Value;
+            // 先比较双向候选。主导运动逆着手势时，不能把别处的同款节点算作顺向进展。
+            return Math.Sign(measured.Value) == Math.Sign(dx != 0 ? dx : dy) ? measured.Value : 0;
         }
         // 平坦色块或单条线缺少特征点，仍用 RGB 边缘复核稀疏节点。
         using var first = a.Resize(new Size(Canvas.Width / Scale, Canvas.Height / Scale), interpolation: InterpolationFlags.Area);
@@ -154,7 +155,7 @@ internal static class RoadmapMotion
             var shift = dx == 0 ? delta.Y : delta.X;
             var cross = dx == 0 ? delta.X : delta.Y;
             if (Math.Abs(shift) <= 3 && Math.Abs(cross) <= 3) stationary++;
-            if (shift * Math.Sign(dx == 0 ? dy : dx) >= 6 && Math.Abs(cross) <= 4 + Math.Abs(shift) * 0.20)
+            if (Math.Abs(shift) >= 6 && Math.Abs(cross) <= 4 + Math.Abs(shift) * 0.20)
                 votes.Add((shift, source));
         }
         // 单位与远景的透视速度不同。选择局部一致、空间分散的节点群，不要求整幅画面同速。

@@ -8,6 +8,45 @@ namespace GGEA.Tests;
 /// <summary>回归单次手势未生效、稀疏节点被当作边界以及等亮度彩色节点位移。</summary>
 public sealed class RoadmapDragBoundaryTests
 {
+    [Fact]
+    public async Task ElasticEdge_SettlesBeforeAdvancingToNextColumn()
+    {
+        var temp = Directory.CreateTempSubdirectory("ggea-roadmap-rebound-");
+        try
+        {
+            var template = Path.Combine(temp.FullName, "unit.png");
+            File.WriteAllBytes(template, ImageCodec.EncodePng(TestImageFactory.CreateBgra(40, 30, 240), 40, 30));
+            byte[] Frame(int x, bool target = false)
+            {
+                var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+                PaintBlue(pixels, x);
+                if (target) TestImageFactory.PasteBlock(pixels, 1920, 40, 30, 810, 510, 240);
+                return ImageCodec.EncodePng(pixels, 1920, 1080);
+            }
+            var origin = Frame(600);
+            var stretched = Frame(900);
+            var nextColumn = Frame(450, true);
+            var adb = new FakeAdbService(origin);
+            int seenGestures = 0;
+            adb.ScreenshotProvider = () =>
+            {
+                if (adb.Swipes.Count == 0) return origin;
+                var gesture = adb.Swipes.Last();
+                if (gesture.X2 < gesture.X1) return nextColumn;
+                var released = seenGestures != adb.Swipes.Count;
+                seenGestures = adb.Swipes.Count;
+                return released && gesture.X2 > gesture.X1 ? stretched : origin;
+            };
+            var log = new TestLog();
+            using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+            var service = new DevelopService(automation, log);
+            Assert.NotNull(await service.FindOnRoadmapAsync("test", template, "", maxDragsPerDirection: 4, preferLeftEdge: true));
+            Assert.Equal(2, adb.Swipes.Count(s => s.X2 > s.X1));
+            Assert.Single(adb.Swipes, s => s.X2 < s.X1);
+        }
+        finally { temp.Delete(true); }
+    }
+
     /// <summary>第一次扫描手势未改变截图时，应在画布另一位置有限重试，而非立即换行。</summary>
     [Fact]
     public async Task FirstScanGestureIgnored_RetriesAtAnotherOrigin()

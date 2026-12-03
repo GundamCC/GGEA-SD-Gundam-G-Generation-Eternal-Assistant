@@ -30,7 +30,9 @@ public sealed partial class DevelopService
         if (dragDurationMs is < 100 or > 5000) dragDurationMs = Math.Clamp(dragDurationMs, 100, 5000);
         // 透明立绘使用 RGB 相关性，恢复原有 0.86 下限；同时拒绝分数接近的其它位置。
         var searchArea = new Roi(360, 240, 1520, 700);
-        var wait = new WaitOptions { Threshold = Math.Max(0.86, threshold), Roi = searchArea, RoadmapFixedScales = _fixedUnitScales, RoadmapAdaptiveSmall = preferLeftEdge };
+        // 委托的首列机体可能部分伸入半透明侧栏，匹配允许包含边缘像素；点击中心仍须落在原画布。
+        var matchArea = preferLeftEdge && _fixedUnitScales ? new Roi(150, 104, 1730, 836) : searchArea;
+        var wait = new WaitOptions { Threshold = Math.Max(0.86, threshold), Roi = matchArea, RoadmapFixedScales = _fixedUnitScales, RoadmapAdaptiveSmall = preferLeftEdge };
         // 五分钟看门狗限制无进展的等待；有效位移会续期，宽图或高图不因正常扫描耗时被截断。
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
@@ -77,8 +79,10 @@ public sealed partial class DevelopService
             inspectedFrame = previous;
             var elapsed = System.Diagnostics.Stopwatch.StartNew();
             var found = await FindMsMatchAsync(previous!, msLargeTemplatePath, msTemplatePath, wait, token);
-            _log.Info($"路线图单帧检索耗时 {elapsed.Elapsed.TotalMilliseconds:F0}ms，{(found is null ? "未命中" : "命中目标")}");
             result = found?.Match;
+            if (result is not null && (!searchArea.Contains(result.CenterX, result.CenterY) ||
+                ((result.X < searchArea.X || result.Y < searchArea.Y) && result.Confidence < .90))) result = null;
+            _log.Info($"路线图单帧检索耗时 {elapsed.Elapsed.TotalMilliseconds:F0}ms，{(result is null ? "未命中" : "命中目标")}");
             return result is not null;
         }
 
@@ -87,7 +91,7 @@ public sealed partial class DevelopService
         async Task<(bool Moved, bool Found)> DragAndMeasureAsync(int dx, int dy)
         {
             var before = previous!;
-            var staticGestures = 0;
+            var boundaryGestures = 0;
             var direction = dx > 0 ? "左" : dx < 0 ? "右" : dy > 0 ? "上" : "下";
             for (var attempt = 0; attempt < 3; attempt++)
             {
@@ -101,10 +105,26 @@ public sealed partial class DevelopService
                 _log.Info($"路线图精确拖动: ({sx},{sy}) → ({sx + stepX},{sy + stepY})，查看地图{direction}侧");
                 await _automation.DragAsync(serial, sx, sy, sx + stepX, sy + stepY, dragDurationMs, token);
                 // DragAsync 已等待抬手。短暂等待后按新帧确认页面和移动，不在每个网格额外等五秒。
-                await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
                 await CaptureAsync();
+                var released = previous!;
+                // 松手后边界可能回弹。先等相邻画布的节点停稳，再用手势前后的净位移记账。
+                var settleStarted = Environment.TickCount64;
+                while (true)
+                {
+                    var movingFrame = previous!;
+                    await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
+                    await CaptureAsync();
+                    RoadmapMotion.Measure(movingFrame, previous!, stepX, stepY, out var settled);
+                    if (settled) break;
+                    if (Environment.TickCount64 - settleStarted >= GameTiming.MinimumRecognitionWindowMs)
+                        throw new InvalidOperationException("路线图拖动后未确认画布停稳，已停止扫描。");
+                }
                 var displacement = RoadmapMotion.Measure(before, previous!, stepX, stepY, out var stationary);
-                if (displacement != 0)
+                // 回弹时落点可在同一边缘附近摆动数十至数百像素；不能把这段摆动累计成新列。
+                var recoil = RoadmapMotion.Measure(released, previous!, -stepX, -stepY);
+                var rebounded = Math.Abs(recoil) >= Math.Max(16, Math.Abs(stepX + stepY) / 5)
+                    && Math.Abs(displacement) < Math.Abs(recoil);
+                if (!rebounded && displacement != 0)
                 {
                     if (dx != 0) positionX += displacement;
                     else positionY += displacement;
@@ -115,18 +135,18 @@ public sealed partial class DevelopService
                 // 稀疏节点、加载或粒子容差可能掩盖真实变化；本帧必须识别后才能继续拖动。
                 if (await InspectAsync()) return (false, true);
                 // 首帧可能完全空白。相邻帧重新出现可追踪节点时，旧坐标仍未知，须从新视口重新覆盖。
-                var gestureStationary = stationary;
-                if (attempt > 0)
+                var edgeEvidence = stationary || rebounded;
+                if (attempt > 0 && !rebounded)
                 {
-                    var localShift = RoadmapMotion.Measure(lastBefore, previous!, stepX, stepY, out gestureStationary);
+                    var localShift = RoadmapMotion.Measure(lastBefore, previous!, stepX, stepY, out edgeEvidence);
                     if (localShift != 0) throw new RoadmapPositionLostException(false, dx, dy);
                 }
-                staticGestures = gestureStationary ? staticGestures + 1 : 0;
-                if (staticGestures >= 2)
+                boundaryGestures = edgeEvidence ? boundaryGestures + 1 : 0;
+                if (boundaryGestures >= 2)
                 {
                     // 当前边界可信，但从旧视口到边界的距离未知时不能沿用旧列的覆盖记录。
-                    if (!stationary) throw new RoadmapPositionLostException(true, dx, dy);
-                    _log.Info("路线图已在两个手势起点复核画布静止，按当前边界换向或结束搜索");
+                    if (!stationary && !rebounded) throw new RoadmapPositionLostException(true, dx, dy);
+                    _log.Info("路线图已在两个手势起点复核边界，按当前边界换向或结束搜索");
                     return (false, false);
                 }
                 if (attempt == 2)
@@ -134,10 +154,10 @@ public sealed partial class DevelopService
                     token.ThrowIfCancellationRequested();
                     await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-motion", serial,
                         ImageCodec.DecodePng(previous!), new { step = "确认画布位移或边界", direction,
-                            target = Path.GetFileName(msTemplatePath), sx, sy, dx = stepX, dy = stepY, stationary, gestureStationary },
+                            target = Path.GetFileName(msTemplatePath), sx, sy, dx = stepX, dy = stepY, stationary, edgeEvidence, recoil },
                         new RecognitionAttachment("before.png", lastBefore), new RecognitionAttachment("origin.png", before));
                 }
-                if (attempt < 2) _log.Info(gestureStationary ? "路线图静止，换起点复核当前边界" : "路线图位移证据不足，复核同一方向");
+                if (attempt < 2) _log.Info(edgeEvidence ? "路线图静止或回弹，换起点复核当前边界" : "路线图位移证据不足，复核同一方向");
             }
             coverageUncertain = true;
             _log.Warn("当前方向缺少位移参照，改查其他方向");

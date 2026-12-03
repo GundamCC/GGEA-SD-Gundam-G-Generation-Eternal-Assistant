@@ -124,6 +124,13 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     }
                     catch (InvalidOperationException ex)
                     {
+                        // 慢转场可能在观察超时后才显示领取结果。只续收已确认的弹窗，并核对原栏位。
+                        var frame = await automation.CaptureScreenAsync(serial, ct);
+                        if (MatchClaimTitle(frame, ct) is not null && _ok.Match(_matcher, frame, .87, DialogOkArea, ct) is not null)
+                        {
+                            await CollectAsync(slot);
+                            continue;
+                        }
                         var reason = L.Format($"第 {slot + 1} 栏未完成：{ex.Message}");
                         log.Warn(reason);
                         // 只撤回可识别的页面，不重放可能已经生效的承接、开发或交付。
@@ -625,6 +632,9 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         return (slot < list.Count && (list.ActiveMask & (1 << slot)) == 0 && isCurrent()) || arrival.Settled;
     }
 
+    private TemplateMatchResult? MatchClaimTitle(ScreenImage frame, CancellationToken ct) =>
+        MatchRewardTitle(_reward, frame, new(823, 29, 275, 122), ct);
+
     // 两类奖励页的大面积浅色背景很相似，必须在同一候选位置确认文字纹理。
     private TemplateMatchResult? MatchRewardTitle(TemplateImages titles, ScreenImage frame, Roi area, CancellationToken ct) =>
         titles.Match(image =>
@@ -647,7 +657,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             {
                 if (reporting)
                 {
-                    var claimTitle = MatchRewardTitle(_reward, frame, new(823, 29, 275, 122), ct);
+                    var claimTitle = MatchClaimTitle(frame, ct);
                     var weeklyTitle = MatchRewardTitle(_weeklyReward, frame, new(801, 329, 314, 103), ct);
                     if (claimTitle is not null || weeklyTitle is not null)
                     {

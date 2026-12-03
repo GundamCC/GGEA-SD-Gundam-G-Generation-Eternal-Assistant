@@ -102,7 +102,11 @@ public sealed class RoadmapShortcutTests(Xunit.Abstractions.ITestOutputHelper ou
                 top = Math.Clamp(top - dy, 200, 1650);
             }
             if (frames.TryGetValue((left, top), out var saved)) return saved;
-            using var screen = new Mat(map, new Rect(left, top, 1920, 1080));
+            using var viewport = new Mat(map, new Rect(left, top, 1920, 1080));
+            using var screen = viewport.Clone();
+            // 模拟固定面板遮挡立绘，让超步用例仍需回查中间视口。
+            Cv2.Rectangle(screen, new Rect(290, 430, 215, 230), Scalar.All(20), -1);
+            Cv2.Rectangle(screen, new Rect(710, 145, 325, 175), Scalar.All(20), -1);
             return frames[(left, top)] = screen.ToBytes(".png");
         };
         var log = new TestLog();
