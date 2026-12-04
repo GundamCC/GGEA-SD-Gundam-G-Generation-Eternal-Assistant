@@ -50,19 +50,20 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
             return true;
         }, ct);
         if (!opened) return false;
-        var made = selected && await FromUnitDetailAsync(serial, request, develop, ct);
+        var made = selected && await FromUnitDetailAsync(serial, target.UnitId, request, develop, ct);
         if (!await develop.WaitForRequestRoadmapAsync(serial, request, unitPath, ct, exit: true)) throw Unknown();
         await navigator.ConfirmListAsync(serial, ct);
         return made;
     }
 
-    private async Task<bool> FromUnitDetailAsync(string serial, DevelopRequest request,
+    private async Task<bool> FromUnitDetailAsync(string serial, string unitId, DevelopRequest request,
         DevelopService develop, CancellationToken ct)
     {
         var buttons = new DevelopmentDetailButtons(request.ExecuteDevelopTemplatePath, request.DevelopAllTemplatePath);
+        using var portrait = DevelopmentDetailArt.For(unitId);
         Task<DevelopmentDetailButtons.State?> WaitForActionAsync(bool bulkOnly) =>
             buttons.WaitForActionAsync(() => automation.CaptureScreenAsync(serial, ct), bulkOnly,
-                GameTiming.RecognitionTimeoutMs, ct);
+                GameTiming.RecognitionTimeoutMs, ct, portrait);
         var detail = await WaitForActionAsync(bulkOnly: false)
             ?? throw new InvalidOperationException(L.Text("补开发：未识别到执行开发或全部开发按钮。"));
         if (request.IsRequestCurrent?.Invoke() == false) throw Unknown();
@@ -80,6 +81,12 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
             detail = await WaitForActionAsync(bulkOnly: true) ?? throw Unknown();
             if (request.IsRequestCurrent?.Invoke() == false) throw Unknown();
             log.Info(L.Text("已返回开发目标单位信息，改用全部开发。"));
+        }
+        if (detail.WrongUnit)
+        {
+            log.Warn(L.Format($"补开发：详情立绘与目标机体 {unitId} 不符，取消本次开发。"));
+            await CancelDetailAsync();
+            return false;
         }
         if (detail.Bulk is not { } bulk)
         {

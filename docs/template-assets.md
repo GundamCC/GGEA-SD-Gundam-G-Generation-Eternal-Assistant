@@ -183,4 +183,6 @@
 
 ## 开发分图定位棋子
 
+开发详情裁图由 `tools/export-development-detail-art.py <分类导出目录>` 生成，仅为 8 个指定机体 ID 各导出一张 172×73 WEBP。从同版 `m_unit` 的单位美术键读取 `ub_*` 完整 1024×1024 纹理，截取 (160,280) 起的 640×272 区域。MuMu 的 1920×1080 详情画面实测缩放为 1.074 倍，不同机体的纵向偏移不同。在左栏确认立绘已绘制后，在允许的偏移范围内比较当前目标，采用 0.86 的最低匹配度。
+
 `resources/common/data/series_development_bases.json` 的行列来自 study 导出的 `m_unit_development_piece`。用 `tools/export-development-landmarks.py <分类导出目录> resources/common/data` 可以按分图引用的 Sprite 键，从同一快照的 `OCTO美术/assets.csv` 生成 `development_landmarks.zip`。归档保留棋子的原始尺寸和透明范围。运行时只加载当前普通分图的素材，按可见纹理、配色和节点之间的相对位置比较参照机体。

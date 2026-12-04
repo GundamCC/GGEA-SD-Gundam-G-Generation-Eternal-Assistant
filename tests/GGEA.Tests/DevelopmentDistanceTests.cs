@@ -50,7 +50,7 @@ public class DevelopmentDistanceTests(ITestOutputHelper output)
                 continue;
             }
             Assert.Equal(diagram.Id, DevelopmentMinimap.Identify(image, default)?.Diagram);
-            if (item.Expected is "found" or "rejected")
+            if (item.Expected is "found" or "rejected" or "inspect" or "drag-right" or "drag-down")
             {
                 var adb = new FakeAdbService(png);
                 adb.ScreenshotFailure = _ => new EndOfFrame();
@@ -60,11 +60,23 @@ public class DevelopmentDistanceTests(ITestOutputHelper output)
                 {
                     hit = await new DevelopService(automation, new TestLog(), true).FindOnRoadmapCoreAsync("replay",
                         ConfigService.ResolvePath($"resources/templates/develop/dev_unit/{target.Sprite}.png"), "", 0, 350,
-                        .86, "", .84, default, true, DevelopmentMaps.Get(item.Series), diagram, target.UnitId, initialFrame: png);
+                        .86, "", .84, default, true, DevelopmentMaps.Get(item.Series), diagram, target.UnitId, initialFrame: png,
+                        detailInspection: item.Expected == "inspect" ? new() : null);
                 }
                 catch (EndOfFrame) { } // 静态的原始帧到此结束，不能伪造后续游戏画面。
-                bool same = hit is not null && Math.Abs(hit.CenterX - item.X) <= 55 && Math.Abs(hit.CenterY - item.Y) <= 55;
-                Assert.True(same == (item.Expected == "found"), item.File);
+                if (item.Expected is "drag-right" or "drag-down")
+                {
+                    Assert.Null(hit);
+                    var drag = Assert.Single(adb.Swipes);
+                    bool right = item.Expected == "drag-right";
+                    Assert.Equal(0, right ? drag.Y2 - drag.Y1 : drag.X2 - drag.X1);
+                    Assert.InRange(right ? drag.X2 - drag.X1 : drag.Y2 - drag.Y1, item.X, item.Y);
+                }
+                else
+                {
+                    bool same = hit is not null && Math.Abs(hit.CenterX - item.X) <= 55 && Math.Abs(hit.CenterY - item.Y) <= 55;
+                    Assert.True(same == (item.Expected != "rejected"), item.File);
+                }
             }
             else
             {
@@ -91,6 +103,39 @@ public class DevelopmentDistanceTests(ITestOutputHelper output)
         Assert.Equal(799, sprites.Length);
         Assert.Equal(sprites.Length, art.Entries.Count);
         foreach (var key in sprites) Assert.NotNull(art.GetEntry(key + ".webp"));
+    }
+
+    [Fact]
+    public void CountPlateBelowRewardBarRevealsArtworkWithoutAuthorizingAClick()
+    {
+        var diagram = DevelopmentMaps.Get("3000").Diagrams.Single(d => d.Tab == 1);
+        using var screen = new Mat(1080, 1920, MatType.CV_8UC4, new Scalar(80, 60, 28, 255));
+        var count = new Rect(1346, 320, 140, 50);
+        Cv2.Rectangle(screen, count, new Scalar(22, 24, 38, 255), -1);
+        Cv2.Rectangle(screen, count, new Scalar(108, 115, 122, 255), 2);
+        Cv2.PutText(screen, "x0", new Point(1370, 355), HersheyFonts.HersheySimplex, 1.1, Scalar.White, 2);
+        var target = diagram.Nodes!.Single(n => n.UnitId == "1300003600");
+        var frame = ImageCodec.DecodePng(screen.ToBytes(".png"));
+        Assert.Null(DevelopmentNodeLayout.Match(frame, diagram, target.UnitId, "", default, out var reveal));
+        Assert.True(reveal is { X: 0, Y: > 230 and < 310 });
+    }
+
+    [Fact]
+    public void FirstColumnCoveredBySidebarUsesShortApproachAfterRebound()
+    {
+        var target = new DevelopmentNode("tank", "tank", 0, 2);
+        var neighbor = new DevelopmentNode("fighter", "fighter", 2, 2);
+        // 雷电战车失败帧中邻机在 (728,393)，每格 267 像素，目标中心藏在侧栏内。
+        var at = new DevelopmentLandmarks.Hit(neighbor, new(new(644, 350, 168, 86), .92), 267d / 210);
+        var plan = new DevelopmentRoutePlan(target);
+        plan.Locate(at);
+        var first = plan.Next()!.Value;
+        Assert.Equal(0, first.Y);
+        Assert.InRange(first.X, 300, 440);
+        plan.Advance(first, -90, true, at);
+        var next = plan.Next()!.Value;
+        Assert.InRange(next.X, 100, first.X / 2);
+        Assert.Equal(0, next.Y);
     }
 
     [Fact]

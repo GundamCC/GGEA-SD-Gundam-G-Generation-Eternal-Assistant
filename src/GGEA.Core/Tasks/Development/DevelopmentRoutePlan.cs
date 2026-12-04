@@ -17,6 +17,7 @@ internal sealed class DevelopmentRoutePlan(DevelopmentNode target)
     private Point2d _goal;
     private double _gainX = 1, _gainY = 1;
     private bool _blockedX, _blockedY;
+    private int _strideX = MaxX, _strideY = MaxY;
     private double _bestDistance = double.PositiveInfinity;
     private int _withoutProgress;
     internal int ColumnDelta { get; private set; }
@@ -29,9 +30,12 @@ internal sealed class DevelopmentRoutePlan(DevelopmentNode target)
         RowDelta = target.Row - anchor.Node.Row;
     }
 
-    // 各轴单独走，可从相邻帧量出净位移。中心避开侧栏、奖励条和展开按钮。
-    private double X => (1090 - _goal.X) / _gainX;
-    private double Y => (550 - _goal.Y) / _gainY;
+    // 首列机体已在侧栏边缘时，拖到屏幕正中会越过画布边界再弹回侧栏。
+    // 将目标移入无遮挡的内框即可；已在框内的轴不再拖，另一轴可独立到位。
+    internal static double OffsetX(double x) => Math.Clamp(x, 565, 1610) - x;
+    internal static double OffsetY(double y) => Math.Clamp(y, 345, 795) - y;
+    private double X => OffsetX(_goal.X) / _gainX;
+    private double Y => OffsetY(_goal.Y) / _gainY;
     private static int Steps(double residual, int stride) =>
         Math.Abs(residual) <= 65 ? 0 : (int)Math.Ceiling((Math.Abs(residual) - 65) / stride);
     internal int EstimatedDrags => Steps(X, MaxX) + Steps(Y, MaxY);
@@ -56,8 +60,8 @@ internal sealed class DevelopmentRoutePlan(DevelopmentNode target)
         var y = _blockedY ? 0 : Y;
         if (_withoutProgress >= 3 || Steps(x, MaxX) + Steps(y, MaxY) == 0) return null;
         return Math.Abs(x) / MaxX >= Math.Abs(y) / MaxY
-            ? new(Math.Clamp((int)Math.Round(x), -MaxX, MaxX), 0)
-            : new(0, Math.Clamp((int)Math.Round(y), -MaxY, MaxY));
+            ? new(Math.Clamp((int)Math.Round(x), -_strideX, _strideX), 0)
+            : new(0, Math.Clamp((int)Math.Round(y), -_strideY, _strideY));
     }
 
     internal void Advance(Drag drag, int measured, bool stationary, DevelopmentLandmarks.Hit? observation)
@@ -77,11 +81,15 @@ internal sealed class DevelopmentRoutePlan(DevelopmentNode target)
         {
             if (drag.Horizontal) _gainX = gain; else _gainY = gain;
         }
-        bool blocked = stationary && Math.Abs(net) < 32;
+        // 同一侧长拖被边界弹回时，只用更短的行程再接近。没有参照的空白帧不足以判定回弹。
+        bool rebound = (stationary || observation is not null) && net / drag.Distance < .18;
+        bool blocked = rebound && Math.Abs(drag.Distance) <= 160;
+        int stride = rebound ? Math.Max(150, Math.Abs(drag.Distance) / 2) : (drag.Horizontal ? MaxX : MaxY);
+        if (drag.Horizontal) _strideX = stride; else _strideY = stride;
         if (drag.Horizontal) { _blockedX = blocked; if (!blocked) _blockedY = false; }
         else { _blockedY = blocked; if (!blocked) _blockedX = false; }
-        double distance = Math.Abs(1090 - _goal.X) / MaxX + Math.Abs(550 - _goal.Y) / MaxY;
-        if (distance + .08 < _bestDistance) { _bestDistance = distance; _withoutProgress = 0; }
+        double distance = Math.Abs(OffsetX(_goal.X)) / MaxX + Math.Abs(OffsetY(_goal.Y)) / MaxY;
+        if (distance + .035 < _bestDistance) { _bestDistance = distance; _withoutProgress = 0; }
         else _withoutProgress++;
     }
 }

@@ -7,13 +7,15 @@ namespace GGEA.App.Tasks;
 internal static class DevelopmentNodeLayout
 {
     internal static TemplateMatchResult? Match(ScreenImage frame, DevelopmentDiagram diagram, string unitId,
-        string artPath, CancellationToken ct)
+        string artPath, CancellationToken ct, out (int X, int Y)? reveal)
     {
+        reveal = null;
         var target = diagram.Nodes?.FirstOrDefault(n => n.UnitId == unitId);
         if (target is null || frame.Width != 1920 || frame.Height != 1080) return null;
         using var raw = Mat.FromPixelData(frame.Height, frame.Width, MatType.CV_8UC4, frame.Bgra);
         using var gray = raw.CvtColor(ColorConversionCodes.BGRA2GRAY);
         var plates = ReadPlates(gray, ct);
+        reveal = RevealCoveredArt(plates);
         if (plates.Count < 3) return null;
         // 同一行或同一列不能独立给出二维位置。
         var size = plates.Select(p => p.Width).Order().ElementAt(plates.Count / 2);
@@ -68,6 +70,23 @@ internal static class DevelopmentNodeLayout
             if (score < .80 || best is not null && score <= best.Confidence) continue;
             var hit = new TemplateMatchResult(new(region.X + at.X - part.X, region.Y + at.Y - part.Y, scaled.Width, scaled.Height), score);
             if (RoadmapViewport.CanSelect(hit.CenterX, hit.CenterY)) best = hit;
+        }
+        return best;
+    }
+
+    // 雷电的先锋式和工兵失败帧只剩顶排的持有数框，机体被标题或奖励盖住。
+    // 单个数框只提供取景方向，不能确定机体身份或授权点击。
+    private static (int X, int Y)? RevealCoveredArt(List<Rect> plates)
+    {
+        (int X, int Y)? best = null;
+        foreach (var p in plates)
+        {
+            int x = (int)(p.X - .12 * p.Width), y = (int)(p.Y - 1.5 * p.Width);
+            if (RoadmapViewport.CanSelect(x, y) && x >= 430 && y >= 225 && y <= 1000) return null;
+            int dx = Math.Clamp(Math.Clamp(x, 565, 1580) - x, -320, 320);
+            int dy = Math.Clamp(Math.Clamp(y, 385, 810) - y, -340, 340);
+            if (best is null || Math.Abs(dx) + Math.Abs(dy) < Math.Abs(best.Value.X) + Math.Abs(best.Value.Y))
+                best = (dx, dy);
         }
         return best;
     }

@@ -60,7 +60,10 @@ public sealed partial class DevelopService
             throw new InvalidOperationException(L.Text("目标机体 ID 与该作品分图的节点资料不符。"));
         var wait = BallFactoryService.BulkDevelopmentWait;
         var detailPath = ConfigService.ResolvePath("resources/templates/develop/delivery/unit_detail.png");
-        var detailTitle = record is not null && File.Exists(detailPath) ? new TemplateImages(detailPath) : null;
+        var detailTitle = File.Exists(detailPath) ? new TemplateImages(detailPath) : null;
+        using var portrait = DevelopmentDetailArt.For(offer.UnitId);
+        var inspection = portrait is null ? null : new DevelopmentLandmarks.DetailInspection();
+        bool retriedMap = false;
         for (int attempt = 1; ; attempt++)
         {
             byte[]? selectedFrame = null;
@@ -68,14 +71,14 @@ public sealed partial class DevelopService
             var unit = await FindOnRoadmapCoreAsync(serial, unitPath, "", request.MaxDragsPerDirection,
                 request.DragDurationMs, request.Threshold, title, request.TitleThreshold, ct, preferLeftEdge: true,
                 requestMap: map, selectedDiagram: diagram, targetUnitId: offer.UnitId, onMatchedFrame: png => selectedFrame = png,
-                settleDraggedSelection: true, initialFrame: initialFrame);
+                settleDraggedSelection: true, initialFrame: initialFrame, detailInspection: inspection);
             if (unit is null) throw new InvalidOperationException(attempt == 1 ? L.Text("未找到委托指定的基准机体。") :
                 L.Format($"仍在路线图，重新查找时未能定位「{offer.UnitName}」。"));
             if (request.IsRequestCurrent?.Invoke() == false) throw new InvalidOperationException(L.Text("委托已刷新。"));
             await _automation.TapAsync(serial, unit.CenterX, unit.CenterY, ct);
             // 先用识别帧的坐标点选，避免大量 PNG 写盘时画布已经继续移动。
             if (selectedFrame is not null) record?.Invoke($"map-{attempt}", selectedFrame);
-            _log.Info(L.Format($"已点选「{offer.UnitName}」({unit.CenterX},{unit.CenterY})，等待全部开发。"));
+            _log.Info(L.Format($"已点选「{offer.UnitName}」的候选机体 ({unit.CenterX},{unit.CenterY})，等待机体详情。"));
             var started = Environment.TickCount64;
             var deadline = started + request.DevelopWaitTimeoutMs;
             // 留足切页时间。之后仍清楚显示完整画布时即可恢复，加载中或不明页面继续等到原超时。
@@ -83,24 +86,69 @@ public sealed partial class DevelopService
             ScreenImage last;
             bool onMap = false;
             bool savedTitle = false;
+            bool closedWrong = false;
+            double? lastScore = null;
+            bool seenTarget = false;
             do
             {
                 var png = await _automation.ScreenshotAsync(serial, ct);
                 last = ImageCodec.DecodePng(png);
                 var bulk = await _automation.MatchImageAsync(last, request.DevelopAllTemplatePath, wait, ct);
-                if (bulk is not null)
+                if (bulk is not null && portrait is null)
                 {
                     record?.Invoke($"detail-{attempt}", png);
                     return bulk;
                 }
-                if (!savedTitle && detailTitle?.MatchesTitle(last, new(0, 0, 720, 155), .85, ct) == true)
+                if (bulk is not null || savedTitle || detailTitle?.MatchesTitle(last, new(0, 0, 720, 155), .85, ct) == true)
                 {
-                    record?.Invoke($"detail-{attempt}", png);
+                    bool firstDetail = !savedTitle;
                     savedTitle = true;
+                    var decision = portrait?.Observe(last, ref lastScore, ct);
+                    if (decision == DevelopmentDetailArt.Decision.Target)
+                    {
+                        seenTarget = true;
+                        if (bulk is not null)
+                        {
+                            record?.Invoke($"detail-{attempt}", png);
+                            _log.Info(L.Format($"详情左侧立绘已核对 {offer.UnitId}，匹配 {lastScore:P1}。"));
+                            return bulk;
+                        }
+                    }
+                    else if (decision == DevelopmentDetailArt.Decision.Different)
+                    {
+                        seenTarget = false;
+                        var cancelArea = new WaitOptions { Roi = new(550, 920, 410, 158), Threshold = .88 };
+                        var cancel = await _automation.MatchImageAsync(last,
+                            ConfigService.ResolvePath("resources/templates/develop/delivery/cancel.png"), cancelArea, ct)
+                            ?? await _automation.MatchImageAsync(last,
+                                ConfigService.ResolvePath("resources/templates/common/button_cancel.png"), cancelArea, ct);
+                        if (cancel is not null)
+                        {
+                            record?.Invoke($"detail-{attempt}", png);
+                            await _automation.TapAsync(serial, cancel.CenterX, cancel.CenterY, ct);
+                            _log.Warn(L.Format($"「{offer.UnitName}」的详情立绘匹配 {lastScore:P1}，低于 {DevelopmentDetailArt.MinimumScore:P0}，已取消并重新定位。"));
+                            if (selectedFrame is null || !inspection!.Reject(unit, selectedFrame))
+                                throw new InvalidOperationException(L.Text("再次选中已排除的相似机体。"));
+                            closedWrong = true;
+                            break;
+                        }
+                    }
+                    if (firstDetail) record?.Invoke($"detail-{attempt}", png);
                 }
-                if (attempt == 1 && Environment.TickCount64 >= retryAfter &&
+                if (!savedTitle && !retriedMap && Environment.TickCount64 >= retryAfter &&
                     (onMap = await IsOpenRequestCanvasAsync(last, title, request.TitleThreshold, ct))) break;
             } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct));
+            if (closedWrong)
+            {
+                if (request.IsRequestCurrent?.Invoke() == false) throw new InvalidOperationException(L.Text("委托已刷新。"));
+                continue;
+            }
+            if (savedTitle && portrait is not null && !seenTarget)
+            {
+                await _automation.RecognitionEvidence.SaveContextAsync("development-request-detail", serial, last,
+                    new { expected = offer.UnitId, score = lastScore, minimum = DevelopmentDetailArt.MinimumScore, diagram.Id, attempt });
+                throw new InvalidOperationException(L.Text("未能从开发目标单位信息左侧立绘确认目标机体。"));
+            }
             onMap = onMap || await IsOpenRequestCanvasAsync(last, title, request.TitleThreshold, ct);
             var reason = onMap ? L.Format($"点选「{offer.UnitName}」后仍在路线图，未打开机体详情。") :
                 L.Format($"点选「{offer.UnitName}」后未识别到全部开发，无法确认当前页面。");
@@ -108,7 +156,8 @@ public sealed partial class DevelopService
                 await _automation.RecognitionEvidence.SaveContextAsync("development-request-selection", serial, last,
                     new { step = "点选委托机体后等待全部开发", offer.UnitId, offer.UnitName, attempt, onMap, unit.CenterX, unit.CenterY,
                         unit.Width, unit.Height, unit.Confidence }, new RecognitionAttachment("selection.png", selectedFrame));
-            if (!onMap || attempt == 2) throw new InvalidOperationException(reason);
+            if (!onMap || retriedMap) throw new InvalidOperationException(reason);
+            retriedMap = true;
             if (request.IsRequestCurrent?.Invoke() == false) throw new InvalidOperationException(L.Text("委托已刷新。"));
             _log.Warn(reason + L.Text("重新定位机体后再点选一次。"));
         }

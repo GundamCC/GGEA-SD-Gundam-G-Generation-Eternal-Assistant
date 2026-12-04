@@ -38,16 +38,17 @@ public sealed partial class DevelopService
         string msLargeTemplatePath, int maxDragsPerDirection, int dragDurationMs, double threshold,
         string titleTemplatePath, double titleThreshold, CancellationToken ct, bool preferLeftEdge, DevelopmentMap? requestMap,
         DevelopmentDiagram? selectedDiagram = null, string? targetUnitId = null, bool checkVisibleTab = false,
-        Action<byte[]>? onMatchedFrame = null, bool settleDraggedSelection = false, byte[]? initialFrame = null) =>
+        Action<byte[]>? onMatchedFrame = null, bool settleDraggedSelection = false, byte[]? initialFrame = null,
+        DevelopmentLandmarks.DetailInspection? detailInspection = null) =>
         DevelopmentSearchBudget.RunAsync(token => FindFromEntryAsync(serial, msTemplatePath, msLargeTemplatePath,
             maxDragsPerDirection, dragDurationMs, threshold, titleTemplatePath, titleThreshold, token, preferLeftEdge,
-            requestMap, selectedDiagram, targetUnitId, checkVisibleTab, onMatchedFrame, settleDraggedSelection, initialFrame), ct);
+            requestMap, selectedDiagram, targetUnitId, checkVisibleTab, onMatchedFrame, settleDraggedSelection, initialFrame, detailInspection), ct);
 
     private async Task<TemplateMatchResult?> FindFromEntryAsync(string serial, string msTemplatePath,
         string msLargeTemplatePath, int maxDragsPerDirection, int dragDurationMs, double threshold,
         string titleTemplatePath, double titleThreshold, CancellationToken ct, bool preferLeftEdge, DevelopmentMap? requestMap,
         DevelopmentDiagram? selectedDiagram, string? targetUnitId, bool checkVisibleTab, Action<byte[]>? onMatchedFrame,
-        bool settleDraggedSelection, byte[]? initialFrame)
+        bool settleDraggedSelection, byte[]? initialFrame, DevelopmentLandmarks.DetailInspection? detailInspection)
     {
         // 露出部分轮廓的视野只能用于一次导航。额外手势使原扫描坐标失效，须从实际新画面重新定位。
         for (int pass = 0; ; pass++)
@@ -57,7 +58,7 @@ public sealed partial class DevelopService
                 return await SearchRoadmapAsync(serial, msTemplatePath, msLargeTemplatePath, maxDragsPerDirection,
                     dragDurationMs, threshold, titleTemplatePath, titleThreshold, ct, preferLeftEdge, requestMap,
                     selectedDiagram, targetUnitId, checkVisibleTab && pass == 0, onMatchedFrame, settleDraggedSelection, pass != 0,
-                    pass == 0 ? initialFrame : null);
+                    pass == 0 ? initialFrame : null, detailInspection);
             }
             catch (ClippedRoadmapView clipped) when (pass == 0)
             {
@@ -73,7 +74,8 @@ public sealed partial class DevelopService
         string msLargeTemplatePath, int maxDragsPerDirection, int dragDurationMs, double threshold,
         string titleTemplatePath, double titleThreshold, CancellationToken token, bool preferLeftEdge, DevelopmentMap? requestMap,
         DevelopmentDiagram? selectedDiagram, string? targetUnitId, bool checkVisibleTab,
-        Action<byte[]>? onMatchedFrame, bool settleDraggedSelection, bool reframed, byte[]? initialFrame)
+        Action<byte[]>? onMatchedFrame, bool settleDraggedSelection, bool reframed, byte[]? initialFrame,
+        DevelopmentLandmarks.DetailInspection? detailInspection)
     {
         if (maxDragsPerDirection is < 0 or > 30) throw new ArgumentOutOfRangeException(nameof(maxDragsPerDirection));
         if (!double.IsFinite(threshold) || threshold is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(threshold));
@@ -88,7 +90,8 @@ public sealed partial class DevelopService
         var targetNode = diagram?.FindNode(DevelopmentMaps.NativeSprite(msTemplatePath), targetUnitId);
         using var locator = targetNode is null ? null : new DevelopmentLandmarks(diagram!);
         DevelopmentLandmarks.View? view = null;
-        bool diagramConfirmed = false, acquiringAnchor = false, followingPlan = false;
+        (int X, int Y)? coveredArtDrag = null;
+        bool diagramConfirmed = false, acquiringAnchor = false, followingPlan = false, reacquired = false;
         byte[]? previous = null;
         byte[]? inspectedFrame = null;
         TemplateMatchResult? result = null;
@@ -137,6 +140,7 @@ public sealed partial class DevelopService
         {
             if (ReferenceEquals(inspectedFrame, previous) || (inspectedFrame is not null && previous!.AsSpan().SequenceEqual(inspectedFrame))) return result is not null;
             inspectedFrame = previous;
+            coveredArtDrag = null;
             var elapsed = System.Diagnostics.Stopwatch.StartNew();
             var image = ImageCodec.DecodePng(previous!);
             if (locator is not null && !diagramConfirmed)
@@ -152,28 +156,42 @@ public sealed partial class DevelopService
                 }
             }
             view = diagramConfirmed ? locator!.Observe(image, targetNode!, token) : null;
+            if (detailInspection is not null && view is not null) view = detailInspection.OnReturn(view, targetNode!, previous!);
             result = view?.Target?.Art;
+            var candidate = detailInspection is not null && view is not null
+                ? DevelopmentLandmarks.DetailInspection.Candidate(view, targetNode!) : null;
+            result ??= candidate?.Art;
             // 已定位的远处节点不在本屏。省去整帧多尺度匹配，防止把同款派生机当目标。
             var expected = view?.Anchor?.Project(targetNode!);
             double margin = view?.Anchor?.Pitch ?? 0;
-            if (result is not null || expected is null || expected.Value.X >= -margin && expected.Value.X <= 1920 + margin &&
-                expected.Value.Y >= -margin && expected.Value.Y <= 1080 + margin)
+            if (view?.Target is { Art: var direct })
             {
-                // 确认同一个节点时沿用原立绘匹配器的像素落点。另一位置的相似机不能覆盖已定位目标。
-                var exact = (await FindMsMatchAsync(previous!, msLargeTemplatePath, msTemplatePath, wait, token))?.Match;
-                if (exact is not null && (result is null || RoadmapViewport.CanSelect(exact.CenterX, exact.CenterY) &&
-                    Math.Abs(exact.CenterX - result.CenterX) <= Math.Max(12, result.Width / 5) &&
-                    Math.Abs(exact.CenterY - result.CenterY) <= Math.Max(12, result.Height / 5))) result = exact;
+                // 在已确认的节点附近复用像素匹配的落点，保留小机体原有的点击精度。
+                int x = Math.Max(matchArea.X, (direct.X - 32) & ~1), y = Math.Max(matchArea.Y, (direct.Y - 32) & ~1);
+                int right = Math.Min(matchArea.X + matchArea.Width, direct.X + direct.Width + 32);
+                int bottom = Math.Min(matchArea.Y + matchArea.Height, direct.Y + direct.Height + 32);
+                var exact = (await FindMsMatchAsync(previous!, msLargeTemplatePath, msTemplatePath,
+                    wait with { Roi = new(x, y, right - x, bottom - y) }, token))?.Match;
+                if (exact is not null && RoadmapViewport.CanSelect(exact.CenterX, exact.CenterY) &&
+                    Math.Abs(exact.CenterX - direct.CenterX) <= Math.Max(12, direct.Width / 5) &&
+                    Math.Abs(exact.CenterY - direct.CenterY) <= Math.Max(12, direct.Height / 5)) result = exact;
+            }
+            else if (result is null && (expected is null || expected.Value.X >= -margin && expected.Value.X <= 1920 + margin &&
+                expected.Value.Y >= -margin && expected.Value.Y <= 1080 + margin))
+            {
+                // 已有当帧的节点立绘时不再整屏匹配一遍，否则在低帧率端容易错过落点。
+                result = (await FindMsMatchAsync(previous!, msLargeTemplatePath, msTemplatePath, wait, token))?.Match;
             }
             if (result is not null && (!searchArea.Contains(result.CenterX, result.CenterY) ||
                 (diagram is not null && !RoadmapViewport.CanSelect(result.CenterX, result.CenterY)) ||
                 (view?.Target is null && (result.X < searchArea.X || result.Y < searchArea.Y) && result.Confidence < .90))) result = null;
             if (result is null && requestMap is not null && diagram is not null && targetUnitId is not null && view?.Anchor is null)
             {
-                result = DevelopmentNodeLayout.Match(ImageCodec.DecodePng(previous!), diagram, targetUnitId, msTemplatePath, token);
+                result = DevelopmentNodeLayout.Match(image, diagram, targetUnitId, msTemplatePath, token, out coveredArtDrag);
                 if (result is not null) _log.Info(L.Text("已按分图节点布局和目标机体立绘共同定位。"));
             }
-            if (result is not null && view is not null && !view.Allows(targetNode!, result)) result = null;
+            if (result is not null && result != candidate?.Art && view is not null && !view.Allows(targetNode!, result)) result = null;
+            if (result is not null && detailInspection?.Excludes(result) == true) result = null;
             if (result is not null && (diagramConfirmed || requestMap is not null && targetUnitId is not null) &&
                 DevelopmentMinimap.Identify(image, token)?.Diagram != diagram!.Id)
             {
@@ -185,11 +203,12 @@ public sealed partial class DevelopService
                     GameTiming.ShortRecognitionTimeoutMs, token);
                 return await InspectFrameAsync();
             }
-            _log.Info($"路线图单帧检索耗时 {elapsed.Elapsed.TotalMilliseconds:F0}ms，{(result is null ? "未命中" : "命中目标")}");
+            var status = result is null ? "未命中" : candidate is null ? "命中目标" : "找到待核对立绘的相似机体";
+            _log.Info(L.Format($"路线图单帧检索耗时 {elapsed.Elapsed.TotalMilliseconds:F0}ms，{L.Text(status)}"));
             if (result is not null) onMatchedFrame?.Invoke(previous!);
             if (result is null && acquiringAnchor && view?.Anchor is not null) throw new RoadmapAnchorLocated();
             if (result is null && diagram is not null && !reframed && view?.Anchor is null && !followingPlan &&
-                RoadmapViewport.InwardDrag(image) is { } inward)
+                ((view?.Candidates.Length == 0 ? coveredArtDrag : null) ?? RoadmapViewport.InwardDrag(image)) is { } inward)
                 throw new ClippedRoadmapView(inward.X, inward.Y);
             return result is not null;
         }
@@ -201,20 +220,28 @@ public sealed partial class DevelopService
             if (!await InspectFrameAsync()) return false;
             if (!verifyLanding) return true;
             var deadline = Environment.TickCount64 + GameTiming.MinimumRecognitionWindowMs;
+            var lastHit = result;
             do
             {
-                var lastHit = result!;
                 await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
                 await CaptureAsync();
-                if (!await InspectFrameAsync()) return false;
+                if (!await InspectFrameAsync())
+                {
+                    var expected = view?.Anchor?.Project(targetNode!);
+                    if (lastHit is null || expected is { } p && !RoadmapViewport.CanSelect((int)p.X, (int)p.Y))
+                        return false;
+                    lastHit = null;
+                    continue;
+                }
                 var hit = result!;
                 int tolerance = Math.Clamp(Math.Min(hit.Width, hit.Height) / 16, 2, 8);
-                if (Math.Abs(hit.CenterX - lastHit.CenterX) <= tolerance &&
+                if (lastHit is not null && Math.Abs(hit.CenterX - lastHit.CenterX) <= tolerance &&
                     Math.Abs(hit.CenterY - lastHit.CenterY) <= tolerance)
                 {
                     verifyLanding = false;
                     return true;
                 }
+                lastHit = hit;
             } while (Environment.TickCount64 < deadline);
             result = null;
             return false;
@@ -230,7 +257,7 @@ public sealed partial class DevelopService
             var bounds = axes.Select(d => (int)Math.Ceiling((d.Horizontal ? diagram.Columns : diagram.Rows) *
                 440d / Math.Abs(d.Distance)) + 1).ToArray();
             bool[] edge = [false, false], tryReverse = [false, false], triedReverse = [false, false];
-            var reveal = view is null ? null : DevelopmentRoutePlan.RevealNeighbor(view, diagram);
+            var reveal = detailInspection?.Correction ?? (view is null ? null : DevelopmentRoutePlan.RevealNeighbor(view, diagram));
             _log.Info(L.Text("入图时还不能唯一确定参照机体，移动到相邻节点重新定位。"));
             int attempts = 0;
             for (int pass = 0; pass < bounds.Max() && !edge.All(e => e); pass++)
@@ -288,7 +315,7 @@ public sealed partial class DevelopService
             (int, int) last = default;
             TemplateMatchResult? Found()
             {
-                _log.Info(L.Format($"已确认分图 {diagram.Id} 的目标 {targetNode.UnitId}，本次定向拖动 {count} 次。"));
+                _log.Info(L.Format($"分图 {diagram.Id} 已定位到目标 {targetNode.UnitId} 的选点，本次定向拖动 {count} 次。"));
                 return result;
             }
             while (true)
@@ -298,6 +325,8 @@ public sealed partial class DevelopService
                 bool neighborProbe = false;
                 if (next is null)
                 {
+                    if (!reframed && view is { Candidates.Length: 0 } && coveredArtDrag is { } covered)
+                        throw new ClippedRoadmapView(covered.X, covered.Y);
                     // 已到预计位置仍缺少身份证据时，向最近的邻居取一次共同视野。重复回到相同位置没有新证据。
                     if (revealed || plan.EstimatedDrags > 0) break;
                     var neighbor = diagram.Nodes!.Where(n => n != targetNode).MinBy(n =>
@@ -351,6 +380,13 @@ public sealed partial class DevelopService
                 await CaptureAsync();
                 if (await InspectAsync()) return Found();
             } while (await GameTiming.WaitForNextObservationAsync(deadline, 200, token));
+            if (!reacquired && view is { Anchor: null, Candidates.Length: 0 })
+            {
+                reacquired = true;
+                if (!reframed && (coveredArtDrag ?? RoadmapViewport.InwardDrag(ImageCodec.DecodePng(previous!))) is { } inward)
+                    throw new ClippedRoadmapView(inward.X, inward.Y);
+                return await AcquirePlanAsync();
+            }
             await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-unit", serial,
                 ImageCodec.DecodePng(previous!), new { diagram.Id, targetNode.UnitId, count, step = "按节点格距移动后未确认机体" });
             return null;

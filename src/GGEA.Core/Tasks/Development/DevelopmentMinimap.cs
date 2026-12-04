@@ -48,6 +48,20 @@ internal static class DevelopmentMinimap
             .Select(c => new Point2d(c.Center.X + area.X, c.Center.Y + area.Y)).ToArray();
         if (dots.Length < 4) return null;
 
+        var found = Compare(dots, ct);
+        if (found is not null) return found;
+        // 侧栏半透明，雷电的战车失败帧里背景也产生了圆形边缘。再用节点发亮的蓝绿核心去掉透出的背景。
+        var lit = dots.Where(p =>
+        {
+            var core = source.At<Vec4b>((int)p.Y, (int)p.X);
+            int light = Math.Max(core.Item0, core.Item1);
+            return light >= 180 && light - core.Item2 >= 15;
+        }).ToArray();
+        return lit.Length >= 4 && lit.Length < dots.Length ? Compare(lit, ct) : null;
+    }
+
+    private static (string Series, string Diagram)? Compare(Point2d[] dots, CancellationToken ct)
+    {
         double best = 0, second = 0;
         (string, string)? result = null;
         foreach (var layout in Layouts.Value)

@@ -164,6 +164,7 @@ public partial class CharacterRequestPageTests
             using (var roi = bg[new Rect(915, 460, sized.Width, sized.Height)])
             using (var mask = sized.ExtractChannel(3)) sized.CopyTo(roi, mask);
             var detail = Empty();
+            if (DevelopmentDetailArt.Targets.Contains(task.Target.UnitId)) PasteDetailArt(detail, task.Target.UnitId);
             Paste(detail, request.DevelopAllTemplatePath, 1598, 935);
             Paste(detail, ConfigService.ResolvePath("resources/templates/develop/delivery/cancel.png"), 718, 960);
             var native = Environment.GetEnvironmentVariable("GGEA_TEST_FOREIGN_PREVIEW");

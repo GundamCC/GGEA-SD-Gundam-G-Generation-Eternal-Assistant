@@ -192,6 +192,62 @@ public partial class CharacterRequestPageTests
     }
 
     [Fact]
+    public async Task WrongDetailReturnsToMapAndWaitsForLateArtBeforeAllowingBulk()
+    {
+        var request = WorkerRequest() with { DevelopWaitTimeoutMs = 3500 };
+        var offer = new DevelopmentOffer("test", "3300", "1330001800", "渣古战士",
+            "resources/templates/develop/dev_unit/ogk_g3300u01800.png", 1, 3500);
+        var diagram = DevelopmentMaps.Get(offer.SeriesId).Diagrams.Single(d => d.Tab == 1);
+        string unitPath = ConfigService.ResolvePath(offer.Template);
+        byte[] Board(int cx)
+        {
+            var board = Empty();
+            DevelopmentMapTests.DrawMinimap(board, diagram);
+            Paste(board, request.DevelopTitleTemplatePath, 219, 19);
+            using var native = Cv2.ImRead(unitPath, ImreadModes.Unchanged);
+            using var sprite = native.Resize(default, 1.3, 1.3);
+            using var mask = sprite.ExtractChannel(3);
+            using var raw = Mat.FromPixelData(1080, 1920, MatType.CV_8UC4, board.Bgra);
+            using var at = raw[new Rect(cx - sprite.Width / 2, 395 - sprite.Height / 2, sprite.Width, sprite.Height)];
+            sprite.CopyTo(at, mask);
+            return Encode(board);
+        }
+        byte[] Detail(string? id)
+        {
+            var frame = Empty();
+            Paste(frame, request.DevelopAllTemplatePath, 1598, 935);
+            Paste(frame, ConfigService.ResolvePath("resources/templates/develop/delivery/cancel.png"), 718, 960);
+            if (id is not null) PasteDetailArt(frame, id);
+            return Encode(frame);
+        }
+        var map = Board(800);
+        var returned = Board(1080);
+        var wrong = Detail("1370001300");
+        var loading = Detail(null);
+        var correct = Detail(offer.UnitId);
+        int reads = 0;
+        var adb = new FakeAdbService(map);
+        adb.ScreenshotProvider = () => adb.Taps.Count switch
+        {
+            0 => map, 1 => wrong, 2 => returned, _ => reads++ == 0 ? loading : correct
+        };
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        var saved = new Dictionary<string, byte[]>();
+        var bulk = await new DevelopService(auto, log, true).OpenRequestUnitAsync("replay", offer, request,
+            unitPath, request.DevelopTitleTemplatePath, default, diagram, (key, png) => saved[key] = png);
+        Assert.InRange(bulk.CenterX, 1600, 1875);
+        Assert.Equal(3, adb.Taps.Count);
+        Assert.InRange(adb.Taps[1].X, 665, 900);
+        Assert.InRange(adb.Taps[1].Y, 920, 1060);
+        Assert.InRange(adb.Taps[0].X, 795, 805);
+        Assert.InRange(adb.Taps[2].X, 1075, 1085);
+        Assert.Equal(wrong, saved["detail-1"]);
+        Assert.Equal(correct, saved["detail-2"]);
+        Assert.True(reads >= 2);
+    }
+
+    [Fact]
     public async Task UnknownPageAfterSelectingWorkerStopsBeforeAnyRetryOrDevelopment()
     {
         var request = WorkerRequest() with { DevelopWaitTimeoutMs = 120 };

@@ -35,6 +35,59 @@ internal sealed class DevelopmentLandmarks(DevelopmentDiagram diagram) : IDispos
         }
     }
 
+    // 详情只证明当前位置不是目标。相似机的真实 ID 未知时，只按各个可能位置共同支持的方向移动。
+    internal sealed class DetailInspection
+    {
+        private readonly List<(TemplateMatchResult At, byte[] Frame)> _rejected = [];
+        private readonly List<TemplateMatchResult> _excluded = [];
+        internal DevelopmentRoutePlan.Drag? Correction { get; private set; }
+
+        internal bool Reject(TemplateMatchResult at, byte[] frame)
+        {
+            if (_rejected.Any(s => SamePlace(s.At, at) && SameCanvas(s.Frame, frame))) return false;
+            _rejected.Add((at, frame));
+            return true;
+        }
+
+        private static bool SameCanvas(byte[] before, byte[] after)
+        {
+            RoadmapMotion.Measure(before, after, 340, 0, out var stationary);
+            return stationary;
+        }
+
+        internal bool Excludes(TemplateMatchResult hit) => _excluded.Any(at => SamePlace(at, hit));
+
+        internal View OnReturn(View view, DevelopmentNode target, byte[] frame)
+        {
+            _excluded.Clear();
+            Correction = null;
+            foreach (var s in _rejected)
+                if ((view.Candidates.Length == 0 || view.Candidates.Any(h => SamePlace(h.Art, s.At))) &&
+                    SameCanvas(s.Frame, frame)) _excluded.Add(s.At);
+            if (_excluded.Count == 0) return view;
+            var remaining = view.Candidates.Where(h => h.Node != target || !Excludes(h.Art)).ToList();
+            var possible = remaining.Where(h => Excludes(h.Art)).Select(h => h.Project(target)).ToArray();
+            if (possible.Length > 0)
+            {
+                static int Common(IEnumerable<double> offsets)
+                {
+                    var low = offsets.Min();
+                    var high = offsets.Max();
+                    return (int)Math.Round(low > 65 ? low : high < -65 ? high : 0);
+                }
+                int dx = Common(possible.Select(p => DevelopmentRoutePlan.OffsetX(p.X)));
+                int dy = Common(possible.Select(p => DevelopmentRoutePlan.OffsetY(p.Y)));
+                if (dx != 0 || dy != 0) Correction = Math.Abs(dx) >= Math.Abs(dy)
+                    ? new(Math.Clamp(dx, -700, 700), 0) : new(0, Math.Clamp(dy, -540, 540));
+            }
+            return Resolve(remaining, target);
+        }
+
+        internal static Hit? Candidate(View view, DevelopmentNode target) =>
+            view.Anchor is null ? view.Candidates.Where(h => h.Node == target && h.Art.Confidence >= .80 &&
+                RoadmapViewport.CanSelect(h.Art.CenterX, h.Art.CenterY)).MaxBy(h => h.Art.Confidence) : null;
+    }
+
     private sealed class Reference(Mat bgr, Mat mask, KeyPoint[] points, Mat descriptors) : IDisposable
     {
         internal Mat Color => bgr;
