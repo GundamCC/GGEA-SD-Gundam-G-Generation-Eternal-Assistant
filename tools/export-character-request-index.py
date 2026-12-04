@@ -166,6 +166,11 @@ def collect(workbook, snapshot, resources):
 
     diagrams = read_table(master, "m_unit_development_diagram")
     pieces = read_table(master, "m_unit_development_piece")
+    # 节点坐标从零开始，保留首行/首列为空的间隔。这里记录逻辑范围，不把节点间距当作屏幕像素。
+    diagram_sizes = defaultdict(lambda: (0, 0))
+    for _, diagram_id, row, column, *_ in pieces:
+        columns, rows_count = diagram_sizes[diagram_id]
+        diagram_sizes[diagram_id] = max(columns, column + 1), max(rows_count, row + 1)
     materials = defaultdict(dict)
     for unit, item, count in read_table(master, "m_unit_development_material"):
         materials[unit][str(item)] = count
@@ -188,7 +193,8 @@ def collect(workbook, snapshot, resources):
         pages = sorted((g for g in diagrams if g[1] == work[0]), key=lambda g: g[6])
         bases[series] = dict(Logo=copy_sprite("logo_s_" + work[3], "develop/series"),
                              Diagrams=[dict(Id=str(g[0]), Tab=g[6], Ultimate=g[7],
-                                            Banner=copy_sprite(g[2], "develop/tabs")) for g in pages],
+                                            Banner=copy_sprite(g[2], "develop/tabs"),
+                                            Columns=diagram_sizes[g[0]][0], Rows=diagram_sizes[g[0]][1]) for g in pages],
                              SeriesName=works[series], UnitId=str(unit), UnitName=unit_names[units[unit][6]],
                              DiagramId=str(diagram[0]), NodeId=str(node[0]),
                              Column=node[3], Row=node[2], Capital=units[unit][31], Materials=materials[unit])

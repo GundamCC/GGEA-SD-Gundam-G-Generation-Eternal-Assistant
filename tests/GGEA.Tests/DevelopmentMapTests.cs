@@ -151,18 +151,23 @@ public class DevelopmentMapTests
             }
             var first = Frame(1, false);
             var alternate = Frame(2, true);
-            var returned = restored ? Frame(1, true) : first;
+            var target = Frame(1, true);
             var adb = new FakeAdbService(first);
-            adb.ScreenshotProvider = () => adb.Taps.Count switch { 0 => first, 1 => alternate, _ => returned };
+            // 切回首图后仍然可能全空，只有换轴实际拖到目标所在的邻区才提供目标帧。
+            adb.ScreenshotProvider = () => adb.Taps.Count switch
+            {
+                0 => first, 1 => alternate,
+                _ => restored || adb.Swipes.Any(s => s.X2 > s.X1) ? target : first
+            };
             var log = new TestLog();
             using var auto = new AutomationService(adb, new TemplateMatcher(), log);
             var search = new DevelopService(auto, log).FindOnRoadmapCoreAsync("test", unit, "", 0, 100, .86, title, .84, default, true, map);
-            if (restored) Assert.NotNull(await search);
-            else Assert.Contains("未恢复可见机体", (await Assert.ThrowsAsync<InvalidOperationException>(() => search)).Message);
+            Assert.NotNull(await search);
             Assert.Equal(2, adb.Taps.Count);
             Assert.InRange(adb.Taps[0].Y, 390, 430);
             Assert.InRange(adb.Taps[1].Y, 225, 270);
-            Assert.Empty(adb.Swipes);
+            if (restored) Assert.Empty(adb.Swipes);
+            else Assert.Equal(2, adb.Swipes.Count);
         }
         finally { temp.Delete(true); }
     }

@@ -7,7 +7,7 @@ using OpenCvSharp;
 namespace GGEA.App.Tasks;
 
 /// <summary>作品编号来自游戏主数据，页签从该作品实际分图读取，含普通和终极分图。</summary>
-internal sealed record DevelopmentDiagram(string Id, int Tab, bool Ultimate, string Banner);
+internal sealed record DevelopmentDiagram(string Id, int Tab, bool Ultimate, string Banner, int Columns = 0, int Rows = 0);
 internal sealed record DevelopmentMap(string Logo, DevelopmentDiagram[] Diagrams, int? Column, int? Row);
 internal static class DevelopmentMaps
 {

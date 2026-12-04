@@ -78,6 +78,38 @@ public sealed class RoadmapShortcutTests(Xunit.Abstractions.ITestOutputHelper ou
         Assert.Empty(adb.Taps);
     }
 
+    [Fact]
+    public async Task IronBloodedRequestFindsOneFrameWorkerBeyondBlankCorner()
+    {
+        const string worker = "ogk_g4300u03000";
+        using var grid = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(72, 62, 10));
+        var blank = grid.ToBytes(".png");
+        var target = Frame((worker, 1.3, 720));
+        Assert.True(RoadmapMotion.IsEmptyGrid(ImageCodec.DecodePng(blank)));
+        // 空白角落、内部与边界产生同一张截图。只有实际到达右上角的一次截图带有目标。
+        int x = 1, y = 1, processed = 0, appearances = 0;
+        var adb = new FakeAdbService(blank);
+        adb.ScreenshotProvider = () =>
+        {
+            while (processed < adb.Swipes.Count)
+            {
+                var s = adb.Swipes[processed++];
+                x = Math.Clamp(x - Math.Sign(s.X2 - s.X1), 0, 2);
+                y = Math.Clamp(y - Math.Sign(s.Y2 - s.Y1), 0, 2);
+            }
+            return (x, y) == (2, 0) && ++appearances == 1 ? target : blank;
+        };
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        var hit = await new DevelopService(automation, log, fixedUnitScales: true)
+            .FindOnRoadmapCoreAsync("test", Template(worker), "", 3, 100, .86, "", .84, default, true, DevelopmentMaps.Get("4300"));
+        Assert.NotNull(hit);
+        Assert.InRange(hit.CenterX, 720, 1040);
+        Assert.Equal(1, appearances);
+        Assert.InRange(adb.Swipes.Count, 4, 40);
+        Assert.Empty(adb.Taps);
+    }
+
     /// <summary>同一张可平移的地图按真实手势更新视口，检验左列优先与惯性跨过目标后的回查。</summary>
     [Theory]
     [InlineData(false, false)]

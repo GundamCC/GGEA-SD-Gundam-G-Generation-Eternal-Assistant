@@ -8,8 +8,6 @@ namespace GGEA.App.Tasks;
 
 public sealed partial class DevelopService
 {
-    private sealed class EmptyRoadmapException : Exception;
-
     private sealed class RoadmapDirectionLimitException(string message) : InvalidOperationException(message);
 
     private sealed class RoadmapPositionLostException(bool atEdge, int dx, int dy) : Exception
@@ -33,16 +31,18 @@ public sealed partial class DevelopService
 
     internal async Task<TemplateMatchResult?> FindOnRoadmapCoreAsync(string serial, string msTemplatePath,
         string msLargeTemplatePath, int maxDragsPerDirection, int dragDurationMs, double threshold,
-        string titleTemplatePath, double titleThreshold, CancellationToken ct, bool preferLeftEdge, DevelopmentMap? requestMap)
+        string titleTemplatePath, double titleThreshold, CancellationToken ct, bool preferLeftEdge, DevelopmentMap? requestMap,
+        DevelopmentDiagram? requestDiagram = null)
     {
         if (maxDragsPerDirection is < 0 or > 30) throw new ArgumentOutOfRangeException(nameof(maxDragsPerDirection));
         if (!double.IsFinite(threshold) || threshold is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(threshold));
         if (dragDurationMs is < 100 or > 5000) dragDurationMs = Math.Clamp(dragDurationMs, 100, 5000);
+        var diagram = requestDiagram ?? requestMap?.Diagrams.First(d => d.Tab == 1);
         // 透明立绘使用 RGB 相关性，恢复原有 0.86 下限；同时拒绝分数接近的其它位置。
-        var searchArea = requestMap is not null ? new Roi(360, 104, 1520, 836) : new Roi(360, 240, 1520, 700);
+        var searchArea = diagram is not null ? new Roi(360, 104, 1520, 836) : new Roi(360, 240, 1520, 700);
         // 委托的首列机体可能部分伸入半透明侧栏，匹配允许包含边缘像素；点击中心仍须落在原画布。
         var matchArea = preferLeftEdge && _fixedUnitScales ? new Roi(150, 104, 1730, 836) : searchArea;
-        var wait = new WaitOptions { Threshold = Math.Max(0.86, threshold), Roi = matchArea, RoadmapFixedScales = _fixedUnitScales, RoadmapAdaptiveSmall = preferLeftEdge, RoadmapCanvasLeft = requestMap is null ? null : searchArea.X };
+        var wait = new WaitOptions { Threshold = Math.Max(0.86, threshold), Roi = matchArea, RoadmapFixedScales = _fixedUnitScales, RoadmapAdaptiveSmall = preferLeftEdge, RoadmapCanvasLeft = diagram is null ? null : searchArea.X };
         // 五分钟看门狗限制无进展的等待；有效位移会续期，宽图或高图不因正常扫描耗时被截断。
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
@@ -86,13 +86,13 @@ public sealed partial class DevelopService
 
         async Task<bool> InspectAsync()
         {
-            if (ReferenceEquals(inspectedFrame, previous)) return result is not null;
+            if (ReferenceEquals(inspectedFrame, previous) || (inspectedFrame is not null && previous!.AsSpan().SequenceEqual(inspectedFrame))) return result is not null;
             inspectedFrame = previous;
             var elapsed = System.Diagnostics.Stopwatch.StartNew();
             var found = await FindMsMatchAsync(previous!, msLargeTemplatePath, msTemplatePath, wait, token);
             result = found?.Match;
             if (result is not null && (!searchArea.Contains(result.CenterX, result.CenterY) ||
-                (requestMap is not null && result.CenterY < 240 && result.CenterX >= 1150) ||
+                (diagram is not null && result.CenterY < 240 && result.CenterX >= 1150) ||
                 ((result.X < searchArea.X || result.Y < searchArea.Y) && result.Confidence < .90))) result = null;
             _log.Info($"路线图单帧检索耗时 {elapsed.Elapsed.TotalMilliseconds:F0}ms，{(result is null ? "未命中" : "命中目标")}");
             return result is not null;
@@ -100,64 +100,34 @@ public sealed partial class DevelopService
 
         // 截图相似只说明未观察到位移，不能用一次未生效的手势直接授权换行或结束扫描。
         long positionX = 0, positionY = 0, startX = 0, startY = 0;
-        // 单向预算按实际手势计数，换起点、缩短步长或重对齐都不能为同一方向续期。
+        // 自定义上限按实际手势计数，换起点或缩短步长仍属于同一方向。
         (int X, int Y) lastDirection = default;
         int sameDirectionGestures = 0;
         long directionStarted = 0;
-        const int requestGestureLimit = 12;
-        const int requestTimeLimitMs = 60_000;
-        var coverage = requestMap is null ? null : new RoadmapMotion.RequestCoverage();
-        int requestGestures = 0;
-        long requestStarted = 0;
-        // 回查、反向校正和重对齐都使用同一份委托预算，不能靠换方向重新计时。
-        async Task<bool> CanDragAsync()
-        {
-            if (requestMap is null) return true;
-            if (requestGestures == 0) requestStarted = Environment.TickCount64;
-            if (requestGestures < requestGestureLimit && Environment.TickCount64 - requestStarted < requestTimeLimitMs)
-            {
-                requestGestures++;
-                return true;
-            }
-            if (await InspectAsync()) return false;
-            await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-unit", serial,
-                ImageCodec.DecodePng(previous!), new { target = Path.GetFileName(msTemplatePath), requestGestures,
-                    step = "委托定位预算已用完" });
-            throw new InvalidOperationException(L.Text("委托路线图定位范围内未确认目标机体，已停止拖动。"));
-        }
-        bool aligningFirstAxis = false;
-        bool reanchored = false;
+        var landmarks = diagram is null ? null : new RoadmapMotion.RequestCoverage();
         async Task<bool> StillEmptyAsync()
         {
-            if (requestMap is null || !RoadmapMotion.IsEmptyGrid(ImageCodec.DecodePng(previous!))) return false;
+            if (diagram is null || !RoadmapMotion.IsEmptyGrid(ImageCodec.DecodePng(previous!))) return false;
             await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
             await CaptureAsync();
-            return RoadmapMotion.IsEmptyGrid(ImageCodec.DecodePng(previous!)) && !await InspectAsync();
+            if (await InspectAsync()) return false;
+            return RoadmapMotion.IsEmptyGrid(ImageCodec.DecodePng(previous!));
         }
 
-        async Task ReanchorAsync()
+        async Task TryRecenterAtEntryAsync()
         {
-            var diagrams = requestMap!.Diagrams;
-            var alternate = diagrams.FirstOrDefault(d => d.Tab != 1 && !d.Ultimate);
+            // 只在已确认的首张委托分图入场时尝试一次。单分图和重置后仍空白的画布照常探查。
+            var alternate = requestMap?.Diagrams.FirstOrDefault(d => d.Tab != 1 && !d.Ultimate);
+            if (alternate is null || DevelopmentTabNavigator.Read(ImageCodec.DecodePng(previous!), alternate, token) is null) return;
             var navigator = new DevelopmentTabNavigator(_automation);
-            if (!reanchored && alternate is not null)
-            {
-                reanchored = true;
-                _log.Info(L.Text("委托路线图只剩背景，切换分图后返回首张路线图重新定位。"));
-                var switched = await navigator.SelectAsync(serial, alternate, titleTemplatePath, titleThreshold, token);
-                var returned = await navigator.SelectAsync(serial, diagrams.Single(d => d.Tab == 1), titleTemplatePath, titleThreshold, token);
-                if (switched && returned)
-                {
-                    await CaptureAsync();
-                    if (!await StillEmptyAsync()) return;
-                }
-            }
-            await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-empty", serial,
-                ImageCodec.DecodePng(previous!), new { reanchored, target = Path.GetFileName(msTemplatePath) });
-            throw new InvalidOperationException(L.Text("委托路线图未恢复可见机体，已停止拖动。"));
+            _log.Info(L.Text("委托路线图只剩背景，切换分图后返回首张路线图重新定位。"));
+            await navigator.SelectAsync(serial, alternate, titleTemplatePath, titleThreshold, token);
+            if (!await navigator.SelectAsync(serial, diagram!, titleTemplatePath, titleThreshold, token))
+                throw new InvalidOperationException(L.Text("未确认返回目标开发分图。"));
+            await CaptureAsync();
         }
 
-        async Task<(bool Moved, bool Found)> DragAndMeasureAsync(int dx, int dy)
+        async Task<RoadmapPan> DragAndMeasureAsync(int dx, int dy)
         {
             var before = previous!;
             var boundaryGestures = 0;
@@ -165,14 +135,12 @@ public sealed partial class DevelopService
             for (var attempt = 0; attempt < 3; attempt++)
             {
                 // 两次仍缺少对应点时改用短步，让稀疏节点在前后帧中保留更多重叠。
-                var stepX = attempt == 2 ? dx / 2 : dx;
-                var stepY = attempt == 2 ? dy / 2 : dy;
+                var stepX = attempt == 2 && Math.Abs(dx) > 1 ? dx / 2 : dx;
+                var stepY = attempt == 2 && Math.Abs(dy) > 1 ? dy / 2 : dy;
                 // 换一个画布内的起点复核同一方向，避开原起点可能覆盖的节点/控件；不改变游戏缩放。
                 var sx = dx == 0 ? 1550 - attempt * 80 : 1140 - stepX / 2;
                 var sy = dy == 0 ? 840 - attempt * 50 : 590 - stepY / 2;
-                if (await StillEmptyAsync()) throw new EmptyRoadmapException();
-                if (result is not null) return (false, true);
-                if (preferLeftEdge)
+                if (preferLeftEdge && (diagram is null || maxDragsPerDirection > 0))
                 {
                     var heading = (Math.Sign(dx), Math.Sign(dy));
                     if (heading != lastDirection)
@@ -181,39 +149,33 @@ public sealed partial class DevelopService
                         sameDirectionGestures = 0;
                         directionStarted = Environment.TickCount64;
                     }
-                    // 首轴最多使用一半的无进展预算，复核和惯性回查也计入，给换轴留出实际手势。
-                    bool reservedForNextAxis = aligningFirstAxis && requestGestures > 0 &&
-                        (requestGestures >= requestGestureLimit / 2 || Environment.TickCount64 - requestStarted >= requestTimeLimitMs / 2);
-                    if (reservedForNextAxis ||
-                        sameDirectionGestures >= 12 || Environment.TickCount64 - directionStarted >= 60_000)
+                    if (diagram is not null && sameDirectionGestures >= maxDragsPerDirection)
+                        return RoadmapPan.DirectionLimit;
+                    if (diagram is null && (sameDirectionGestures >= 12 || Environment.TickCount64 - directionStarted >= 60_000))
                     {
-                        if (await InspectAsync()) return (false, true);
+                        if (await InspectAsync()) return RoadmapPan.Found;
                         await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-motion", serial,
                             ImageCodec.DecodePng(previous!), new { direction, sameDirectionGestures, step = "同向搜索未确认边界" });
                         throw new RoadmapDirectionLimitException(L.Format($"委托路线图连续向{L.Text(direction)}搜索仍未确认边界，已停止拖动。"));
                     }
                     sameDirectionGestures++;
                 }
-                if (!await CanDragAsync()) return (false, true);
                 var lastBefore = previous!;
                 _log.Info($"路线图精确拖动: ({sx},{sy}) → ({sx + stepX},{sy + stepY})，查看地图{direction}侧");
                 await _automation.DragAsync(serial, sx, sy, sx + stepX, sy + stepY, dragDurationMs, token);
                 // DragAsync 已等待抬手。短暂等待后按新帧确认页面和移动，不在每个网格额外等五秒。
                 await CaptureAsync();
-                // 空网格和发光连线也会随手势移动。先撤回刚才的手势，再决定换轴；
-                // 空白画面的位移永远不能授权下一次同向拖动。
+                if (diagram is not null && await InspectAsync()) return RoadmapPan.Found;
                 if (await StillEmptyAsync())
                 {
-                    if (!await CanDragAsync()) return (false, true);
-                    _log.Info(L.Text("拖入空白路线图，反向退回有机体的视野。"));
-                    await _automation.DragAsync(serial, sx + stepX, sy + stepY, sx, sy, dragDurationMs, token);
-                    await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
-                    await CaptureAsync();
-                    if (await StillEmptyAsync()) throw new EmptyRoadmapException();
-                    coverageUncertain = true;
-                    return (false, await InspectAsync());
+                    // 没有机体的画布里也可能有可追踪的网格或连线。可信的平移仍可用于测距。
+                    var emptyShift = RoadmapMotion.Measure(lastBefore, previous!, stepX, stepY);
+                    if (dx != 0) positionX += emptyShift;
+                    else positionY += emptyShift;
+                    if (emptyShift != 0) timeout.CancelAfter(TimeSpan.FromMinutes(5));
+                    return RoadmapPan.Blank;
                 }
-                if (result is not null) return (false, true);
+                if (result is not null) return RoadmapPan.Found;
                 var released = previous!;
                 // 松手后边界可能回弹。先等相邻画布的节点停稳，再用手势前后的净位移记账。
                 var settleStarted = Environment.TickCount64;
@@ -222,10 +184,14 @@ public sealed partial class DevelopService
                     var movingFrame = previous!;
                     await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
                     await CaptureAsync();
+                    if (diagram is not null && await InspectAsync()) return RoadmapPan.Found;
                     RoadmapMotion.Measure(movingFrame, previous!, stepX, stepY, out var settled);
                     if (settled) break;
                     if (Environment.TickCount64 - settleStarted >= GameTiming.MinimumRecognitionWindowMs)
+                    {
+                        if (diagram is not null) return RoadmapPan.Unlocated;
                         throw new InvalidOperationException("路线图拖动后未确认画布停稳，已停止扫描。");
+                    }
                 }
                 // 重试时先判断本次手势。首帧到当前帧的累计变化不能证明最后一次仍有进展。
                 var local = RoadmapMotion.Measure(lastBefore, previous!, stepX, stepY, out var localStationary);
@@ -237,20 +203,15 @@ public sealed partial class DevelopService
                     && Math.Abs(displacement) < Math.Abs(recoil);
                 if (!rebounded && displacement != 0 && local != 0)
                 {
-                    if (coverage?.EnteredNewView(previous!, dx != 0, displacement) == true)
-                    {
-                        // 续期依据是有参照的新视野。换向、回弹、旧画面和失去参照均不清零。
-                        requestGestures = sameDirectionGestures = 0;
-                        directionStarted = Environment.TickCount64;
-                    }
                     if (dx != 0) positionX += displacement;
                     else positionY += displacement;
                     timeout.CancelAfter(TimeSpan.FromMinutes(5));
                     _log.Info($"路线图拖动后已观察到画布位移 {displacement}px（第 {attempt + 1} 次手势）");
-                    return (true, false);
+                    return landmarks is null || landmarks.EnteredNewView(previous!, dx != 0, displacement)
+                        ? RoadmapPan.Advanced : RoadmapPan.Sparse;
                 }
                 // 稀疏节点、加载或粒子容差可能掩盖真实变化；本帧必须识别后才能继续拖动。
-                if (await InspectAsync()) return (false, true);
+                if (await InspectAsync()) return RoadmapPan.Found;
                 // 首帧可能完全空白。相邻帧重新出现可追踪节点时，旧坐标仍未知，须从新视口重新覆盖。
                 var edgeEvidence = stationary || rebounded;
                 if (attempt > 0 && !rebounded)
@@ -264,7 +225,7 @@ public sealed partial class DevelopService
                     // 当前边界可信，但从旧视口到边界的距离未知时不能沿用旧列的覆盖记录。
                     if (!stationary && !rebounded) throw new RoadmapPositionLostException(true, dx, dy);
                     _log.Info("路线图已在两个手势起点复核边界，按当前边界换向或结束搜索");
-                    return (false, false);
+                    return RoadmapPan.Edge;
                 }
                 if (attempt == 2)
                 {
@@ -278,13 +239,14 @@ public sealed partial class DevelopService
             }
             coverageUncertain = true;
             _log.Warn("当前方向缺少位移参照，改查其他方向");
-            return (false, false);
+            return RoadmapPan.Unlocated;
         }
 
         await CaptureAsync();
-        if (await StillEmptyAsync()) await ReanchorAsync();
+        if (diagram is not null && await InspectAsync()) return result;
+        if (await StillEmptyAsync()) await TryRecenterAtEntryAsync();
         if (result is not null) return result;
-        coverage?.RememberStart(previous!);
+        landmarks?.RememberStart(previous!);
         // 两张大图共用首次画面，不增加截图或改变游戏缩放；自定义目标不推断相邻关系。
         var shortcut = GetRoadmapShortcut(msTemplatePath, msLargeTemplatePath);
         var largeWait = wait with { RoadmapFixedScales = true, RoadmapLargeOnly = true };
@@ -306,7 +268,6 @@ public sealed partial class DevelopService
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 token.ThrowIfCancellationRequested();
-                if (!await CanDragAsync()) return result;
                 var sx = 1140 - direction.Dx / 2;
                 var sy = 840 - attempt * 50;
                 _log.Info($"放大辅助单位已确认，向{(direction.Dx > 0 ? "右" : "左")}快捷拖动（{attempt + 1}/2）并识别目标");
@@ -316,12 +277,8 @@ public sealed partial class DevelopService
                 // 每次手势后都识别，即使像素未变也不沿用上一轮未命中结论。
                 inspectedFrame = null;
                 if (await InspectAsync()) return result;
-                if (await StillEmptyAsync())
-                {
-                    await ReanchorAsync();
-                    if (result is not null) return result;
-                    break;
-                }
+                if (await StillEmptyAsync()) break;
+                if (result is not null) return result;
             }
             _log.Info("两次快捷拖动后均未确认目标，从当前视口按实际边界扫描");
         }
@@ -338,7 +295,7 @@ public sealed partial class DevelopService
             stepY = Math.Clamp((int)(maxShiftY / 1.25), 1, 350);
         }
 
-        async Task<(bool Moved, bool Found)> MoveAsync(int dx, int dy)
+        async Task<RoadmapPan> MoveAsync(int dx, int dy)
         {
             bool horizontal = dx != 0;
             int limit = horizontal ? maxShiftX : maxShiftY;
@@ -346,7 +303,7 @@ public sealed partial class DevelopService
             int step = horizontal ? stepX : stepY;
             int command = Math.Clamp(horizontal ? dx : dy, -step, step);
             var moved = await DragAndMeasureAsync(horizontal ? command : 0, horizontal ? 0 : command);
-            if (!moved.Moved) return moved;
+            if (moved is not (RoadmapPan.Advanced or RoadmapPan.Sparse or RoadmapPan.Blank)) return moved;
             long offset = (horizontal ? positionX : positionY) - origin;
             if (Math.Abs(offset) <= limit) return moved;
             // 快速手势可能产生惯性。先检查落点，再回到与旧视口重叠的中间位置，从那里继续短步扫描。
@@ -357,24 +314,85 @@ public sealed partial class DevelopService
             else stepY = Math.Min(stepY, shortStep);
             for (var retry = 0; retry < 4; retry++)
             {
-                if (await InspectAsync()) return (true, true);
+                if (await InspectAsync()) return RoadmapPan.Found;
                 // 以刚测得的增益估算修正量，而不是再次沿原方向拖动。
                 int correction = (int)Math.Round((Math.Sign(command) * limit * .5 - offset) / gain);
                 correction = Math.Clamp(correction, -Math.Abs(command), Math.Abs(command));
                 if (correction == 0) break;
                 var back = await DragAndMeasureAsync(horizontal ? correction : 0, horizontal ? 0 : correction);
-                if (back.Found) return back;
-                if (!back.Moved) break;
+                if (back is RoadmapPan.Found or RoadmapPan.DirectionLimit) return back;
+                if (back is not (RoadmapPan.Advanced or RoadmapPan.Sparse or RoadmapPan.Blank)) break;
                 offset = (horizontal ? positionX : positionY) - origin;
-                if (Math.Sign(command) * offset > 0 && Math.Abs(offset) <= limit) return (true, false);
+                if (Math.Sign(command) * offset > 0 && Math.Abs(offset) <= limit) return moved;
             }
+            if (diagram is not null) return RoadmapPan.Unlocated;
             throw new InvalidOperationException(L.Text("路线图位移超过可覆盖范围，未能补查中间视口。"));
         }
 
-        if (preferLeftEdge && requestMap is not { Column: 0, Row: 0 }) _log.Info("角色委托：从当前行向地图左侧搜索，到左边界后再纵向扫描");
+        if (diagram is not null)
+        {
+            // 节点跨度给无法绝对定位时的探查设上界；按视野与手势的比例留重叠和边缘余量。
+            // 旧资源没有跨度时使用同版主数据中最大的分图范围；不把节点行列当成相机像素。
+            int Reach(int cells, int viewport, int step) => maxDragsPerDirection > 0 ? maxDragsPerDirection :
+                (int)Math.Ceiling((cells + 1) * (double)viewport / step);
+            // 每个探查格不超过有效识别窗口的一半。即使机体落在格缝或惯性落点偏移，
+            // 相邻格仍有重叠；网格尺寸固定，惯性校正只会改变设备手势长度。
+            int pitchX = Math.Min(stepX, Math.Max(1, Math.Min(searchArea.Width, maxShiftX) / 2));
+            int pitchY = Math.Min(stepY, Math.Max(1, Math.Min(searchArea.Height, maxShiftY) / 2));
+            maxShiftX = pitchX;
+            maxShiftY = pitchY;
+            var search = new RequestCanvasSearch(
+                Reach(diagram.Columns > 0 ? diagram.Columns : 23, searchArea.Width, pitchX),
+                Reach(diagram.Rows > 0 ? diagram.Rows : 28, searchArea.Height, pitchY), pitchX, pitchY);
+            var left = new RequestCanvasSearch.Step(-1, 0);
+            var vertical = new RequestCanvasSearch.Step(0, requestMap is { Row: >= 11 } ? 1 : -1);
+            bool corner = requestMap is { Column: 0, Row: 0 };
+            _log.Info(L.Format($"开发分图 {diagram.Id}：从当前视野开始查找，遇到空白转向相邻视野。"));
+            async Task<RequestCanvasSearch.Reading> PanAsync(RequestCanvasSearch.Step direction, int distance)
+            {
+                var before = direction.X != 0 ? positionX : positionY;
+                int command = Math.Min(distance, direction.X != 0 ? stepX : stepY);
+                RoadmapPan pan;
+                try
+                {
+                    pan = await MoveAsync(-direction.X * command, -direction.Y * command);
+                }
+                catch (RoadmapPositionLostException)
+                {
+                    // 到了边缘但此前的位移未知，也不能把出发格标成边缘。
+                    pan = RoadmapPan.Unlocated;
+                }
+                if (pan != RoadmapPan.Found && await InspectAsync()) pan = RoadmapPan.Found;
+                if (pan == RoadmapPan.DirectionLimit) return new(pan, null, 0);
+                var net = ((direction.X != 0 ? positionX : positionY) - before) * -(direction.X + direction.Y);
+                var pitch = direction.X != 0 ? pitchX : pitchY;
+                return new(pan, pan != RoadmapPan.Unlocated && net > 0 && net <= pitch ? (int)net : null, command);
+            }
+            RequestCanvasSearch.Outcome outcome;
+            try
+            {
+                outcome = await search.RunAsync(corner ? vertical : left, corner ? left : vertical, PanAsync, token);
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
+            {
+                _log.Warn(L.Text("路线图持续缺少可确认的位移，结束本栏查找。"));
+                await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-unit", serial,
+                    ImageCodec.DecodePng(previous!), new { diagram.Id, step = "分图位移等待超时" });
+                return null;
+            }
+            if (outcome.Found) return result;
+            await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-unit", serial,
+                ImageCodec.DecodePng(previous!), new { target = Path.GetFileName(msTemplatePath), diagram.Id,
+                    diagram.Columns, diagram.Rows, outcome.Samples, outcome.Uncertain, step = "分图查找结束" });
+            _log.Warn(outcome.Uncertain
+                ? L.Format($"开发分图 {diagram.Id} 共探查 {outcome.Samples} 次，部分位移未能核实，未确认目标机体。")
+                : L.Format($"开发分图 {diagram.Id} 共探查 {outcome.Samples} 次，已到达画布边界，未确认目标机体。"));
+            return null;
+        }
+
+        if (preferLeftEdge) _log.Info("角色委托：从当前行向地图左侧搜索，到左边界后再纵向扫描");
         var advance = preferLeftEdge ? (X: -stepX, Y: 0) : (X: 0, Y: -stepY);
-        // 铁血的铁华团机动工兵位于第 12 行，先从当前列向下找，再反扫。
-        var firstSweep = preferLeftEdge ? (X: 0, Y: requestMap is { Row: >= 11 } ? stepY : -stepY) : (X: -stepX, Y: 0);
+        var firstSweep = preferLeftEdge ? (X: 0, Y: -stepY) : (X: -stepX, Y: 0);
         var stripName = preferLeftEdge ? "列" : "行";
 
         async Task<TemplateMatchResult?> FinishSearchAsync()
@@ -396,7 +414,7 @@ public sealed partial class DevelopService
         {
             for (var step = 0; maxDragsPerDirection == 0 || step < maxDragsPerDirection; step++)
             {
-                (bool Moved, bool Found) move;
+                RoadmapPan move;
                 try { move = await MoveAsync(dx, dy); }
                 catch (RoadmapPositionLostException lost) when (aligning && lost.SameDirection(dx, dy))
                 {
@@ -408,78 +426,33 @@ public sealed partial class DevelopService
                     if (lost.AtEdge) return true;
                     continue;
                 }
-                if (move.Found || !move.Moved || await InspectAsync()) return true;
+                if (move != RoadmapPan.Advanced || await InspectAsync()) return true;
                 if (rejoin is not null && Math.Abs(positionX-startX) < 310 && Math.Abs(positionY-startY) < 160 &&
                     RoadmapMotion.OverlapsScannedView(rejoin, previous!, dx, dy)) return true;
             }
             _log.Warn("路线图扫描达到指定步数上限，未确认边界");
             return false;
         }
-        // 首行首列先沿有机体的列找顶行，再沿顶行找左端。00 的首列在中间多行
-        // 只有一根长连线；从中段直接横向找左界会绕开整列机体。
-        async Task AlignCornerAxisAsync(int dx, int dy)
-        {
-            for (int step = 0; maxDragsPerDirection == 0 || step < maxDragsPerDirection; step++)
-            {
-                try
-                {
-                    var move = await DragAndMeasureAsync(dx, dy);
-                    if (move.Found || !move.Moved || await InspectAsync()) return;
-                }
-                catch (RoadmapPositionLostException lost) when (lost.SameDirection(dx, dy))
-                {
-                    if (await InspectAsync() || lost.AtEdge) return;
-                }
-                catch (RoadmapDirectionLimitException ex)
-                {
-                    coverageUncertain = true;
-                    _log.Warn(ex.Message);
-                    return;
-                }
-            }
-        }
-
         async Task<TemplateMatchResult?> ScanAsync()
         {
             byte[]? start = null;
-            if (requestMap is { Column: 0, Row: 0 })
+            try
             {
-                _log.Info(L.Text("委托基准节点在首行首列，先沿当前列找顶行，再沿顶行向左查找。"));
-                aligningFirstAxis = true;
-                try { await AlignCornerAxisAsync(0, 540); }
-                finally { aligningFirstAxis = false; }
-                if (result is not null) return result;
-                await AlignCornerAxisAsync(stepX, 0);
-                if (result is not null) return result;
+                if (!await ReachEdgeAsync(-advance.X, -advance.Y, aligning: true) || result is not null) return await FinishSearchAsync();
             }
-            else
+            catch (RoadmapDirectionLimitException ex) when (preferLeftEdge)
             {
-                try
-                {
-                    aligningFirstAxis = requestMap is not null;
-                    if (!await ReachEdgeAsync(-advance.X, -advance.Y, aligning: true) || result is not null) return await FinishSearchAsync();
-                }
-                catch (RoadmapDirectionLimitException ex) when (preferLeftEdge)
-                {
-                    // 起始横向定位尚无已覆盖的列。从当前列改做纵向搜索，不能把预算耗尽记作找到左边界。
-                    coverageUncertain = true;
-                    _log.Warn(ex.Message);
-                    _log.Info(L.Text("委托路线图未确认左边界，改从当前列纵向查找目标。"));
-                }
-
-                finally { aligningFirstAxis = false; }
-
-                if (preferLeftEdge)
-                {
-                    // 角色委托先沿当前行找向左边界，再从左列开始覆盖其余画布。先往目标行所在的一侧看，再反向覆盖这一列。
-                    if (!await ReachEdgeAsync(0, -firstSweep.Y, aligning: true) || result is not null) return await FinishSearchAsync();
-                }
+                coverageUncertain = true;
+                _log.Warn(ex.Message);
+                _log.Info(L.Text("委托路线图未确认左边界，改从当前列纵向查找目标。"));
             }
+            if (preferLeftEdge && (!await ReachEdgeAsync(0, -firstSweep.Y, aligning: true) || result is not null))
+                return await FinishSearchAsync();
             if (!preferLeftEdge)
             {
                 var probe = await MoveAsync(Math.Max(1, -firstSweep.X / 3), 0);
-                if (probe.Found || (probe.Moved && await InspectAsync())) return result;
-                start = probe.Moved ? previous : null;
+                if (probe == RoadmapPan.Found || (probe == RoadmapPan.Advanced && await InspectAsync())) return result;
+                start = probe == RoadmapPan.Advanced ? previous : null;
                 (startX, startY) = (positionX, positionY);
             }
             var sweep = firstSweep;
@@ -487,8 +460,8 @@ public sealed partial class DevelopService
             {
                 if (!await ReachEdgeAsync(sweep.X, sweep.Y) || result is not null) return await FinishSearchAsync();
                 var advanced = await MoveAsync(advance.X, advance.Y);
-                if (advanced.Found) return result;
-                if (!advanced.Moved)
+                if (advanced == RoadmapPan.Found) return result;
+                if (advanced != RoadmapPan.Advanced)
                 {
                     if (start is not null)
                     {
@@ -513,12 +486,6 @@ public sealed partial class DevelopService
         for (var restart = 0; ; restart++)
         {
             try { return await ScanAsync(); }
-            catch (EmptyRoadmapException)
-            {
-                await ReanchorAsync();
-                if (result is not null || await InspectAsync()) return result;
-                positionX = positionY = startX = startY = 0;
-            }
             catch (RoadmapPositionLostException lost)
             {
                 if (restart >= 2)

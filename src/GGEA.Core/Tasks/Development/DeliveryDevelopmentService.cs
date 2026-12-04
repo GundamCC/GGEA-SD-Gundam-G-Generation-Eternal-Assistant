@@ -40,10 +40,10 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         var made = false;
         if (ready)
         {
-            var unit = await develop.FindOnRoadmapAsync(serial, ConfigService.ResolvePath(target.Template), "",
+            var unit = await develop.FindOnRoadmapCoreAsync(serial, unitPath, "",
                 request.MaxDragsPerDirection, request.DragDurationMs, request.Threshold,
                 request.DevelopTitleTemplatePath, request.TitleThreshold, ct,
-                preferLeftEdge: true);
+                preferLeftEdge: true, requestMap: null, requestDiagram: diagram);
             if (unit is not null)
             {
                 await automation.TapAsync(serial, unit.CenterX, unit.CenterY, ct);

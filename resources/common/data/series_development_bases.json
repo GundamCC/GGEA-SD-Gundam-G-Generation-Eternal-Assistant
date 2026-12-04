@@ -6,19 +6,25 @@
         "Id": "100101",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 11,
+        "Rows": 5
       },
       {
         "Id": "100102",
         "Tab": 2,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
+        "Columns": 15,
+        "Rows": 19
       },
       {
         "Id": "100103",
         "Tab": 3,
         "Ultimate": true,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
+        "Columns": 5,
+        "Rows": 1
       }
     ],
     "SeriesName": "机动战士高达",
@@ -38,7 +44,9 @@
         "Id": "201301",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 9,
+        "Rows": 9
       }
     ],
     "SeriesName": "机动战士高达 第08MS小队",
@@ -58,7 +66,9 @@
         "Id": "201701",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 9,
+        "Rows": 7
       }
     ],
     "SeriesName": "机动战士高达0080  口袋中的战争",
@@ -78,7 +88,9 @@
         "Id": "202201",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 9,
+        "Rows": 5
       }
     ],
     "SeriesName": "机动战士高达外传 THE BLUE DESTINY",
@@ -98,7 +110,9 @@
         "Id": "202401",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 7,
+        "Rows": 7
       }
     ],
     "SeriesName": "机动战士高达外传 殖民卫星坠落之地……",
@@ -120,7 +134,9 @@
         "Id": "203201",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 9,
+        "Rows": 7
       }
     ],
     "SeriesName": "机动战士高达 雷霆宙域",
@@ -140,7 +156,9 @@
         "Id": "203301",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 13,
+        "Rows": 17
       }
     ],
     "SeriesName": "机动战士高达 雷霆宙域 BANDIT FLOWER",
@@ -160,7 +178,9 @@
         "Id": "206001",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 11,
+        "Rows": 13
       }
     ],
     "SeriesName": "机动战士高达0083 星尘作战回忆录",
@@ -180,19 +200,25 @@
         "Id": "108101",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 12,
+        "Rows": 9
       },
       {
         "Id": "108102",
         "Tab": 2,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
+        "Columns": 16,
+        "Rows": 9
       },
       {
         "Id": "108105",
         "Tab": 3,
         "Ultimate": true,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
+        "Columns": 5,
+        "Rows": 1
       }
     ],
     "SeriesName": "机动战士Ζ高达 A New Translation",
@@ -212,19 +238,25 @@
         "Id": "109501",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 11,
+        "Rows": 5
       },
       {
         "Id": "109502",
         "Tab": 2,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
+        "Columns": 13,
+        "Rows": 16
       },
       {
         "Id": "109505",
         "Tab": 3,
         "Ultimate": true,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
+        "Columns": 5,
+        "Rows": 1
       }
     ],
     "SeriesName": "机动战士高达ZZ",
@@ -244,13 +276,17 @@
         "Id": "111001",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 11,
+        "Rows": 9
       },
       {
         "Id": "111002",
         "Tab": 2,
         "Ultimate": true,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
+        "Columns": 5,
+        "Rows": 1
       }
     ],
     "SeriesName": "机动战士高达 逆袭的夏亚",
@@ -270,19 +306,25 @@
         "Id": "112501",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 23,
+        "Rows": 7
       },
       {
         "Id": "112502",
         "Tab": 2,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
+        "Columns": 15,
+        "Rows": 7
       },
       {
         "Id": "112503",
         "Tab": 3,
         "Ultimate": true,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
+        "Columns": 5,
+        "Rows": 1
       }
     ],
     "SeriesName": "机动战士高达  独角兽",
@@ -302,13 +344,17 @@
         "Id": "114401",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 13,
+        "Rows": 9
       },
       {
         "Id": "114402",
         "Tab": 2,
         "Ultimate": true,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
+        "Columns": 5,
+        "Rows": 1
       }
     ],
     "SeriesName": "机动战士高达NT",
@@ -328,7 +374,9 @@
         "Id": "150001",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 7,
+        "Rows": 5
       }
     ],
     "SeriesName": "机动战士高达 闪光的哈萨维",
@@ -348,13 +396,17 @@
         "Id": "116201",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 13,
+        "Rows": 15
       },
       {
         "Id": "116202",
         "Tab": 2,
         "Ultimate": true,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
+        "Columns": 5,
+        "Rows": 1
       }
     ],
     "SeriesName": "机动战士高达F91",
@@ -374,19 +426,25 @@
         "Id": "175001",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 15,
+        "Rows": 5
       },
       {
         "Id": "175002",
         "Tab": 2,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
+        "Columns": 15,
+        "Rows": 15
       },
       {
         "Id": "175003",
         "Tab": 3,
         "Ultimate": true,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
+        "Columns": 5,
+        "Rows": 1
       }
     ],
     "SeriesName": "机动战士Ｖ高达",
@@ -406,13 +464,17 @@
         "Id": "120001",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 13,
+        "Rows": 21
       },
       {
         "Id": "120002",
         "Tab": 2,
         "Ultimate": true,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
+        "Columns": 5,
+        "Rows": 1
       }
     ],
     "SeriesName": "机动武斗传G高达",
@@ -432,13 +494,17 @@
         "Id": "121001",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 13,
+        "Rows": 15
       },
       {
         "Id": "121002",
         "Tab": 2,
         "Ultimate": true,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
+        "Columns": 5,
+        "Rows": 1
       }
     ],
     "SeriesName": "新机动战记高达W",
@@ -458,7 +524,9 @@
         "Id": "221701",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 9,
+        "Rows": 9
       }
     ],
     "SeriesName": "新机动战记高达W DUAL STORY G-UNIT",
@@ -478,13 +546,17 @@
         "Id": "121901",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 7,
+        "Rows": 12
       },
       {
         "Id": "121902",
         "Tab": 2,
         "Ultimate": true,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
+        "Columns": 5,
+        "Rows": 1
       }
     ],
     "SeriesName": "新机动战记高达W 无尽的华尔兹",
@@ -504,13 +576,17 @@
         "Id": "123001",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 17,
+        "Rows": 25
       },
       {
         "Id": "123002",
         "Tab": 2,
         "Ultimate": true,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
+        "Columns": 5,
+        "Rows": 1
       }
     ],
     "SeriesName": "机动新世纪高达X",
@@ -530,19 +606,25 @@
         "Id": "130001",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 16,
+        "Rows": 21
       },
       {
         "Id": "130002",
         "Tab": 2,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
+        "Columns": 13,
+        "Rows": 15
       },
       {
         "Id": "130003",
         "Tab": 3,
         "Ultimate": true,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
+        "Columns": 5,
+        "Rows": 1
       }
     ],
     "SeriesName": "机动战士高达SEED",
@@ -562,7 +644,9 @@
         "Id": "230501",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 10,
+        "Rows": 5
       }
     ],
     "SeriesName": "机动战士高达 SEED ASTRAY",
@@ -582,7 +666,9 @@
         "Id": "230801",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 5,
+        "Rows": 3
       }
     ],
     "SeriesName": "机动战士高达SEED X ASTRAY",
@@ -605,19 +691,25 @@
         "Id": "133002",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 13,
+        "Rows": 21
       },
       {
         "Id": "133001",
         "Tab": 2,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
+        "Columns": 11,
+        "Rows": 5
       },
       {
         "Id": "133003",
         "Tab": 3,
         "Ultimate": true,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
+        "Columns": 5,
+        "Rows": 1
       }
     ],
     "SeriesName": "机动战士高达SEED DESTINY",
@@ -637,7 +729,9 @@
         "Id": "233601",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 7,
+        "Rows": 7
       }
     ],
     "SeriesName": "机动战士高达SEED C.E.73 -STARGAZER-",
@@ -657,19 +751,25 @@
         "Id": "137001",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 17,
+        "Rows": 19
       },
       {
         "Id": "137002",
         "Tab": 2,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
+        "Columns": 23,
+        "Rows": 17
       },
       {
         "Id": "137003",
         "Tab": 3,
         "Ultimate": true,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
+        "Columns": 5,
+        "Rows": 1
       }
     ],
     "SeriesName": "机动战士高达00",
@@ -689,7 +789,9 @@
         "Id": "237601",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 7,
+        "Rows": 13
       }
     ],
     "SeriesName": "机动战士高达00F",
@@ -709,25 +811,33 @@
         "Id": "140001",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 15,
+        "Rows": 9
       },
       {
         "Id": "140002",
         "Tab": 2,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
+        "Columns": 11,
+        "Rows": 7
       },
       {
         "Id": "140003",
         "Tab": 3,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_03.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_03.png",
+        "Columns": 3,
+        "Rows": 1
       },
       {
         "Id": "140004",
         "Tab": 4,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_04.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_04.png",
+        "Columns": 3,
+        "Rows": 1
       }
     ],
     "SeriesName": "机动战士高达AGE",
@@ -747,13 +857,17 @@
         "Id": "143001",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 19,
+        "Rows": 28
       },
       {
         "Id": "143002",
         "Tab": 2,
         "Ultimate": true,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
+        "Columns": 5,
+        "Rows": 1
       }
     ],
     "SeriesName": "机动战士高达 铁血的奥尔芬斯",
@@ -773,7 +887,9 @@
         "Id": "243101",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 15,
+        "Rows": 5
       }
     ],
     "SeriesName": "机动战士高达 铁血的奥尔芬斯 月钢",
@@ -793,13 +909,17 @@
         "Id": "150101",
         "Tab": 1,
         "Ultimate": false,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 9,
+        "Rows": 21
       },
       {
         "Id": "150102",
         "Tab": 2,
         "Ultimate": true,
-        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png"
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
+        "Columns": 5,
+        "Rows": 1
       }
     ],
     "SeriesName": "机动战士高达 水星的魔女",

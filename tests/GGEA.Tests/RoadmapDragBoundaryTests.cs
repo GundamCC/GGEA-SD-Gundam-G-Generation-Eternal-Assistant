@@ -68,10 +68,11 @@ public sealed class RoadmapDragBoundaryTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(true, 2)]
     [Trait("Category", "Smoke")]
-    public async Task ProductiveRequestAxisReachesTargetBeyondTwelveDrags(bool vertical)
+    public async Task ProductiveRequestAxisReachesTargetBeyondTwelveDragsUnlessExplicitlyLimited(bool vertical, int limit)
     {
         var template = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".png");
         try
@@ -94,14 +95,16 @@ public sealed class RoadmapDragBoundaryTests
                 return ImageCodec.EncodePng(pixels, 1920, 1080);
             }).ToArray();
             var adb = new FakeAdbService(frames[0]);
-            adb.ScreenshotProvider = () => frames[Math.Min(adb.Swipes.Count, 14)];
+            adb.ScreenshotProvider = () => limit > 0 && adb.Swipes.Any(s => s.X1 != s.X2)
+                ? frames[14] : frames[Math.Min(adb.Swipes.Count, 14)];
             var log = new TestLog();
             using var automation = new AutomationService(adb, new TemplateMatcher(), log);
-            var match = await new DevelopService(automation, log).FindOnRoadmapCoreAsync("test", template, "", 0,
+            var match = await new DevelopService(automation, log).FindOnRoadmapCoreAsync("test", template, "", limit,
                 100, .86, "", .84, default, true, DevelopmentMaps.Get(vertical ? "3700" : "4300"));
             Assert.NotNull(match);
-            Assert.Equal(14, adb.Swipes.Count);
-            Assert.All(adb.Swipes, s => Assert.True(vertical ? s.Y2 > s.Y1 : s.X2 > s.X1));
+            Assert.Equal(limit > 0 ? limit + 1 : 14, adb.Swipes.Count);
+            Assert.All(adb.Swipes.Take(limit > 0 ? limit : 14), s => Assert.True(vertical ? s.Y2 > s.Y1 : s.X2 > s.X1));
+            if (limit > 0) Assert.True(adb.Swipes[^1].X1 != adb.Swipes[^1].X2);
         }
         finally { File.Delete(template); }
     }
@@ -134,7 +137,7 @@ public sealed class RoadmapDragBoundaryTests
             var match = await new DevelopService(automation, log).FindOnRoadmapCoreAsync("test", template, "", 0,
                 700, .86, "", .84, default, true, ironBloodedRequest ? DevelopmentMaps.Get("4300") : null);
             Assert.NotNull(match);
-            Assert.Contains(log.Entries, e => e.Message.Contains("未确认左边界"));
+            if (!ironBloodedRequest) Assert.Contains(log.Entries, e => e.Message.Contains("未确认左边界"));
             Assert.InRange(adb.Swipes.Count(s => s.X2 > s.X1), 1, ironBloodedRequest ? 6 : 12);
             var vertical = Assert.Single(adb.Swipes, s => s.Y1 != s.Y2);
             Assert.Equal(ironBloodedRequest, vertical.Y2 < vertical.Y1);
@@ -147,7 +150,7 @@ public sealed class RoadmapDragBoundaryTests
     [InlineData("3700")]
     [InlineData("1750")]
     [Trait("Category", "Smoke")]
-    public async Task RequestReversesOutOfEmptyGridBeforeChangingAxis(string series)
+    public async Task RequestTurnsOnEmptyGridWithoutRepeatingTheFailedDirection(string series)
     {
         var temp = Directory.CreateTempSubdirectory("ggea-roadmap-grid-");
         try
@@ -171,22 +174,16 @@ public sealed class RoadmapDragBoundaryTests
             Assert.False(RoadmapMotion.IsEmptyGrid(ImageCodec.DecodePng(start)));
             var adb = new FakeAdbService(start);
             int reads = 0;
-            adb.ScreenshotProvider = () => adb.Swipes.Count switch
-            {
-                0 or 2 => start,
-                1 => reads++ % 2 == 0 ? blankA : blankB,
-                _ => target
-            };
+            adb.ScreenshotProvider = () => adb.Swipes.Count == 0 ? start :
+                adb.Swipes[^1].X2 > adb.Swipes[^1].X1 ? target : reads++ % 2 == 0 ? blankA : blankB;
             var log = new TestLog();
             using var automation = new AutomationService(adb, new TemplateMatcher(), log);
             var match = await new DevelopService(automation, log).FindOnRoadmapCoreAsync("test", template, "", 0,
                 100, .86, "", .84, default, true, DevelopmentMaps.Get(series));
             Assert.NotNull(match);
-            Assert.Equal(3, adb.Swipes.Count);
-            var first = adb.Swipes[0];
-            Assert.True(first.Y2 > first.Y1);
-            Assert.Equal((first.X2, first.Y2, first.X1, first.Y1, first.DurationMs), adb.Swipes[1]);
-            Assert.True(adb.Swipes[2].X2 > adb.Swipes[2].X1);
+            Assert.Equal(2, adb.Swipes.Count);
+            Assert.True(adb.Swipes[0].Y2 > adb.Swipes[0].Y1);
+            Assert.True(adb.Swipes[1].X2 > adb.Swipes[1].X1);
             Assert.Empty(adb.Taps);
         }
         finally { temp.Delete(true); }
