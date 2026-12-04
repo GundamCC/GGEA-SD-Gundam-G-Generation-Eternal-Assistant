@@ -43,11 +43,13 @@ public sealed class BallFactoryService(
     /// <summary>1920×1080 兼容检查通过后，限定在画面右下角识别批量开发入口。</summary>
     public static Roi BulkDevelopmentRoi => new(1570, 907, 350, 173);
 
+    internal static WaitOptions BulkDevelopmentWait => new() { Roi = BulkDevelopmentRoi, Threshold = .85,
+        TimeoutMs = GameTiming.RecognitionTimeoutMs, PollIntervalMs = GameTiming.RecognitionIntervalMs, AllowGlobalContinuation = false };
+
     /// <summary>目标点击后等待批量开发按钮；仅识别，不点击或消耗资源。</summary>
     public static Task<TemplateMatchResult?> WaitForBulkDevelopmentAsync(AutomationService automation,
         string serial, string templatePath, CancellationToken ct = default) =>
-        automation.WaitForImageAsync(serial, templatePath,
-            new WaitOptions { Roi = BulkDevelopmentRoi, Threshold = .85, TimeoutMs = GameTiming.RecognitionTimeoutMs, PollIntervalMs = GameTiming.RecognitionIntervalMs, AllowGlobalContinuation = false }, ct);
+        automation.WaitForImageAsync(serial, templatePath, BulkDevelopmentWait, ct);
 
     /// <summary>确认已选数量的一批开发，然后重新识别居中的铁球；不开始下一批或解体。</summary>
     public async Task<BallBatchResult> CompleteBatchAsync(AutomationService automation,

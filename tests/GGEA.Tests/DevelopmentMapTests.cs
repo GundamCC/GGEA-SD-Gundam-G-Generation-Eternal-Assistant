@@ -8,7 +8,7 @@ namespace GGEA.Tests;
 
 public class DevelopmentMapTests
 {
-    private static ScreenImage Canvas(string fixture, int x, int y)
+    internal static ScreenImage Canvas(string fixture, int x, int y)
     {
         var patch = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Develop", fixture + ".png")));
         var frame = new ScreenImage { Width = 1920, Height = 1080, Bgra = TestImageFactory.CreateBgra(1920, 1080, 20) };
@@ -22,7 +22,7 @@ public class DevelopmentMapTests
             Buffer.BlockCopy(patch.Bgra, i * patch.Width * 4, frame.Bgra, ((y + i) * frame.Width + x) * 4, patch.Width * 4);
     }
 
-    private static byte[] EmptyDiagram(DevelopmentMap map, string title, int selected, bool showBlock = false)
+    internal static byte[] EmptyDiagram(DevelopmentMap map, string title, int selected, bool showBlock = false)
     {
         var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
         TestImageFactory.PasteColoredBlock(pixels, 1920, 1560, 980, 360, 100, 10, 62, 72);

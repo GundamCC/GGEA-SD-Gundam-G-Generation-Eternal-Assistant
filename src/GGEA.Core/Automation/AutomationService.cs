@@ -204,9 +204,15 @@ public sealed partial class AutomationService : IDisposable
                 if (template.Bgra[offset] < 128) { hasTransparency = true; break; }
             if (hasTransparency)
                 return new RoadmapUnitRecognizer().MatchOnCanvas(png, template.Roadmap.Value, wait.Threshold,
-                    wait.Roi, ct, wait.RoadmapFixedScales, wait.RoadmapLargeOnly, wait.RoadmapAdaptiveSmall, wait.RoadmapCanvasLeft);
+                    wait.Roi, ct, wait.RoadmapFixedScales, wait.RoadmapLargeOnly, wait.RoadmapAdaptiveSmall, wait.RoadmapControls);
             var screen = ImageCodec.DecodePng(png);
-            return MatchSingle(screen, template, wait, ct);
+            var hit = MatchSingle(screen, template, wait, ct);
+            if (!wait.RoadmapControls || hit is null || RoadmapViewport.CanSelect(hit.CenterX, hit.CenterY)) return hit;
+            // 旧式不透明截图没有 Alpha 分数矩阵。UI 命中时分区重查可操作画布。
+            return RoadmapViewport.UnobstructedAreas
+                .Where(r => r.Width >= template.Width && r.Height >= template.Height)
+                .Select(r => MatchSingle(screen, template, wait with { Roi = r }, ct))
+                .Where(m => m is not null).MaxBy(m => m!.Confidence);
         }, ct, _resources), ct);
     }
 

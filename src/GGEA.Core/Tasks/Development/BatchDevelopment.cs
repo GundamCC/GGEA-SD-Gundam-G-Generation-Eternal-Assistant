@@ -1,5 +1,6 @@
 using GGEA.App.Automation;
 using GGEA.App.Localization;
+using GGEA.App.Vision;
 
 namespace GGEA.App.Tasks;
 
@@ -7,9 +8,11 @@ namespace GGEA.App.Tasks;
 internal static class BatchDevelopment
 {
     internal static async Task<DevelopResult> ExecuteAsync(AutomationService automation, IDevelopService develop,
-        string serial, int quantity, DevelopRequest request, Action<string> report, CancellationToken ct)
+        string serial, int quantity, DevelopRequest request, Action<string> report, CancellationToken ct,
+        TemplateMatchResult? bulk = null)
     {
-        var bulk = await BallFactoryService.WaitForBulkDevelopmentAsync(automation, serial, request.DevelopAllTemplatePath, ct);
+        // 委托在确认点选结果时可能只看到一帧入口，直接用该帧继续同一批开发。
+        bulk ??= await BallFactoryService.WaitForBulkDevelopmentAsync(automation, serial, request.DevelopAllTemplatePath, ct);
         if (bulk is null)
         {
             report(L.Text("未找到批量开发入口。"));

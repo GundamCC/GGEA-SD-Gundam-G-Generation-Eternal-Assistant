@@ -36,6 +36,18 @@ public sealed class ThemeTests
                 Assert.True(window.DailyView.DailySelectAllCheckBox.IsChecked);
                 RenderLocalizationPreview(window, 1064, 660, "character-request-daily");
                 window.CharacterRequestsTab.IsSelected = true;
+#if DEBUG
+                RenderLocalizationPreview(window, 1064, 660, "development-preview");
+                Assert.Equal(Visibility.Visible, window.DevelopmentPreviewPanel.Visibility);
+                Assert.True(window.DevelopmentPreviewStart.ActualWidth > 0);
+                Assert.False(window.DevelopmentPreviewFiles.IsEnabled);
+                Assert.True(int.TryParse(window.DevelopmentPreviewSeed.Text, out _));
+                window.DevelopmentPreviewSeed.Text = "abc";
+                window.DevelopmentPreviewStart.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(GGEA.App.Localization.L.Text("请输入整数作为乱序种子。"), window.DevelopmentPreviewStatus.Text);
+#else
+                Assert.Equal(Visibility.Collapsed, window.DevelopmentPreviewPanel.Visibility);
+#endif
                 var apRow = (DockPanel)window.CaptureApLimitBox.Parent;
                 window.DeliveryOptions.IsEnabled = false;
                 RenderLocalizationPreview(window, 1280, 780, "character-request-busy");
@@ -1015,7 +1027,14 @@ public sealed class ThemeTests
             combo.SelectedItem = devices[1];
             Assert.Same(devices[0], combo.SelectedItem);
             Assert.Equal("device-a", Get("_preferredDeviceSerial"));
-            foreach (var name in new[] { "SettingsButton_Click", "RefreshButton_Click", "DailyStartButton_Click",
+            var daily = (Task)Invoke("StartDailyQueueAsync")!;
+            Assert.True(daily.IsCompletedSuccessfully);
+#if DEBUG
+            Assert.False(window.DevelopmentPreviewStart.IsEnabled);
+            Assert.True(((Task)Invoke("RunDevelopmentPreviewAsync")!).IsCompletedSuccessfully);
+#endif
+            Assert.Same(snapshot, Get("_config"));
+            foreach (var name in new[] { "SettingsButton_Click", "RefreshButton_Click",
                          "AutoFarmStartButton_Click", "StartGameButton_Click", "ScreenshotButton_Click",
                          "TapButton_Click", "SwipeButton_Click", "TestTemplateButton_Click" })
             {
@@ -1173,7 +1192,7 @@ public sealed class ThemeTests
         typeof(MainWindow).GetField("_adb", flags)!.SetValue(window, CreateOfflineDevice());
         typeof(MainWindow).GetField("_emulatorAdapter", flags)!.SetValue(window, adapter);
         var refresh = (Task<bool>)typeof(MainWindow).GetMethod("RefreshDevicesAsync", flags)!
-            .Invoke(window, [CancellationToken.None, true])!;
+            .Invoke(window, [CancellationToken.None, true, false])!;
         Assert.True(refresh.GetAwaiter().GetResult());
         var selected = Assert.IsType<GGEA.App.Device.AdbDevice>(window.DeviceCombo.SelectedItem);
         Assert.Single(window.DeviceCombo.Items);

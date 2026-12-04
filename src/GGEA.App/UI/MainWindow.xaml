@@ -214,37 +214,50 @@
                             <TabItem x:Name="CharacterRequestsTab" Header="{loc:Text Source='角色要求'}">
                                 <Border Margin="0,14,0,0" Style="{StaticResource TaskOptionsPanel}">
                                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                        <StackPanel x:Name="DeliveryOptions">
-                                            <Border Style="{StaticResource TaskOptionCheckSurface}">
-                                                <CheckBox x:Name="ProtectLimitBreak" Content="{loc:Text Source='不交付含有突破的机体'}"
-                                                          Style="{StaticResource TaskOptionCheckRow}" IsChecked="True" Click="DeliveryOption_Click"/>
-                                            </Border>
-                                            <Border Style="{StaticResource TaskOptionCheckSurface}" Margin="0,8,0,8">
-                                                <CheckBox x:Name="ProtectHighLevel" Content="{loc:Text Source='不交付高等级单位（LV60以上）'}"
-                                                          Style="{StaticResource TaskOptionCheckRow}" IsChecked="True" Click="DeliveryOption_Click"/>
-                                            </Border>
-                                            <Border Style="{StaticResource TaskOptionCheckSurface}" Margin="0,0,0,8">
-                                                <CheckBox x:Name="ProtectLockedDevelopment" Content="{loc:Text Source='不使用上锁机体进行开发'}"
-                                                          Style="{StaticResource TaskOptionCheckRow}" IsChecked="True" Click="DeliveryOption_Click"/>
-                                            </Border>
-                                            <Border Style="{StaticResource TaskOptionSurface}" Padding="12,6">
-                                                <DockPanel>
-                                                    <DockPanel.Style>
-                                                        <Style TargetType="DockPanel">
-                                                            <Style.Triggers>
-                                                                <Trigger Property="IsEnabled" Value="False">
-                                                                    <Setter Property="Opacity" Value="0.4"/>
-                                                                </Trigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </DockPanel.Style>
-                                                    <ComboBox x:Name="CaptureApLimitBox" DockPanel.Dock="Right" Width="96" MaxDropDownHeight="240"
-                                                              Style="{StaticResource ComboBoxDark}" SelectionChanged="CaptureApLimit_Changed"
-                                                              AutomationProperties.Name="{loc:Text Source='夺取单位任务最大可消耗 AP'}"/>
-                                                    <TextBlock Text="{loc:Text Source='夺取单位任务最大可消耗 AP'}" TextWrapping="Wrap"
-                                                               Foreground="{DynamicResource Brush.Text}" FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                                                </DockPanel>
-                                            </Border>
+                                        <StackPanel>
+                                            <StackPanel x:Name="DevelopmentPreviewPanel" Visibility="Collapsed" Margin="0,0,0,14">
+                                                <TextBlock Text="{loc:Text Source='开发预览验证'}" Foreground="{DynamicResource Brush.Text}" FontWeight="SemiBold"/>
+                                                <TextBlock Text="{loc:Text Source='打乱全部开发委托和作品基准单位，核对预览头像并保存截图。相同种子使用相同顺序。'}" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                                                <WrapPanel>
+                                                    <TextBlock Text="{loc:Text Source='乱序种子'}" VerticalAlignment="Center" Style="{StaticResource HintText}" Margin="0,0,6,0"/>
+                                                    <TextBox x:Name="DevelopmentPreviewSeed" Width="106" VerticalContentAlignment="Center" Style="{StaticResource TextBoxDark}" Margin="0,0,8,0" AutomationProperties.Name="{loc:Text Source='乱序种子'}"/>
+                                                    <Button x:Name="DevelopmentPreviewStart" Content="{loc:Text Source='开始预览验证'}" Style="{StaticResource ButtonSecondary}" Padding="12,5" Margin="0,0,8,0"/>
+                                                    <Button x:Name="DevelopmentPreviewFiles" Content="{loc:Text Source='打开本轮截图'}" Style="{StaticResource ButtonSecondary}" Padding="12,5" IsEnabled="False"/>
+                                                </WrapPanel>
+                                                <TextBlock x:Name="DevelopmentPreviewStatus" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                            </StackPanel>
+                                            <StackPanel x:Name="DeliveryOptions">
+                                                <Border Style="{StaticResource TaskOptionCheckSurface}">
+                                                    <CheckBox x:Name="ProtectLimitBreak" Content="{loc:Text Source='不交付含有突破的机体'}"
+                                                              Style="{StaticResource TaskOptionCheckRow}" IsChecked="True" Click="DeliveryOption_Click"/>
+                                                </Border>
+                                                <Border Style="{StaticResource TaskOptionCheckSurface}" Margin="0,8,0,8">
+                                                    <CheckBox x:Name="ProtectHighLevel" Content="{loc:Text Source='不交付高等级单位（LV60以上）'}"
+                                                              Style="{StaticResource TaskOptionCheckRow}" IsChecked="True" Click="DeliveryOption_Click"/>
+                                                </Border>
+                                                <Border Style="{StaticResource TaskOptionCheckSurface}" Margin="0,0,0,8">
+                                                    <CheckBox x:Name="ProtectLockedDevelopment" Content="{loc:Text Source='不使用上锁机体进行开发'}"
+                                                              Style="{StaticResource TaskOptionCheckRow}" IsChecked="True" Click="DeliveryOption_Click"/>
+                                                </Border>
+                                                <Border Style="{StaticResource TaskOptionSurface}" Padding="12,6">
+                                                    <DockPanel>
+                                                        <DockPanel.Style>
+                                                            <Style TargetType="DockPanel">
+                                                                <Style.Triggers>
+                                                                    <Trigger Property="IsEnabled" Value="False">
+                                                                        <Setter Property="Opacity" Value="0.4"/>
+                                                                    </Trigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </DockPanel.Style>
+                                                        <ComboBox x:Name="CaptureApLimitBox" DockPanel.Dock="Right" Width="96" MaxDropDownHeight="240"
+                                                                  Style="{StaticResource ComboBoxDark}" SelectionChanged="CaptureApLimit_Changed"
+                                                                  AutomationProperties.Name="{loc:Text Source='夺取单位任务最大可消耗 AP'}"/>
+                                                        <TextBlock Text="{loc:Text Source='夺取单位任务最大可消耗 AP'}" TextWrapping="Wrap"
+                                                                   Foreground="{DynamicResource Brush.Text}" FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                                    </DockPanel>
+                                                </Border>
+                                            </StackPanel>
                                         </StackPanel>
                                     </ScrollViewer>
                                 </Border>

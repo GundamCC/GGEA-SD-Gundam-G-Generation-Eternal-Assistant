@@ -1,6 +1,7 @@
 using GGEA.App.Automation;
 using GGEA.App.Config;
 using GGEA.App.Localization;
+using GGEA.App.Vision;
 
 namespace GGEA.App.Tasks;
 
@@ -22,13 +23,9 @@ public sealed partial class DevelopService
         await _automation.TapAsync(serial, firstTabX, firstTabY, ct);
         _log.Info(L.Format($"委托开发：点击左侧第一张路线图 ({firstTabX},{firstTabY})。"));
         await GameTiming.DelayIfPositiveAsync(request.StepDelayMs, ct);
-        var unit = await FindOnRoadmapCoreAsync(serial, unitPath, "",
-            request.MaxDragsPerDirection, request.DragDurationMs, request.Threshold, title, request.TitleThreshold, ct,
-            preferLeftEdge: true, requestMap: DevelopmentMaps.Get(order.Offer.SeriesId), targetUnitId: order.Offer.UnitId)
-            ?? throw new InvalidOperationException(L.Text("未找到委托指定的基准机体。"));
-        await _automation.TapAsync(serial, unit.CenterX, unit.CenterY, ct);
+        var bulk = await OpenRequestUnitAsync(serial, order.Offer, request, unitPath, title, ct);
         _log.Info(L.Format($"委托开发 {order.Offer.UnitName} ×{amount}。"));
-        var result = await BatchDevelopment.ExecuteAsync(_automation, this, serial, amount, request, _log.Info, ct);
+        var result = await BatchDevelopment.ExecuteAsync(_automation, this, serial, amount, request, _log.Info, ct, bulk);
         if (result is DevelopResult.InsufficientCoins or DevelopResult.UnitLimitReached or DevelopResult.Unavailable)
         {
             if (!await DevelopmentResourceRecovery.CancelLayersAsync(_automation, serial, 2, _log.Info, ct))
@@ -43,6 +40,67 @@ public sealed partial class DevelopService
             throw new InvalidOperationException(L.Text("批量开发后未返回路线图。"));
         return result == DevelopResult.Completed;
     }
+
+    // 机体立绘命中只授权选点。详情入口才证明游戏收到这次选点，恢复只发生在进入批量开发之前。
+    internal async Task<TemplateMatchResult> OpenRequestUnitAsync(string serial, DevelopmentOffer offer,
+        DevelopRequest request, string unitPath, string title, CancellationToken ct,
+        DevelopmentDiagram? diagram = null, Action<string, byte[]>? record = null)
+    {
+        var map = DevelopmentMaps.Get(offer.SeriesId);
+        var wait = BallFactoryService.BulkDevelopmentWait;
+        for (int attempt = 1; ; attempt++)
+        {
+            byte[]? selectedFrame = null;
+            var unit = await FindOnRoadmapCoreAsync(serial, unitPath, "", request.MaxDragsPerDirection,
+                request.DragDurationMs, request.Threshold, title, request.TitleThreshold, ct, preferLeftEdge: true,
+                requestMap: map, selectedDiagram: diagram, targetUnitId: offer.UnitId, onMatchedFrame: png => selectedFrame = png,
+                settleDraggedSelection: attempt > 1);
+            if (unit is null) throw new InvalidOperationException(attempt == 1 ? L.Text("未找到委托指定的基准机体。") :
+                L.Format($"仍在路线图，重新查找时未能定位「{offer.UnitName}」。"));
+            if (request.IsRequestCurrent?.Invoke() == false) throw new InvalidOperationException(L.Text("委托已刷新。"));
+            await _automation.TapAsync(serial, unit.CenterX, unit.CenterY, ct);
+            // 先用识别帧的坐标点选，避免大量 PNG 写盘时画布已经继续移动。
+            if (selectedFrame is not null) record?.Invoke($"map-{attempt}", selectedFrame);
+            _log.Info(L.Format($"已点选「{offer.UnitName}」({unit.CenterX},{unit.CenterY})，等待全部开发。"));
+            var started = Environment.TickCount64;
+            var deadline = started + request.DevelopWaitTimeoutMs;
+            // 留足切页时间。之后仍清楚显示完整画布时即可恢复，加载中或不明页面继续等到原超时。
+            var retryAfter = started + Math.Max(request.StepDelayMs, GameTiming.AnimationSettleMs);
+            ScreenImage last;
+            bool onMap = false;
+            var detailButtons = record is null ? null : new DevelopmentDetailButtons(request.ExecuteDevelopTemplatePath, request.DevelopAllTemplatePath);
+            bool savedDetail = false;
+            do
+            {
+                var png = await _automation.ScreenshotAsync(serial, ct);
+                last = ImageCodec.DecodePng(png);
+                var bulk = await _automation.MatchImageAsync(last, request.DevelopAllTemplatePath, wait, ct);
+                if (record is not null && !savedDetail && (bulk is not null || detailButtons!.Read(last, ct) is not null))
+                {
+                    record($"detail-{attempt}", png);
+                    savedDetail = true;
+                }
+                if (bulk is not null) return bulk;
+                if (attempt == 1 && Environment.TickCount64 >= retryAfter &&
+                    (onMap = await IsOpenRequestCanvasAsync(last, title, request.TitleThreshold, ct))) break;
+            } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct));
+            onMap = onMap || await IsOpenRequestCanvasAsync(last, title, request.TitleThreshold, ct);
+            var reason = onMap ? L.Format($"点选「{offer.UnitName}」后仍在路线图，未打开机体详情。") :
+                L.Format($"点选「{offer.UnitName}」后未识别到全部开发，无法确认当前页面。");
+            if (selectedFrame is not null)
+                await _automation.RecognitionEvidence.SaveContextAsync("development-request-selection", serial, last,
+                    new { step = "点选委托机体后等待全部开发", offer.UnitId, offer.UnitName, attempt, onMap, unit.CenterX, unit.CenterY,
+                        unit.Width, unit.Height, unit.Confidence }, new RecognitionAttachment("selection.png", selectedFrame));
+            if (!onMap || attempt == 2) throw new InvalidOperationException(reason);
+            if (request.IsRequestCurrent?.Invoke() == false) throw new InvalidOperationException(L.Text("委托已刷新。"));
+            _log.Warn(reason + L.Text("重新定位机体后再点选一次。"));
+        }
+    }
+
+    internal async Task<bool> IsOpenRequestCanvasAsync(ScreenImage frame, string title, double titleThreshold, CancellationToken ct) =>
+        await _automation.MatchImageAsync(frame, title, new() { Roi = new(200, 0, 370, 125), Threshold = titleThreshold }, ct) is not null &&
+        await _automation.MatchImageAsync(frame, ConfigService.ResolvePath("resources/templates/base/character_requests/roadmap_expand.png"),
+            new() { Roi = new(1720, 938, 195, 142), Threshold = .85 }, ct) is not null;
 
     internal Task<bool> WaitForRequestRoadmapAsync(string serial, DevelopRequest request, string unitPath, CancellationToken ct, bool exit = false) =>
         WaitForRoadmapAsync(serial, request.DevelopTitleTemplatePath, request.DevelopLayout, request.TitleThreshold,

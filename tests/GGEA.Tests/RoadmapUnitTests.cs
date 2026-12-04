@@ -477,13 +477,17 @@ public sealed class RoadmapUnitTests
         Assert.Empty(fake.PinchInDurations);
     }
 
-    /// <summary>按实际手势驱动画布，边界处持续闪光。目标只在换行反向搜索后出现。</summary>
+    /// <summary>边界持续闪光，换行反向后才出现机体。初次查找能抓住单帧目标，补点时则复核拖动后的落点。</summary>
     [Theory]
-    [InlineData(1280, 720)]
-    [InlineData(1600, 900)]
-    [InlineData(1920, 1080)]
-    [InlineData(2560, 1440)]
-    public async Task AnimatedBoundary_ReversesAndConfirmsUnit(int width, int height)
+    [InlineData(1280, 720, false)]
+    [InlineData(1600, 900, false)]
+    [InlineData(1920, 1080, false)]
+    [InlineData(2560, 1440, false)]
+    [InlineData(1280, 720, true)]
+    [InlineData(1600, 900, true)]
+    [InlineData(1920, 1080, true)]
+    [InlineData(2560, 1440, true)]
+    public async Task AnimatedBoundary_ReversesAndConfirmsUnit(int width, int height, bool retrySelection)
     {
         using var temp = new TempDirectory();
         var unit = Path.Combine(temp.Path, "prototype.png");
@@ -509,18 +513,25 @@ public sealed class RoadmapUnitTests
             if (column == 0 && row == 1)
             {
                 targetFrames++;
-                using var region = new Mat(frame, new Rect(440, 310, target.Width, target.Height));
-                target.CopyTo(region);
+                if (retrySelection || targetFrames == 1)
+                {
+                    using var region = new Mat(frame, new Rect(440, 310, target.Width, target.Height));
+                    target.CopyTo(region);
+                }
             }
             return ResolutionReplay.Png(frame.ToBytes(".png"), width, height);
         };
         var log = new TestLog();
         var service = new DevelopService(new AutomationService(adb, new TemplateMatcher(), log), log, fixedUnitScales: true);
-        var match = await service.FindOnRoadmapAsync("test", unit, "", 3, 100);
+        var match = retrySelection
+            ? await service.FindOnRoadmapCoreAsync("test", unit, "", 3, 100, .86, "", .84, default,
+                preferLeftEdge: false, requestMap: null, settleDraggedSelection: true)
+            : await service.FindOnRoadmapAsync("test", unit, "", 3, 100);
         Assert.NotNull(match);
         Assert.InRange(match.CenterX, 440, 440 + target.Width);
         Assert.InRange(match.CenterY, 310, 310 + target.Height);
-        Assert.True(targetFrames >= 2);
+        if (retrySelection) Assert.True(targetFrames >= 2);
+        else Assert.Equal(1, targetFrames);
         Assert.Contains(log.Entries, entry => entry.Message.Contains("换至第 2 行"));
         Assert.True(adb.Swipes.Last().X2 > adb.Swipes.Last().X1);
         Assert.Empty(adb.Taps);

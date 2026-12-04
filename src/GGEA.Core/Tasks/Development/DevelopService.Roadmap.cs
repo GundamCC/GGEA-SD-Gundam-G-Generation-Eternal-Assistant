@@ -9,6 +9,10 @@ namespace GGEA.App.Tasks;
 public sealed partial class DevelopService
 {
     private sealed class RoadmapDirectionLimitException(string message) : InvalidOperationException(message);
+    private sealed class ClippedRoadmapView(int dx, int dy) : Exception
+    {
+        internal (int X, int Y) Drag => (dx, dy);
+    }
 
     private sealed class RoadmapPositionLostException(bool atEdge, int dx, int dy) : Exception
     {
@@ -32,17 +36,44 @@ public sealed partial class DevelopService
     internal async Task<TemplateMatchResult?> FindOnRoadmapCoreAsync(string serial, string msTemplatePath,
         string msLargeTemplatePath, int maxDragsPerDirection, int dragDurationMs, double threshold,
         string titleTemplatePath, double titleThreshold, CancellationToken ct, bool preferLeftEdge, DevelopmentMap? requestMap,
-        DevelopmentDiagram? selectedDiagram = null, string? targetUnitId = null, bool checkVisibleTab = false)
+        DevelopmentDiagram? selectedDiagram = null, string? targetUnitId = null, bool checkVisibleTab = false,
+        Action<byte[]>? onMatchedFrame = null, bool settleDraggedSelection = false)
+    {
+        // 露出部分轮廓的视野只能用于一次导航。额外手势使原扫描坐标失效，须从实际新画面重新定位。
+        for (int pass = 0; ; pass++)
+        {
+            try
+            {
+                return await SearchRoadmapAsync(serial, msTemplatePath, msLargeTemplatePath, maxDragsPerDirection,
+                    dragDurationMs, threshold, titleTemplatePath, titleThreshold, ct, preferLeftEdge, requestMap,
+                    selectedDiagram, targetUnitId, checkVisibleTab && pass == 0, onMatchedFrame, settleDraggedSelection, pass != 0);
+            }
+            catch (ClippedRoadmapView clipped) when (pass == 0)
+            {
+                var (dx, dy) = clipped.Drag;
+                _log.Info(L.Text("路线图只在边缘露出机体轮廓，从画布中央短拖后重新识别。"));
+                await _automation.DragAsync(serial, 1120, 585, 1120 + dx, 585 + dy, Math.Clamp(dragDurationMs, 100, 5000), ct);
+                await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
+            }
+        }
+    }
+
+    private async Task<TemplateMatchResult?> SearchRoadmapAsync(string serial, string msTemplatePath,
+        string msLargeTemplatePath, int maxDragsPerDirection, int dragDurationMs, double threshold,
+        string titleTemplatePath, double titleThreshold, CancellationToken ct, bool preferLeftEdge, DevelopmentMap? requestMap,
+        DevelopmentDiagram? selectedDiagram, string? targetUnitId, bool checkVisibleTab,
+        Action<byte[]>? onMatchedFrame, bool settleDraggedSelection, bool reframed)
     {
         if (maxDragsPerDirection is < 0 or > 30) throw new ArgumentOutOfRangeException(nameof(maxDragsPerDirection));
         if (!double.IsFinite(threshold) || threshold is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(threshold));
         if (dragDurationMs is < 100 or > 5000) dragDurationMs = Math.Clamp(dragDurationMs, 100, 5000);
         var diagram = selectedDiagram ?? requestMap?.Diagrams.First(d => d.Tab == 1);
         // 透明立绘使用 RGB 相关性，恢复原有 0.86 下限；同时拒绝分数接近的其它位置。
-        var searchArea = diagram is not null ? new Roi(360, 104, 1520, 836) : new Roi(360, 240, 1520, 700);
+        var searchArea = diagram is not null ? RoadmapViewport.Bounds : new Roi(360, 240, 1520, 700);
         // 委托的首列机体可能部分伸入半透明侧栏，匹配允许包含边缘像素；点击中心仍须落在原画布。
-        var matchArea = preferLeftEdge && _fixedUnitScales ? new Roi(150, 104, 1730, 836) : searchArea;
-        var wait = new WaitOptions { Threshold = Math.Max(0.86, threshold), Roi = matchArea, RoadmapFixedScales = _fixedUnitScales, RoadmapAdaptiveSmall = preferLeftEdge, RoadmapCanvasLeft = diagram is null ? null : searchArea.X };
+        var matchArea = preferLeftEdge && _fixedUnitScales
+            ? (diagram is null ? new Roi(150, 104, 1730, 836) : RoadmapViewport.ArtworkBounds) : searchArea;
+        var wait = new WaitOptions { Threshold = Math.Max(0.86, threshold), Roi = matchArea, RoadmapFixedScales = _fixedUnitScales, RoadmapAdaptiveSmall = preferLeftEdge, RoadmapControls = diagram is not null };
         // 五分钟看门狗限制无进展的等待；有效位移会续期，宽图或高图不因正常扫描耗时被截断。
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
@@ -92,10 +123,33 @@ public sealed partial class DevelopService
             var found = await FindMsMatchAsync(previous!, msLargeTemplatePath, msTemplatePath, wait, token);
             result = found?.Match;
             if (result is not null && (!searchArea.Contains(result.CenterX, result.CenterY) ||
-                (diagram is not null && result.CenterY < 240 && result.CenterX >= 1150) ||
+                (diagram is not null && !RoadmapViewport.CanSelect(result.CenterX, result.CenterY)) ||
                 ((result.X < searchArea.X || result.Y < searchArea.Y) && result.Confidence < .90))) result = null;
             _log.Info($"路线图单帧检索耗时 {elapsed.Elapsed.TotalMilliseconds:F0}ms，{(result is null ? "未命中" : "命中目标")}");
+            if (result is not null) onMatchedFrame?.Invoke(previous!);
+            if (result is null && diagram is not null && !reframed &&
+                RoadmapViewport.InwardDrag(ImageCodec.DecodePng(previous!)) is { } inward)
+                throw new ClippedRoadmapView(inward.X, inward.Y);
             return result is not null;
+        }
+
+        // 上次点选已落空且本轮又拖动画布时，只复核机体的落点。常规搜索仍可使用只出现一帧的机体。
+        async Task<bool> InspectDraggedTargetAsync()
+        {
+            if (!await InspectAsync()) return false;
+            if (!settleDraggedSelection) return true;
+            var deadline = Environment.TickCount64 + GameTiming.MinimumRecognitionWindowMs;
+            do
+            {
+                var lastHit = result!;
+                await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
+                await CaptureAsync();
+                if (!await InspectAsync()) return false;
+                if (Math.Abs(result!.CenterX - lastHit.CenterX) <= Math.Max(2, result.Width / 4) &&
+                    Math.Abs(result.CenterY - lastHit.CenterY) <= Math.Max(2, result.Height / 4)) return true;
+            } while (Environment.TickCount64 < deadline);
+            result = null;
+            return false;
         }
 
         // 截图相似只说明未观察到位移，不能用一次未生效的手势直接授权换行或结束扫描。
@@ -105,12 +159,12 @@ public sealed partial class DevelopService
         int sameDirectionGestures = 0;
         long directionStarted = 0;
         var landmarks = diagram is null ? null : new RoadmapMotion.RequestCoverage();
-        async Task<bool> StillEmptyAsync()
+        async Task<bool> StillEmptyAsync(bool afterDrag = false)
         {
             if (diagram is null || !RoadmapMotion.IsEmptyGrid(ImageCodec.DecodePng(previous!))) return false;
             await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
             await CaptureAsync();
-            if (await InspectAsync()) return false;
+            if (afterDrag ? await InspectDraggedTargetAsync() : await InspectAsync()) return false;
             return RoadmapMotion.IsEmptyGrid(ImageCodec.DecodePng(previous!));
         }
 
@@ -166,8 +220,8 @@ public sealed partial class DevelopService
                 // DragAsync 已等待抬手。短暂等待后按新帧确认页面和移动，不在每个网格额外等五秒。
                 await CaptureAsync();
                 // 松手后的第一帧可能短暂显示机体大图；等待画布停稳前先核对目标。
-                if (await InspectAsync()) return RoadmapPan.Found;
-                if (await StillEmptyAsync())
+                if (await InspectDraggedTargetAsync()) return RoadmapPan.Found;
+                if (await StillEmptyAsync(afterDrag: true))
                 {
                     // 没有机体的画布里也可能有可追踪的网格或连线。可信的平移仍可用于测距。
                     var emptyShift = RoadmapMotion.Measure(lastBefore, previous!, stepX, stepY);
@@ -185,7 +239,7 @@ public sealed partial class DevelopService
                     var movingFrame = previous!;
                     await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
                     await CaptureAsync();
-                    if (await InspectAsync()) return RoadmapPan.Found;
+                    if (await InspectDraggedTargetAsync()) return RoadmapPan.Found;
                     RoadmapMotion.Measure(movingFrame, previous!, stepX, stepY, out var settled);
                     if (settled) break;
                     if (Environment.TickCount64 - settleStarted >= GameTiming.MinimumRecognitionWindowMs)
@@ -254,7 +308,7 @@ public sealed partial class DevelopService
                 return null;
             await CaptureAsync();
         }
-        if (diagram is not null && await InspectAsync()) return result;
+        if (diagram is not null && (reframed ? await InspectDraggedTargetAsync() : await InspectAsync())) return result;
         if (await StillEmptyAsync()) await TryRecenterAtEntryAsync();
         if (result is not null) return result;
         landmarks?.RememberStart(previous!);
@@ -287,8 +341,8 @@ public sealed partial class DevelopService
                 await CaptureAsync();
                 // 每次手势后都识别，即使像素未变也不沿用上一轮未命中结论。
                 inspectedFrame = null;
-                if (await InspectAsync()) return result;
-                if (await StillEmptyAsync()) break;
+                if (await InspectDraggedTargetAsync()) return result;
+                if (await StillEmptyAsync(afterDrag: true)) break;
                 if (result is not null) return result;
             }
             _log.Info("两次快捷拖动后均未确认目标，从当前视口按实际边界扫描");

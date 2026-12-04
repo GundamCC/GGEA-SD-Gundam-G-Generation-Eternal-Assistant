@@ -46,7 +46,8 @@ internal sealed class RequestCanvasSearch(int horizontalReach, int verticalReach
                 noReferenceSince = Environment.TickCount64;
                 directionsTried.Clear();
             }
-            else if (reading.NeedsTurn) uncertain = true;
+            // 没有实测位移时，手势长度仅规划下一次探查；不能因此把这一段算作已核实的覆盖。
+            else if (reading.State is not (RoadmapPan.Found or RoadmapPan.Edge)) uncertain = true;
             // 先给相邻区域完整的探查机会。持续无法测距且四个方向都已尝试才按失去定位收束。
             stalled = guardEnabled && directionsTried.Count == 4 && Environment.TickCount64 - noReferenceSince >= 60_000;
             return reading;

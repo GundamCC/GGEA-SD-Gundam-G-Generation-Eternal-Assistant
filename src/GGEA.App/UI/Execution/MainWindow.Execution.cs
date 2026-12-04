@@ -81,6 +81,10 @@ public partial class MainWindow
         }
         SettingsButton.IsEnabled = !busy;
         DeliveryOptions.IsEnabled = !busy;
+#if DEBUG
+        DevelopmentPreviewSeed.IsEnabled = !busy;
+        DevelopmentPreviewStart.IsEnabled = !_windowTasks.IsStopping && (!busy || _previewCts?.IsCancellationRequested == false);
+#endif
         DeviceCombo.IsEnabled = !busy || (_scanningFromRefreshButton && !_windowTasks.IsStopping);
         RefreshButton.IsEnabled = !busy;
         ReconnectButton.IsEnabled = !busy && DeviceCombo.SelectedItem is AdbDevice { CanReconnect: true };

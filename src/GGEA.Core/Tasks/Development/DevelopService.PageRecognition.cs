@@ -9,7 +9,7 @@ public sealed partial class DevelopService
     internal async Task<bool> MatchesRoadmapUnitAsync(byte[] png, string unit, string large, double threshold, CancellationToken ct)
     {
         if (!File.Exists(unit) && !File.Exists(large)) return false;
-        var options = new WaitOptions { Roi = new(150, 104, 1730, 836), Threshold = Math.Max(.86, threshold),
+        var options = new WaitOptions { Roi = RoadmapViewport.ArtworkBounds, RoadmapControls = true, Threshold = Math.Max(.86, threshold),
             RoadmapFixedScales = _fixedUnitScales, RoadmapAdaptiveSmall = _fixedUnitScales };
         return await FindMsMatchAsync(png, large, unit, options, ct) is not null;
     }

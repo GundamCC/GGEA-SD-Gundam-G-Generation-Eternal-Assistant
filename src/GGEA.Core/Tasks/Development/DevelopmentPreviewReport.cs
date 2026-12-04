@@ -1,0 +1,113 @@
+#if DEBUG
+using System.Diagnostics;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using GGEA.App.Localization;
+
+namespace GGEA.App.Tasks;
+
+/// <summary>每轮独立保存完整乱序清单，截图先落盘再计通过；停止时仍能区分未运行和已失败。</summary>
+internal sealed class DevelopmentPreviewReport
+{
+    internal sealed class Entry(int number, DevelopmentPreviewCase task)
+    {
+        public int Number { get; } = number;
+        public DevelopmentPreviewCase Task { get; } = task;
+        public string Status { get; internal set; } = "pending";
+        public string Stage { get; internal set; } = "";
+        public string Detail { get; internal set; } = "";
+        public DevelopmentPreviewPortraits.Hit? Portrait { get; internal set; }
+        public Dictionary<string, string> Screenshots { get; } = [];
+        public long ElapsedMs { get; internal set; }
+    }
+
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private readonly string _device;
+    private readonly Vision.GameResolution? _resolution;
+    internal string DirectoryPath { get; }
+    internal int Seed { get; }
+    internal Entry[] Entries { get; }
+    internal int Passed => Entries.Count(e => e.Status == "passed");
+    internal int Failed => Entries.Count(e => e.Status == "failed");
+    private bool _finished;
+    internal string? StopReason { get; private set; }
+    internal bool AllPassed => _finished && Entries.Length > 0 && Passed == Entries.Length;
+    internal string Summary => L.Format($"通过 {Passed}/{Entries.Length}，失败 {Failed}，未完成 {Entries.Length - Passed - Failed}。");
+
+    internal DevelopmentPreviewReport(string parent, string device, Vision.GameResolution? resolution, int seed, DevelopmentPreviewCase[] cases)
+    {
+        (_device, _resolution, Seed) = (device, resolution, seed);
+        DirectoryPath = Path.Combine(parent, $"{DateTime.Now:yyyyMMdd-HHmmss}-{seed}-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(DirectoryPath);
+        Entries = cases.Select((c, i) => new Entry(i + 1, c)).ToArray();
+        Save();
+    }
+
+    internal void Screenshot(Entry entry, string stage, byte[] png)
+    {
+        var unitName = string.Join("_", entry.Task.Target.UnitName.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries));
+        var name = $"{entry.Number:D3}-{entry.Task.Id}-{unitName}-{stage}.png";
+        var path = Path.Combine(DirectoryPath, name);
+        File.WriteAllBytes(path + ".tmp", png);
+        File.Move(path + ".tmp", path, true);
+        entry.Screenshots[stage] = name;
+        Save();
+    }
+
+    private void Save()
+    {
+        var path = Path.Combine(DirectoryPath, "results.json");
+        var size = _resolution is { } resolution ? new { resolution.Width, resolution.Height } : null;
+        var payload = new { Device = _device, Resolution = size, Seed, Total = Entries.Length, Passed, Failed, AllPassed,
+            Finished = _finished, StopReason, Incomplete = Entries.Length - Passed - Failed, Entries };
+        File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(payload, Json));
+        File.Move(path + ".tmp", path, true);
+    }
+
+    internal void Stop(string reason)
+    {
+        StopReason = reason;
+        Save();
+    }
+
+    internal async Task RunAsync(Func<Entry, CancellationToken, Task> probe, Func<Entry, CancellationToken, Task<bool>> returnToList,
+        Action<string> progress, CancellationToken ct)
+    {
+        foreach (var entry in Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            entry.Status = "running";
+            Save();
+            var timer = Stopwatch.StartNew();
+            progress($"[{entry.Number}/{Entries.Length}] {entry.Task.Source} · {entry.Task.SeriesName} · {entry.Task.Target.UnitName}");
+            try
+            {
+                await probe(entry, ct);
+                if (entry.Portrait?.Accepts(entry.Task.Target.UnitId) != true || !entry.Screenshots.ContainsKey("preview") ||
+                    !entry.Screenshots.Keys.Any(k => k.StartsWith("map-", StringComparison.Ordinal)) ||
+                    !entry.Screenshots.Keys.Any(k => k.StartsWith("detail-", StringComparison.Ordinal)))
+                    throw new InvalidOperationException(L.Text("缺少目标头像或开发页面截图。"));
+                entry.Status = "passed";
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { entry.Status = "cancelled"; throw; }
+            catch (Exception ex) when (ex is not (IOException or UnauthorizedAccessException))
+            {
+                entry.Status = "failed";
+                entry.Detail = ex.Message;
+            }
+            finally { entry.ElapsedMs = timer.ElapsedMilliseconds; Save(); }
+            var verdict = entry.Status == "passed" ? L.Text("通过") : L.Text("失败");
+            progress($"[{entry.Number}/{Entries.Length}] {entry.Task.Target.UnitName} · {verdict} {entry.Detail} {Summary}");
+            ct.ThrowIfCancellationRequested();
+            if (!await returnToList(entry, ct))
+            {
+                var reason = L.Text("未能确认返回开发作品列表，剩余项目保留为未运行。");
+                Stop(reason);
+                throw new InvalidOperationException(reason);
+            }
+        }
+        _finished = true;
+        Save();
+    }
+}
+#endif

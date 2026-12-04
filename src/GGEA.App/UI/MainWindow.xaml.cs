@@ -79,6 +79,7 @@ public partial class MainWindow : Window
 #if DEBUG
         StagePositionTab.Visibility = Visibility.Visible;
         ScreenshotTab.Visibility = Visibility.Visible;
+        ConnectDevelopmentPreview();
 #endif
         InitializeDailyTasks();
         InitializeFierceEnemySelection();

@@ -18,10 +18,10 @@ public sealed class RoadmapUnitRecognizer
     /// <summary>原生素材使用缓存的已校准固定模板；旧自定义截图仍按历史多尺度路径识别。</summary>
     public TemplateMatchResult? Match(byte[] screenPng, RoadmapUnitTemplate prepared, double threshold,
         Roi? roi = null, CancellationToken ct = default, bool fixedScales = false, bool largeOnly = false, bool adaptiveSmall = false) =>
-        MatchOnCanvas(screenPng, prepared, threshold, roi, ct, fixedScales, largeOnly, adaptiveSmall, null);
+        MatchOnCanvas(screenPng, prepared, threshold, roi, ct, fixedScales, largeOnly, adaptiveSmall, false);
 
     internal TemplateMatchResult? MatchOnCanvas(byte[] screenPng, RoadmapUnitTemplate prepared, double threshold,
-        Roi? roi, CancellationToken ct, bool fixedScales, bool largeOnly, bool adaptiveSmall, int? canvasLeft)
+        Roi? roi, CancellationToken ct, bool fixedScales, bool largeOnly, bool adaptiveSmall, bool excludeControls)
     {
         ct.ThrowIfCancellationRequested();
         if (!double.IsFinite(threshold) || threshold is < 0 or > 1)
@@ -41,18 +41,21 @@ public sealed class RoadmapUnitRecognizer
             bounds.X + bounds.Width > screen.Width || bounds.Y + bounds.Height > screen.Height)
             throw new ArgumentOutOfRangeException(nameof(roi));
         using var canvas = new Mat(screen, new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height));
+        using var edgeKernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(3, 3));
         var refineSmall = fixedScales && adaptiveSmall && !largeOnly;
         var smallThreshold = refineSmall ? Math.Min(threshold, CommissionSmallThreshold) : threshold;
+        var smallWidth = Math.Round(template.Width * RoadmapUnitTemplate.SmallScale);
         var fixedCandidates = new List<TemplateMatchResult>();
         if (fixedScales || largeOnly)
         {
-            MatchFixedScales(canvas, bounds, prepared, smallThreshold, ct, largeOnly, fixedCandidates, canvasLeft);
+            MatchFixedScales(canvas, bounds, prepared, smallThreshold, ct, largeOnly, fixedCandidates, excludeControls);
+            // 固定小图也可能在同色背景上得到高 RGB 分。与估计尺寸的小图共用当帧内部纹理校验。
+            if (refineSmall) fixedCandidates.RemoveAll(c => c.Width <= smallWidth && !MatchesStructure(c));
             var fixedHit = BestDistinctMatch(fixedCandidates, threshold);
             if (fixedHit is not null || largeOnly || !adaptiveSmall) return fixedHit;
         }
         using var preview = new Mat();
         Cv2.Resize(canvas, preview, new Size(), 0.5, 0.5, InterpolationFlags.Area);
-        using var edgeKernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(3, 3));
         var candidates = new List<TemplateMatchResult>();
         var visited = new HashSet<int>();
 
@@ -81,18 +84,20 @@ public sealed class RoadmapUnitRecognizer
         candidates.AddRange(fixedCandidates);
         var best = BestDistinctMatch(candidates, smallThreshold);
         // 大尺寸候选参与分差比较，但不能凭小单位阈值获选。
-        if (best is not null && best.Confidence < threshold &&
-            best.Width > Math.Round(template.Width * RoadmapUnitTemplate.SmallScale)) return null;
-        if (!refineSmall || best is null) return best;
-        // 相似配色的其它机体也可能取得较高 RGB 相关性。用同一位置的内部明暗结构复核远景候选。
-        using var region = canvas[new Rect(best.X - bounds.X, best.Y - bounds.Y, best.Width, best.Height)];
-        using var scaled = template.Resize(region.Size());
-        using var resizedAlpha = alpha.Resize(region.Size());
-        using var interior = resizedAlpha.Threshold(254, 255, ThresholdTypes.Binary);
-        using var mask = interior.Erode(edgeKernel);
-        using var structure = region.MatchTemplate(scaled, TemplateMatchModes.CCoeffNormed, mask);
-        var correlation = structure.At<float>(0, 0);
-        return float.IsFinite(correlation) && correlation >= .50 ? best : null;
+        if (best is not null && best.Confidence < threshold && best.Width > smallWidth) return null;
+        return best is not null && refineSmall && !MatchesStructure(best) ? null : best;
+
+        bool MatchesStructure(TemplateMatchResult hit)
+        {
+            using var region = canvas[new Rect(hit.X - bounds.X, hit.Y - bounds.Y, hit.Width, hit.Height)];
+            using var scaled = template.Resize(region.Size());
+            using var resizedAlpha = alpha.Resize(region.Size());
+            using var interior = resizedAlpha.Threshold(254, 255, ThresholdTypes.Binary);
+            using var mask = interior.Erode(edgeKernel);
+            using var structure = region.MatchTemplate(scaled, TemplateMatchModes.CCoeffNormed, mask);
+            var correlation = structure.At<float>(0, 0);
+            return float.IsFinite(correlation) && correlation >= .50;
+        }
 
         // 每个比例保留两个独立位置，供跨尺度的歧义判定使用。
         void InspectWidth(int width, TemplateMatchResult? seed)
@@ -134,7 +139,8 @@ public sealed class RoadmapUnitRecognizer
             Cv2.InRange(scores, Scalar.All(-1.001), Scalar.All(1.001), valid);
             Cv2.BitwiseNot(valid, valid);
             scores.SetTo(-1, valid);
-            ExcludeSidebar(scores, canvasLeft, bounds.X + searchRect.X, width, seed is null ? 2 : 1);
+            if (excludeControls) RoadmapViewport.MaskControls(scores, bounds.X + searchRect.X, bounds.Y + searchRect.Y,
+                width, height, seed is null ? 2 : 1);
             for (var i = 0; i < 2; i++)
             {
                 Cv2.MinMaxLoc(scores, out _, out var score, out _, out var point);
@@ -154,7 +160,7 @@ public sealed class RoadmapUnitRecognizer
 
     /// <summary>默认原生素材只搜索已校准固定比例；合并各档独立位置后统一执行阈值和歧义判断。</summary>
     private static void MatchFixedScales(Mat canvas, Roi bounds,
-        RoadmapUnitTemplate prepared, double threshold, CancellationToken ct, bool largeOnly, List<TemplateMatchResult> candidates, int? canvasLeft)
+        RoadmapUnitTemplate prepared, double threshold, CancellationToken ct, bool largeOnly, List<TemplateMatchResult> candidates, bool excludeControls)
     {
         // 快捷方向探测仅使用缓存的大图，仍保留同尺度不同位置的歧义拒绝。
         var variants = largeOnly ? prepared.Preferred.OrderByDescending(item => item.Key).Take(1).Select(item => item.Value)
@@ -171,7 +177,7 @@ public sealed class RoadmapUnitRecognizer
             Cv2.InRange(scores, Scalar.All(-1.001), Scalar.All(1.001), valid);
             Cv2.BitwiseNot(valid, valid);
             scores.SetTo(-1, valid);
-            ExcludeSidebar(scores, canvasLeft, bounds.X, image.Width, 1);
+            if (excludeControls) RoadmapViewport.MaskControls(scores, bounds.X, bounds.Y, image.Width, image.Height, 1);
             // 每档保留两个相隔足够远的峰值，重复单位不得因切换档位而绕过安全拒绝。
             for (var accepted = 0; accepted < 2;)
             {
@@ -192,16 +198,6 @@ public sealed class RoadmapUnitRecognizer
             }
         }
         ct.ThrowIfCancellationRequested();
-    }
-
-    // 在选取前两个峰值之前排除不可点击的中心，避免侧栏纹理挤掉真正的机体。
-    private static void ExcludeSidebar(Mat scores, int? canvasLeft, int origin, int width, int scale)
-    {
-        if (canvasLeft is not int left) return;
-        int columns = Math.Min(scores.Width, (left - origin - width / 2 + scale - 1) / scale);
-        if (columns <= 0) return;
-        using var sidebar = scores.ColRange(0, columns);
-        sidebar.SetTo(-1);
     }
 
     private static TemplateMatchResult? BestDistinctMatch(List<TemplateMatchResult> candidates, double threshold)

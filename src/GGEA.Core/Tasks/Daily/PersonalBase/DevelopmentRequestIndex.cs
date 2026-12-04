@@ -14,12 +14,13 @@ internal sealed record SortieOrder(SortieOffer Offer, int Progress);
 internal sealed record DevelopmentOrder(DevelopmentOffer Offer, int Progress);
 
 /// <summary>委托指定的作品与角色所属作品分别存储。只把目标作品下可计入进度的基准单位交给开发流程。</summary>
-internal static class DevelopmentRequestIndex
+internal static partial class DevelopmentRequestIndex
 {
     private sealed record Offer(string RoleId, string Title, string Kind, string? SeriesId, int Amount, string? UnitId, int? MinimumLevel);
     private sealed record Unit(string Name, string[] SeriesIds, string Roadmap, ProductionRoute[]? DeliveryRoutes);
-    private sealed record Catalog(Dictionary<string, Unit> Units, Dictionary<string, Offer> Offers);
-    private sealed record Baseline(string UnitId, string DiagramId, int Capital, Dictionary<string, int> Materials);
+    private sealed record RoleLabel(string Name);
+    private sealed record Catalog(Dictionary<string, Unit> Units, Dictionary<string, Offer> Offers, Dictionary<string, RoleLabel> Roles);
+    private sealed record Baseline(string UnitId, string DiagramId, int Capital, Dictionary<string, int> Materials, string SeriesName);
     private static readonly Lazy<Catalog> Data = new(() => LoadFile<Catalog>("character_request_index.json"));
     private static readonly Lazy<Dictionary<string, Baseline>> Bases = new(() =>
         LoadFile<Dictionary<string, Baseline>>("series_development_bases.json"));

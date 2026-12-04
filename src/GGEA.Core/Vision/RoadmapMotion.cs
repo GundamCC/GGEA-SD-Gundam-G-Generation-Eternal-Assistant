@@ -8,7 +8,7 @@ internal static class RoadmapMotion
 {
     private const int Scale = 4;
     private const int Patch = 20;
-    private static readonly Rect Canvas = new(360, 100, 1560, 980);
+    private static readonly Roi Canvas = RoadmapViewport.Bounds;
 
     // 青蓝色网格上只有细连线和粒子时，大部分采样点仍属背景色。局部成片的异色
     // 可能是机体、台座或数量标识，此时宁可继续原识别。固定的进度栏、地图和按钮不计入。
@@ -19,7 +19,7 @@ internal static class RoadmapMotion
         for (int top = 104; top < 1060; top += 32)
         for (int left = 360; left < 1896; left += 32)
         {
-            if ((top < 248 && left + 32 > 1150) || (top + 32 > 935 && left + 32 > 1750)) continue;
+            if (!RoadmapViewport.CanSelect(left, top) || !RoadmapViewport.CanSelect(left + 31, Math.Min(1079, top + 31))) continue;
             int different = 0;
             for (int y = top; y < Math.Min(top + 32, 1080); y += 4)
             for (int x = left; x < left + 32; x += 4)
@@ -134,6 +134,7 @@ internal static class RoadmapMotion
         // 平坦色块或单条线缺少特征点，仍用 RGB 边缘复核稀疏节点。
         using var first = a.Resize(new Size(Canvas.Width / Scale, Canvas.Height / Scale), interpolation: InterpolationFlags.Area);
         using var next = b.Resize(first.Size(), interpolation: InterpolationFlags.Area);
+        using var usable = MotionMask(first.Size());
         var horizontal = dx != 0;
         var gesture = horizontal ? dx : dy;
         var limit = Math.Abs(gesture) * 2 / Scale + 3;
@@ -146,6 +147,7 @@ internal static class RoadmapMotion
         for (var x = 0; x + Patch <= columns; x += 16)
         {
             var box = new Rect(x, y, Patch, Patch);
+            if (usable.At<byte>(y, x) == 0 || usable.At<byte>(y + Patch - 1, x + Patch - 1) == 0) continue;
             using var anchor = new Mat(first, box);
             using var originalPosition = new Mat(next, box);
             // 排除空白、静止节点和仅有轻微闪烁的区域，保留等亮度但颜色不同的边缘。
@@ -204,6 +206,8 @@ internal static class RoadmapMotion
         using var newEdges = new Mat();
         Cv2.Canny(first, oldEdges, 60, 120);
         Cv2.Canny(next, newEdges, 60, 120);
+        Cv2.BitwiseAnd(oldEdges, usable, oldEdges);
+        Cv2.BitwiseAnd(newEdges, usable, newEdges);
         using var common = new Mat();
         Cv2.BitwiseAnd(oldEdges, newEdges, common);
         var edgeCount = Math.Max(Cv2.CountNonZero(oldEdges), Cv2.CountNonZero(newEdges));
@@ -217,8 +221,9 @@ internal static class RoadmapMotion
         using var sift = SIFT.Create(1200);
         using var reference = new Mat();
         using var current = new Mat();
-        sift.DetectAndCompute(first, null, out var from, reference);
-        sift.DetectAndCompute(next, null, out var to, current);
+        using var usable = MotionMask(first.Size());
+        sift.DetectAndCompute(first, usable, out var from, reference);
+        sift.DetectAndCompute(next, usable, out var to, current);
         if (reference.Rows < 6 || current.Rows < 6) return null;
         using var matcher = new BFMatcher(NormTypes.L2);
         var votes = new List<(float Shift, Point2f Source)>();
@@ -247,15 +252,30 @@ internal static class RoadmapMotion
         return stationary >= 16 && stationary > votes.Count * 2 ? 0 : null;
     }
 
+    // UI 遮成黑色后产生的人工直边也不能证明相机静止。按当前降采样大小屏蔽其邻域。
+    private static Mat MotionMask(Size size)
+    {
+        var mask = new Mat(size, MatType.CV_8UC1, Scalar.White);
+        foreach (var ui in new[] { RoadmapViewport.Rewards, RoadmapViewport.Expand })
+        {
+            int left = Math.Max(0, (ui.X - Canvas.X - 16) * size.Width / Canvas.Width);
+            int top = Math.Max(0, (ui.Y - Canvas.Y - 16) * size.Height / Canvas.Height);
+            int bottom = Math.Min(size.Height, (ui.Y + ui.Height - Canvas.Y + 16) * size.Height / Canvas.Height + 1);
+            Cv2.Rectangle(mask, new Rect(left, top, size.Width - left, bottom - top), Scalar.Black, -1);
+        }
+        return mask;
+    }
+
     private static Mat ReadCanvas(byte[] png)
     {
         using var screen = Cv2.ImDecode(png, ImreadModes.Color);
         // 边缘处露出的半个节点也能证明位移；百分比栏及右下角按钮固定在屏幕上，必须排除。
-        using var progress = new Mat(screen, new Rect(1150, 100, 770, 140));
-        using var controls = new Mat(screen, new Rect(1750, 935, 170, 145));
+        static Rect Box(Roi r) => new(r.X, r.Y, r.Width, r.Height);
+        using var progress = new Mat(screen, Box(RoadmapViewport.Rewards));
+        using var controls = new Mat(screen, Box(RoadmapViewport.Expand));
         progress.SetTo(Scalar.All(0));
         controls.SetTo(Scalar.All(0));
-        using var region = new Mat(screen, Canvas);
+        using var region = new Mat(screen, Box(Canvas));
         return region.Resize(new Size(Canvas.Width / 2, Canvas.Height / 2),
             interpolation: InterpolationFlags.Area);
     }

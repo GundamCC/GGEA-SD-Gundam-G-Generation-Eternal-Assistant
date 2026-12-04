@@ -42,11 +42,14 @@ internal sealed class DevelopmentSeriesNavigator(AutomationService automation, I
     internal async Task ConfirmListAsync(string serial, CancellationToken ct) =>
         _ = await ReadListAsync(serial, null, ct);
 
+    internal bool ShowsList(ScreenImage frame, CancellationToken ct) =>
+        frame.Width == 1920 && frame.Height == 1080 && _list.Match(_matcher, frame, .90, new(647, 130, 389, 112), ct) is not null;
+
     private async Task<CatalogView> ReadListAsync(string serial, DevelopmentSeriesLogo? banner, CancellationToken ct,
         Func<CatalogView, bool>? accept = null) => await StableObservation.FirstAsync(async () =>
     {
         var frame = await automation.CaptureScreenAsync(serial, ct);
-        if (frame.Width != 1920 || frame.Height != 1080 || _list.Match(_matcher, frame, .90, new(647, 130, 389, 112), ct) is null) return null;
+        if (!ShowsList(frame, ct)) return null;
         int first = -1, last = -1;
         for (int y = 260; y < 895; y++)
         {

@@ -1,0 +1,203 @@
+using System.IO;
+using System.IO.Compression;
+using System.Text.Json;
+using GGEA.App.Automation;
+using GGEA.App.Config;
+using GGEA.App.Tasks;
+using GGEA.App.Vision;
+using OpenCvSharp;
+
+namespace GGEA.Tests;
+
+public partial class CharacterRequestPageTests
+{
+    private static readonly string WorkerPath = ConfigService.ResolvePath("resources/templates/develop/dev_unit/ogk_g4300u03000.png");
+
+    private static DevelopRequest WorkerRequest() => DevelopConfirmationTests.Request() with
+    {
+        DevelopTitleTemplatePath = ConfigService.ResolvePath("resources/templates/develop/title_develop.png"),
+        DevelopAllTemplatePath = ConfigService.ResolvePath("resources/templates/develop/button/button_bulk_development.png"),
+        BackButtonTemplatePath = ConfigService.ResolvePath("resources/templates/develop/button_back.png"),
+        DevelopLayout = new() { Anchors = [new() { Name = "developTitle", X = 210, Y = 12, Width = 350, Height = 88 }] },
+        TitleWaitMs = 1500, StepDelayMs = 0, DragDurationMs = 100, DevelopWaitTimeoutMs = 1200, MaxDragsPerDirection = 3
+    };
+
+    // 机体与画布控件取正式素材；可用本地诊断 ZIP 替换失败时的画布，用户截图不随测试分发。
+    private static byte[] WorkerMap(DevelopRequest request, int? x = null, int y = 165)
+    {
+        var frame = Empty();
+        TestImageFactory.PasteColoredBlock(frame.Bgra, 1920, 1560, 976, 360, 104, 11, 66, 72);
+        Paste(frame, request.DevelopTitleTemplatePath, 219, 19);
+        Paste(frame, request.BackButtonTemplatePath, 0, 0);
+        PasteTemplate(frame, "roadmap_expand.png", 1780, 977);
+        if (x is int left)
+        {
+            using var artwork = Cv2.ImRead(WorkerPath, ImreadModes.Unchanged);
+            using var sized = artwork.Resize(new Size(88, 65));
+            using var mask = sized.ExtractChannel(3);
+            using var destination = Mat.FromPixelData(1080, 1920, MatType.CV_8UC4, frame.Bgra);
+            using var node = destination[new Rect(left, y, 88, 65)];
+            sized.CopyTo(node, mask);
+        }
+        return Encode(frame);
+    }
+
+    private static byte[] MissedSelection(DevelopRequest request)
+    {
+        var path = Environment.GetEnvironmentVariable("GGEA_TEST_REQUEST_SELECTION_DIAGNOSTIC");
+        if (string.IsNullOrEmpty(path)) return WorkerMap(request);
+        using var zip = ZipFile.OpenRead(path);
+        using var source = zip.GetEntry("frame.png")!.Open();
+        using var png = new MemoryStream();
+        source.CopyTo(png);
+        return png.ToArray();
+    }
+
+    private static byte[] McGillisOrder(bool completed)
+    {
+        var frame = Empty();
+        PasteTemplate(frame, "title_character_requests.png", 216, 17);
+        PasteTemplate(frame, "button_next_character.png", 1869, 502);
+        PasteTemplate(frame, "title_development.png", 1403, 246);
+        Paste(frame, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
+        PasteTemplate(frame, completed ? "button_report.png" : "button_challenge.png", 1584, 837);
+        var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures/Base");
+        Paste(frame, Path.Combine(fixtures, "development_number6.png"), 1538, 243);
+        Paste(frame, Path.Combine(fixtures, completed ? "development_three.png" : "development_zero.png"), 1703, 410);
+        using var roles = JsonDocument.Parse(File.ReadAllBytes(ConfigService.ResolvePath("resources/data/strengthen_requests.json")));
+        var role = roles.RootElement.EnumerateArray().Single(r => r.GetProperty("Id").GetString() == "1430002500");
+        var patch = ImageCodec.DecodePng(role.GetProperty("Portrait").GetBytesFromBase64());
+        int left = role.GetProperty("PortraitX").GetInt32(), top = role.GetProperty("PortraitY").GetInt32();
+        for (int row = 0; row < patch.Height; row++)
+            Buffer.BlockCopy(patch.Bgra, row * patch.Width * 4, frame.Bgra, ((top + row) * 1920 + left) * 4, patch.Width * 4);
+        return Encode(frame);
+    }
+
+    [Fact]
+    [Trait("Category", "Smoke")]
+    public async Task McGillisWorkerMissReacquiresTheNodeAndReportsThreeFromTheOriginalSlot()
+    {
+        var request = WorkerRequest();
+        var slots = CreateList(true, false, true);
+        void CompleteSlot(int slot)
+        {
+            for (int y = 604; y < 678; y++) Array.Clear(slots.Bgra, (y * 1920 + 191 + 535 * slot) * 4, 166 * 4);
+        }
+        CompleteSlot(1);
+        var list = Encode(slots);
+        CompleteSlot(0);
+        var done = Encode(slots);
+        byte[] Button(string path, int x, int y)
+        {
+            var f = Empty(); Paste(f, path, x, y); return Encode(f);
+        }
+        var order = McGillisOrder(false);
+        var report = McGillisOrder(true);
+        var map = WorkerMap(request);
+        var first = WorkerMap(request, 747);
+        var missed = MissedSelection(request);
+        var moving = WorkerMap(request, 815, 348);
+        var stable = WorkerMap(request, 1020, 348);
+        var bulk = Button(request.DevelopAllTemplatePath, 1598, 935);
+        var preview = Empty();
+        Paste(preview, request.ExecuteDevelopTemplatePath, 968, 934);
+        Paste(preview, ConfigService.ResolvePath("resources/templates/develop/button/set_min_button.png"), 1090, 801);
+        Paste(preview, ConfigService.ResolvePath("resources/templates/develop/button/increment_button.png"), 1566, 801);
+        var prepared = Encode(preview);
+        var confirm = Button(request.ExecuteConfirmTemplatePath, 580, 900);
+        var showcase = Button(request.ShowcaseTapToNextTemplatePath, 1080, 900);
+        var reward = Empty();
+        PasteTemplate(reward, "title_claim_result.png", 868, 60);
+        var ok = ConfigService.ResolvePath("resources/templates/dialog/button_ok.png");
+        var okImage = ImageCodec.DecodePng(File.ReadAllBytes(ok));
+        Paste(reward, ok, 960 - okImage.Width / 2, 995 - okImage.Height / 2);
+        var claim = Encode(reward);
+        var empty = Encode(Empty());
+        int movingFrames = 0, bulkFrames = 0;
+        var adb = new FakeAdbService(list);
+        adb.ScreenshotProvider = () => adb.Taps.Count switch
+        {
+            0 => list, 1 => order, 2 => map, 3 => first,
+            4 => adb.Swipes.Count == 0 ? missed : movingFrames++ == 0 ? moving : stable,
+            5 => bulkFrames++ == 0 ? bulk : empty,
+            >= 6 and <= 9 => prepared, 10 => confirm, 11 => showcase,
+            12 => map, 13 => report, 14 => claim, _ => done
+        };
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log,
+            tapToNextTemplatePaths: [request.ShowcaseTapToNextTemplatePath], tapToNextCheckDelayMs: 0, textOcr: ocr);
+        using var service = new CharacterRequestService(auto, log, ocr, development: request);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(80));
+        var result = await service.RunFromListAsync("replay", stop.Token);
+        Assert.True(result.FailedRoles.Count == 0, string.Join("\n", log.Entries.Select(e => e.Message)));
+        Assert.Equal(1, result.Reported);
+        Assert.Single(adb.Swipes);
+        Assert.Equal(15, adb.Taps.Count);
+        (int X, int Y) Center(string path, int left, int top)
+        {
+            var image = ImageCodec.DecodePng(File.ReadAllBytes(path));
+            return (left + image.Width / 2, top + image.Height / 2);
+        }
+        Assert.Equal((427, 410), adb.Taps[0]);
+        Assert.Equal((1623, 857), adb.Taps[1]);
+        Assert.Equal((198, 255), adb.Taps[2]);
+        Assert.Equal((791, 197), adb.Taps[3]);
+        Assert.Equal((1064, 380), adb.Taps[4]);
+        Assert.Equal(1, bulkFrames);
+        Assert.Equal(Center(request.DevelopAllTemplatePath, 1598, 935), adb.Taps[5]);
+        Assert.Equal(Center(ConfigService.ResolvePath("resources/templates/develop/button/set_min_button.png"), 1090, 801), adb.Taps[6]);
+        Assert.Equal((1625, 837), adb.Taps[7]);
+        Assert.Equal(adb.Taps[7], adb.Taps[8]);
+        Assert.Equal(Center(request.ExecuteDevelopTemplatePath, 968, 934), adb.Taps[9]);
+        Assert.Equal(Center(request.ExecuteConfirmTemplatePath, 580, 900), adb.Taps[10]);
+        Assert.Equal(Center(request.BackButtonTemplatePath, 0, 0), adb.Taps[12]);
+        Assert.Equal((1623, 857), adb.Taps[13]);
+        Assert.Equal((960, 995), adb.Taps[^1]);
+        Assert.Contains(log.Entries, e => e.Message.Contains("第 1 栏已领取委托奖励"));
+    }
+
+    [Fact]
+    public async Task UnknownPageAfterSelectingWorkerStopsBeforeAnyRetryOrDevelopment()
+    {
+        var request = WorkerRequest() with { DevelopWaitTimeoutMs = 120 };
+        var target = WorkerMap(request, 747);
+        var unknown = Encode(Empty());
+        var adb = new FakeAdbService(target);
+        adb.ScreenshotProvider = () => adb.Taps.Count < 2 ? target : unknown;
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        var order = new DevelopmentOrder(DevelopmentRequestIndex.Find("1430002500", 6)!, 0);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new DevelopService(auto, log, true).DevelopForCharacterAsync("replay", order, request, default));
+        Assert.Contains("无法确认当前页面", ex.Message);
+        Assert.Equal(new[] { (198, 255), (791, 197) }, adb.Taps);
+        Assert.Empty(adb.Swipes);
+    }
+
+    [Fact]
+    public void CommissionSmallWorkerNeedsItsInternalTextureEvenAtCalibratedSize()
+    {
+        using var source = Cv2.ImRead(WorkerPath, ImreadModes.Unchanged);
+        using var resized = source.Resize(new Size(88, 65));
+        using var color = resized.CvtColor(ColorConversionCodes.BGRA2BGR);
+        using var alpha = resized.ExtractChannel(3);
+        using var mask = alpha.Threshold(254, 255, ThresholdTypes.Binary);
+        var mean = color.Mean(mask);
+        // 保留棋子轮廓和配色，但移去内部明暗，模拟固定小图上仅凭配色取得的高分。
+        using var wrong = new Mat(color.Size(), color.Type(), mean);
+        using var screen = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.All(8));
+        using var region = screen[new Rect(747, 165, 88, 65)];
+        wrong.CopyTo(region, mask);
+        using var score = region.MatchTemplate(color, TemplateMatchModes.CCorrNormed, mask);
+        Assert.True(score.At<float>(0, 0) > .90);
+        var recognizer = new RoadmapUnitRecognizer();
+        var prepared = new RoadmapUnitTemplate(File.ReadAllBytes(WorkerPath));
+        var roi = new Roi(700, 135, 200, 115);
+        Assert.Null(recognizer.Match(screen.ToBytes(".png"), prepared, .86, roi, fixedScales: true, adaptiveSmall: true));
+        color.CopyTo(region, mask);
+        var hit = recognizer.Match(screen.ToBytes(".png"), prepared, .86, roi, fixedScales: true, adaptiveSmall: true);
+        Assert.NotNull(hit);
+        Assert.Equal((791, 197), (hit.CenterX, hit.CenterY));
+    }
+}
