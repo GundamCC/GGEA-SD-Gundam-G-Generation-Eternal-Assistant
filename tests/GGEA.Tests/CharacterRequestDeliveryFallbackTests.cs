@@ -106,6 +106,32 @@ public partial class CharacterRequestPageTests
         Assert.Equal(new[] { (427, 410), (122, 51), (962, 410), (122, 51) }, adb.Taps);
     }
 
+    [Fact]
+    public async Task MissingDeliveryPortraitTimesOutWithoutStartingDelivery()
+    {
+        var cards = CreateList(true, false, true);
+        for (int y = 604; y < 678; y++) Array.Clear(cards.Bgra, (y * 1920 + 726) * 4, 166 * 4);
+        var list = Encode(cards);
+        var frame = Empty();
+        PasteTemplate(frame, "title_character_requests.png", 216, 17);
+        PasteTemplate(frame, "button_next_character.png", 1869, 502);
+        PasteTemplate(frame, "title_deliver_unit.png", 1403, 246);
+        PasteTemplate(frame, "button_deliver.png", 1584, 837);
+        Paste(frame, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
+        var pending = Encode(frame);
+        var adb = new FakeAdbService(list);
+        adb.ScreenshotProvider = () => adb.Taps.Count == 1 ? pending : list;
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        using var service = new CharacterRequestService(automation, log, ocr);
+        var started = Environment.TickCount64;
+        var result = await service.RunFromListAsync("test", default);
+        Assert.True(Environment.TickCount64 - started >= 29_000);
+        Assert.Contains("立绘", Assert.Single(result.FailedRoles));
+        Assert.Equal(new[] { (427, 410), (122, 51) }, adb.Taps);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -120,7 +146,9 @@ public partial class CharacterRequestPageTests
     [InlineData(false, false, false, false, false, false, true)]
     [InlineData(true, true, false, false, false, false, false, true)]
     [InlineData(false, false, true, true, false, false, false, false, true)]
-    public async Task Delivery_ReopensOriginalRoleAndOnlyRetriesInventoryOnce(bool made, bool eligible, bool obtain = false, bool unitNotRecognized = false, bool special = false, bool needsAccept = false, bool unreadableCard = false, bool inventoryMethods = false, bool failedOnDetail = false)
+    [InlineData(true, true, false, false, false, false, false, false, false, true)]
+    [InlineData(true, true, false, false, true, false, false, false, false, true)]
+    public async Task Delivery_ReopensOriginalRoleAndOnlyRetriesInventoryOnce(bool made, bool eligible, bool obtain = false, bool unitNotRecognized = false, bool special = false, bool needsAccept = false, bool unreadableCard = false, bool inventoryMethods = false, bool failedOnDetail = false, bool latePortrait = false)
     {
         void Fix(ScreenImage f, string name, int x, int y) =>
             Paste(f, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/delivery_" + name + ".png"), x, y);
@@ -151,6 +179,9 @@ public partial class CharacterRequestPageTests
             Fix(frame, "scirocco_portrait", 544, 467);
         }
         var detail = Encode(frame);
+        var loading = ImageCodec.DecodePng(detail);
+        for (int y = 180; y < 795; y++) Array.Clear(loading.Bgra, y * 1920 * 4, 1120 * 4);
+        var pending = Encode(loading);
         for (int y = 800; y < 910; y++) Array.Clear(frame.Bgra, (y * 1920 + 1540) * 4, 170 * 4);
         PasteTemplate(frame, "button_obtain.png", 1554, 839);
         var unavailable = Encode(frame);
@@ -215,7 +246,16 @@ public partial class CharacterRequestPageTests
             steps.AddRange([list, Encode(next)]);
         }
         var adb = new FakeAdbService(list);
-        adb.ScreenshotProvider = () => adb.Taps.Count < steps.Count ? steps[adb.Taps.Count] : eligible ? finished : list;
+        long? opened = null;
+        adb.ScreenshotProvider = () =>
+        {
+            if (latePortrait && adb.Taps.Count == 1)
+            {
+                opened ??= Environment.TickCount64;
+                if (Environment.TickCount64 - opened < 3000) return pending;
+            }
+            return adb.Taps.Count < steps.Count ? steps[adb.Taps.Count] : eligible ? finished : list;
+        };
         var log = new TestLog();
         using var ocr = new OnnxTextRecognizer();
         using var auto = new AutomationService(adb, new TemplateMatcher(), log);

@@ -155,19 +155,21 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             {
                 await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
                 ScreenImage? detailFrame = null;
-                var detail = await FirstAsync(serial, f => ReadDetail(detailFrame = f, ct), ct);
+                var detail = await WaitForRequestDataAsync(serial, f => ReadDetail(detailFrame = f, ct), HasResolvedTitle, ct);
                 // 打开栏位是导航。等待后仍明确停在同一刷新期的可用栏位，才允许补点一次。
                 if (detail is null && IsCurrent())
                 {
                     var frame = await automation.CaptureScreenAsync(serial, ct);
                     detailFrame = frame;
                     detail = ReadDetail(frame, ct);
+                    if (detail is not null && !HasResolvedTitle(detail))
+                        detail = await WaitForRequestDataAsync(serial, f => ReadDetail(detailFrame = f, ct), HasResolvedTitle, ct);
                     if (detail is null && _page.ReadList(frame, ct) is { } list &&
                         slot < list.Count && (list.ActiveMask & (1 << slot)) != 0 && IsCurrent())
                     {
                         log.Info(L.Format($"仍在角色要求列表，重新打开第 {slot + 1} 栏。"));
                         await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
-                        detail = await FirstAsync(serial, f => ReadDetail(detailFrame = f, ct), ct);
+                        detail = await WaitForRequestDataAsync(serial, f => ReadDetail(detailFrame = f, ct), HasResolvedTitle, ct);
                     }
                 }
                 if (detail is null || detail.Title.Kind == RequestKind.Unknown)
@@ -220,9 +222,14 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                             return;
                         }
                         await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
-                        detail = await FirstAsync(serial, f => ReadDetail(f, ct), ct) ?? throw Unknown();
+                        detail = await WaitForRequestDataAsync(serial, f => ReadDetail(f, ct), HasResolvedTitle, ct) ?? throw Unknown();
                     }
-                    else detail = arrival.Detail!;
+                    else
+                    {
+                        detail = arrival.Detail!;
+                        if (!HasResolvedTitle(detail))
+                            detail = await WaitForRequestDataAsync(serial, f => ReadDetail(f, ct), HasResolvedTitle, ct) ?? throw Unknown();
+                    }
                     if (initialSpecial != detail.Title.SpecialDelivery) throw Unknown();
                     if (initialKind is (RequestKind.Development or RequestKind.UnitDelivery or RequestKind.Sortie or RequestKind.Capture or RequestKind.Strength) && detail.Title.Kind != initialKind) throw Unknown();
                     if (initialKind == RequestKind.Funding &&
@@ -251,13 +258,14 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 }
                 if (detail.Title.Kind == RequestKind.UnitDelivery && detail.Action is Control.Deliver or Control.Obtain)
                 {
-                    var evidence = await FirstAsync(serial, frame =>
+                    var evidence = await WaitForRequestDataAsync(serial, frame =>
                     {
                         if (ReadDetail(frame, ct) is not { Action: Control.Deliver or Control.Obtain, Title.Kind: RequestKind.UnitDelivery } current ||
                             current.Title.SpecialDelivery != detail.Title.SpecialDelivery)
                             return null;
                         return new UnitOfferScreen(current, current.Title.SpecialDelivery ?? _catalog!.ReadDelivery(frame, current.Title.Region, ct));
-                    }, ct) ?? throw Unknown();
+                    }, s => s.Offer is not null, ct) ?? throw Unknown();
+                    RequireCurrent();
                     detail = evidence.Detail;
                     if (evidence.Offer is { } delivery)
                     {
@@ -285,6 +293,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 else if (detail.Title.Kind == RequestKind.Development && development is not null)
                 {
                     var screen = await WaitForDevelopmentAsync(serial, ct);
+                    RequireCurrent();
                     detail = screen.Detail;
                     if (screen.Order is not { } order)
                         Fail(_catalog!.FailureReason ?? L.Text("开发委托未能与表格核对"));
@@ -302,7 +311,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                                 await ReturnToRequestListAsync(serial, ct);
                                 return;
                             }
-                            screen = await WaitRoadmapReturnAsync(serial, frame => ReadDevelopmentScreen(frame, ct), IsCurrent, ct) ?? throw Unknown();
+                            screen = await WaitRoadmapReturnAsync(serial, frame => ReadDevelopmentScreen(frame, ct) is { Order: not null } ready ? ready : null, IsCurrent, ct) ?? throw Unknown();
                             if (screen.Order?.Offer != order.Offer) throw Unknown();
                             detail = screen.Detail;
                             order = screen.Order;
@@ -319,6 +328,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     var kind = detail.Title.Kind;
                     var capture = kind == RequestKind.Capture;
                     var screen = await WaitSortieAsync(serial, kind, ct);
+                    RequireCurrent();
                     detail = screen.Detail;
                     if (screen.Order is {} order)
                     {
@@ -543,11 +553,11 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     }
 
     private async Task<SortieScreen> WaitSortieAsync(string serial, RequestKind kind, CancellationToken ct) =>
-        await FirstAsync(serial, f => ReadDetail(f, ct) is { Action: Control.Challenge or Control.Report } detail && detail.Title.Kind == kind
-            ? new SortieScreen(detail, _catalog!.ReadSortie(f, detail.Title.Region, ct, kind == RequestKind.Capture)) : null, ct) ?? throw Unknown();
+        await WaitForRequestDataAsync(serial, f => ReadDetail(f, ct) is { Action: Control.Challenge or Control.Report } detail && detail.Title.Kind == kind
+            ? new SortieScreen(detail, _catalog!.ReadSortie(f, detail.Title.Region, ct, kind == RequestKind.Capture)) : null, s => s.Order is not null, ct) ?? throw Unknown();
 
     private async Task<DevelopmentScreen> WaitForDevelopmentAsync(string serial, CancellationToken ct) =>
-        await FirstAsync(serial, frame => ReadDevelopmentScreen(frame, ct), ct) ?? throw Unknown();
+        await WaitForRequestDataAsync(serial, frame => ReadDevelopmentScreen(frame, ct), s => s.Order is not null, ct) ?? throw Unknown();
 
     private DevelopmentScreen? ReadDevelopmentScreen(ScreenImage frame, CancellationToken ct)
     {
@@ -557,12 +567,12 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     }
 
     private async Task<OfferScreen> WaitOfferAsync(string serial, CancellationToken ct) =>
-        await FirstAsync(serial, frame =>
+        await WaitForRequestDataAsync(serial, frame =>
         {
             var detail = ReadDetail(frame, ct);
             if (detail is not { Title.Kind: RequestKind.Strength, Action: Control.Challenge or Control.Report }) return null;
             return new OfferScreen(detail, _catalog!.Read(frame, detail.Title.Region, ct));
-        }, ct) ?? throw Unknown();
+        }, s => s.Request is not null, ct) ?? throw Unknown();
 
     // 每种退出动作只发送一次。只有重新看到列表才允许处理下一栏。
     private async Task<bool> RecoverSlotListAsync(string serial, CancellationToken ct)
@@ -811,6 +821,23 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             dismissed = true;
         }
     }
+    private static bool HasResolvedTitle(Detail detail) =>
+        detail.Title.Kind is not (RequestKind.Unknown or RequestKind.DeferredSpecial);
+
+    // 标题、立绘和进度可分帧加载。每次用新截图重新核对整项，不拼接不同帧的角色与按钮。
+    // 超时只交还最后一帧的未完成状态，让调用方沿用具体失败原因或无编号活动的跳过路径。
+    private async Task<T?> WaitForRequestDataAsync<T>(string serial, Func<ScreenImage, T?> read,
+        Func<T, bool> ready, CancellationToken ct) where T : class
+    {
+        T? last = null;
+        var complete = await FirstAsync(serial, frame =>
+        {
+            last = read(frame);
+            return last is not null && ready(last) ? last : null;
+        }, ct, 30_000);
+        return complete ?? last;
+    }
+
     private Task<T?> FirstAsync<T>(string serial, Func<ScreenImage, T?> observe, CancellationToken ct,
         int timeoutMs = GameTiming.RecognitionTimeoutMs) where T : class =>
         StableObservation.FirstAsync(async () => observe(await automation.CaptureScreenAsync(serial, ct)), timeoutMs, ct);
