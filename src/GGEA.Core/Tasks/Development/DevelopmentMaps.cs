@@ -1,13 +1,41 @@
 using System.IO;
 using System.Text.Json;
 using GGEA.App.Config;
+using GGEA.App.IO;
 using GGEA.App.Vision;
 using OpenCvSharp;
 
 namespace GGEA.App.Tasks;
 
-/// <summary>作品编号来自游戏主数据，页签从该作品实际分图读取，含普通和终极分图。</summary>
-internal sealed record DevelopmentDiagram(string Id, int Tab, bool Ultimate, string Banner, int Columns = 0, int Rows = 0);
+/// <summary>同一机体可在不同分图出现，同款立绘也可能属于多个机体。行列只描述本分图。</summary>
+internal sealed record DevelopmentNode(string UnitId, string Sprite, int Column, int Row);
+internal sealed record DevelopmentDiagram(string Id, int Tab, bool Ultimate, string Banner, int Columns = 0, int Rows = 0,
+    DevelopmentNode[]? Nodes = null)
+{
+    internal DevelopmentNode? FindNode(string? sprite, string? unitId)
+    {
+        if (Nodes is null || sprite is null) return null;
+        var candidates = Nodes.Where(n => FileSystemPaths.Comparer.Equals(n.Sprite, sprite) &&
+            (unitId is null || n.UnitId == unitId)).Take(2).ToArray();
+        return candidates.Length == 1 ? candidates[0] : null;
+    }
+
+    internal (RequestCanvasSearch.Step First, RequestCanvasSearch.Step Second) SearchDirections(int? column, int? row)
+    {
+        // 首排和末排先沿纵轴找，内部节点先探较近的一侧。行列只能决定搜索顺序。
+        int top = 0, bottom = Rows - 1, left = 0, right = Columns - 1;
+        if (Nodes is { Length: > 0 })
+        {
+            top = Nodes.Min(n => n.Row);
+            bottom = Nodes.Max(n => n.Row);
+            left = Nodes.Min(n => n.Column);
+            right = Nodes.Max(n => n.Column);
+        }
+        var horizontal = new RequestCanvasSearch.Step(right > left && column is int x && x - left > right - x ? 1 : -1, 0);
+        var vertical = new RequestCanvasSearch.Step(0, row > top ? 1 : -1);
+        return row is not null && (row == top || row == bottom) ? (vertical, horizontal) : (horizontal, vertical);
+    }
+}
 internal sealed record DevelopmentMap(string Logo, DevelopmentDiagram[] Diagrams, int? Column, int? Row);
 internal static class DevelopmentMaps
 {
@@ -15,6 +43,23 @@ internal static class DevelopmentMaps
         JsonSerializer.Deserialize<Dictionary<string, DevelopmentMap>>(File.ReadAllBytes(
             ConfigService.ResolvePath("resources/data/series_development_bases.json"))) ?? throw new InvalidDataException());
     internal static DevelopmentMap Get(string series) => Maps.Value[series];
+
+    // 只有配置真正指向随包棋子才关联主数据。外部同名截图仍服从用户配置的开发入口。
+    internal static string? NativeSprite(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        var resolved = ConfigService.ResolvePath(path);
+        var file = Path.GetFileName(resolved);
+        if (!file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return null;
+        var native = ConfigService.ResolvePath($"resources/templates/develop/dev_unit/{file}");
+        return FileSystemPaths.Comparer.Equals(resolved, native) ? Path.GetFileNameWithoutExtension(file) : null;
+    }
+
+    internal static IEnumerable<(string SeriesId, string DiagramId)> OrdinaryRoutes(string sprite) =>
+        from map in Maps.Value
+        from diagram in map.Value.Diagrams
+        where !diagram.Ultimate && diagram.Nodes?.Any(n => FileSystemPaths.Comparer.Equals(n.Sprite, sprite)) == true
+        select (map.Key, diagram.Id);
 }
 
 /// <summary>每个开发卡片使用原生小 Logo 和固定画布缩放，限定五列并保留同族副标题判别。</summary>

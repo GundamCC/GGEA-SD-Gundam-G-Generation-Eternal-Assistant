@@ -22,6 +22,170 @@ public class DevelopmentMapTests
             Buffer.BlockCopy(patch.Bgra, i * patch.Width * 4, frame.Bgra, ((y + i) * frame.Width + x) * 4, patch.Width * 4);
     }
 
+    private static byte[] EmptyDiagram(DevelopmentMap map, string title, int selected, bool showBlock = false)
+    {
+        var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+        TestImageFactory.PasteColoredBlock(pixels, 1920, 1560, 980, 360, 100, 10, 62, 72);
+        var frame = new ScreenImage { Bgra = pixels, Width = 1920, Height = 1080 };
+        Paste(frame, ImageCodec.DecodePng(File.ReadAllBytes(title)), 219, 19);
+        foreach (var diagram in map.Diagrams.Where(d => d.Tab <= 2))
+        {
+            int y = 195 + (diagram.Tab - 1) * 155;
+            using var art = OpenCvSharp.Cv2.ImRead(ConfigService.ResolvePath(diagram.Banner));
+            using var scaled = art.Resize(new OpenCvSharp.Size(281, 107), interpolation: OpenCvSharp.InterpolationFlags.Area);
+            Paste(frame, ImageCodec.DecodePng(scaled.ToBytes(".png")), 55, y);
+            if (selected == diagram.Tab)
+                TestImageFactory.PasteColoredBlock(pixels, 1920, 4, 60, 336, y + 24, 50, 200, 250);
+        }
+        if (showBlock) TestImageFactory.PasteBlock(pixels, 1920, 40, 30, 810, 510, 240);
+        return ImageCodec.EncodePng(pixels, 1920, 1080);
+    }
+
+    private static HashSet<string> DevelopmentWorks()
+    {
+        var root = ConfigService.ResolvePath("resources/data/series_development_bases.json");
+        using var data = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(root));
+        return data.RootElement.EnumerateObject().Select(p => p.Name).ToHashSet();
+    }
+
+    [Fact]
+    [Trait("Category", "Smoke")]
+    public void ShippedDevelopmentTargetsResolveToTheirOwnOrdinaryDiagramsAcrossAllWorks()
+    {
+        var works = DevelopmentWorks();
+        var reached = new HashSet<string>();
+        var directory = Path.GetDirectoryName(ConfigService.ResolvePath(BallFactoryService.UnitTemplate))!;
+        foreach (var file in Directory.EnumerateFiles(directory, "ogk_*.png"))
+        {
+            var route = DevelopmentRequestIndex.RouteForTemplate(file);
+            Assert.True(route.HasValue, file);
+            var (series, id) = route.Value;
+            var diagram = Assert.Single(DevelopmentMaps.Get(series).Diagrams, d => d.Id == id);
+            Assert.False(diagram.Ultimate);
+            var node = Assert.IsType<DevelopmentNode>(diagram.FindNode(Path.GetFileNameWithoutExtension(file), null));
+            Assert.InRange(node.Column, 0, diagram.Columns - 1);
+            Assert.InRange(node.Row, 0, diagram.Rows - 1);
+            reached.Add(series);
+        }
+        Assert.True(works.SetEquals(reached));
+        var external = Path.Combine(Path.GetTempPath(), Path.GetFileName(BallFactoryService.UnitTemplate));
+        Assert.Null(DevelopmentRequestIndex.RouteForTemplate(external));
+        // 终极分图中同一棋子可能用于多个开发阶段，必须用机体 ID 方能区分。
+        var ultimate = DevelopmentMaps.Get("10").Diagrams.Single(d => d.Ultimate);
+        Assert.Null(ultimate.FindNode("ogk_g7640u00200", null));
+        Assert.Equal(4, ultimate.FindNode("ogk_g7640u00200", "1764000202")!.Column);
+    }
+
+    [Fact]
+    [Trait("Category", "Smoke")]
+    public async Task EveryOrdinaryNodeCanBeReachedFromTheLargestEmptyAreaOfItsDiagram()
+    {
+        foreach (var series in DevelopmentWorks())
+        foreach (var diagram in DevelopmentMaps.Get(series).Diagrams.Where(d => !d.Ultimate))
+        {
+            var nodes = Assert.IsType<DevelopmentNode[]>(diagram.Nodes);
+            Assert.NotEmpty(nodes);
+            var occupied = nodes.Select(n => (X: n.Column, Y: n.Row)).ToHashSet();
+            var cells = from x in Enumerable.Range(0, diagram.Columns)
+                        from y in Enumerable.Range(0, diagram.Rows) select (X: x, Y: y);
+            // 从离任何机体最远的位置出发。空白处撞到边缘也不给搜索器边界或位移提示。
+            var start = cells.MaxBy(p => occupied.Min(n => Math.Abs(n.X - p.X) + Math.Abs(n.Y - p.Y)));
+            foreach (var node in nodes)
+            {
+                var position = start;
+                var target = (X: node.Column, Y: node.Row);
+                if (position == target) continue;
+                var directions = diagram.SearchDirections(target.X, target.Y);
+                var search = new RequestCanvasSearch(diagram.Columns + 1, diagram.Rows + 1, 1, 1);
+                int gestures = 0;
+                var result = await search.RunAsync(directions.First, directions.Second, (dir, distance) =>
+                {
+                    Assert.InRange(++gestures, 1, 12 * (diagram.Columns + 2) * (diagram.Rows + 2));
+                    var before = position;
+                    position = (Math.Clamp(position.X + dir.X * distance, 0, diagram.Columns - 1),
+                                Math.Clamp(position.Y + dir.Y * distance, 0, diagram.Rows - 1));
+                    var state = position == target ? RoadmapPan.Found : !occupied.Contains(position) ? RoadmapPan.Blank :
+                        position == before ? RoadmapPan.Edge : RoadmapPan.Sparse;
+                    return Task.FromResult(new RequestCanvasSearch.Reading(state, state == RoadmapPan.Sparse ? 1 : null, distance));
+                }, default);
+                Assert.True(result.Found && position == target, $"Series {series}, diagram {diagram.Id}, unit {node.UnitId}, from {start} to {target}");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task LegacyDiagramWithoutLayoutKeepsTheLeftBaselineSearch()
+    {
+        const string sprite = "ogk_g0310u01900";
+        var target = RoadmapShortcutTests.Frame((sprite, 1.3, 760));
+        var start = RoadmapShortcutTests.Frame();
+        var adb = new FakeAdbService(start);
+        adb.ScreenshotProvider = () => adb.Swipes.Count == 0 ? start : target;
+        var legacy = new DevelopmentMap("", [new("203301", 1, false, "")], 0, 2);
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        var hit = await new DevelopService(auto, log, true).FindOnRoadmapCoreAsync("test",
+            ConfigService.ResolvePath($"resources/templates/develop/dev_unit/{sprite}.png"), "", 0,
+            100, .86, "", .84, default, preferLeftEdge: true, requestMap: legacy);
+        Assert.NotNull(hit);
+        var swipe = Assert.Single(adb.Swipes);
+        Assert.True(swipe.X2 > swipe.X1);
+        Assert.Equal(swipe.Y1, swipe.Y2);
+        Assert.Empty(adb.Taps);
+    }
+
+    [Theory]
+    [InlineData("330", 1, "ogk_g0310u01900", 0, 0)]
+    [InlineData("10", 2, "ogk_g0010u01400", 2, 2)]
+    [InlineData("10", 1, "ogk_g0010u00700", 0, 2)]
+    public async Task DailyDevelopmentUsesTheSelectedDiagramFromTheWorkList(string series, int tab, string sprite, int goalX, int goalY)
+    {
+        var title = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
+        var firstCard = ConfigService.ResolvePath("resources/templates/develop/dev_0079.png");
+        var map = DevelopmentMaps.Get(series);
+        bool ball = sprite == "ogk_g0010u00700";
+        var list = series == "330" ? Canvas("thunderbolt_band_flower_card", 461, 440) : Canvas("ld-original-gundam-first-row", 100, 130);
+        var header = ConfigService.ResolvePath("resources/templates/develop/series_list_header.png");
+        Paste(list, ImageCodec.DecodePng(File.ReadAllBytes(header)), 700, 145);
+        if (ball) Paste(list, ImageCodec.DecodePng(File.ReadAllBytes(firstCard)), 488, 258);
+        var workList = ImageCodec.EncodePng(list.Bgra, 1920, 1080);
+        var idle = EmptyDiagram(map, title, tab == 1 ? 2 : 1);
+        var selected = EmptyDiagram(map, title, tab);
+        var target = RoadmapShortcutTests.Frame((sprite, 1.3, 760));
+        int x = 1, y = 1, processed = 0, appearances = 0;
+        var adb = new FakeAdbService(workList);
+        adb.ScreenshotProvider = () =>
+        {
+            if (adb.Taps.Count < 2) return workList;
+            if (adb.Taps.Count == 2 && map.Diagrams.Length > 1) return idle;
+            while (processed < adb.Swipes.Count)
+            {
+                var s = adb.Swipes[processed++];
+                x = Math.Clamp(x - Math.Sign(s.X2 - s.X1), 0, 2);
+                y = Math.Clamp(y - Math.Sign(s.Y2 - s.Y1), 0, 2);
+            }
+            return (x, y) == (goalX, goalY) && ++appearances == 1 ? target : selected;
+        };
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        var service = new DevelopService(auto, log, fixedUnitScales: true);
+        var hit = await service.FindAndTapMsAsync("test",
+            new() { Anchors = [new() { Name = "navDevelop", X = 600, Y = 900, Width = 100, Height = 100 }] },
+            new() { Anchors = [new() { Name = "firstRoadmap", X = 450, Y = 240, Width = 420, Height = 250 },
+                new() { Name = "developTitle", X = 200, Y = 0, Width = 650, Height = 150 }] },
+            firstCard, ConfigService.ResolvePath($"resources/templates/develop/dev_unit/{sprite}.png"), "", title,
+            maxDragsPerDirection: 3, dragDurationMs: 100, stepDelayMs: 0, networkSettleDelayMs: 0);
+        Assert.NotNull(hit);
+        Assert.Equal(1, appearances);
+        Assert.Equal(2, adb.Swipes.Count);
+        Assert.Equal(map.Diagrams.Length > 1 ? 4 : 3, adb.Taps.Count);
+        if (map.Diagrams.Length > 1)
+            Assert.InRange(adb.Taps[2].Y, 225 + 155 * (tab - 1), 270 + 155 * (tab - 1));
+        Assert.Equal((hit.CenterX, hit.CenterY), adb.Taps[^1]);
+        Assert.InRange(hit.CenterX, 760, 1090);
+        Assert.Contains(log.Entries, e => e.Message.Contains(map.Diagrams.Single(d => d.Tab == tab).Id));
+    }
+
     [Fact]
     public void DeliveryPreviewNeedsSingleUnitCountAfterRoadmapMatch()
     {
@@ -131,27 +295,9 @@ public class DevelopmentMapTests
         {
             var unit = Path.Combine(temp.FullName, "unit.png");
             File.WriteAllBytes(unit, ImageCodec.EncodePng(TestImageFactory.CreateBgra(40, 30, 240), 40, 30));
-            byte[] Frame(int selected, bool showUnit)
-            {
-                var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
-                TestImageFactory.PasteColoredBlock(pixels, 1920, 1560, 980, 360, 100, 10, 62, 72);
-                var frame = new ScreenImage { Bgra = pixels, Width = 1920, Height = 1080 };
-                Paste(frame, ImageCodec.DecodePng(File.ReadAllBytes(title)), 219, 19);
-                foreach (var diagram in map.Diagrams.Where(d => d.Tab <= 2))
-                {
-                    var y = 195 + (diagram.Tab - 1) * 155;
-                    using var art = OpenCvSharp.Cv2.ImRead(ConfigService.ResolvePath(diagram.Banner));
-                    using var scaled = art.Resize(new OpenCvSharp.Size(281, 107), interpolation: OpenCvSharp.InterpolationFlags.Area);
-                    Paste(frame, ImageCodec.DecodePng(OpenCvSharp.Cv2.ImEncode(".png", scaled, out var bytes) ? bytes : throw new InvalidDataException()), 55, y);
-                    if (selected == diagram.Tab)
-                        TestImageFactory.PasteColoredBlock(pixels, 1920, 4, 60, 336, y + 24, 50, 200, 250);
-                }
-                if (showUnit) TestImageFactory.PasteBlock(pixels, 1920, 40, 30, 810, 510, 240);
-                return ImageCodec.EncodePng(pixels, 1920, 1080);
-            }
-            var first = Frame(1, false);
-            var alternate = Frame(2, true);
-            var target = Frame(1, true);
+            var first = EmptyDiagram(map, title, 1);
+            var alternate = EmptyDiagram(map, title, 2, true);
+            var target = EmptyDiagram(map, title, 1, true);
             var adb = new FakeAdbService(first);
             // 切回首图后仍然可能全空，只有换轴实际拖到目标所在的邻区才提供目标帧。
             adb.ScreenshotProvider = () => adb.Taps.Count switch

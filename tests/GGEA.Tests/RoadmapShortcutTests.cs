@@ -17,7 +17,7 @@ public sealed class RoadmapShortcutTests(Xunit.Abstractions.ITestOutputHelper ou
     private static string Template(string name) => ConfigService.ResolvePath($"resources/templates/develop/dev_unit/{name}.png");
 
     /// <summary>按生产模板的宽度舍入规则合成立绘；合成帧用于算法回归，不冒充游戏截图。</summary>
-    private static byte[] Frame(params (string Name, double Scale, int X)[] units)
+    internal static byte[] Frame(params (string Name, double Scale, int X)[] units)
     {
         using var screen = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(20, 20, 20));
         foreach (var unit in units)

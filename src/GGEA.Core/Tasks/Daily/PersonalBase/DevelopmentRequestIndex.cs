@@ -100,16 +100,20 @@ internal static class DevelopmentRequestIndex
             .Select(route => new DevelopmentTarget(offer.UnitId, unit.Roadmap, route)).ToArray();
     }
 
-    // 只有配置真正引用随包原生棋子时才根据 ID 选择作品，自定义素材沿用其入口配置。
-    internal static ProductionRoute? RouteForTemplate(string path)
+    // 普通开发按实际分图选作品。旧资源没有节点表，或同一棋子有多条路线时，保留原有交付路线和基准机体映射。
+    internal static (string SeriesId, string DiagramId)? RouteForTemplate(string path)
     {
-        if (string.IsNullOrWhiteSpace(path)) return null;
-        var resolved = ConfigService.ResolvePath(path);
-        var name = Path.GetFileName(resolved);
-        return Data.Value.Units.Values.FirstOrDefault(unit => unit.DeliveryRoutes is { Length: > 0 } &&
-            Path.GetFileName(unit.Roadmap) == name &&
-            string.Equals(ConfigService.ResolvePath(unit.Roadmap), resolved, GGEA.App.IO.FileSystemPaths.Comparison))
-            ?.DeliveryRoutes?[0];
+        if (DevelopmentMaps.NativeSprite(path) is not { } sprite) return null;
+        var routes = DevelopmentMaps.OrdinaryRoutes(sprite).ToArray();
+        if (routes.Length == 1) return routes[0];
+        var unit = Data.Value.Units.FirstOrDefault(entry =>
+            GGEA.App.IO.FileSystemPaths.Comparer.Equals(Path.GetFileNameWithoutExtension(entry.Value.Roadmap), sprite));
+        if (unit.Value is null) return null;
+        var legacy = unit.Value.DeliveryRoutes?.FirstOrDefault(r => routes.Length == 0 || routes.Contains((r.SeriesId, r.DiagramId)));
+        if (legacy is not null) return (legacy.SeriesId, legacy.DiagramId);
+        var bases = Bases.Value.Where(b => b.Value.UnitId == unit.Key).Select(b => (b.Key, b.Value.DiagramId))
+            .Where(b => routes.Length == 0 || routes.Contains(b)).Take(2).ToArray();
+        return bases.Length == 1 ? bases[0] : null;
     }
 
     internal static SortieOffer? FindSortie(string roleId, int number, bool capture = false)

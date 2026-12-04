@@ -61,7 +61,7 @@ public sealed partial class DevelopService
         var useSeriesNavigation = builtin && !isBall;
         if (builtin && string.IsNullOrWhiteSpace(developTitleTemplatePath))
             developTitleTemplatePath = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
-        var known = useSeriesNavigation ? DevelopmentRequestIndex.RouteForTemplate(msTemplatePath) : null;
+        var known = builtin ? DevelopmentRequestIndex.RouteForTemplate(msTemplatePath) : null;
         var seriesId = known?.SeriesId ?? "10";
         if (useSeriesNavigation)
         {
@@ -115,25 +115,27 @@ public sealed partial class DevelopService
         }
 
         TemplateMatchResult? match = null;
-        if (useSeriesNavigation)
+        if (builtin)
         {
             var map = DevelopmentMaps.Get(seriesId);
             var tabs = new DevelopmentTabNavigator(_automation);
-            var normal = map.Diagrams.Where(g => !g.Ultimate && (known is null || g.Id == known.DiagramId));
+            var normal = map.Diagrams.Where(g => !g.Ultimate &&
+                (known is { } target ? g.Id == target.DiagramId : !isBall || g.Tab == 1));
             foreach (var diagram in normal)
             {
-                if (map.Diagrams.Length > 1 && !await tabs.SelectAsync(serial, diagram, developTitleTemplatePath, titleThreshold, ct,
+                if (!isBall && map.Diagrams.Length > 1 && !await tabs.SelectAsync(serial, diagram, developTitleTemplatePath, titleThreshold, ct,
                         png => MatchesRoadmapUnitAsync(png, msTemplatePath, msLargeTemplatePath, threshold, ct)))
                     continue;
-                match = await SearchAsync();
+                match = await SearchAsync(diagram);
                 if (match is not null) break;
             }
         }
-        else match = await SearchAsync();
+        else match = await SearchAsync(null);
 
-        Task<TemplateMatchResult?> SearchAsync() => FindOnRoadmapAsync(serial, msTemplatePath, msLargeTemplatePath,
-            // 铁球路线图已在入口确认。搜索由铁球立绘定位，不再以左上角标题决定是否继续。
-            maxDragsPerDirection, dragDurationMs, threshold, isBall ? "" : developTitleTemplatePath, titleThreshold, ct);
+        Task<TemplateMatchResult?> SearchAsync(DevelopmentDiagram? diagram) => FindOnRoadmapCoreAsync(serial,
+            msTemplatePath, msLargeTemplatePath, maxDragsPerDirection, dragDurationMs, threshold,
+            isBall ? "" : developTitleTemplatePath, titleThreshold, ct, preferLeftEdge: false, requestMap: null,
+            selectedDiagram: diagram, checkVisibleTab: builtin && isBall);
         if (match is not null)
         {
             await _automation.TapAsync(serial, match.CenterX, match.CenterY, ct);
@@ -157,7 +159,7 @@ public sealed partial class DevelopService
     }
 
     /// <summary>
-    /// 默认以单张原生素材匹配大小两档，返回命中结果与来源，供下一帧重复确认。
+    /// 默认以单张原生素材匹配大小两档，返回当前帧的命中结果与来源。
     /// 仅在用户另配了辅助模板时先检查辅助项，不再依赖随包的旧大小截图。
     /// </summary>
     private async Task<(string TemplatePath, TemplateMatchResult Match)?> FindMsMatchAsync(

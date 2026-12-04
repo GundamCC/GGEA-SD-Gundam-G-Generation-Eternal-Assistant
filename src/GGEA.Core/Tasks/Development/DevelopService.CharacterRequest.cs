@@ -6,7 +6,7 @@ namespace GGEA.App.Tasks;
 
 public sealed partial class DevelopService
 {
-    /// <summary>从委托跳转的路线图开始。选左侧基准节点，只开发剩余数量，确认返回路线图后退出到原角色。</summary>
+    /// <summary>从委托跳转的路线图开始。选作品的基准节点，只开发剩余数量，确认返回路线图后退出到原角色。</summary>
     internal async Task<bool> DevelopForCharacterAsync(string serial, DevelopmentOrder order, DevelopRequest request,
         CancellationToken ct)
     {
@@ -24,7 +24,8 @@ public sealed partial class DevelopService
         await GameTiming.DelayIfPositiveAsync(request.StepDelayMs, ct);
         var unit = await FindOnRoadmapCoreAsync(serial, unitPath, "",
             request.MaxDragsPerDirection, request.DragDurationMs, request.Threshold, title, request.TitleThreshold, ct,
-            preferLeftEdge: true, requestMap: DevelopmentMaps.Get(order.Offer.SeriesId)) ?? throw new InvalidOperationException(L.Text("未找到委托指定的基准机体。"));
+            preferLeftEdge: true, requestMap: DevelopmentMaps.Get(order.Offer.SeriesId), targetUnitId: order.Offer.UnitId)
+            ?? throw new InvalidOperationException(L.Text("未找到委托指定的基准机体。"));
         await _automation.TapAsync(serial, unit.CenterX, unit.CenterY, ct);
         _log.Info(L.Format($"委托开发 {order.Offer.UnitName} ×{amount}。"));
         var result = await BatchDevelopment.ExecuteAsync(_automation, this, serial, amount, request, _log.Info, ct);

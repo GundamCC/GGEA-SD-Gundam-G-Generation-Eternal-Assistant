@@ -32,12 +32,12 @@ public sealed partial class DevelopService
     internal async Task<TemplateMatchResult?> FindOnRoadmapCoreAsync(string serial, string msTemplatePath,
         string msLargeTemplatePath, int maxDragsPerDirection, int dragDurationMs, double threshold,
         string titleTemplatePath, double titleThreshold, CancellationToken ct, bool preferLeftEdge, DevelopmentMap? requestMap,
-        DevelopmentDiagram? requestDiagram = null)
+        DevelopmentDiagram? selectedDiagram = null, string? targetUnitId = null, bool checkVisibleTab = false)
     {
         if (maxDragsPerDirection is < 0 or > 30) throw new ArgumentOutOfRangeException(nameof(maxDragsPerDirection));
         if (!double.IsFinite(threshold) || threshold is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(threshold));
         if (dragDurationMs is < 100 or > 5000) dragDurationMs = Math.Clamp(dragDurationMs, 100, 5000);
-        var diagram = requestDiagram ?? requestMap?.Diagrams.First(d => d.Tab == 1);
+        var diagram = selectedDiagram ?? requestMap?.Diagrams.First(d => d.Tab == 1);
         // 透明立绘使用 RGB 相关性，恢复原有 0.86 下限；同时拒绝分数接近的其它位置。
         var searchArea = diagram is not null ? new Roi(360, 104, 1520, 836) : new Roi(360, 240, 1520, 700);
         // 委托的首列机体可能部分伸入半透明侧栏，匹配允许包含边缘像素；点击中心仍须落在原画布。
@@ -140,7 +140,7 @@ public sealed partial class DevelopService
                 // 换一个画布内的起点复核同一方向，避开原起点可能覆盖的节点/控件；不改变游戏缩放。
                 var sx = dx == 0 ? 1550 - attempt * 80 : 1140 - stepX / 2;
                 var sy = dy == 0 ? 840 - attempt * 50 : 590 - stepY / 2;
-                if (preferLeftEdge && (diagram is null || maxDragsPerDirection > 0))
+                if (diagram is null ? preferLeftEdge : maxDragsPerDirection > 0)
                 {
                     var heading = (Math.Sign(dx), Math.Sign(dy));
                     if (heading != lastDirection)
@@ -165,7 +165,8 @@ public sealed partial class DevelopService
                 await _automation.DragAsync(serial, sx, sy, sx + stepX, sy + stepY, dragDurationMs, token);
                 // DragAsync 已等待抬手。短暂等待后按新帧确认页面和移动，不在每个网格额外等五秒。
                 await CaptureAsync();
-                if (diagram is not null && await InspectAsync()) return RoadmapPan.Found;
+                // 松手后的第一帧可能短暂显示机体大图；等待画布停稳前先核对目标。
+                if (await InspectAsync()) return RoadmapPan.Found;
                 if (await StillEmptyAsync())
                 {
                     // 没有机体的画布里也可能有可追踪的网格或连线。可信的平移仍可用于测距。
@@ -184,7 +185,7 @@ public sealed partial class DevelopService
                     var movingFrame = previous!;
                     await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
                     await CaptureAsync();
-                    if (diagram is not null && await InspectAsync()) return RoadmapPan.Found;
+                    if (await InspectAsync()) return RoadmapPan.Found;
                     RoadmapMotion.Measure(movingFrame, previous!, stepX, stepY, out var settled);
                     if (settled) break;
                     if (Environment.TickCount64 - settleStarted >= GameTiming.MinimumRecognitionWindowMs)
@@ -243,6 +244,16 @@ public sealed partial class DevelopService
         }
 
         await CaptureAsync();
+        // 铁球工厂沿用 0079 卡片入口。游戏若保留了另一个已选页签，在查找机体前切回目标分图。
+        // 已在该分图或页签暂不可读时，继续使用这张截图，保留只出现一帧的机体命中。
+        if (checkVisibleTab && diagram is not null &&
+            DevelopmentTabNavigator.Read(ImageCodec.DecodePng(previous!), diagram, token) is { Selected: false })
+        {
+            if (!await new DevelopmentTabNavigator(_automation).SelectAsync(serial, diagram, titleTemplatePath,
+                titleThreshold, token, png => MatchesRoadmapUnitAsync(png, msTemplatePath, msLargeTemplatePath, threshold, token)))
+                return null;
+            await CaptureAsync();
+        }
         if (diagram is not null && await InspectAsync()) return result;
         if (await StillEmptyAsync()) await TryRecenterAtEntryAsync();
         if (result is not null) return result;
@@ -344,9 +355,8 @@ public sealed partial class DevelopService
             var search = new RequestCanvasSearch(
                 Reach(diagram.Columns > 0 ? diagram.Columns : 23, searchArea.Width, pitchX),
                 Reach(diagram.Rows > 0 ? diagram.Rows : 28, searchArea.Height, pitchY), pitchX, pitchY);
-            var left = new RequestCanvasSearch.Step(-1, 0);
-            var vertical = new RequestCanvasSearch.Step(0, requestMap is { Row: >= 11 } ? 1 : -1);
-            bool corner = requestMap is { Column: 0, Row: 0 };
+            var node = diagram.FindNode(DevelopmentMaps.NativeSprite(msTemplatePath), targetUnitId);
+            var directions = diagram.SearchDirections(node?.Column ?? requestMap?.Column, node?.Row ?? requestMap?.Row);
             _log.Info(L.Format($"开发分图 {diagram.Id}：从当前视野开始查找，遇到空白转向相邻视野。"));
             async Task<RequestCanvasSearch.Reading> PanAsync(RequestCanvasSearch.Step direction, int distance)
             {
@@ -371,7 +381,7 @@ public sealed partial class DevelopService
             RequestCanvasSearch.Outcome outcome;
             try
             {
-                outcome = await search.RunAsync(corner ? vertical : left, corner ? left : vertical, PanAsync, token);
+                outcome = await search.RunAsync(directions.First, directions.Second, PanAsync, token);
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
             {

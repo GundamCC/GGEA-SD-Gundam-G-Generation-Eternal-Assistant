@@ -8,7 +8,69 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 11,
-        "Rows": 5
+        "Rows": 5,
+        "Nodes": [
+          {
+            "UnitId": "1001003800",
+            "Sprite": "ogk_g0010u03800",
+            "Column": 0,
+            "Row": 2
+          },
+          {
+            "UnitId": "1001000700",
+            "Sprite": "ogk_g0010u00700",
+            "Column": 0,
+            "Row": 4
+          },
+          {
+            "UnitId": "1001000400",
+            "Sprite": "ogk_g0010u00400",
+            "Column": 2,
+            "Row": 2
+          },
+          {
+            "UnitId": "1001000600",
+            "Sprite": "ogk_g0010u00600",
+            "Column": 2,
+            "Row": 4
+          },
+          {
+            "UnitId": "1001000500",
+            "Sprite": "ogk_g0010u00500",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1001000300",
+            "Sprite": "ogk_g0010u00300",
+            "Column": 4,
+            "Row": 2
+          },
+          {
+            "UnitId": "1001000200",
+            "Sprite": "ogk_g0010u00200",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1007000100",
+            "Sprite": "ogk_g0070u00100",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1001000100",
+            "Sprite": "ogk_g0010u00150",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1007000200",
+            "Sprite": "ogk_g0070u00200",
+            "Column": 10,
+            "Row": 2
+          }
+        ]
       },
       {
         "Id": "100102",
@@ -16,7 +78,195 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
         "Columns": 15,
-        "Rows": 19
+        "Rows": 19,
+        "Nodes": [
+          {
+            "UnitId": "1001000800",
+            "Sprite": "ogk_g0010u00800",
+            "Column": 0,
+            "Row": 2
+          },
+          {
+            "UnitId": "1001003300",
+            "Sprite": "ogk_g0010u03300",
+            "Column": 0,
+            "Row": 6
+          },
+          {
+            "UnitId": "1001003700",
+            "Sprite": "ogk_g0010u03700",
+            "Column": 0,
+            "Row": 12
+          },
+          {
+            "UnitId": "1001000900",
+            "Sprite": "ogk_g0010u00900",
+            "Column": 2,
+            "Row": 2
+          },
+          {
+            "UnitId": "1001003100",
+            "Sprite": "ogk_g0010u03100",
+            "Column": 2,
+            "Row": 6
+          },
+          {
+            "UnitId": "1008000100",
+            "Sprite": "ogk_g0080u00100",
+            "Column": 2,
+            "Row": 12
+          },
+          {
+            "UnitId": "1098000400",
+            "Sprite": "ogk_g0980u00400",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1001001900",
+            "Sprite": "ogk_g0010u01900",
+            "Column": 4,
+            "Row": 6
+          },
+          {
+            "UnitId": "1098000800",
+            "Sprite": "ogk_g0980u00800",
+            "Column": 4,
+            "Row": 12
+          },
+          {
+            "UnitId": "1001001200",
+            "Sprite": "ogk_g0010u01200",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1001001300",
+            "Sprite": "ogk_g0010u01300",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1007000600",
+            "Sprite": "ogk_g0070u00600",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1001001800",
+            "Sprite": "ogk_g0010u01800",
+            "Column": 6,
+            "Row": 6
+          },
+          {
+            "UnitId": "1001002000",
+            "Sprite": "ogk_g0010u02000",
+            "Column": 6,
+            "Row": 8
+          },
+          {
+            "UnitId": "1001002300",
+            "Sprite": "ogk_g0010u02300",
+            "Column": 6,
+            "Row": 10
+          },
+          {
+            "UnitId": "1001002600",
+            "Sprite": "ogk_g0010u02600",
+            "Column": 6,
+            "Row": 12
+          },
+          {
+            "UnitId": "1001001400",
+            "Sprite": "ogk_g0010u01400",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1001002200",
+            "Sprite": "ogk_g0010u02200",
+            "Column": 8,
+            "Row": 6
+          },
+          {
+            "UnitId": "1098001000",
+            "Sprite": "ogk_g0980u01000",
+            "Column": 8,
+            "Row": 14
+          },
+          {
+            "UnitId": "1001002500",
+            "Sprite": "ogk_g0010u02500",
+            "Column": 8,
+            "Row": 16
+          },
+          {
+            "UnitId": "1001001700",
+            "Sprite": "ogk_g0010u01700",
+            "Column": 10,
+            "Row": 0
+          },
+          {
+            "UnitId": "1001001500",
+            "Sprite": "ogk_g0010u01500",
+            "Column": 10,
+            "Row": 2
+          },
+          {
+            "UnitId": "1008000300",
+            "Sprite": "ogk_g0080u00300",
+            "Column": 10,
+            "Row": 6
+          },
+          {
+            "UnitId": "1763000200",
+            "Sprite": "ogk_g7630u00200",
+            "Column": 10,
+            "Row": 12
+          },
+          {
+            "UnitId": "1098000900",
+            "Sprite": "ogk_g0980u00900",
+            "Column": 10,
+            "Row": 16
+          },
+          {
+            "UnitId": "1850001500",
+            "Sprite": "ogk_g8500u01500",
+            "Column": 12,
+            "Row": 13
+          },
+          {
+            "UnitId": "1001002800",
+            "Sprite": "ogk_g0010u02800",
+            "Column": 12,
+            "Row": 16
+          },
+          {
+            "UnitId": "1001002900",
+            "Sprite": "ogk_g0010u02900",
+            "Column": 12,
+            "Row": 18
+          },
+          {
+            "UnitId": "1098000700",
+            "Sprite": "ogk_g0980u00700",
+            "Column": 14,
+            "Row": 2
+          },
+          {
+            "UnitId": "1001002700",
+            "Sprite": "ogk_g0010u02700",
+            "Column": 14,
+            "Row": 13
+          },
+          {
+            "UnitId": "1001003000",
+            "Sprite": "ogk_g0010u03050",
+            "Column": 14,
+            "Row": 16
+          }
+        ]
       },
       {
         "Id": "100103",
@@ -24,7 +274,27 @@
         "Ultimate": true,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
         "Columns": 5,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1764000200",
+            "Sprite": "ogk_g7640u00200",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1764000201",
+            "Sprite": "ogk_g7640u00200",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1764000202",
+            "Sprite": "ogk_g7640u00200",
+            "Column": 4,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达",
@@ -46,7 +316,87 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 9,
-        "Rows": 9
+        "Rows": 9,
+        "Nodes": [
+          {
+            "UnitId": "1013001500",
+            "Sprite": "ogk_g0130u01500",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1013000700",
+            "Sprite": "ogk_g0130u00700",
+            "Column": 0,
+            "Row": 4
+          },
+          {
+            "UnitId": "1013000600",
+            "Sprite": "ogk_g0130u00600",
+            "Column": 2,
+            "Row": 2
+          },
+          {
+            "UnitId": "1013001000",
+            "Sprite": "ogk_g0130u01000",
+            "Column": 2,
+            "Row": 6
+          },
+          {
+            "UnitId": "1013001400",
+            "Sprite": "ogk_g0130u01400",
+            "Column": 4,
+            "Row": 2
+          },
+          {
+            "UnitId": "1013000900",
+            "Sprite": "ogk_g0130u00900",
+            "Column": 4,
+            "Row": 8
+          },
+          {
+            "UnitId": "1013000500",
+            "Sprite": "ogk_g0130u00500",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1013000100",
+            "Sprite": "ogk_g0130u00100",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1013000200",
+            "Sprite": "ogk_g0130u00200",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1013001100",
+            "Sprite": "ogk_g0130u01100",
+            "Column": 6,
+            "Row": 6
+          },
+          {
+            "UnitId": "1013000300",
+            "Sprite": "ogk_g0130u00300",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1013001200",
+            "Sprite": "ogk_g0130u01200",
+            "Column": 8,
+            "Row": 6
+          },
+          {
+            "UnitId": "1013000800",
+            "Sprite": "ogk_g0130u00800",
+            "Column": 8,
+            "Row": 8
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达 第08MS小队",
@@ -68,7 +418,81 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 9,
-        "Rows": 7
+        "Rows": 7,
+        "Nodes": [
+          {
+            "UnitId": "1017000400",
+            "Sprite": "ogk_g0170u00400",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1017000300",
+            "Sprite": "ogk_g0170u00300",
+            "Column": 0,
+            "Row": 2
+          },
+          {
+            "UnitId": "1017000600",
+            "Sprite": "ogk_g0170u00600",
+            "Column": 0,
+            "Row": 4
+          },
+          {
+            "UnitId": "1017000500",
+            "Sprite": "ogk_g0170u00500",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1017000700",
+            "Sprite": "ogk_g0170u00700",
+            "Column": 2,
+            "Row": 4
+          },
+          {
+            "UnitId": "1017000800",
+            "Sprite": "ogk_g0170u00800",
+            "Column": 2,
+            "Row": 6
+          },
+          {
+            "UnitId": "1017001000",
+            "Sprite": "ogk_g0170u01000",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1017001100",
+            "Sprite": "ogk_g0170u01100",
+            "Column": 4,
+            "Row": 6
+          },
+          {
+            "UnitId": "1017000100",
+            "Sprite": "ogk_g0170u00100",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1017001200",
+            "Sprite": "ogk_g0170u01200",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1017000200",
+            "Sprite": "ogk_g0170u00200",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1017000900",
+            "Sprite": "ogk_g0170u00950",
+            "Column": 8,
+            "Row": 4
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达0080  口袋中的战争",
@@ -90,7 +514,57 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 9,
-        "Rows": 5
+        "Rows": 5,
+        "Nodes": [
+          {
+            "UnitId": "1023000100",
+            "Sprite": "ogk_g0230u00100",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1022000300",
+            "Sprite": "ogk_g0220u00300",
+            "Column": 2,
+            "Row": 4
+          },
+          {
+            "UnitId": "1022000100",
+            "Sprite": "ogk_g0220u00150",
+            "Column": 4,
+            "Row": 2
+          },
+          {
+            "UnitId": "1022000600",
+            "Sprite": "ogk_g0220u00600",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1022000200",
+            "Sprite": "ogk_g0220u00200",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1022000400",
+            "Sprite": "ogk_g0220u00400",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1022000700",
+            "Sprite": "ogk_g0220u00700",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1022000500",
+            "Sprite": "ogk_g0220u00500",
+            "Column": 8,
+            "Row": 4
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达外传 THE BLUE DESTINY",
@@ -112,7 +586,63 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 7,
-        "Rows": 7
+        "Rows": 7,
+        "Nodes": [
+          {
+            "UnitId": "1024000100",
+            "Sprite": "ogk_g0240u00100",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1024000200",
+            "Sprite": "ogk_g0240u00200",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1024000400",
+            "Sprite": "ogk_g0240u00400",
+            "Column": 2,
+            "Row": 6
+          },
+          {
+            "UnitId": "1024000300",
+            "Sprite": "ogk_g0240u00300",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1024000500",
+            "Sprite": "ogk_g0240u00500",
+            "Column": 4,
+            "Row": 2
+          },
+          {
+            "UnitId": "1024000900",
+            "Sprite": "ogk_g0240u00900",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1024000600",
+            "Sprite": "ogk_g0240u00600",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1024000800",
+            "Sprite": "ogk_g0240u00800",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1024000700",
+            "Sprite": "ogk_g0240u00700",
+            "Column": 6,
+            "Row": 6
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达外传 殖民卫星坠落之地……",
@@ -136,7 +666,69 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 9,
-        "Rows": 7
+        "Rows": 7,
+        "Nodes": [
+          {
+            "UnitId": "1031000600",
+            "Sprite": "ogk_g0310u00600",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1031001000",
+            "Sprite": "ogk_g0310u01000",
+            "Column": 0,
+            "Row": 6
+          },
+          {
+            "UnitId": "1031000200",
+            "Sprite": "ogk_g0310u00200",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1031000400",
+            "Sprite": "ogk_g0310u00400",
+            "Column": 2,
+            "Row": 6
+          },
+          {
+            "UnitId": "1031000700",
+            "Sprite": "ogk_g0310u00700",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1031000900",
+            "Sprite": "ogk_g0310u00900",
+            "Column": 4,
+            "Row": 6
+          },
+          {
+            "UnitId": "1031000500",
+            "Sprite": "ogk_g0310u00500",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1031000800",
+            "Sprite": "ogk_g0310u00800",
+            "Column": 6,
+            "Row": 6
+          },
+          {
+            "UnitId": "1031000100",
+            "Sprite": "ogk_g0310u00150",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1031000300",
+            "Sprite": "ogk_g0310u00350",
+            "Column": 8,
+            "Row": 4
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达 雷霆宙域",
@@ -158,7 +750,147 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 13,
-        "Rows": 17
+        "Rows": 17,
+        "Nodes": [
+          {
+            "UnitId": "1031001900",
+            "Sprite": "ogk_g0310u01900",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1031003500",
+            "Sprite": "ogk_g0310u03500",
+            "Column": 0,
+            "Row": 4
+          },
+          {
+            "UnitId": "1031003300",
+            "Sprite": "ogk_g0310u03300",
+            "Column": 2,
+            "Row": 4
+          },
+          {
+            "UnitId": "1031002100",
+            "Sprite": "ogk_g0310u02100",
+            "Column": 2,
+            "Row": 12
+          },
+          {
+            "UnitId": "1031003400",
+            "Sprite": "ogk_g0310u03400",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1031003000",
+            "Sprite": "ogk_g0310u03000",
+            "Column": 4,
+            "Row": 8
+          },
+          {
+            "UnitId": "1031002300",
+            "Sprite": "ogk_g0310u02300",
+            "Column": 4,
+            "Row": 12
+          },
+          {
+            "UnitId": "1031001400",
+            "Sprite": "ogk_g0310u01400",
+            "Column": 6,
+            "Row": 6
+          },
+          {
+            "UnitId": "1031003100",
+            "Sprite": "ogk_g0310u03100",
+            "Column": 6,
+            "Row": 10
+          },
+          {
+            "UnitId": "1031001700",
+            "Sprite": "ogk_g0310u01700",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1031001600",
+            "Sprite": "ogk_g0310u01600",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1031001800",
+            "Sprite": "ogk_g0310u01800",
+            "Column": 8,
+            "Row": 4
+          },
+          {
+            "UnitId": "1031001500",
+            "Sprite": "ogk_g0310u01500",
+            "Column": 8,
+            "Row": 6
+          },
+          {
+            "UnitId": "1031003200",
+            "Sprite": "ogk_g0310u03200",
+            "Column": 8,
+            "Row": 8
+          },
+          {
+            "UnitId": "1031002400",
+            "Sprite": "ogk_g0310u02400",
+            "Column": 8,
+            "Row": 12
+          },
+          {
+            "UnitId": "1031002500",
+            "Sprite": "ogk_g0310u02500",
+            "Column": 8,
+            "Row": 14
+          },
+          {
+            "UnitId": "1031002800",
+            "Sprite": "ogk_g0310u02800",
+            "Column": 8,
+            "Row": 16
+          },
+          {
+            "UnitId": "1031002600",
+            "Sprite": "ogk_g0310u02600",
+            "Column": 10,
+            "Row": 12
+          },
+          {
+            "UnitId": "1031002700",
+            "Sprite": "ogk_g0310u02700",
+            "Column": 10,
+            "Row": 16
+          },
+          {
+            "UnitId": "1031001300",
+            "Sprite": "ogk_g0310u01300",
+            "Column": 12,
+            "Row": 0
+          },
+          {
+            "UnitId": "1031001200",
+            "Sprite": "ogk_g0310u01250",
+            "Column": 12,
+            "Row": 4
+          },
+          {
+            "UnitId": "1031002200",
+            "Sprite": "ogk_g0310u02200",
+            "Column": 12,
+            "Row": 12
+          },
+          {
+            "UnitId": "1031002900",
+            "Sprite": "ogk_g0310u02900",
+            "Column": 12,
+            "Row": 16
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达 雷霆宙域 BANDIT FLOWER",
@@ -180,7 +912,123 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 11,
-        "Rows": 13
+        "Rows": 13,
+        "Nodes": [
+          {
+            "UnitId": "1060001900",
+            "Sprite": "ogk_g0600u01900",
+            "Column": 0,
+            "Row": 4
+          },
+          {
+            "UnitId": "1060002200",
+            "Sprite": "ogk_g0600u02200",
+            "Column": 0,
+            "Row": 8
+          },
+          {
+            "UnitId": "1060000900",
+            "Sprite": "ogk_g0600u00900",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1060000700",
+            "Sprite": "ogk_g0600u00700",
+            "Column": 2,
+            "Row": 4
+          },
+          {
+            "UnitId": "1060002300",
+            "Sprite": "ogk_g0600u02300",
+            "Column": 2,
+            "Row": 8
+          },
+          {
+            "UnitId": "1060001600",
+            "Sprite": "ogk_g0600u01600",
+            "Column": 2,
+            "Row": 12
+          },
+          {
+            "UnitId": "1060000800",
+            "Sprite": "ogk_g0600u00800",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1060000100",
+            "Sprite": "ogk_g0600u00100",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1060001200",
+            "Sprite": "ogk_g0600u01200",
+            "Column": 4,
+            "Row": 8
+          },
+          {
+            "UnitId": "1060001300",
+            "Sprite": "ogk_g0600u01300",
+            "Column": 4,
+            "Row": 12
+          },
+          {
+            "UnitId": "1060001000",
+            "Sprite": "ogk_g0600u01000",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1060000300",
+            "Sprite": "ogk_g0600u00350",
+            "Column": 6,
+            "Row": 6
+          },
+          {
+            "UnitId": "1060000400",
+            "Sprite": "ogk_g0600u00400",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1060001500",
+            "Sprite": "ogk_g0600u01500",
+            "Column": 6,
+            "Row": 12
+          },
+          {
+            "UnitId": "1060000200",
+            "Sprite": "ogk_g0600u00200",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1060001700",
+            "Sprite": "ogk_g0600u01700",
+            "Column": 8,
+            "Row": 10
+          },
+          {
+            "UnitId": "1060000500",
+            "Sprite": "ogk_g0600u00550",
+            "Column": 10,
+            "Row": 4
+          },
+          {
+            "UnitId": "1060001800",
+            "Sprite": "ogk_g0600u01850",
+            "Column": 10,
+            "Row": 8
+          },
+          {
+            "UnitId": "1060000600",
+            "Sprite": "ogk_g0600u00600",
+            "Column": 10,
+            "Row": 12
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达0083 星尘作战回忆录",
@@ -202,7 +1050,81 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 12,
-        "Rows": 9
+        "Rows": 9,
+        "Nodes": [
+          {
+            "UnitId": "1080001400",
+            "Sprite": "ogk_g0800u01400",
+            "Column": 1,
+            "Row": 0
+          },
+          {
+            "UnitId": "1080001300",
+            "Sprite": "ogk_g0800u01300",
+            "Column": 3,
+            "Row": 0
+          },
+          {
+            "UnitId": "1080001100",
+            "Sprite": "ogk_g0800u01100",
+            "Column": 3,
+            "Row": 6
+          },
+          {
+            "UnitId": "1080000600",
+            "Sprite": "ogk_g0800u00600",
+            "Column": 5,
+            "Row": 0
+          },
+          {
+            "UnitId": "1080000900",
+            "Sprite": "ogk_g0800u00900",
+            "Column": 5,
+            "Row": 4
+          },
+          {
+            "UnitId": "1080001000",
+            "Sprite": "ogk_g0800u01000",
+            "Column": 5,
+            "Row": 6
+          },
+          {
+            "UnitId": "1080000400",
+            "Sprite": "ogk_g0800u00400",
+            "Column": 5,
+            "Row": 8
+          },
+          {
+            "UnitId": "1080004300",
+            "Sprite": "ogk_g0800u04300",
+            "Column": 7,
+            "Row": 0
+          },
+          {
+            "UnitId": "1080000800",
+            "Sprite": "ogk_g0800u00800",
+            "Column": 7,
+            "Row": 2
+          },
+          {
+            "UnitId": "1080001200",
+            "Sprite": "ogk_g0800u01200",
+            "Column": 7,
+            "Row": 8
+          },
+          {
+            "UnitId": "1080000100",
+            "Sprite": "ogk_g0800u00150",
+            "Column": 11,
+            "Row": 0
+          },
+          {
+            "UnitId": "1080000300",
+            "Sprite": "ogk_g0800u00300",
+            "Column": 11,
+            "Row": 6
+          }
+        ]
       },
       {
         "Id": "108102",
@@ -210,7 +1132,135 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
         "Columns": 16,
-        "Rows": 9
+        "Rows": 9,
+        "Nodes": [
+          {
+            "UnitId": "1080001500",
+            "Sprite": "ogk_g0800u01500",
+            "Column": 1,
+            "Row": 0
+          },
+          {
+            "UnitId": "1080001600",
+            "Sprite": "ogk_g0800u01600",
+            "Column": 1,
+            "Row": 6
+          },
+          {
+            "UnitId": "1080002000",
+            "Sprite": "ogk_g0800u02000",
+            "Column": 3,
+            "Row": 0
+          },
+          {
+            "UnitId": "1080003300",
+            "Sprite": "ogk_g0800u03300",
+            "Column": 3,
+            "Row": 4
+          },
+          {
+            "UnitId": "1080001900",
+            "Sprite": "ogk_g0800u01900",
+            "Column": 3,
+            "Row": 6
+          },
+          {
+            "UnitId": "1080001800",
+            "Sprite": "ogk_g0800u01800",
+            "Column": 3,
+            "Row": 8
+          },
+          {
+            "UnitId": "1080003400",
+            "Sprite": "ogk_g0800u03400",
+            "Column": 5,
+            "Row": 4
+          },
+          {
+            "UnitId": "1080004000",
+            "Sprite": "ogk_g0800u04000",
+            "Column": 5,
+            "Row": 8
+          },
+          {
+            "UnitId": "1080003600",
+            "Sprite": "ogk_g0800u03600",
+            "Column": 7,
+            "Row": 4
+          },
+          {
+            "UnitId": "1080003000",
+            "Sprite": "ogk_g0800u03000",
+            "Column": 7,
+            "Row": 6
+          },
+          {
+            "UnitId": "1080000700",
+            "Sprite": "ogk_g0800u00700",
+            "Column": 9,
+            "Row": 0
+          },
+          {
+            "UnitId": "1080002300",
+            "Sprite": "ogk_g0800u02300",
+            "Column": 9,
+            "Row": 4
+          },
+          {
+            "UnitId": "1080003100",
+            "Sprite": "ogk_g0800u03100",
+            "Column": 9,
+            "Row": 6
+          },
+          {
+            "UnitId": "1080002500",
+            "Sprite": "ogk_g0800u02500",
+            "Column": 11,
+            "Row": 2
+          },
+          {
+            "UnitId": "1080002100",
+            "Sprite": "ogk_g0800u02100",
+            "Column": 11,
+            "Row": 4
+          },
+          {
+            "UnitId": "1080002800",
+            "Sprite": "ogk_g0800u02800",
+            "Column": 11,
+            "Row": 6
+          },
+          {
+            "UnitId": "1850001800",
+            "Sprite": "ogk_g8500u01800",
+            "Column": 11,
+            "Row": 8
+          },
+          {
+            "UnitId": "1080002600",
+            "Sprite": "ogk_g0800u02600",
+            "Column": 13,
+            "Row": 3
+          },
+          {
+            "UnitId": "1080003800",
+            "Sprite": "ogk_g0800u03800",
+            "Column": 15,
+            "Row": 0
+          },
+          {
+            "UnitId": "1080003200",
+            "Sprite": "ogk_g0800u03250",
+            "Column": 15,
+            "Row": 6
+          },
+          {
+            "UnitId": "1080004200",
+            "Sprite": "ogk_g0800u04200",
+            "Column": 15,
+            "Row": 8
+          }
+        ]
       },
       {
         "Id": "108105",
@@ -218,7 +1268,27 @@
         "Ultimate": true,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
         "Columns": 5,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1750000300",
+            "Sprite": "ogk_g7500u00300",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1750000301",
+            "Sprite": "ogk_g7500u00300",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1750000302",
+            "Sprite": "ogk_g7500u00300",
+            "Column": 4,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士Ζ高达 A New Translation",
@@ -240,7 +1310,57 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 11,
-        "Rows": 5
+        "Rows": 5,
+        "Nodes": [
+          {
+            "UnitId": "1095000400",
+            "Sprite": "ogk_g0950u00400",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1083000600",
+            "Sprite": "ogk_g0830u00600",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1083000100",
+            "Sprite": "ogk_g0830u00100",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1095004200",
+            "Sprite": "ogk_g0950u04200",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1095000100",
+            "Sprite": "ogk_g0950u00100",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1083000400",
+            "Sprite": "ogk_g0830u00400",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1095004500",
+            "Sprite": "ogk_g0950u04500",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1095000300",
+            "Sprite": "ogk_g0950u00350",
+            "Column": 10,
+            "Row": 0
+          }
+        ]
       },
       {
         "Id": "109502",
@@ -248,7 +1368,165 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
         "Columns": 13,
-        "Rows": 16
+        "Rows": 16,
+        "Nodes": [
+          {
+            "UnitId": "1095000500",
+            "Sprite": "ogk_g0950u00500",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1095004000",
+            "Sprite": "ogk_g0950u04000",
+            "Column": 0,
+            "Row": 13
+          },
+          {
+            "UnitId": "1095001000",
+            "Sprite": "ogk_g0950u01000",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1095000900",
+            "Sprite": "ogk_g0950u00900",
+            "Column": 2,
+            "Row": 6
+          },
+          {
+            "UnitId": "1095003500",
+            "Sprite": "ogk_g0950u03500",
+            "Column": 2,
+            "Row": 13
+          },
+          {
+            "UnitId": "1095000700",
+            "Sprite": "ogk_g0950u00700",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1095001100",
+            "Sprite": "ogk_g0950u01100",
+            "Column": 4,
+            "Row": 6
+          },
+          {
+            "UnitId": "1095004300",
+            "Sprite": "ogk_g0950u04300",
+            "Column": 4,
+            "Row": 11
+          },
+          {
+            "UnitId": "1095003600",
+            "Sprite": "ogk_g0950u03600",
+            "Column": 4,
+            "Row": 13
+          },
+          {
+            "UnitId": "1095001700",
+            "Sprite": "ogk_g0950u01700",
+            "Column": 4,
+            "Row": 15
+          },
+          {
+            "UnitId": "1095002000",
+            "Sprite": "ogk_g0950u02000",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1095002200",
+            "Sprite": "ogk_g0950u02200",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1095002300",
+            "Sprite": "ogk_g0950u02300",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1095002800",
+            "Sprite": "ogk_g0950u02800",
+            "Column": 6,
+            "Row": 6
+          },
+          {
+            "UnitId": "1095001900",
+            "Sprite": "ogk_g0950u01900",
+            "Column": 6,
+            "Row": 11
+          },
+          {
+            "UnitId": "1095003700",
+            "Sprite": "ogk_g0950u03700",
+            "Column": 6,
+            "Row": 13
+          },
+          {
+            "UnitId": "1095001300",
+            "Sprite": "ogk_g0950u01300",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1095001200",
+            "Sprite": "ogk_g0950u01200",
+            "Column": 8,
+            "Row": 3
+          },
+          {
+            "UnitId": "1095002600",
+            "Sprite": "ogk_g0950u02600",
+            "Column": 8,
+            "Row": 6
+          },
+          {
+            "UnitId": "1095002700",
+            "Sprite": "ogk_g0950u02700",
+            "Column": 8,
+            "Row": 8
+          },
+          {
+            "UnitId": "1095003000",
+            "Sprite": "ogk_g0950u03000",
+            "Column": 8,
+            "Row": 12
+          },
+          {
+            "UnitId": "1095003200",
+            "Sprite": "ogk_g0950u03200",
+            "Column": 10,
+            "Row": 8
+          },
+          {
+            "UnitId": "1095002400",
+            "Sprite": "ogk_g0950u02400",
+            "Column": 12,
+            "Row": 3
+          },
+          {
+            "UnitId": "1095002500",
+            "Sprite": "ogk_g0950u02550",
+            "Column": 12,
+            "Row": 6
+          },
+          {
+            "UnitId": "1095003400",
+            "Sprite": "ogk_g0950u03400",
+            "Column": 12,
+            "Row": 8
+          },
+          {
+            "UnitId": "1095001800",
+            "Sprite": "ogk_g0950u01800",
+            "Column": 12,
+            "Row": 10
+          }
+        ]
       },
       {
         "Id": "109505",
@@ -256,7 +1534,27 @@
         "Ultimate": true,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
         "Columns": 5,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1761000100",
+            "Sprite": "ogk_g7610u00100",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1761000101",
+            "Sprite": "ogk_g7610u00100",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1761000102",
+            "Sprite": "ogk_g7610u00100",
+            "Column": 4,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达ZZ",
@@ -278,7 +1576,111 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 11,
-        "Rows": 9
+        "Rows": 9,
+        "Nodes": [
+          {
+            "UnitId": "1110000300",
+            "Sprite": "ogk_g1100u00300",
+            "Column": 0,
+            "Row": 2
+          },
+          {
+            "UnitId": "1110000700",
+            "Sprite": "ogk_g1100u00700",
+            "Column": 0,
+            "Row": 6
+          },
+          {
+            "UnitId": "1110000200",
+            "Sprite": "ogk_g1100u00200",
+            "Column": 2,
+            "Row": 2
+          },
+          {
+            "UnitId": "1114000900",
+            "Sprite": "ogk_g1140u00900",
+            "Column": 2,
+            "Row": 6
+          },
+          {
+            "UnitId": "1114001000",
+            "Sprite": "ogk_g1140u01000",
+            "Column": 4,
+            "Row": 6
+          },
+          {
+            "UnitId": "1110000400",
+            "Sprite": "ogk_g1100u00400",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1115000100",
+            "Sprite": "ogk_g1150u00100",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1110000900",
+            "Sprite": "ogk_g1100u00900",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1110001000",
+            "Sprite": "ogk_g1100u01000",
+            "Column": 6,
+            "Row": 8
+          },
+          {
+            "UnitId": "1114000600",
+            "Sprite": "ogk_g1140u00600",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1115000200",
+            "Sprite": "ogk_g1150u00200",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1114000300",
+            "Sprite": "ogk_g1140u00300",
+            "Column": 8,
+            "Row": 8
+          },
+          {
+            "UnitId": "1110000100",
+            "Sprite": "ogk_g1100u00150",
+            "Column": 10,
+            "Row": 0
+          },
+          {
+            "UnitId": "1114000100",
+            "Sprite": "ogk_g1140u00150",
+            "Column": 10,
+            "Row": 2
+          },
+          {
+            "UnitId": "1110000500",
+            "Sprite": "ogk_g1100u00550",
+            "Column": 10,
+            "Row": 4
+          },
+          {
+            "UnitId": "1114000200",
+            "Sprite": "ogk_g1140u00250",
+            "Column": 10,
+            "Row": 6
+          },
+          {
+            "UnitId": "1110000600",
+            "Sprite": "ogk_g1100u00600",
+            "Column": 10,
+            "Row": 8
+          }
+        ]
       },
       {
         "Id": "111002",
@@ -286,7 +1688,27 @@
         "Ultimate": true,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
         "Columns": 5,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1114000800",
+            "Sprite": "ogk_g1140u00800",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1114000801",
+            "Sprite": "ogk_g1140u00800",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1114000802",
+            "Sprite": "ogk_g1140u00800",
+            "Column": 4,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达 逆袭的夏亚",
@@ -308,7 +1730,159 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 23,
-        "Rows": 7
+        "Rows": 7,
+        "Nodes": [
+          {
+            "UnitId": "1125001900",
+            "Sprite": "ogk_g1250u01900",
+            "Column": 0,
+            "Row": 2
+          },
+          {
+            "UnitId": "1125002900",
+            "Sprite": "ogk_g1250u02900",
+            "Column": 0,
+            "Row": 4
+          },
+          {
+            "UnitId": "1125002000",
+            "Sprite": "ogk_g1250u02000",
+            "Column": 2,
+            "Row": 2
+          },
+          {
+            "UnitId": "1125002800",
+            "Sprite": "ogk_g1250u02800",
+            "Column": 2,
+            "Row": 4
+          },
+          {
+            "UnitId": "1125002100",
+            "Sprite": "ogk_g1250u02100",
+            "Column": 4,
+            "Row": 2
+          },
+          {
+            "UnitId": "1125002500",
+            "Sprite": "ogk_g1250u02500",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1125002200",
+            "Sprite": "ogk_g1250u02200",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1125000300",
+            "Sprite": "ogk_g1250u00300",
+            "Column": 8,
+            "Row": 6
+          },
+          {
+            "UnitId": "1125002700",
+            "Sprite": "ogk_g1250u02700",
+            "Column": 10,
+            "Row": 0
+          },
+          {
+            "UnitId": "1125002300",
+            "Sprite": "ogk_g1250u02300",
+            "Column": 10,
+            "Row": 2
+          },
+          {
+            "UnitId": "1133000700",
+            "Sprite": "ogk_g1330u00700",
+            "Column": 10,
+            "Row": 4
+          },
+          {
+            "UnitId": "1133000900",
+            "Sprite": "ogk_g1330u00900",
+            "Column": 10,
+            "Row": 6
+          },
+          {
+            "UnitId": "1125004900",
+            "Sprite": "ogk_g1250u04900",
+            "Column": 12,
+            "Row": 0
+          },
+          {
+            "UnitId": "1125002400",
+            "Sprite": "ogk_g1250u02400",
+            "Column": 12,
+            "Row": 2
+          },
+          {
+            "UnitId": "1133000100",
+            "Sprite": "ogk_g1330u00100",
+            "Column": 12,
+            "Row": 6
+          },
+          {
+            "UnitId": "1133000500",
+            "Sprite": "ogk_g1330u00500",
+            "Column": 14,
+            "Row": 0
+          },
+          {
+            "UnitId": "1125000100",
+            "Sprite": "ogk_g1250u00100",
+            "Column": 14,
+            "Row": 2
+          },
+          {
+            "UnitId": "1125001600",
+            "Sprite": "ogk_g1250u01600",
+            "Column": 14,
+            "Row": 6
+          },
+          {
+            "UnitId": "1125000800",
+            "Sprite": "ogk_g1250u00800",
+            "Column": 16,
+            "Row": 4
+          },
+          {
+            "UnitId": "1125004700",
+            "Sprite": "ogk_g1250u04700",
+            "Column": 18,
+            "Row": 0
+          },
+          {
+            "UnitId": "1125001000",
+            "Sprite": "ogk_g1250u01000",
+            "Column": 18,
+            "Row": 6
+          },
+          {
+            "UnitId": "1125000200",
+            "Sprite": "ogk_g1250u00250",
+            "Column": 20,
+            "Row": 2
+          },
+          {
+            "UnitId": "1125000900",
+            "Sprite": "ogk_g1250u00900",
+            "Column": 20,
+            "Row": 4
+          },
+          {
+            "UnitId": "1125004800",
+            "Sprite": "ogk_g1250u04800",
+            "Column": 22,
+            "Row": 2
+          },
+          {
+            "UnitId": "1125001100",
+            "Sprite": "ogk_g1250u01150",
+            "Column": 22,
+            "Row": 4
+          }
+        ]
       },
       {
         "Id": "112502",
@@ -316,7 +1890,117 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
         "Columns": 15,
-        "Rows": 7
+        "Rows": 7,
+        "Nodes": [
+          {
+            "UnitId": "1125003900",
+            "Sprite": "ogk_g1250u03900",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1125003000",
+            "Sprite": "ogk_g1250u03000",
+            "Column": 0,
+            "Row": 2
+          },
+          {
+            "UnitId": "1125003100",
+            "Sprite": "ogk_g1250u03100",
+            "Column": 2,
+            "Row": 2
+          },
+          {
+            "UnitId": "1125004500",
+            "Sprite": "ogk_g1250u04500",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1125004400",
+            "Sprite": "ogk_g1250u04400",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1125000700",
+            "Sprite": "ogk_g1250u00700",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1125003600",
+            "Sprite": "ogk_g1250u03600",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1125003400",
+            "Sprite": "ogk_g1250u03400",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1133001500",
+            "Sprite": "ogk_g1330u01500",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1125006000",
+            "Sprite": "ogk_g1250u06000",
+            "Column": 8,
+            "Row": 4
+          },
+          {
+            "UnitId": "1125004100",
+            "Sprite": "ogk_g1250u04100",
+            "Column": 8,
+            "Row": 6
+          },
+          {
+            "UnitId": "1125003500",
+            "Sprite": "ogk_g1250u03500",
+            "Column": 10,
+            "Row": 2
+          },
+          {
+            "UnitId": "1125005300",
+            "Sprite": "ogk_g1250u05300",
+            "Column": 10,
+            "Row": 4
+          },
+          {
+            "UnitId": "1133001100",
+            "Sprite": "ogk_g1330u01100",
+            "Column": 10,
+            "Row": 6
+          },
+          {
+            "UnitId": "1125003800",
+            "Sprite": "ogk_g1250u03800",
+            "Column": 12,
+            "Row": 0
+          },
+          {
+            "UnitId": "1125005500",
+            "Sprite": "ogk_g1250u05500",
+            "Column": 12,
+            "Row": 2
+          },
+          {
+            "UnitId": "1125001200",
+            "Sprite": "ogk_g1250u01250",
+            "Column": 12,
+            "Row": 6
+          },
+          {
+            "UnitId": "1125001500",
+            "Sprite": "ogk_g1250u01500",
+            "Column": 14,
+            "Row": 0
+          }
+        ]
       },
       {
         "Id": "112503",
@@ -324,7 +2008,27 @@
         "Ultimate": true,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
         "Columns": 5,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1133000300",
+            "Sprite": "ogk_g1330u00300",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1133000301",
+            "Sprite": "ogk_g1330u00300",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1133000302",
+            "Sprite": "ogk_g1330u00300",
+            "Column": 4,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达  独角兽",
@@ -346,7 +2050,105 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 13,
-        "Rows": 9
+        "Rows": 9,
+        "Nodes": [
+          {
+            "UnitId": "1144001600",
+            "Sprite": "ogk_g1440u01600",
+            "Column": 0,
+            "Row": 8
+          },
+          {
+            "UnitId": "1144001300",
+            "Sprite": "ogk_g1440u01300",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1144001900",
+            "Sprite": "ogk_g1440u01900",
+            "Column": 2,
+            "Row": 4
+          },
+          {
+            "UnitId": "1144000900",
+            "Sprite": "ogk_g1440u00900",
+            "Column": 2,
+            "Row": 8
+          },
+          {
+            "UnitId": "1144001400",
+            "Sprite": "ogk_g1440u01400",
+            "Column": 4,
+            "Row": 2
+          },
+          {
+            "UnitId": "1144001800",
+            "Sprite": "ogk_g1440u01800",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1144000800",
+            "Sprite": "ogk_g1440u00800",
+            "Column": 4,
+            "Row": 8
+          },
+          {
+            "UnitId": "1144001200",
+            "Sprite": "ogk_g1440u01200",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1144001700",
+            "Sprite": "ogk_g1440u01700",
+            "Column": 6,
+            "Row": 8
+          },
+          {
+            "UnitId": "1144000300",
+            "Sprite": "ogk_g1440u00300",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1144000400",
+            "Sprite": "ogk_g1440u00400",
+            "Column": 10,
+            "Row": 0
+          },
+          {
+            "UnitId": "1144000200",
+            "Sprite": "ogk_g1440u00200",
+            "Column": 10,
+            "Row": 4
+          },
+          {
+            "UnitId": "1144000100",
+            "Sprite": "ogk_g1440u00100",
+            "Column": 10,
+            "Row": 6
+          },
+          {
+            "UnitId": "1144000700",
+            "Sprite": "ogk_g1440u00700",
+            "Column": 10,
+            "Row": 8
+          },
+          {
+            "UnitId": "1144000500",
+            "Sprite": "ogk_g1440u00500",
+            "Column": 12,
+            "Row": 0
+          },
+          {
+            "UnitId": "1144001000",
+            "Sprite": "ogk_g1440u01000",
+            "Column": 12,
+            "Row": 8
+          }
+        ]
       },
       {
         "Id": "114402",
@@ -354,7 +2156,27 @@
         "Ultimate": true,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
         "Columns": 5,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1144002000",
+            "Sprite": "ogk_g1440u02000",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1144002001",
+            "Sprite": "ogk_g1440u02000",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1144002002",
+            "Sprite": "ogk_g1440u02000",
+            "Column": 4,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达NT",
@@ -376,7 +2198,45 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 7,
-        "Rows": 5
+        "Rows": 5,
+        "Nodes": [
+          {
+            "UnitId": "1150000500",
+            "Sprite": "ogk_g1500u00500",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1150000600",
+            "Sprite": "ogk_g1500u00600",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1150000700",
+            "Sprite": "ogk_g1500u00700",
+            "Column": 2,
+            "Row": 2
+          },
+          {
+            "UnitId": "1150001000",
+            "Sprite": "ogk_g1500u01000",
+            "Column": 2,
+            "Row": 4
+          },
+          {
+            "UnitId": "1150000200",
+            "Sprite": "ogk_g1500u00250",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1150000100",
+            "Sprite": "ogk_g1500u00150",
+            "Column": 6,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达 闪光的哈萨维",
@@ -398,7 +2258,165 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 13,
-        "Rows": 15
+        "Rows": 15,
+        "Nodes": [
+          {
+            "UnitId": "1162001900",
+            "Sprite": "ogk_g1620u01900",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1162002000",
+            "Sprite": "ogk_g1620u02000",
+            "Column": 0,
+            "Row": 6
+          },
+          {
+            "UnitId": "1159000200",
+            "Sprite": "ogk_g1590u00200",
+            "Column": 0,
+            "Row": 12
+          },
+          {
+            "UnitId": "1162000500",
+            "Sprite": "ogk_g1620u00500",
+            "Column": 2,
+            "Row": 2
+          },
+          {
+            "UnitId": "1162000800",
+            "Sprite": "ogk_g1620u00800",
+            "Column": 2,
+            "Row": 6
+          },
+          {
+            "UnitId": "1159000300",
+            "Sprite": "ogk_g1590u00300",
+            "Column": 2,
+            "Row": 10
+          },
+          {
+            "UnitId": "1159000400",
+            "Sprite": "ogk_g1590u00400",
+            "Column": 2,
+            "Row": 12
+          },
+          {
+            "UnitId": "1159000500",
+            "Sprite": "ogk_g1590u00500",
+            "Column": 2,
+            "Row": 14
+          },
+          {
+            "UnitId": "1162000600",
+            "Sprite": "ogk_g1620u00600",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1162000900",
+            "Sprite": "ogk_g1620u00900",
+            "Column": 4,
+            "Row": 6
+          },
+          {
+            "UnitId": "1159000900",
+            "Sprite": "ogk_g1590u00900",
+            "Column": 4,
+            "Row": 10
+          },
+          {
+            "UnitId": "1162000400",
+            "Sprite": "ogk_g1620u00400",
+            "Column": 6,
+            "Row": 6
+          },
+          {
+            "UnitId": "1159000600",
+            "Sprite": "ogk_g1590u00600",
+            "Column": 6,
+            "Row": 10
+          },
+          {
+            "UnitId": "1159000700",
+            "Sprite": "ogk_g1590u00700",
+            "Column": 6,
+            "Row": 12
+          },
+          {
+            "UnitId": "1159000800",
+            "Sprite": "ogk_g1590u00800",
+            "Column": 6,
+            "Row": 14
+          },
+          {
+            "UnitId": "1155000100",
+            "Sprite": "ogk_g1550u00100",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1162001400",
+            "Sprite": "ogk_g1620u01400",
+            "Column": 8,
+            "Row": 6
+          },
+          {
+            "UnitId": "1162001200",
+            "Sprite": "ogk_g1620u01200",
+            "Column": 8,
+            "Row": 8
+          },
+          {
+            "UnitId": "1155000300",
+            "Sprite": "ogk_g1550u00300",
+            "Column": 10,
+            "Row": 0
+          },
+          {
+            "UnitId": "1162000300",
+            "Sprite": "ogk_g1620u00300",
+            "Column": 10,
+            "Row": 6
+          },
+          {
+            "UnitId": "1155000500",
+            "Sprite": "ogk_g1550u00500",
+            "Column": 12,
+            "Row": 0
+          },
+          {
+            "UnitId": "1155000200",
+            "Sprite": "ogk_g1550u00200",
+            "Column": 12,
+            "Row": 2
+          },
+          {
+            "UnitId": "1162000100",
+            "Sprite": "ogk_g1620u00100",
+            "Column": 12,
+            "Row": 4
+          },
+          {
+            "UnitId": "1162001600",
+            "Sprite": "ogk_g1620u01600",
+            "Column": 12,
+            "Row": 6
+          },
+          {
+            "UnitId": "1163000200",
+            "Sprite": "ogk_g1630u00200",
+            "Column": 12,
+            "Row": 8
+          },
+          {
+            "UnitId": "1159001000",
+            "Sprite": "ogk_g1590u01000",
+            "Column": 12,
+            "Row": 12
+          }
+        ]
       },
       {
         "Id": "116202",
@@ -406,7 +2424,27 @@
         "Ultimate": true,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
         "Columns": 5,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1157000200",
+            "Sprite": "ogk_g1570u00200",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1157000201",
+            "Sprite": "ogk_g1570u00200",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1157000202",
+            "Sprite": "ogk_g1570u00200",
+            "Column": 4,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达F91",
@@ -428,7 +2466,69 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 15,
-        "Rows": 5
+        "Rows": 5,
+        "Nodes": [
+          {
+            "UnitId": "1175000400",
+            "Sprite": "ogk_g1750u00400",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1175000500",
+            "Sprite": "ogk_g1750u00500",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1175000300",
+            "Sprite": "ogk_g1750u00300",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1175002300",
+            "Sprite": "ogk_g1750u02300",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1175000100",
+            "Sprite": "ogk_g1750u00100",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1175001500",
+            "Sprite": "ogk_g1750u01500",
+            "Column": 10,
+            "Row": 4
+          },
+          {
+            "UnitId": "1175001900",
+            "Sprite": "ogk_g1750u01900",
+            "Column": 12,
+            "Row": 0
+          },
+          {
+            "UnitId": "1175002100",
+            "Sprite": "ogk_g1750u02100",
+            "Column": 14,
+            "Row": 0
+          },
+          {
+            "UnitId": "1175001000",
+            "Sprite": "ogk_g1750u01000",
+            "Column": 14,
+            "Row": 2
+          },
+          {
+            "UnitId": "1175002200",
+            "Sprite": "ogk_g1750u02200",
+            "Column": 14,
+            "Row": 4
+          }
+        ]
       },
       {
         "Id": "175002",
@@ -436,7 +2536,177 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
         "Columns": 15,
-        "Rows": 15
+        "Rows": 15,
+        "Nodes": [
+          {
+            "UnitId": "1175000600",
+            "Sprite": "ogk_g1750u00600",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1175003500",
+            "Sprite": "ogk_g1750u03500",
+            "Column": 0,
+            "Row": 12
+          },
+          {
+            "UnitId": "1175003400",
+            "Sprite": "ogk_g1750u03400",
+            "Column": 0,
+            "Row": 14
+          },
+          {
+            "UnitId": "1175002400",
+            "Sprite": "ogk_g1750u02400",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1175005700",
+            "Sprite": "ogk_g1750u05700",
+            "Column": 2,
+            "Row": 2
+          },
+          {
+            "UnitId": "1175002800",
+            "Sprite": "ogk_g1750u02800",
+            "Column": 2,
+            "Row": 4
+          },
+          {
+            "UnitId": "1175003600",
+            "Sprite": "ogk_g1750u03600",
+            "Column": 2,
+            "Row": 12
+          },
+          {
+            "UnitId": "1175005000",
+            "Sprite": "ogk_g1750u05000",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1175003200",
+            "Sprite": "ogk_g1750u03200",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1175003000",
+            "Sprite": "ogk_g1750u03000",
+            "Column": 4,
+            "Row": 6
+          },
+          {
+            "UnitId": "1175004400",
+            "Sprite": "ogk_g1750u04400",
+            "Column": 4,
+            "Row": 8
+          },
+          {
+            "UnitId": "1175003700",
+            "Sprite": "ogk_g1750u03700",
+            "Column": 4,
+            "Row": 12
+          },
+          {
+            "UnitId": "1175005200",
+            "Sprite": "ogk_g1750u05200",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1175003300",
+            "Sprite": "ogk_g1750u03300",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1175004700",
+            "Sprite": "ogk_g1750u04700",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1175000900",
+            "Sprite": "ogk_g1750u00900",
+            "Column": 6,
+            "Row": 10
+          },
+          {
+            "UnitId": "1175005300",
+            "Sprite": "ogk_g1750u05300",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1175004000",
+            "Sprite": "ogk_g1750u04000",
+            "Column": 8,
+            "Row": 6
+          },
+          {
+            "UnitId": "1175000800",
+            "Sprite": "ogk_g1750u00800",
+            "Column": 8,
+            "Row": 8
+          },
+          {
+            "UnitId": "1175005100",
+            "Sprite": "ogk_g1750u05100",
+            "Column": 10,
+            "Row": 0
+          },
+          {
+            "UnitId": "1175004800",
+            "Sprite": "ogk_g1750u04800",
+            "Column": 10,
+            "Row": 4
+          },
+          {
+            "UnitId": "1175003800",
+            "Sprite": "ogk_g1750u03800",
+            "Column": 10,
+            "Row": 6
+          },
+          {
+            "UnitId": "1175004500",
+            "Sprite": "ogk_g1750u04500",
+            "Column": 10,
+            "Row": 8
+          },
+          {
+            "UnitId": "1175005500",
+            "Sprite": "ogk_g1750u05500",
+            "Column": 12,
+            "Row": 2
+          },
+          {
+            "UnitId": "1175005400",
+            "Sprite": "ogk_g1750u05400",
+            "Column": 14,
+            "Row": 0
+          },
+          {
+            "UnitId": "1175005600",
+            "Sprite": "ogk_g1750u05600",
+            "Column": 14,
+            "Row": 2
+          },
+          {
+            "UnitId": "1175001100",
+            "Sprite": "ogk_g1750u01100",
+            "Column": 14,
+            "Row": 4
+          },
+          {
+            "UnitId": "1175004300",
+            "Sprite": "ogk_g1750u04300",
+            "Column": 14,
+            "Row": 6
+          }
+        ]
       },
       {
         "Id": "175003",
@@ -444,7 +2714,27 @@
         "Ultimate": true,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
         "Columns": 5,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1175001200",
+            "Sprite": "ogk_g1750u01200",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1175001201",
+            "Sprite": "ogk_g1750u01200",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1175001202",
+            "Sprite": "ogk_g1750u01200",
+            "Column": 4,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士Ｖ高达",
@@ -466,7 +2756,207 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 13,
-        "Rows": 21
+        "Rows": 21,
+        "Nodes": [
+          {
+            "UnitId": "1200003400",
+            "Sprite": "ogk_g2000u03400",
+            "Column": 0,
+            "Row": 4
+          },
+          {
+            "UnitId": "1200003500",
+            "Sprite": "ogk_g2000u03500",
+            "Column": 0,
+            "Row": 10
+          },
+          {
+            "UnitId": "1200003300",
+            "Sprite": "ogk_g2000u03300",
+            "Column": 0,
+            "Row": 12
+          },
+          {
+            "UnitId": "1200001700",
+            "Sprite": "ogk_g2000u01700",
+            "Column": 0,
+            "Row": 14
+          },
+          {
+            "UnitId": "1200002900",
+            "Sprite": "ogk_g2000u02900",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1200002500",
+            "Sprite": "ogk_g2000u02500",
+            "Column": 2,
+            "Row": 4
+          },
+          {
+            "UnitId": "1200002700",
+            "Sprite": "ogk_g2000u02700",
+            "Column": 2,
+            "Row": 8
+          },
+          {
+            "UnitId": "1200003700",
+            "Sprite": "ogk_g2000u03700",
+            "Column": 2,
+            "Row": 10
+          },
+          {
+            "UnitId": "1200002100",
+            "Sprite": "ogk_g2000u02100",
+            "Column": 2,
+            "Row": 14
+          },
+          {
+            "UnitId": "1200001900",
+            "Sprite": "ogk_g2000u01900",
+            "Column": 2,
+            "Row": 16
+          },
+          {
+            "UnitId": "1200003100",
+            "Sprite": "ogk_g2000u03100",
+            "Column": 4,
+            "Row": 2
+          },
+          {
+            "UnitId": "1200002400",
+            "Sprite": "ogk_g2000u02400",
+            "Column": 4,
+            "Row": 6
+          },
+          {
+            "UnitId": "1200003800",
+            "Sprite": "ogk_g2000u03800",
+            "Column": 4,
+            "Row": 10
+          },
+          {
+            "UnitId": "1200001500",
+            "Sprite": "ogk_g2000u01500",
+            "Column": 4,
+            "Row": 12
+          },
+          {
+            "UnitId": "1200001600",
+            "Sprite": "ogk_g2000u01600",
+            "Column": 4,
+            "Row": 16
+          },
+          {
+            "UnitId": "1200000500",
+            "Sprite": "ogk_g2000u00500",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1200000100",
+            "Sprite": "ogk_g2000u00100",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1200000700",
+            "Sprite": "ogk_g2000u00700",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1200000900",
+            "Sprite": "ogk_g2000u00900",
+            "Column": 6,
+            "Row": 6
+          },
+          {
+            "UnitId": "1200000300",
+            "Sprite": "ogk_g2000u00300",
+            "Column": 6,
+            "Row": 8
+          },
+          {
+            "UnitId": "1200003600",
+            "Sprite": "ogk_g2000u03600",
+            "Column": 6,
+            "Row": 10
+          },
+          {
+            "UnitId": "1200004700",
+            "Sprite": "ogk_g2000u04700",
+            "Column": 6,
+            "Row": 14
+          },
+          {
+            "UnitId": "1200001200",
+            "Sprite": "ogk_g2000u01200",
+            "Column": 6,
+            "Row": 18
+          },
+          {
+            "UnitId": "1200004800",
+            "Sprite": "ogk_g2000u04800",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1200005000",
+            "Sprite": "ogk_g2000u05000",
+            "Column": 8,
+            "Row": 12
+          },
+          {
+            "UnitId": "1200004900",
+            "Sprite": "ogk_g2000u04900",
+            "Column": 8,
+            "Row": 14
+          },
+          {
+            "UnitId": "1200005100",
+            "Sprite": "ogk_g2000u05100",
+            "Column": 8,
+            "Row": 16
+          },
+          {
+            "UnitId": "1200001100",
+            "Sprite": "ogk_g2000u01100",
+            "Column": 10,
+            "Row": 10
+          },
+          {
+            "UnitId": "1200001300",
+            "Sprite": "ogk_g2000u01350",
+            "Column": 10,
+            "Row": 18
+          },
+          {
+            "UnitId": "1200002300",
+            "Sprite": "ogk_g2000u02300",
+            "Column": 10,
+            "Row": 20
+          },
+          {
+            "UnitId": "1200003900",
+            "Sprite": "ogk_g2000u03950",
+            "Column": 12,
+            "Row": 2
+          },
+          {
+            "UnitId": "1200005200",
+            "Sprite": "ogk_g2000u05200",
+            "Column": 12,
+            "Row": 15
+          },
+          {
+            "UnitId": "1200005300",
+            "Sprite": "ogk_g2000u05300",
+            "Column": 12,
+            "Row": 20
+          }
+        ]
       },
       {
         "Id": "120002",
@@ -474,7 +2964,27 @@
         "Ultimate": true,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
         "Columns": 5,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1200005600",
+            "Sprite": "ogk_g2000u05600",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1200005601",
+            "Sprite": "ogk_g2000u05600",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1200005602",
+            "Sprite": "ogk_g2000u05600",
+            "Column": 4,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "机动武斗传G高达",
@@ -496,7 +3006,153 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 13,
-        "Rows": 15
+        "Rows": 15,
+        "Nodes": [
+          {
+            "UnitId": "1210001300",
+            "Sprite": "ogk_g2100u01300",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1210002100",
+            "Sprite": "ogk_g2100u02100",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1210001900",
+            "Sprite": "ogk_g2100u01900",
+            "Column": 2,
+            "Row": 4
+          },
+          {
+            "UnitId": "1210001700",
+            "Sprite": "ogk_g2100u01700",
+            "Column": 2,
+            "Row": 10
+          },
+          {
+            "UnitId": "1210002700",
+            "Sprite": "ogk_g2100u02700",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1210002200",
+            "Sprite": "ogk_g2100u02200",
+            "Column": 4,
+            "Row": 10
+          },
+          {
+            "UnitId": "1210002300",
+            "Sprite": "ogk_g2100u02300",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1210002900",
+            "Sprite": "ogk_g2100u02900",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1210002400",
+            "Sprite": "ogk_g2100u02400",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1210000600",
+            "Sprite": "ogk_g2100u00600",
+            "Column": 8,
+            "Row": 8
+          },
+          {
+            "UnitId": "1210000700",
+            "Sprite": "ogk_g2100u00700",
+            "Column": 8,
+            "Row": 12
+          },
+          {
+            "UnitId": "1210002600",
+            "Sprite": "ogk_g2100u02600",
+            "Column": 10,
+            "Row": 0
+          },
+          {
+            "UnitId": "1210002500",
+            "Sprite": "ogk_g2100u02500",
+            "Column": 10,
+            "Row": 2
+          },
+          {
+            "UnitId": "1210001100",
+            "Sprite": "ogk_g2100u01100",
+            "Column": 10,
+            "Row": 4
+          },
+          {
+            "UnitId": "1210003400",
+            "Sprite": "ogk_g2100u03400",
+            "Column": 10,
+            "Row": 6
+          },
+          {
+            "UnitId": "1210000800",
+            "Sprite": "ogk_g2100u00800",
+            "Column": 10,
+            "Row": 8
+          },
+          {
+            "UnitId": "1210000100",
+            "Sprite": "ogk_g2100u00100",
+            "Column": 10,
+            "Row": 10
+          },
+          {
+            "UnitId": "1210000500",
+            "Sprite": "ogk_g2100u00500",
+            "Column": 10,
+            "Row": 12
+          },
+          {
+            "UnitId": "1210003500",
+            "Sprite": "ogk_g2100u03500",
+            "Column": 10,
+            "Row": 14
+          },
+          {
+            "UnitId": "1210000900",
+            "Sprite": "ogk_g2100u00900",
+            "Column": 12,
+            "Row": 1
+          },
+          {
+            "UnitId": "1210001200",
+            "Sprite": "ogk_g2100u01200",
+            "Column": 12,
+            "Row": 4
+          },
+          {
+            "UnitId": "1210003600",
+            "Sprite": "ogk_g2100u03600",
+            "Column": 12,
+            "Row": 8
+          },
+          {
+            "UnitId": "1210000300",
+            "Sprite": "ogk_g2100u00300",
+            "Column": 12,
+            "Row": 10
+          },
+          {
+            "UnitId": "1210003300",
+            "Sprite": "ogk_g2100u03300",
+            "Column": 12,
+            "Row": 12
+          }
+        ]
       },
       {
         "Id": "121002",
@@ -504,7 +3160,27 @@
         "Ultimate": true,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
         "Columns": 5,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1850003200",
+            "Sprite": "ogk_g8500u03200",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1850003201",
+            "Sprite": "ogk_g8500u03200",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1850003202",
+            "Sprite": "ogk_g8500u03200",
+            "Column": 4,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "新机动战记高达W",
@@ -526,7 +3202,123 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 9,
-        "Rows": 9
+        "Rows": 9,
+        "Nodes": [
+          {
+            "UnitId": "1217000700",
+            "Sprite": "ogk_g2170u00700",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1217000800",
+            "Sprite": "ogk_g2170u00800",
+            "Column": 0,
+            "Row": 2
+          },
+          {
+            "UnitId": "1217000900",
+            "Sprite": "ogk_g2170u00900",
+            "Column": 0,
+            "Row": 4
+          },
+          {
+            "UnitId": "1217000100",
+            "Sprite": "ogk_g2170u00100",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1217000300",
+            "Sprite": "ogk_g2170u00300",
+            "Column": 2,
+            "Row": 2
+          },
+          {
+            "UnitId": "1217001000",
+            "Sprite": "ogk_g2170u01000",
+            "Column": 2,
+            "Row": 4
+          },
+          {
+            "UnitId": "1217001200",
+            "Sprite": "ogk_g2170u01200",
+            "Column": 2,
+            "Row": 8
+          },
+          {
+            "UnitId": "1217000200",
+            "Sprite": "ogk_g2170u00200",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1217000400",
+            "Sprite": "ogk_g2170u00400",
+            "Column": 4,
+            "Row": 2
+          },
+          {
+            "UnitId": "1217001300",
+            "Sprite": "ogk_g2170u01300",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1217001400",
+            "Sprite": "ogk_g2170u01400",
+            "Column": 4,
+            "Row": 6
+          },
+          {
+            "UnitId": "1217001500",
+            "Sprite": "ogk_g2170u01500",
+            "Column": 4,
+            "Row": 8
+          },
+          {
+            "UnitId": "1217001600",
+            "Sprite": "ogk_g2170u01600",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1217000500",
+            "Sprite": "ogk_g2170u00500",
+            "Column": 6,
+            "Row": 6
+          },
+          {
+            "UnitId": "1217001800",
+            "Sprite": "ogk_g2170u01800",
+            "Column": 6,
+            "Row": 8
+          },
+          {
+            "UnitId": "1217001900",
+            "Sprite": "ogk_g2170u01900",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1217002100",
+            "Sprite": "ogk_g2170u02100",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1217002300",
+            "Sprite": "ogk_g2170u02300",
+            "Column": 8,
+            "Row": 4
+          },
+          {
+            "UnitId": "1217000600",
+            "Sprite": "ogk_g2170u00600",
+            "Column": 8,
+            "Row": 6
+          }
+        ]
       }
     ],
     "SeriesName": "新机动战记高达W DUAL STORY G-UNIT",
@@ -548,7 +3340,93 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 7,
-        "Rows": 12
+        "Rows": 12,
+        "Nodes": [
+          {
+            "UnitId": "1211000300",
+            "Sprite": "ogk_g2110u00300",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1211000900",
+            "Sprite": "ogk_g2110u00900",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1211001000",
+            "Sprite": "ogk_g2110u01000",
+            "Column": 2,
+            "Row": 6
+          },
+          {
+            "UnitId": "1211000700",
+            "Sprite": "ogk_g2110u00700",
+            "Column": 2,
+            "Row": 8
+          },
+          {
+            "UnitId": "1211000800",
+            "Sprite": "ogk_g2110u00800",
+            "Column": 2,
+            "Row": 10
+          },
+          {
+            "UnitId": "1211000500",
+            "Sprite": "ogk_g2110u00500",
+            "Column": 4,
+            "Row": 2
+          },
+          {
+            "UnitId": "1211001100",
+            "Sprite": "ogk_g2110u01100",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1219000700",
+            "Sprite": "ogk_g2190u00700",
+            "Column": 4,
+            "Row": 11
+          },
+          {
+            "UnitId": "1219000500",
+            "Sprite": "ogk_g2190u00500",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1219000100",
+            "Sprite": "ogk_g2190u00100",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1219000300",
+            "Sprite": "ogk_g2190u00300",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1219000600",
+            "Sprite": "ogk_g2190u00600",
+            "Column": 6,
+            "Row": 6
+          },
+          {
+            "UnitId": "1219000200",
+            "Sprite": "ogk_g2190u00200",
+            "Column": 6,
+            "Row": 8
+          },
+          {
+            "UnitId": "1219000400",
+            "Sprite": "ogk_g2190u00400",
+            "Column": 6,
+            "Row": 10
+          }
+        ]
       },
       {
         "Id": "121902",
@@ -556,7 +3434,27 @@
         "Ultimate": true,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
         "Columns": 5,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1211000100",
+            "Sprite": "ogk_g2110u00100",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1211000101",
+            "Sprite": "ogk_g2110u00100",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1211000102",
+            "Sprite": "ogk_g2110u00100",
+            "Column": 4,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "新机动战记高达W 无尽的华尔兹",
@@ -578,7 +3476,249 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 17,
-        "Rows": 25
+        "Rows": 25,
+        "Nodes": [
+          {
+            "UnitId": "1230001200",
+            "Sprite": "ogk_g2300u01200",
+            "Column": 0,
+            "Row": 12
+          },
+          {
+            "UnitId": "1230003500",
+            "Sprite": "ogk_g2300u03500",
+            "Column": 0,
+            "Row": 22
+          },
+          {
+            "UnitId": "1230005000",
+            "Sprite": "ogk_g2300u05000",
+            "Column": 2,
+            "Row": 8
+          },
+          {
+            "UnitId": "1230001300",
+            "Sprite": "ogk_g2300u01300",
+            "Column": 2,
+            "Row": 12
+          },
+          {
+            "UnitId": "1230001700",
+            "Sprite": "ogk_g2300u01700",
+            "Column": 2,
+            "Row": 22
+          },
+          {
+            "UnitId": "1230001000",
+            "Sprite": "ogk_g2300u01000",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1230005100",
+            "Sprite": "ogk_g2300u05100",
+            "Column": 4,
+            "Row": 8
+          },
+          {
+            "UnitId": "1230005200",
+            "Sprite": "ogk_g2300u05200",
+            "Column": 4,
+            "Row": 10
+          },
+          {
+            "UnitId": "1230003700",
+            "Sprite": "ogk_g2300u03700",
+            "Column": 4,
+            "Row": 12
+          },
+          {
+            "UnitId": "1230003100",
+            "Sprite": "ogk_g2300u03100",
+            "Column": 4,
+            "Row": 16
+          },
+          {
+            "UnitId": "1230001600",
+            "Sprite": "ogk_g2300u01600",
+            "Column": 4,
+            "Row": 18
+          },
+          {
+            "UnitId": "1230002000",
+            "Sprite": "ogk_g2300u02000",
+            "Column": 4,
+            "Row": 20
+          },
+          {
+            "UnitId": "1230002200",
+            "Sprite": "ogk_g2300u02200",
+            "Column": 4,
+            "Row": 22
+          },
+          {
+            "UnitId": "1230001100",
+            "Sprite": "ogk_g2300u01100",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1230003300",
+            "Sprite": "ogk_g2300u03300",
+            "Column": 6,
+            "Row": 12
+          },
+          {
+            "UnitId": "1230002400",
+            "Sprite": "ogk_g2300u02400",
+            "Column": 6,
+            "Row": 14
+          },
+          {
+            "UnitId": "1230002700",
+            "Sprite": "ogk_g2300u02700",
+            "Column": 6,
+            "Row": 16
+          },
+          {
+            "UnitId": "1230001500",
+            "Sprite": "ogk_g2300u01500",
+            "Column": 6,
+            "Row": 18
+          },
+          {
+            "UnitId": "1230000300",
+            "Sprite": "ogk_g2300u00300",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1230000500",
+            "Sprite": "ogk_g2300u00500",
+            "Column": 8,
+            "Row": 8
+          },
+          {
+            "UnitId": "1230004600",
+            "Sprite": "ogk_g2300u04600",
+            "Column": 8,
+            "Row": 10
+          },
+          {
+            "UnitId": "1230002800",
+            "Sprite": "ogk_g2300u02800",
+            "Column": 8,
+            "Row": 12
+          },
+          {
+            "UnitId": "1230002500",
+            "Sprite": "ogk_g2300u02500",
+            "Column": 8,
+            "Row": 22
+          },
+          {
+            "UnitId": "1230004700",
+            "Sprite": "ogk_g2300u04700",
+            "Column": 10,
+            "Row": 2
+          },
+          {
+            "UnitId": "1230000100",
+            "Sprite": "ogk_g2300u00100",
+            "Column": 10,
+            "Row": 4
+          },
+          {
+            "UnitId": "1230000900",
+            "Sprite": "ogk_g2300u00900",
+            "Column": 10,
+            "Row": 10
+          },
+          {
+            "UnitId": "1230003400",
+            "Sprite": "ogk_g2300u03400",
+            "Column": 10,
+            "Row": 12
+          },
+          {
+            "UnitId": "1230000700",
+            "Sprite": "ogk_g2300u00700",
+            "Column": 10,
+            "Row": 16
+          },
+          {
+            "UnitId": "1230003600",
+            "Sprite": "ogk_g2300u03600",
+            "Column": 10,
+            "Row": 20
+          },
+          {
+            "UnitId": "1230004800",
+            "Sprite": "ogk_g2300u04800",
+            "Column": 10,
+            "Row": 22
+          },
+          {
+            "UnitId": "1230003200",
+            "Sprite": "ogk_g2300u03200",
+            "Column": 10,
+            "Row": 24
+          },
+          {
+            "UnitId": "1230004000",
+            "Sprite": "ogk_g2300u04000",
+            "Column": 12,
+            "Row": 0
+          },
+          {
+            "UnitId": "1230000200",
+            "Sprite": "ogk_g2300u00200",
+            "Column": 12,
+            "Row": 6
+          },
+          {
+            "UnitId": "1230004200",
+            "Sprite": "ogk_g2300u04200",
+            "Column": 12,
+            "Row": 8
+          },
+          {
+            "UnitId": "1230003000",
+            "Sprite": "ogk_g2300u03000",
+            "Column": 12,
+            "Row": 20
+          },
+          {
+            "UnitId": "1230000600",
+            "Sprite": "ogk_g2300u00600",
+            "Column": 12,
+            "Row": 24
+          },
+          {
+            "UnitId": "1230003800",
+            "Sprite": "ogk_g2300u03850",
+            "Column": 14,
+            "Row": 4
+          },
+          {
+            "UnitId": "1230003900",
+            "Sprite": "ogk_g2300u03900",
+            "Column": 14,
+            "Row": 10
+          },
+          {
+            "UnitId": "1230004300",
+            "Sprite": "ogk_g2300u04300",
+            "Column": 14,
+            "Row": 16
+          },
+          {
+            "UnitId": "1230005300",
+            "Sprite": "ogk_g2300u05300",
+            "Column": 16,
+            "Row": 4
+          }
+        ]
       },
       {
         "Id": "123002",
@@ -586,7 +3726,27 @@
         "Ultimate": true,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
         "Columns": 5,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1850003300",
+            "Sprite": "ogk_g8500u03300",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1850003301",
+            "Sprite": "ogk_g8500u03300",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1850003302",
+            "Sprite": "ogk_g8500u03300",
+            "Column": 4,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "机动新世纪高达X",
@@ -608,7 +3768,201 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 16,
-        "Rows": 21
+        "Rows": 21,
+        "Nodes": [
+          {
+            "UnitId": "1300003600",
+            "Sprite": "ogk_g3000u03600",
+            "Column": 1,
+            "Row": 2
+          },
+          {
+            "UnitId": "1300001700",
+            "Sprite": "ogk_g3000u01700",
+            "Column": 3,
+            "Row": 6
+          },
+          {
+            "UnitId": "1300003900",
+            "Sprite": "ogk_g3000u03900",
+            "Column": 3,
+            "Row": 20
+          },
+          {
+            "UnitId": "1300003200",
+            "Sprite": "ogk_g3000u03200",
+            "Column": 5,
+            "Row": 2
+          },
+          {
+            "UnitId": "1300001600",
+            "Sprite": "ogk_g3000u01600",
+            "Column": 5,
+            "Row": 8
+          },
+          {
+            "UnitId": "1300004000",
+            "Sprite": "ogk_g3000u04000",
+            "Column": 5,
+            "Row": 20
+          },
+          {
+            "UnitId": "1300003500",
+            "Sprite": "ogk_g3000u03500",
+            "Column": 7,
+            "Row": 0
+          },
+          {
+            "UnitId": "1300003300",
+            "Sprite": "ogk_g3000u03300",
+            "Column": 7,
+            "Row": 2
+          },
+          {
+            "UnitId": "1300003400",
+            "Sprite": "ogk_g3000u03400",
+            "Column": 7,
+            "Row": 4
+          },
+          {
+            "UnitId": "1304000700",
+            "Sprite": "ogk_g3040u00700",
+            "Column": 7,
+            "Row": 8
+          },
+          {
+            "UnitId": "1304000800",
+            "Sprite": "ogk_g3040u00800",
+            "Column": 7,
+            "Row": 14
+          },
+          {
+            "UnitId": "1304000200",
+            "Sprite": "ogk_g3040u00200",
+            "Column": 7,
+            "Row": 18
+          },
+          {
+            "UnitId": "1300004100",
+            "Sprite": "ogk_g3000u04100",
+            "Column": 7,
+            "Row": 20
+          },
+          {
+            "UnitId": "1300000100",
+            "Sprite": "ogk_g3000u00100",
+            "Column": 9,
+            "Row": 6
+          },
+          {
+            "UnitId": "1304000900",
+            "Sprite": "ogk_g3040u00900",
+            "Column": 9,
+            "Row": 10
+          },
+          {
+            "UnitId": "1304000600",
+            "Sprite": "ogk_g3040u00600",
+            "Column": 9,
+            "Row": 14
+          },
+          {
+            "UnitId": "1304000400",
+            "Sprite": "ogk_g3040u00400",
+            "Column": 9,
+            "Row": 16
+          },
+          {
+            "UnitId": "1304000300",
+            "Sprite": "ogk_g3040u00300",
+            "Column": 9,
+            "Row": 18
+          },
+          {
+            "UnitId": "1300000300",
+            "Sprite": "ogk_g3000u00300",
+            "Column": 11,
+            "Row": 0
+          },
+          {
+            "UnitId": "1300000200",
+            "Sprite": "ogk_g3000u00200",
+            "Column": 11,
+            "Row": 2
+          },
+          {
+            "UnitId": "1300000400",
+            "Sprite": "ogk_g3000u00400",
+            "Column": 11,
+            "Row": 4
+          },
+          {
+            "UnitId": "1300001800",
+            "Sprite": "ogk_g3000u01800",
+            "Column": 11,
+            "Row": 8
+          },
+          {
+            "UnitId": "1300001400",
+            "Sprite": "ogk_g3000u01400",
+            "Column": 11,
+            "Row": 10
+          },
+          {
+            "UnitId": "1300001200",
+            "Sprite": "ogk_g3000u01200",
+            "Column": 11,
+            "Row": 12
+          },
+          {
+            "UnitId": "1300001300",
+            "Sprite": "ogk_g3000u01300",
+            "Column": 11,
+            "Row": 14
+          },
+          {
+            "UnitId": "1304000500",
+            "Sprite": "ogk_g3040u00500",
+            "Column": 11,
+            "Row": 18
+          },
+          {
+            "UnitId": "1300004200",
+            "Sprite": "ogk_g3000u04250",
+            "Column": 13,
+            "Row": 6
+          },
+          {
+            "UnitId": "1310000200",
+            "Sprite": "ogk_g3100u00200",
+            "Column": 13,
+            "Row": 14
+          },
+          {
+            "UnitId": "1300000500",
+            "Sprite": "ogk_g3000u00500",
+            "Column": 15,
+            "Row": 2
+          },
+          {
+            "UnitId": "1300004300",
+            "Sprite": "ogk_g3000u04300",
+            "Column": 15,
+            "Row": 6
+          },
+          {
+            "UnitId": "1310000300",
+            "Sprite": "ogk_g3100u00300",
+            "Column": 15,
+            "Row": 8
+          },
+          {
+            "UnitId": "1310000400",
+            "Sprite": "ogk_g3100u00400",
+            "Column": 15,
+            "Row": 10
+          }
+        ]
       },
       {
         "Id": "130002",
@@ -616,7 +3970,153 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
         "Columns": 13,
-        "Rows": 15
+        "Rows": 15,
+        "Nodes": [
+          {
+            "UnitId": "1300002200",
+            "Sprite": "ogk_g3000u02200",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1300002300",
+            "Sprite": "ogk_g3000u02300",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1300002400",
+            "Sprite": "ogk_g3000u02400",
+            "Column": 2,
+            "Row": 4
+          },
+          {
+            "UnitId": "1300002100",
+            "Sprite": "ogk_g3000u02100",
+            "Column": 2,
+            "Row": 10
+          },
+          {
+            "UnitId": "1300002500",
+            "Sprite": "ogk_g3000u02500",
+            "Column": 4,
+            "Row": 2
+          },
+          {
+            "UnitId": "1304001000",
+            "Sprite": "ogk_g3040u01000",
+            "Column": 4,
+            "Row": 6
+          },
+          {
+            "UnitId": "1300003100",
+            "Sprite": "ogk_g3000u03100",
+            "Column": 4,
+            "Row": 8
+          },
+          {
+            "UnitId": "1300002000",
+            "Sprite": "ogk_g3000u02000",
+            "Column": 4,
+            "Row": 10
+          },
+          {
+            "UnitId": "1300004700",
+            "Sprite": "ogk_g3000u04700",
+            "Column": 4,
+            "Row": 12
+          },
+          {
+            "UnitId": "1300003000",
+            "Sprite": "ogk_g3000u03000",
+            "Column": 4,
+            "Row": 14
+          },
+          {
+            "UnitId": "1300001000",
+            "Sprite": "ogk_g3000u01000",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1300001100",
+            "Sprite": "ogk_g3000u01100",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1300000800",
+            "Sprite": "ogk_g3000u00800",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1300002600",
+            "Sprite": "ogk_g3000u02600",
+            "Column": 6,
+            "Row": 8
+          },
+          {
+            "UnitId": "1300001900",
+            "Sprite": "ogk_g3000u01900",
+            "Column": 6,
+            "Row": 10
+          },
+          {
+            "UnitId": "1300002900",
+            "Sprite": "ogk_g3000u02900",
+            "Column": 6,
+            "Row": 14
+          },
+          {
+            "UnitId": "1300000600",
+            "Sprite": "ogk_g3000u00600",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1300000900",
+            "Sprite": "ogk_g3000u00900",
+            "Column": 8,
+            "Row": 4
+          },
+          {
+            "UnitId": "1304001100",
+            "Sprite": "ogk_g3040u01100",
+            "Column": 8,
+            "Row": 6
+          },
+          {
+            "UnitId": "1300002700",
+            "Sprite": "ogk_g3000u02700",
+            "Column": 8,
+            "Row": 8
+          },
+          {
+            "UnitId": "1300004400",
+            "Sprite": "ogk_g3000u04450",
+            "Column": 10,
+            "Row": 0
+          },
+          {
+            "UnitId": "1310000100",
+            "Sprite": "ogk_g3100u00100",
+            "Column": 10,
+            "Row": 8
+          },
+          {
+            "UnitId": "1300004500",
+            "Sprite": "ogk_g3000u04500",
+            "Column": 12,
+            "Row": 0
+          },
+          {
+            "UnitId": "1300004600",
+            "Sprite": "ogk_g3000u04650",
+            "Column": 12,
+            "Row": 6
+          }
+        ]
       },
       {
         "Id": "130003",
@@ -624,7 +4124,27 @@
         "Ultimate": true,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
         "Columns": 5,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1308000500",
+            "Sprite": "ogk_g3080u00500",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1308000501",
+            "Sprite": "ogk_g3080u00500",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1308000502",
+            "Sprite": "ogk_g3080u00500",
+            "Column": 4,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达SEED",
@@ -646,7 +4166,57 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 10,
-        "Rows": 5
+        "Rows": 5,
+        "Nodes": [
+          {
+            "UnitId": "1305001000",
+            "Sprite": "ogk_g3050u01000",
+            "Column": 0,
+            "Row": 1
+          },
+          {
+            "UnitId": "1305001100",
+            "Sprite": "ogk_g3050u01100",
+            "Column": 0,
+            "Row": 4
+          },
+          {
+            "UnitId": "1305000100",
+            "Sprite": "ogk_g3050u00100",
+            "Column": 2,
+            "Row": 1
+          },
+          {
+            "UnitId": "1305000900",
+            "Sprite": "ogk_g3050u00900",
+            "Column": 2,
+            "Row": 4
+          },
+          {
+            "UnitId": "1305000200",
+            "Sprite": "ogk_g3050u00200",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1305000500",
+            "Sprite": "ogk_g3050u00500",
+            "Column": 6,
+            "Row": 1
+          },
+          {
+            "UnitId": "1305000700",
+            "Sprite": "ogk_g3050u00700",
+            "Column": 9,
+            "Row": 1
+          },
+          {
+            "UnitId": "1305000400",
+            "Sprite": "ogk_g3050u00400",
+            "Column": 9,
+            "Row": 4
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达 SEED ASTRAY",
@@ -668,7 +4238,39 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 5,
-        "Rows": 3
+        "Rows": 3,
+        "Nodes": [
+          {
+            "UnitId": "1308000200",
+            "Sprite": "ogk_g3080u00200",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1308000100",
+            "Sprite": "ogk_g3080u00100",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1308000600",
+            "Sprite": "ogk_g3080u00600",
+            "Column": 2,
+            "Row": 2
+          },
+          {
+            "UnitId": "1308000400",
+            "Sprite": "ogk_g3080u00400",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1308000300",
+            "Sprite": "ogk_g3080u00300",
+            "Column": 4,
+            "Row": 2
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达SEED X ASTRAY",
@@ -693,7 +4295,195 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 13,
-        "Rows": 21
+        "Rows": 21,
+        "Nodes": [
+          {
+            "UnitId": "1330001800",
+            "Sprite": "ogk_g3300u01800",
+            "Column": 0,
+            "Row": 2
+          },
+          {
+            "UnitId": "1330001900",
+            "Sprite": "ogk_g3300u01900",
+            "Column": 0,
+            "Row": 12
+          },
+          {
+            "UnitId": "1330002300",
+            "Sprite": "ogk_g3300u02300",
+            "Column": 0,
+            "Row": 14
+          },
+          {
+            "UnitId": "1330004700",
+            "Sprite": "ogk_g3300u04700",
+            "Column": 0,
+            "Row": 16
+          },
+          {
+            "UnitId": "1330001700",
+            "Sprite": "ogk_g3300u01700",
+            "Column": 0,
+            "Row": 18
+          },
+          {
+            "UnitId": "1330003900",
+            "Sprite": "ogk_g3300u03900",
+            "Column": 2,
+            "Row": 10
+          },
+          {
+            "UnitId": "1330002200",
+            "Sprite": "ogk_g3300u02200",
+            "Column": 2,
+            "Row": 12
+          },
+          {
+            "UnitId": "1330002000",
+            "Sprite": "ogk_g3300u02000",
+            "Column": 2,
+            "Row": 14
+          },
+          {
+            "UnitId": "1330002400",
+            "Sprite": "ogk_g3300u02400",
+            "Column": 2,
+            "Row": 16
+          },
+          {
+            "UnitId": "1330004500",
+            "Sprite": "ogk_g3300u04500",
+            "Column": 2,
+            "Row": 18
+          },
+          {
+            "UnitId": "1330004600",
+            "Sprite": "ogk_g3300u04600",
+            "Column": 2,
+            "Row": 20
+          },
+          {
+            "UnitId": "1330003000",
+            "Sprite": "ogk_g3300u03000",
+            "Column": 4,
+            "Row": 2
+          },
+          {
+            "UnitId": "1330003400",
+            "Sprite": "ogk_g3300u03400",
+            "Column": 4,
+            "Row": 6
+          },
+          {
+            "UnitId": "1330003300",
+            "Sprite": "ogk_g3300u03300",
+            "Column": 4,
+            "Row": 8
+          },
+          {
+            "UnitId": "1330001600",
+            "Sprite": "ogk_g3300u01600",
+            "Column": 4,
+            "Row": 18
+          },
+          {
+            "UnitId": "1330000200",
+            "Sprite": "ogk_g3300u00200",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1330005100",
+            "Sprite": "ogk_g3300u05100",
+            "Column": 6,
+            "Row": 6
+          },
+          {
+            "UnitId": "1330003500",
+            "Sprite": "ogk_g3300u03500",
+            "Column": 6,
+            "Row": 8
+          },
+          {
+            "UnitId": "1330004800",
+            "Sprite": "ogk_g3300u04800",
+            "Column": 6,
+            "Row": 18
+          },
+          {
+            "UnitId": "1330000400",
+            "Sprite": "ogk_g3300u00400",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1330000300",
+            "Sprite": "ogk_g3300u00350",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1330000500",
+            "Sprite": "ogk_g3300u00500",
+            "Column": 8,
+            "Row": 4
+          },
+          {
+            "UnitId": "1330000800",
+            "Sprite": "ogk_g3300u00800",
+            "Column": 8,
+            "Row": 6
+          },
+          {
+            "UnitId": "1330001100",
+            "Sprite": "ogk_g3300u01100",
+            "Column": 8,
+            "Row": 10
+          },
+          {
+            "UnitId": "1330000900",
+            "Sprite": "ogk_g3300u00900",
+            "Column": 8,
+            "Row": 12
+          },
+          {
+            "UnitId": "1330001000",
+            "Sprite": "ogk_g3300u01000",
+            "Column": 8,
+            "Row": 14
+          },
+          {
+            "UnitId": "1330002500",
+            "Sprite": "ogk_g3300u02500",
+            "Column": 8,
+            "Row": 18
+          },
+          {
+            "UnitId": "1330002600",
+            "Sprite": "ogk_g3300u02600",
+            "Column": 10,
+            "Row": 18
+          },
+          {
+            "UnitId": "1330000700",
+            "Sprite": "ogk_g3300u00700",
+            "Column": 12,
+            "Row": 2
+          },
+          {
+            "UnitId": "1330005200",
+            "Sprite": "ogk_g3300u05200",
+            "Column": 12,
+            "Row": 6
+          },
+          {
+            "UnitId": "1330002700",
+            "Sprite": "ogk_g3300u02700",
+            "Column": 12,
+            "Row": 14
+          }
+        ]
       },
       {
         "Id": "133001",
@@ -701,7 +4491,69 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
         "Columns": 11,
-        "Rows": 5
+        "Rows": 5,
+        "Nodes": [
+          {
+            "UnitId": "1330005500",
+            "Sprite": "ogk_g3300u05500",
+            "Column": 0,
+            "Row": 4
+          },
+          {
+            "UnitId": "1330001300",
+            "Sprite": "ogk_g3300u01300",
+            "Column": 2,
+            "Row": 4
+          },
+          {
+            "UnitId": "1330001200",
+            "Sprite": "ogk_g3300u01200",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1330002100",
+            "Sprite": "ogk_g3300u02100",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1330001400",
+            "Sprite": "ogk_g3300u01400",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1330000100",
+            "Sprite": "ogk_g3300u00150",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1330002800",
+            "Sprite": "ogk_g3300u02800",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1330001500",
+            "Sprite": "ogk_g3300u01500",
+            "Column": 8,
+            "Row": 4
+          },
+          {
+            "UnitId": "1330006700",
+            "Sprite": "ogk_g3300u06700",
+            "Column": 10,
+            "Row": 0
+          },
+          {
+            "UnitId": "1330006900",
+            "Sprite": "ogk_g3300u06900",
+            "Column": 10,
+            "Row": 2
+          }
+        ]
       },
       {
         "Id": "133003",
@@ -709,7 +4561,27 @@
         "Ultimate": true,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
         "Columns": 5,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1342000100",
+            "Sprite": "ogk_g3420u00100",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1342000101",
+            "Sprite": "ogk_g3420u00100",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1342000102",
+            "Sprite": "ogk_g3420u00100",
+            "Column": 4,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达SEED DESTINY",
@@ -731,7 +4603,57 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 7,
-        "Rows": 7
+        "Rows": 7,
+        "Nodes": [
+          {
+            "UnitId": "1336000500",
+            "Sprite": "ogk_g3360u00500",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1336000700",
+            "Sprite": "ogk_g3360u00700",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1336000300",
+            "Sprite": "ogk_g3360u00300",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1336000400",
+            "Sprite": "ogk_g3360u00400",
+            "Column": 4,
+            "Row": 2
+          },
+          {
+            "UnitId": "1336000600",
+            "Sprite": "ogk_g3360u00600",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1336000800",
+            "Sprite": "ogk_g3360u00800",
+            "Column": 4,
+            "Row": 6
+          },
+          {
+            "UnitId": "1336000100",
+            "Sprite": "ogk_g3360u00100",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1336000200",
+            "Sprite": "ogk_g3360u00200",
+            "Column": 6,
+            "Row": 4
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达SEED C.E.73 -STARGAZER-",
@@ -753,7 +4675,159 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 17,
-        "Rows": 19
+        "Rows": 19,
+        "Nodes": [
+          {
+            "UnitId": "1370001300",
+            "Sprite": "ogk_g3700u01300",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1370006100",
+            "Sprite": "ogk_g3700u06100",
+            "Column": 4,
+            "Row": 2
+          },
+          {
+            "UnitId": "1370001100",
+            "Sprite": "ogk_g3700u01100",
+            "Column": 4,
+            "Row": 18
+          },
+          {
+            "UnitId": "1370000100",
+            "Sprite": "ogk_g3700u00150",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1370000500",
+            "Sprite": "ogk_g3700u00500",
+            "Column": 6,
+            "Row": 8
+          },
+          {
+            "UnitId": "1370000300",
+            "Sprite": "ogk_g3700u00300",
+            "Column": 6,
+            "Row": 12
+          },
+          {
+            "UnitId": "1370000900",
+            "Sprite": "ogk_g3700u00900",
+            "Column": 6,
+            "Row": 16
+          },
+          {
+            "UnitId": "1370009500",
+            "Sprite": "ogk_g3700u09500",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1370009300",
+            "Sprite": "ogk_g3700u09300",
+            "Column": 8,
+            "Row": 10
+          },
+          {
+            "UnitId": "1370007200",
+            "Sprite": "ogk_g3700u07200",
+            "Column": 8,
+            "Row": 18
+          },
+          {
+            "UnitId": "1370006200",
+            "Sprite": "ogk_g3700u06200",
+            "Column": 10,
+            "Row": 2
+          },
+          {
+            "UnitId": "1370008700",
+            "Sprite": "ogk_g3700u08700",
+            "Column": 10,
+            "Row": 4
+          },
+          {
+            "UnitId": "1370006600",
+            "Sprite": "ogk_g3700u06600",
+            "Column": 10,
+            "Row": 8
+          },
+          {
+            "UnitId": "1370006400",
+            "Sprite": "ogk_g3700u06400",
+            "Column": 10,
+            "Row": 12
+          },
+          {
+            "UnitId": "1370007000",
+            "Sprite": "ogk_g3700u07000",
+            "Column": 10,
+            "Row": 16
+          },
+          {
+            "UnitId": "1370009600",
+            "Sprite": "ogk_g3700u09600",
+            "Column": 12,
+            "Row": 0
+          },
+          {
+            "UnitId": "1370005700",
+            "Sprite": "ogk_g3700u05700",
+            "Column": 12,
+            "Row": 2
+          },
+          {
+            "UnitId": "1370009200",
+            "Sprite": "ogk_g3700u09200",
+            "Column": 12,
+            "Row": 18
+          },
+          {
+            "UnitId": "1379000300",
+            "Sprite": "ogk_g3790u00300",
+            "Column": 14,
+            "Row": 0
+          },
+          {
+            "UnitId": "1370001900",
+            "Sprite": "ogk_g3700u01900",
+            "Column": 14,
+            "Row": 6
+          },
+          {
+            "UnitId": "1370002100",
+            "Sprite": "ogk_g3700u02100",
+            "Column": 14,
+            "Row": 14
+          },
+          {
+            "UnitId": "1370005900",
+            "Sprite": "ogk_g3700u05900",
+            "Column": 16,
+            "Row": 2
+          },
+          {
+            "UnitId": "1370008900",
+            "Sprite": "ogk_g3700u08900",
+            "Column": 16,
+            "Row": 8
+          },
+          {
+            "UnitId": "1370008800",
+            "Sprite": "ogk_g3700u08800",
+            "Column": 16,
+            "Row": 12
+          },
+          {
+            "UnitId": "1370009100",
+            "Sprite": "ogk_g3700u09100",
+            "Column": 16,
+            "Row": 18
+          }
+        ]
       },
       {
         "Id": "137002",
@@ -761,7 +4835,237 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
         "Columns": 23,
-        "Rows": 17
+        "Rows": 17,
+        "Nodes": [
+          {
+            "UnitId": "1370005400",
+            "Sprite": "ogk_g3700u05400",
+            "Column": 0,
+            "Row": 2
+          },
+          {
+            "UnitId": "1370003100",
+            "Sprite": "ogk_g3700u03100",
+            "Column": 0,
+            "Row": 8
+          },
+          {
+            "UnitId": "1370005200",
+            "Sprite": "ogk_g3700u05200",
+            "Column": 0,
+            "Row": 16
+          },
+          {
+            "UnitId": "1370003800",
+            "Sprite": "ogk_g3700u03800",
+            "Column": 2,
+            "Row": 2
+          },
+          {
+            "UnitId": "1370002300",
+            "Sprite": "ogk_g3700u02300",
+            "Column": 2,
+            "Row": 6
+          },
+          {
+            "UnitId": "1370002400",
+            "Sprite": "ogk_g3700u02400",
+            "Column": 2,
+            "Row": 8
+          },
+          {
+            "UnitId": "1370002800",
+            "Sprite": "ogk_g3700u02800",
+            "Column": 2,
+            "Row": 10
+          },
+          {
+            "UnitId": "1370004900",
+            "Sprite": "ogk_g3700u04900",
+            "Column": 2,
+            "Row": 16
+          },
+          {
+            "UnitId": "1370002900",
+            "Sprite": "ogk_g3700u02900",
+            "Column": 4,
+            "Row": 6
+          },
+          {
+            "UnitId": "1370002600",
+            "Sprite": "ogk_g3700u02600",
+            "Column": 4,
+            "Row": 10
+          },
+          {
+            "UnitId": "1370004200",
+            "Sprite": "ogk_g3700u04200",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1370003000",
+            "Sprite": "ogk_g3700u03000",
+            "Column": 6,
+            "Row": 8
+          },
+          {
+            "UnitId": "1370003400",
+            "Sprite": "ogk_g3700u03400",
+            "Column": 6,
+            "Row": 16
+          },
+          {
+            "UnitId": "1370004400",
+            "Sprite": "ogk_g3700u04400",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1370003200",
+            "Sprite": "ogk_g3700u03200",
+            "Column": 8,
+            "Row": 16
+          },
+          {
+            "UnitId": "1370004600",
+            "Sprite": "ogk_g3700u04600",
+            "Column": 10,
+            "Row": 2
+          },
+          {
+            "UnitId": "1370005100",
+            "Sprite": "ogk_g3700u05100",
+            "Column": 10,
+            "Row": 8
+          },
+          {
+            "UnitId": "1370005600",
+            "Sprite": "ogk_g3700u05600",
+            "Column": 10,
+            "Row": 16
+          },
+          {
+            "UnitId": "1370007800",
+            "Sprite": "ogk_g3700u07800",
+            "Column": 12,
+            "Row": 2
+          },
+          {
+            "UnitId": "1370001400",
+            "Sprite": "ogk_g3700u01400",
+            "Column": 12,
+            "Row": 8
+          },
+          {
+            "UnitId": "1370007900",
+            "Sprite": "ogk_g3700u07900",
+            "Column": 12,
+            "Row": 16
+          },
+          {
+            "UnitId": "1379001900",
+            "Sprite": "ogk_g3790u01900",
+            "Column": 14,
+            "Row": 2
+          },
+          {
+            "UnitId": "1370011000",
+            "Sprite": "ogk_g3700u11000",
+            "Column": 14,
+            "Row": 6
+          },
+          {
+            "UnitId": "1370001500",
+            "Sprite": "ogk_g3700u01500",
+            "Column": 14,
+            "Row": 8
+          },
+          {
+            "UnitId": "1370001600",
+            "Sprite": "ogk_g3700u01600",
+            "Column": 14,
+            "Row": 10
+          },
+          {
+            "UnitId": "1370004700",
+            "Sprite": "ogk_g3700u04700",
+            "Column": 14,
+            "Row": 12
+          },
+          {
+            "UnitId": "1370008000",
+            "Sprite": "ogk_g3700u08000",
+            "Column": 14,
+            "Row": 14
+          },
+          {
+            "UnitId": "1370008100",
+            "Sprite": "ogk_g3700u08100",
+            "Column": 14,
+            "Row": 16
+          },
+          {
+            "UnitId": "1370008500",
+            "Sprite": "ogk_g3700u08500",
+            "Column": 16,
+            "Row": 4
+          },
+          {
+            "UnitId": "1370008300",
+            "Sprite": "ogk_g3700u08300",
+            "Column": 18,
+            "Row": 0
+          },
+          {
+            "UnitId": "1370010500",
+            "Sprite": "ogk_g3700u10500",
+            "Column": 18,
+            "Row": 2
+          },
+          {
+            "UnitId": "1370010700",
+            "Sprite": "ogk_g3700u10700",
+            "Column": 18,
+            "Row": 6
+          },
+          {
+            "UnitId": "1370009900",
+            "Sprite": "ogk_g3700u09900",
+            "Column": 18,
+            "Row": 16
+          },
+          {
+            "UnitId": "1370010300",
+            "Sprite": "ogk_g3700u10300",
+            "Column": 20,
+            "Row": 8
+          },
+          {
+            "UnitId": "1370004800",
+            "Sprite": "ogk_g3700u04800",
+            "Column": 20,
+            "Row": 12
+          },
+          {
+            "UnitId": "1370011100",
+            "Sprite": "ogk_g3700u11100",
+            "Column": 22,
+            "Row": 2
+          },
+          {
+            "UnitId": "1370010800",
+            "Sprite": "ogk_g3700u10800",
+            "Column": 22,
+            "Row": 6
+          },
+          {
+            "UnitId": "1370010100",
+            "Sprite": "ogk_g3700u10100",
+            "Column": 22,
+            "Row": 16
+          }
+        ]
       },
       {
         "Id": "137003",
@@ -769,7 +5073,27 @@
         "Ultimate": true,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
         "Columns": 5,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1379000100",
+            "Sprite": "ogk_g3790u00100",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1379000101",
+            "Sprite": "ogk_g3790u00100",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1379000102",
+            "Sprite": "ogk_g3790u00100",
+            "Column": 4,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达00",
@@ -791,7 +5115,99 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 7,
-        "Rows": 13
+        "Rows": 13,
+        "Nodes": [
+          {
+            "UnitId": "1375000100",
+            "Sprite": "ogk_g3750u00100",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1375000700",
+            "Sprite": "ogk_g3750u00700",
+            "Column": 0,
+            "Row": 2
+          },
+          {
+            "UnitId": "1375000600",
+            "Sprite": "ogk_g3750u00600",
+            "Column": 0,
+            "Row": 4
+          },
+          {
+            "UnitId": "1379000500",
+            "Sprite": "ogk_g3790u00500",
+            "Column": 0,
+            "Row": 12
+          },
+          {
+            "UnitId": "1376001400",
+            "Sprite": "ogk_g3760u01400",
+            "Column": 2,
+            "Row": 8
+          },
+          {
+            "UnitId": "1376000100",
+            "Sprite": "ogk_g3760u00100",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1376000500",
+            "Sprite": "ogk_g3760u00500",
+            "Column": 4,
+            "Row": 2
+          },
+          {
+            "UnitId": "1376000400",
+            "Sprite": "ogk_g3760u00400",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1376001000",
+            "Sprite": "ogk_g3760u01000",
+            "Column": 4,
+            "Row": 6
+          },
+          {
+            "UnitId": "1376001200",
+            "Sprite": "ogk_g3760u01200",
+            "Column": 4,
+            "Row": 8
+          },
+          {
+            "UnitId": "1376001100",
+            "Sprite": "ogk_g3760u01100",
+            "Column": 4,
+            "Row": 10
+          },
+          {
+            "UnitId": "1376000700",
+            "Sprite": "ogk_g3760u00700",
+            "Column": 4,
+            "Row": 12
+          },
+          {
+            "UnitId": "1376000300",
+            "Sprite": "ogk_g3760u00300",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1376001500",
+            "Sprite": "ogk_g3760u01500",
+            "Column": 6,
+            "Row": 8
+          },
+          {
+            "UnitId": "1376000900",
+            "Sprite": "ogk_g3760u00900",
+            "Column": 6,
+            "Row": 12
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达00F",
@@ -813,7 +5229,147 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 15,
-        "Rows": 9
+        "Rows": 9,
+        "Nodes": [
+          {
+            "UnitId": "1400004200",
+            "Sprite": "ogk_g4000u04200",
+            "Column": 0,
+            "Row": 6
+          },
+          {
+            "UnitId": "1400001800",
+            "Sprite": "ogk_g4000u01800",
+            "Column": 2,
+            "Row": 6
+          },
+          {
+            "UnitId": "1409000700",
+            "Sprite": "ogk_g4090u00700",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1400003100",
+            "Sprite": "ogk_g4000u03100",
+            "Column": 4,
+            "Row": 2
+          },
+          {
+            "UnitId": "1400003000",
+            "Sprite": "ogk_g4000u03000",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1400003200",
+            "Sprite": "ogk_g4000u03200",
+            "Column": 4,
+            "Row": 6
+          },
+          {
+            "UnitId": "1400001600",
+            "Sprite": "ogk_g4000u01600",
+            "Column": 4,
+            "Row": 8
+          },
+          {
+            "UnitId": "1400001900",
+            "Sprite": "ogk_g4000u01900",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1400002900",
+            "Sprite": "ogk_g4000u02900",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1400002800",
+            "Sprite": "ogk_g4000u02800",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1400003300",
+            "Sprite": "ogk_g4000u03300",
+            "Column": 6,
+            "Row": 6
+          },
+          {
+            "UnitId": "1400007400",
+            "Sprite": "ogk_g4000u07400",
+            "Column": 6,
+            "Row": 8
+          },
+          {
+            "UnitId": "1400004800",
+            "Sprite": "ogk_g4000u04800",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1400002100",
+            "Sprite": "ogk_g4000u02100",
+            "Column": 8,
+            "Row": 4
+          },
+          {
+            "UnitId": "1400006700",
+            "Sprite": "ogk_g4000u06700",
+            "Column": 8,
+            "Row": 8
+          },
+          {
+            "UnitId": "1400000100",
+            "Sprite": "ogk_g4000u00100",
+            "Column": 10,
+            "Row": 0
+          },
+          {
+            "UnitId": "1400001500",
+            "Sprite": "ogk_g4000u01500",
+            "Column": 10,
+            "Row": 6
+          },
+          {
+            "UnitId": "1400000300",
+            "Sprite": "ogk_g4000u00300",
+            "Column": 12,
+            "Row": 0
+          },
+          {
+            "UnitId": "1400000200",
+            "Sprite": "ogk_g4000u00200",
+            "Column": 12,
+            "Row": 2
+          },
+          {
+            "UnitId": "1400000500",
+            "Sprite": "ogk_g4000u00500",
+            "Column": 12,
+            "Row": 6
+          },
+          {
+            "UnitId": "1408000500",
+            "Sprite": "ogk_g4080u00500",
+            "Column": 14,
+            "Row": 0
+          },
+          {
+            "UnitId": "1400006400",
+            "Sprite": "ogk_g4000u06400",
+            "Column": 14,
+            "Row": 6
+          },
+          {
+            "UnitId": "1409000200",
+            "Sprite": "ogk_g4090u00200",
+            "Column": 14,
+            "Row": 8
+          }
+        ]
       },
       {
         "Id": "140002",
@@ -821,7 +5377,69 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
         "Columns": 11,
-        "Rows": 7
+        "Rows": 7,
+        "Nodes": [
+          {
+            "UnitId": "1400003400",
+            "Sprite": "ogk_g4000u03400",
+            "Column": 0,
+            "Row": 2
+          },
+          {
+            "UnitId": "1400004400",
+            "Sprite": "ogk_g4000u04400",
+            "Column": 2,
+            "Row": 2
+          },
+          {
+            "UnitId": "1400003600",
+            "Sprite": "ogk_g4000u03600",
+            "Column": 2,
+            "Row": 6
+          },
+          {
+            "UnitId": "1400002200",
+            "Sprite": "ogk_g4000u02200",
+            "Column": 4,
+            "Row": 2
+          },
+          {
+            "UnitId": "1400002400",
+            "Sprite": "ogk_g4000u02400",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1400002600",
+            "Sprite": "ogk_g4000u02600",
+            "Column": 6,
+            "Row": 2
+          },
+          {
+            "UnitId": "1400004500",
+            "Sprite": "ogk_g4000u04500",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1400004700",
+            "Sprite": "ogk_g4000u04700",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1400004000",
+            "Sprite": "ogk_g4000u04000",
+            "Column": 8,
+            "Row": 6
+          },
+          {
+            "UnitId": "1400004300",
+            "Sprite": "ogk_g4000u04300",
+            "Column": 10,
+            "Row": 0
+          }
+        ]
       },
       {
         "Id": "140003",
@@ -829,7 +5447,15 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_03.png",
         "Columns": 3,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1001000160",
+            "Sprite": "ogk_g0010u00160",
+            "Column": 2,
+            "Row": 0
+          }
+        ]
       },
       {
         "Id": "140004",
@@ -837,7 +5463,15 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_04.png",
         "Columns": 3,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1001000160",
+            "Sprite": "ogk_g0010u00160",
+            "Column": 2,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达AGE",
@@ -859,7 +5493,309 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 19,
-        "Rows": 28
+        "Rows": 28,
+        "Nodes": [
+          {
+            "UnitId": "1430003000",
+            "Sprite": "ogk_g4300u03000",
+            "Column": 0,
+            "Row": 11
+          },
+          {
+            "UnitId": "1430006900",
+            "Sprite": "ogk_g4300u06900",
+            "Column": 0,
+            "Row": 15
+          },
+          {
+            "UnitId": "1430003200",
+            "Sprite": "ogk_g4300u03200",
+            "Column": 0,
+            "Row": 21
+          },
+          {
+            "UnitId": "1430006500",
+            "Sprite": "ogk_g4300u06500",
+            "Column": 0,
+            "Row": 25
+          },
+          {
+            "UnitId": "1430002900",
+            "Sprite": "ogk_g4300u02900",
+            "Column": 2,
+            "Row": 7
+          },
+          {
+            "UnitId": "1430001400",
+            "Sprite": "ogk_g4300u01400",
+            "Column": 2,
+            "Row": 21
+          },
+          {
+            "UnitId": "1430006700",
+            "Sprite": "ogk_g4300u06700",
+            "Column": 2,
+            "Row": 25
+          },
+          {
+            "UnitId": "1430001300",
+            "Sprite": "ogk_g4300u01300",
+            "Column": 4,
+            "Row": 3
+          },
+          {
+            "UnitId": "1430004400",
+            "Sprite": "ogk_g4300u04400",
+            "Column": 4,
+            "Row": 9
+          },
+          {
+            "UnitId": "1430001500",
+            "Sprite": "ogk_g4300u01500",
+            "Column": 4,
+            "Row": 11
+          },
+          {
+            "UnitId": "1430002500",
+            "Sprite": "ogk_g4300u02500",
+            "Column": 4,
+            "Row": 19
+          },
+          {
+            "UnitId": "1430002600",
+            "Sprite": "ogk_g4300u02600",
+            "Column": 4,
+            "Row": 21
+          },
+          {
+            "UnitId": "1430002100",
+            "Sprite": "ogk_g4300u02100",
+            "Column": 4,
+            "Row": 23
+          },
+          {
+            "UnitId": "1430005100",
+            "Sprite": "ogk_g4300u05100",
+            "Column": 4,
+            "Row": 25
+          },
+          {
+            "UnitId": "1430006600",
+            "Sprite": "ogk_g4300u06600",
+            "Column": 4,
+            "Row": 27
+          },
+          {
+            "UnitId": "1430000900",
+            "Sprite": "ogk_g4300u00900",
+            "Column": 6,
+            "Row": 1
+          },
+          {
+            "UnitId": "1430001000",
+            "Sprite": "ogk_g4300u01000",
+            "Column": 6,
+            "Row": 3
+          },
+          {
+            "UnitId": "1430006100",
+            "Sprite": "ogk_g4300u06100",
+            "Column": 6,
+            "Row": 5
+          },
+          {
+            "UnitId": "1430001900",
+            "Sprite": "ogk_g4300u01900",
+            "Column": 6,
+            "Row": 11
+          },
+          {
+            "UnitId": "1430000100",
+            "Sprite": "ogk_g4300u00100",
+            "Column": 6,
+            "Row": 13
+          },
+          {
+            "UnitId": "1430000600",
+            "Sprite": "ogk_g4300u00600",
+            "Column": 6,
+            "Row": 17
+          },
+          {
+            "UnitId": "1430002400",
+            "Sprite": "ogk_g4300u02400",
+            "Column": 6,
+            "Row": 19
+          },
+          {
+            "UnitId": "1430004600",
+            "Sprite": "ogk_g4300u04600",
+            "Column": 8,
+            "Row": 1
+          },
+          {
+            "UnitId": "1430001200",
+            "Sprite": "ogk_g4300u01200",
+            "Column": 8,
+            "Row": 3
+          },
+          {
+            "UnitId": "1430006400",
+            "Sprite": "ogk_g4300u06400",
+            "Column": 8,
+            "Row": 5
+          },
+          {
+            "UnitId": "1430000400",
+            "Sprite": "ogk_g4300u00400",
+            "Column": 8,
+            "Row": 7
+          },
+          {
+            "UnitId": "1430002000",
+            "Sprite": "ogk_g4300u02000",
+            "Column": 8,
+            "Row": 11
+          },
+          {
+            "UnitId": "1430000700",
+            "Sprite": "ogk_g4300u00700",
+            "Column": 8,
+            "Row": 17
+          },
+          {
+            "UnitId": "1430002700",
+            "Sprite": "ogk_g4300u02700",
+            "Column": 8,
+            "Row": 21
+          },
+          {
+            "UnitId": "1430005200",
+            "Sprite": "ogk_g4300u05200",
+            "Column": 8,
+            "Row": 23
+          },
+          {
+            "UnitId": "1430004000",
+            "Sprite": "ogk_g4300u04000",
+            "Column": 10,
+            "Row": 1
+          },
+          {
+            "UnitId": "1430005800",
+            "Sprite": "ogk_g4300u05800",
+            "Column": 10,
+            "Row": 5
+          },
+          {
+            "UnitId": "1430004200",
+            "Sprite": "ogk_g4300u04200",
+            "Column": 10,
+            "Row": 11
+          },
+          {
+            "UnitId": "1430000200",
+            "Sprite": "ogk_g4300u00200",
+            "Column": 10,
+            "Row": 13
+          },
+          {
+            "UnitId": "1430000800",
+            "Sprite": "ogk_g4300u00800",
+            "Column": 10,
+            "Row": 17
+          },
+          {
+            "UnitId": "1430004300",
+            "Sprite": "ogk_g4300u04300",
+            "Column": 12,
+            "Row": 1
+          },
+          {
+            "UnitId": "1430004700",
+            "Sprite": "ogk_g4300u04700",
+            "Column": 12,
+            "Row": 17
+          },
+          {
+            "UnitId": "1430005500",
+            "Sprite": "ogk_g4300u05500",
+            "Column": 12,
+            "Row": 21
+          },
+          {
+            "UnitId": "1430007700",
+            "Sprite": "ogk_g4300u07700",
+            "Column": 12,
+            "Row": 23
+          },
+          {
+            "UnitId": "1430000500",
+            "Sprite": "ogk_g4300u00500",
+            "Column": 14,
+            "Row": 7
+          },
+          {
+            "UnitId": "1430000300",
+            "Sprite": "ogk_g4300u00350",
+            "Column": 14,
+            "Row": 13
+          },
+          {
+            "UnitId": "1430006800",
+            "Sprite": "ogk_g4300u06800",
+            "Column": 14,
+            "Row": 15
+          },
+          {
+            "UnitId": "1430002800",
+            "Sprite": "ogk_g4300u02800",
+            "Column": 14,
+            "Row": 19
+          },
+          {
+            "UnitId": "1430003800",
+            "Sprite": "ogk_g4300u03800",
+            "Column": 16,
+            "Row": 7
+          },
+          {
+            "UnitId": "1430003900",
+            "Sprite": "ogk_g4300u03900",
+            "Column": 16,
+            "Row": 11
+          },
+          {
+            "UnitId": "1430003600",
+            "Sprite": "ogk_g4300u03600",
+            "Column": 16,
+            "Row": 13
+          },
+          {
+            "UnitId": "1430003400",
+            "Sprite": "ogk_g4300u03450",
+            "Column": 18,
+            "Row": 13
+          },
+          {
+            "UnitId": "1430004800",
+            "Sprite": "ogk_g4300u04800",
+            "Column": 18,
+            "Row": 17
+          },
+          {
+            "UnitId": "1430007200",
+            "Sprite": "ogk_g4300u07200",
+            "Column": 18,
+            "Row": 21
+          },
+          {
+            "UnitId": "1430007800",
+            "Sprite": "ogk_g4300u07800",
+            "Column": 18,
+            "Row": 23
+          }
+        ]
       },
       {
         "Id": "143002",
@@ -867,7 +5803,27 @@
         "Ultimate": true,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
         "Columns": 5,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1430008000",
+            "Sprite": "ogk_g4300u08000",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1430008001",
+            "Sprite": "ogk_g4300u08000",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1430008002",
+            "Sprite": "ogk_g4300u08000",
+            "Column": 4,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达 铁血的奥尔芬斯",
@@ -889,7 +5845,99 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 15,
-        "Rows": 5
+        "Rows": 5,
+        "Nodes": [
+          {
+            "UnitId": "1431000700",
+            "Sprite": "ogk_g4310u00700",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1431000300",
+            "Sprite": "ogk_g4310u00300",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1431000400",
+            "Sprite": "ogk_g4310u00400",
+            "Column": 2,
+            "Row": 2
+          },
+          {
+            "UnitId": "1431001200",
+            "Sprite": "ogk_g4310u01200",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1431002000",
+            "Sprite": "ogk_g4310u02000",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1431000600",
+            "Sprite": "ogk_g4310u00600",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1431000200",
+            "Sprite": "ogk_g4310u00200",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1431001100",
+            "Sprite": "ogk_g4310u01100",
+            "Column": 8,
+            "Row": 4
+          },
+          {
+            "UnitId": "1431000100",
+            "Sprite": "ogk_g4310u00100",
+            "Column": 10,
+            "Row": 0
+          },
+          {
+            "UnitId": "1431000900",
+            "Sprite": "ogk_g4310u00900",
+            "Column": 10,
+            "Row": 2
+          },
+          {
+            "UnitId": "1431000800",
+            "Sprite": "ogk_g4310u00800",
+            "Column": 12,
+            "Row": 2
+          },
+          {
+            "UnitId": "1431001500",
+            "Sprite": "ogk_g4310u01500",
+            "Column": 12,
+            "Row": 4
+          },
+          {
+            "UnitId": "1431000500",
+            "Sprite": "ogk_g4310u00550",
+            "Column": 14,
+            "Row": 0
+          },
+          {
+            "UnitId": "1431001400",
+            "Sprite": "ogk_g4310u01400",
+            "Column": 14,
+            "Row": 2
+          },
+          {
+            "UnitId": "1431001600",
+            "Sprite": "ogk_g4310u01600",
+            "Column": 14,
+            "Row": 4
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达 铁血的奥尔芬斯 月钢",
@@ -911,7 +5959,165 @@
         "Ultimate": false,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
         "Columns": 9,
-        "Rows": 21
+        "Rows": 21,
+        "Nodes": [
+          {
+            "UnitId": "1500000300",
+            "Sprite": "ogk_g5000u00300",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1500000400",
+            "Sprite": "ogk_g5000u00400",
+            "Column": 0,
+            "Row": 12
+          },
+          {
+            "UnitId": "1501001000",
+            "Sprite": "ogk_g5010u01000",
+            "Column": 0,
+            "Row": 20
+          },
+          {
+            "UnitId": "1500000100",
+            "Sprite": "ogk_g5000u00100",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1501000700",
+            "Sprite": "ogk_g5010u00700",
+            "Column": 2,
+            "Row": 10
+          },
+          {
+            "UnitId": "1501000900",
+            "Sprite": "ogk_g5010u00900",
+            "Column": 2,
+            "Row": 12
+          },
+          {
+            "UnitId": "1501000800",
+            "Sprite": "ogk_g5010u00800",
+            "Column": 2,
+            "Row": 16
+          },
+          {
+            "UnitId": "1501001100",
+            "Sprite": "ogk_g5010u01100",
+            "Column": 2,
+            "Row": 18
+          },
+          {
+            "UnitId": "1501000600",
+            "Sprite": "ogk_g5010u00600",
+            "Column": 2,
+            "Row": 20
+          },
+          {
+            "UnitId": "1501000100",
+            "Sprite": "ogk_g5010u00150",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1501000300",
+            "Sprite": "ogk_g5010u00300",
+            "Column": 4,
+            "Row": 10
+          },
+          {
+            "UnitId": "1500000200",
+            "Sprite": "ogk_g5000u00200",
+            "Column": 4,
+            "Row": 12
+          },
+          {
+            "UnitId": "1501001300",
+            "Sprite": "ogk_g5010u01300",
+            "Column": 4,
+            "Row": 14
+          },
+          {
+            "UnitId": "1501000200",
+            "Sprite": "ogk_g5010u00200",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1501001200",
+            "Sprite": "ogk_g5010u01200",
+            "Column": 6,
+            "Row": 10
+          },
+          {
+            "UnitId": "1501000500",
+            "Sprite": "ogk_g5010u00500",
+            "Column": 6,
+            "Row": 12
+          },
+          {
+            "UnitId": "1501000400",
+            "Sprite": "ogk_g5010u00400",
+            "Column": 6,
+            "Row": 16
+          },
+          {
+            "UnitId": "1501001800",
+            "Sprite": "ogk_g5010u01800",
+            "Column": 6,
+            "Row": 20
+          },
+          {
+            "UnitId": "1501001600",
+            "Sprite": "ogk_g5010u01650",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1501002000",
+            "Sprite": "ogk_g5010u02000",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1501001400",
+            "Sprite": "ogk_g5010u01400",
+            "Column": 8,
+            "Row": 4
+          },
+          {
+            "UnitId": "1501001500",
+            "Sprite": "ogk_g5010u01500",
+            "Column": 8,
+            "Row": 6
+          },
+          {
+            "UnitId": "1501001900",
+            "Sprite": "ogk_g5010u01900",
+            "Column": 8,
+            "Row": 8
+          },
+          {
+            "UnitId": "1501003400",
+            "Sprite": "ogk_g5010u03400",
+            "Column": 8,
+            "Row": 10
+          },
+          {
+            "UnitId": "1501002500",
+            "Sprite": "ogk_g5010u02500",
+            "Column": 8,
+            "Row": 12
+          },
+          {
+            "UnitId": "1501002400",
+            "Sprite": "ogk_g5010u02400",
+            "Column": 8,
+            "Row": 16
+          }
+        ]
       },
       {
         "Id": "150102",
@@ -919,7 +6125,27 @@
         "Ultimate": true,
         "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_05.png",
         "Columns": 5,
-        "Rows": 1
+        "Rows": 1,
+        "Nodes": [
+          {
+            "UnitId": "1501004200",
+            "Sprite": "ogk_g5010u04200",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1501004201",
+            "Sprite": "ogk_g5010u04200",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1501004202",
+            "Sprite": "ogk_g5010u04200",
+            "Column": 4,
+            "Row": 0
+          }
+        ]
       }
     ],
     "SeriesName": "机动战士高达 水星的魔女",

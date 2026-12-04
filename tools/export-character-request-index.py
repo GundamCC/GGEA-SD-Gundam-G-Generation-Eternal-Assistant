@@ -20,6 +20,17 @@ def store_json(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def development_layouts(pieces, units):
+    # 作品归属与棋子文件名都可能和机体 ID 不同。同一立绘也可能对应多个节点，逐节点保留。
+    layouts = defaultdict(lambda: dict(Columns=0, Rows=0, Nodes=[]))
+    for _, diagram, row, column, unit, *_ in pieces:
+        layout = layouts[diagram]
+        layout["Columns"] = max(layout["Columns"], column + 1)
+        layout["Rows"] = max(layout["Rows"], row + 1)
+        layout["Nodes"].append(dict(UnitId=str(unit), Sprite="ogk_" + units[unit][4], Column=column, Row=row))
+    return layouts
+
+
 def collect_delivery_routes(offers, diagrams, pieces, units, memberships):
     # 全部开发预览从根节点开始制造，不扣已有前置机体。价格沿该节点的固定前置链累加。
     delivery_ids = {
@@ -166,11 +177,7 @@ def collect(workbook, snapshot, resources):
 
     diagrams = read_table(master, "m_unit_development_diagram")
     pieces = read_table(master, "m_unit_development_piece")
-    # 节点坐标从零开始，保留首行/首列为空的间隔。这里记录逻辑范围，不把节点间距当作屏幕像素。
-    diagram_sizes = defaultdict(lambda: (0, 0))
-    for _, diagram_id, row, column, *_ in pieces:
-        columns, rows_count = diagram_sizes[diagram_id]
-        diagram_sizes[diagram_id] = max(columns, column + 1), max(rows_count, row + 1)
+    layouts = development_layouts(pieces, units)
     materials = defaultdict(dict)
     for unit, item, count in read_table(master, "m_unit_development_material"):
         materials[unit][str(item)] = count
@@ -193,8 +200,7 @@ def collect(workbook, snapshot, resources):
         pages = sorted((g for g in diagrams if g[1] == work[0]), key=lambda g: g[6])
         bases[series] = dict(Logo=copy_sprite("logo_s_" + work[3], "develop/series"),
                              Diagrams=[dict(Id=str(g[0]), Tab=g[6], Ultimate=g[7],
-                                            Banner=copy_sprite(g[2], "develop/tabs"),
-                                            Columns=diagram_sizes[g[0]][0], Rows=diagram_sizes[g[0]][1]) for g in pages],
+                                            Banner=copy_sprite(g[2], "develop/tabs"), **layouts[g[0]]) for g in pages],
                              SeriesName=works[series], UnitId=str(unit), UnitName=unit_names[units[unit][6]],
                              DiagramId=str(diagram[0]), NodeId=str(node[0]),
                              Column=node[3], Row=node[2], Capital=units[unit][31], Materials=materials[unit])
