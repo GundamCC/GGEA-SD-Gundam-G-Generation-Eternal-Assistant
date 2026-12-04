@@ -7,8 +7,65 @@ using System.IO;
 
 namespace GGEA.Tests;
 
-public partial class CharacterRequestPageTests
+public partial class CharacterRequestPageTests(Xunit.Abstractions.ITestOutputHelper output)
 {
+    [Fact]
+    public async Task RecoverStrengthSlotReturnsThroughEachPageOnce()
+    {
+        var unit = Empty();
+        Paste(unit, ConfigService.ResolvePath("resources/templates/upgrade/title_unit_info.png"), 217, 18);
+        var unitWithoutBack = Encode(unit);
+        var back = ConfigService.ResolvePath("resources/templates/common/back.png");
+        Paste(unit, back, 40, 14);
+        var unitReady = Encode(unit);
+        // 本地可传入诊断 ZIP 回放真实背景；提交的用例使用可重建的页面。
+        if (Environment.GetEnvironmentVariable("GGEA_UNIT_RECOVERY_ZIP") is { Length: > 0 } path)
+        {
+            using var zip = System.IO.Compression.ZipFile.OpenRead(path);
+            using var frame = zip.GetEntry("frame.png")!.Open();
+            using var bytes = new MemoryStream();
+            frame.CopyTo(bytes);
+            unitReady = bytes.ToArray();
+            unitWithoutBack = unitReady; // 真实回放从诊断包的原帧直接进入恢复。
+        }
+
+        var upgradeList = Empty();
+        Paste(upgradeList, ConfigService.ResolvePath(UpgradeListService.TitleTemplate), 217, 18);
+        var listWithoutBack = Encode(upgradeList);
+        upgradeList = Empty(); // 标题已确认，箭头在后续一帧单独出现。
+        Paste(upgradeList, back, 40, 14);
+        var detail = Empty();
+        PasteTemplate(detail, "title_character_requests.png", 216, 17);
+        PasteTemplate(detail, "button_next_character.png", 1869, 502);
+        PasteTemplate(detail, "title_strengthen_troops.png", 1403, 246);
+        PasteTemplate(detail, "button_challenge.png", 1584, 837);
+        Paste(detail, back, 40, 14);
+        var detailReady = Encode(detail);
+        var frames = new Queue<byte[]>([unitWithoutBack, unitReady, unitReady, listWithoutBack,
+            Encode(upgradeList), detailReady, detailReady, Encode(CreateList(false, true, true))]);
+        var adb = new FakeAdbService(unitReady) { ScreenshotProvider = frames.Dequeue };
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
+        using var service = new CharacterRequestService(automation, log, ocr);
+        if (Environment.GetEnvironmentVariable("GGEA_UNIT_RECOVERY_ZIP") is { Length: > 0 })
+        {
+            var original = ImageCodec.DecodePng(unitReady);
+            var upgrade = new UnitUpgradeService(automation, ocr);
+            var current = UpgradeNumbers.ReadLevel(ocr, original, new(1330, 309, 100, 59), default);
+            var maximum = UpgradeNumbers.ReadLevel(ocr, original, new(1448, 320, 60, 50), default);
+            output.WriteLine($"原帧当前等级 {current.Ocr?.Diagnostic}；上限 {maximum.Ocr?.Diagnostic}");
+            var level = Assert.IsType<UnitUpgradeService.UnitLevel>(upgrade.ReadUnit(original, default));
+            Assert.Equal((13, 70), (level.Current, level.Maximum));
+            Assert.True(upgrade.OnUnit(original, default));
+            Assert.NotNull(upgrade.MatchBack(original, default));
+        }
+        Assert.True(await service.RecoverSlotListAsync("test", default));
+        Assert.Empty(frames);
+        Assert.Equal(3, adb.Taps.Count);
+        Assert.All(adb.Taps, tap => { Assert.InRange(tap.X, 1, 219); Assert.InRange(tap.Y, 1, 129); });
+    }
+
     // 第三栏锁块来自 MuMu 的原始列表截图，独立于生产代码放大的历史 BOSS 模板。
     [Theory]
     [InlineData(true, false, true, 2)]

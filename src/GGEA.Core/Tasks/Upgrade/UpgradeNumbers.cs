@@ -9,6 +9,55 @@ internal static class UpgradeNumbers
     internal static string? Read(OnnxTextRecognizer ocr, ScreenImage screen, Roi roi, bool darkInk,
         CancellationToken ct, out int contrast)
     {
+        var line = PrepareLine(screen, roi, darkInk, out contrast);
+        if (line is null) return null;
+        var result = ocr.RecognizeNumberLine(line, roi.Width, new(0, 0, roi.Width, roi.Height), ct);
+        return result.MinimumConfidence >= .80 ? result.Text : null;
+    }
+
+    internal sealed record LevelReading(int Contrast, int GlyphCount, bool WholeGlyphs, OcrTextRecognition? Ocr)
+    {
+        public int? Value => WholeGlyphs && Ocr is { MinimumConfidence: >= .80 } &&
+            Ocr.Text.Length == GlyphCount && Ocr.Text.All(char.IsAsciiDigit) &&
+            int.TryParse(Ocr.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var level) && level > 0
+            ? level : null;
+    }
+
+    // 等级是分开排印的正整数。独立统计可见字形，避免高分的漏字或多字通过数值校验。
+    internal static LevelReading ReadLevel(OnnxTextRecognizer ocr, ScreenImage frame, Roi roi, CancellationToken ct)
+    {
+        var line = PrepareLine(frame, roi, false, out var contrast);
+        if (line is null) return new(contrast, 0, false, null);
+        int count = 0, left = roi.Width, top = roi.Height, bottom = -1;
+        bool whole = true;
+        for (int x = 0; x <= roi.Width; x++)
+        {
+            bool ink = false;
+            if (x < roi.Width)
+            {
+                for (var y = 0; y < roi.Height; y++)
+                {
+                    if (line[y * roi.Width + x] < 80) continue;
+                    ink = true;
+                    top = Math.Min(top, y);
+                    bottom = Math.Max(bottom, y);
+                    left = Math.Min(left, x);
+                }
+            }
+            if (ink || bottom < 0) continue;
+            count++;
+            // 短横等低矮符号也计入字形，禁止把真实负号当留白抹掉。
+            whole &= bottom - top + 1 >= roi.Height / 2;
+            top = roi.Height;
+            bottom = -1;
+        }
+        left = Math.Max(0, left - 3);
+        var result = ocr.RecognizeNumberLine(line, roi.Width, new(left, 0, roi.Width - left, roi.Height), ct);
+        return new(contrast, count, whole && count > 0, result);
+    }
+
+    private static byte[]? PrepareLine(ScreenImage screen, Roi roi, bool darkInk, out int contrast)
+    {
         var line = new byte[roi.Width * roi.Height];
         for (var y = 0; y < roi.Height; y++)
         for (var x = 0; x < roi.Width; x++)
@@ -24,8 +73,7 @@ internal static class UpgradeNumbers
         if (contrast < 20) return null;
         for (var i = 0; i < line.Length; i++)
             line[i] = (byte)Math.Clamp((line[i] - background - 3) * 255 / (contrast - 3), 0, 255);
-        var result = ocr.RecognizeNumberLine(line, roi.Width, new Roi(0, 0, roi.Width, roi.Height), ct);
-        return result.MinimumConfidence >= .80 ? result.Text : null;
+        return line;
     }
 
     internal static bool TryReadPair(string? text, out int left, out int right)

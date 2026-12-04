@@ -580,10 +580,12 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         }, s => s.Request is not null, ct) ?? throw Unknown();
 
     // 每种退出动作只发送一次。只有重新看到列表才允许处理下一栏。
-    private async Task<bool> RecoverSlotListAsync(string serial, CancellationToken ct)
+    internal async Task<bool> RecoverSlotListAsync(string serial, CancellationToken ct)
     {
         var inventory = ocr is null ? null : new DeliveryPage(ocr, protection ?? new(), 1);
         bool canceled = false, returned = false;
+        bool unitBackSent = false, upgradeListBackSent = false;
+        string? upgradePage = null;
         ScreenImage? frame;
         string page;
         var deadline = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
@@ -610,12 +612,29 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     returned = true;
                 }
             }
+            else if (_upgrade is not null && !returned && !canceled && !upgradeListBackSent)
+            {
+                // 先确认页身份，再等待该页的返回箭头。点击后清除身份，旧帧不能触发第二次返回。
+                if (upgradePage is null)
+                {
+                    if (!unitBackSent && _upgrade.OnUnit(frame, ct)) upgradePage = "单位资料";
+                    else if (_upgrade.OnList(frame, ct)) upgradePage = "强化列表";
+                }
+                page = upgradePage ?? "未识别页面";
+                if (upgradePage is not null && _upgrade.MatchBack(frame, ct) is { } back)
+                {
+                    await TapAsync(serial, back.Region, ct);
+                    if (upgradePage == "单位资料") unitBackSent = true;
+                    else upgradeListBackSent = true;
+                    upgradePage = null;
+                }
+            }
             else page = "未识别页面";
             await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
         } while (Environment.TickCount64 < deadline);
         log.Warn(L.Format($"恢复角色要求列表超时，最后画面：{L.Text(page)}；已取消库存：{canceled}，已点击详情返回：{returned}。"));
         await automation.RecognitionEvidence.SaveContextAsync("character-request-recovery", serial, frame,
-            new { step = "恢复角色要求列表", page, canceled, returned });
+            new { step = "恢复角色要求列表", page, canceled, returned, unitBackSent, upgradeListBackSent });
         return false;
     }
 

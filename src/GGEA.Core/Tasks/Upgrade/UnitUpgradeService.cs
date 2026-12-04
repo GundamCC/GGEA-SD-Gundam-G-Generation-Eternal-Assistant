@@ -8,7 +8,7 @@ namespace GGEA.App.Tasks;
 internal enum UpgradeOutcome { Applied, NoMaterials, FirstUnitAtCap }
 
 /// <summary>从挑战打开的已筛选强化列表进入首台低等级单位，结束后依原路径返回调用方。</summary>
-internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextRecognizer ocr)
+internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextRecognizer ocr, RecognitionEvidence? evidence = null)
 {
     private readonly UpgradeListService _list = new(automation);
     private readonly UpgradeMaterialService _materials = new(automation, ocr);
@@ -16,15 +16,15 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
     private readonly TemplateImages _title = new(UpgradeListService.TitleTemplate);
     private readonly TemplateImages _unit = new("resources/templates/upgrade/title_unit_info.png");
     private readonly TemplateImages _lvButton = new("resources/templates/upgrade/button_lv_upgrade.png");
+    private static readonly Roi UnitTitleArea = new(175, 0, 390, 108);
+    private static readonly Roi LvButtonArea = new(1525, 292, 310, 115);
     private static readonly Roi FirstLevel = new(381, 417, 95, 34);
     private readonly TemplateImages _first = new("resources/templates/upgrade/first_card_lv.png", includeLowResolution: true);
 
     internal async Task<UpgradeOutcome> ApplyFromFilteredListAsync(string serial, int amount, CancellationToken ct, Func<bool>? isCurrent = null)
     {
         await SelectFirstUnitAsync(serial, ct);
-        var unit = await StableObservation.FirstAsync(async () => ReadUnit(await automation.CaptureScreenAsync(serial, ct), ct),
-            GameTiming.RecognitionTimeoutMs, ct)
-            ?? throw new InvalidOperationException(L.Text("未能核对单位资料的当前等级、等级上限及按钮。"));
+        var unit = await WaitForUnitAsync(serial, ct);
         UpgradeOutcome outcome;
         if (unit.Current == unit.Maximum)
         {
@@ -41,18 +41,53 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
         return outcome;
     }
 
+    internal async Task<UnitLevel> WaitForUnitAsync(string serial, CancellationToken ct)
+    {
+        ScreenImage? last = null;
+        int frames = 0;
+        int? titleFirstFrame = null, levelsFirstFrame = null;
+        var started = Environment.TickCount64;
+        UpgradeNumbers.LevelReading? current = null, maximum = null;
+        var unit = await StableObservation.FirstAsync(async () =>
+        {
+            last = await automation.CaptureScreenAsync(serial, ct);
+            frames++;
+            if (titleFirstFrame is null && OnUnit(last, ct)) titleFirstFrame = frames;
+            if (titleFirstFrame is null) return null;
+            var level = ReadLevels(last, ct, out current, out maximum, out var valid);
+            if (valid) levelsFirstFrame ??= frames;
+            return level;
+        }, GameTiming.RecognitionTimeoutMs, ct);
+        if (unit is null)
+        {
+            // 保留首次业务失败的原帧。返回列表会继续截图，不能用恢复阶段的帧解释等级判定。
+            var frame = last!;
+            if (titleFirstFrame is null) ReadLevels(frame, ct, out current, out maximum, out _);
+            await (evidence ?? automation.RecognitionEvidence).SaveContextAsync("character-request-unit-level", serial, frame,
+                new { frames, elapsedMs = Environment.TickCount64 - started, titleFirstFrame, levelsFirstFrame, current, maximum, minimumCharacterConfidence = .80,
+                    title = DiagnoseMatch(frame, _unit, UnitTitleArea, ct),
+                    lvButton = DiagnoseMatch(frame, _lvButton, LvButtonArea, ct),
+                    backButton = _materials.MatchBack(frame, ct), matchThreshold = .90 });
+            throw new InvalidOperationException(L.Text("未能核对单位资料的当前等级、等级上限及按钮。"));
+        }
+        return unit;
+    }
+
     internal sealed record UnitLevel(int Current, int Maximum, Roi Button);
 
     // 单位资料显示强化前的实际等级。两个数字分别右对齐，不读取材料预览中的预计等级。
     internal UnitLevel? ReadUnit(ScreenImage frame, CancellationToken ct)
+        => OnUnit(frame, ct) ? ReadLevels(frame, ct, out _, out _, out _) : null;
+
+    private UnitLevel? ReadLevels(ScreenImage frame, CancellationToken ct,
+        out UpgradeNumbers.LevelReading currentOcr, out UpgradeNumbers.LevelReading maximumOcr, out bool valid)
     {
-        if (!OnUnit(frame, ct)) return null;
-        var current = UpgradeNumbers.Read(ocr, frame, new(1330, 309, 100, 59), false, ct, out _);
-        var maximum = UpgradeNumbers.Read(ocr, frame, new(1448, 320, 60, 50), false, ct, out _);
-        if (!int.TryParse(current, NumberStyles.None, CultureInfo.InvariantCulture, out var level) ||
-            !int.TryParse(maximum, NumberStyles.None, CultureInfo.InvariantCulture, out var cap) ||
-            level <= 0 || level > cap) return null;
-        var button = level == cap ? _materials.MatchBack(frame, ct) : _lvButton.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(1525, 292, 310, 115), ct);
+        currentOcr = UpgradeNumbers.ReadLevel(ocr, frame, new(1330, 309, 100, 59), ct);
+        maximumOcr = UpgradeNumbers.ReadLevel(ocr, frame, new(1448, 320, 60, 50), ct);
+        valid = false;
+        if (currentOcr.Value is not int level || maximumOcr.Value is not int cap || level > cap) return null;
+        valid = true;
+        var button = level == cap ? _materials.MatchBack(frame, ct) : MatchLvButton(frame, ct);
         return button is null ? null : new(level, cap, button.Region);
     }
 
@@ -80,9 +115,23 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
         return new(FirstLevel, text.Confidence);
     }
 
-    private bool OnUnit(ScreenImage f, CancellationToken ct) =>
-        _unit.Match(_matcher, f, .90, new Roi(175, 0, 390, 108), ct) is not null;
-    private bool OnList(ScreenImage f, CancellationToken ct) =>
+    // 仅诊断时保留低于业务门槛的候选，便于区分模板缺失和接近门槛的画面。
+    private object DiagnoseMatch(ScreenImage frame, TemplateImages templates, Roi area, CancellationToken ct)
+    {
+        const double threshold = RecognitionRegions.MaximumButtonThreshold;
+        var best = templates.Candidates.Select(t => _matcher.MatchCandidate(frame.Bgra, frame.Width, frame.Height,
+            t.Bgra, t.Width, t.Height, threshold, area, ct)).Where(hit => hit is not null)
+            .MaxBy(hit => hit!.Confidence);
+        return new { area, threshold, accepted = best?.Confidence >= threshold, best };
+    }
+
+    internal TemplateMatchResult? MatchBack(ScreenImage frame, CancellationToken ct) => _materials.MatchBack(frame, ct);
+    private TemplateMatchResult? MatchLvButton(ScreenImage frame, CancellationToken ct) =>
+        _lvButton.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, LvButtonArea, ct);
+    internal bool OnUnit(ScreenImage frame, CancellationToken ct) => MatchUnitTitle(frame, ct) is not null;
+    private TemplateMatchResult? MatchUnitTitle(ScreenImage f, CancellationToken ct) =>
+        _unit.Match(_matcher, f, .90, UnitTitleArea, ct);
+    internal bool OnList(ScreenImage f, CancellationToken ct) =>
         _title.Match(_matcher, f, .85, RecognitionRegions.Resolve(RecognitionRegion.PageTitle, f.Width, f.Height), ct) is not null;
     private async Task TapWhenAsync(string serial, Func<ScreenImage, TemplateMatchResult?> observe, string failure, CancellationToken ct)
     {

@@ -83,6 +83,106 @@ public sealed class UpgradeListTests
         Assert.Null(upgrade.ReadUnit(frame, default));
     }
 
+    [Theory]
+    [InlineData("1", 2, true)]
+    [InlineData("113", 2, true)]
+    [InlineData("-13", 3, false)]
+    [InlineData("−13", 3, true)]
+    [InlineData("13", 2, false)]
+    public void LevelRejectsHighScoreWhenGlyphsDisagree(string text, int count, bool whole)
+    {
+        var read = new UpgradeNumbers.LevelReading(180, count, whole, new(text, 1, 1));
+        Assert.Null(read.Value);
+    }
+
+    [Fact]
+    public void LevelCountsRepeatedDigitsAndRejectsVisibleMinus()
+    {
+        var levels = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Upgrade/unit_levels.png")));
+        var screen = new ScreenImage { Width = 100, Height = 59, Bgra = TestImageFactory.CreateBgra(100, 59, 20) };
+        for (var y = 0; y < screen.Height; y++)
+        {
+            // 现有实机数字 1 和 0 拼成三位数，重复的零必须各占一个字形。
+            Buffer.BlockCopy(levels.Bgra, ((69 + y) * 180 + 81) * 4, screen.Bgra, (y * 100 + 17) * 4, 17 * 4);
+            foreach (var x in new[] { 36, 67 })
+                Buffer.BlockCopy(levels.Bgra, ((3 + y) * 180 + 70) * 4, screen.Bgra, (y * 100 + x) * 4, 28 * 4);
+        }
+        using var ocr = new OnnxTextRecognizer();
+        var area = new Roi(0, 0, 100, 59);
+        var read = UpgradeNumbers.ReadLevel(ocr, screen, area, default);
+        Assert.Equal(3, read.GlyphCount);
+        Assert.Equal(100, read.Value);
+        for (var y = 29; y < 33; y++)
+            Array.Fill(screen.Bgra, (byte)245, (y * 100 + 1) * 4, 12 * 4);
+        var signed = UpgradeNumbers.ReadLevel(ocr, screen, area, default);
+        Assert.False(signed.WholeGlyphs);
+        Assert.Null(signed.Value);
+    }
+
+    [Fact]
+    public async Task UnitTitleCanAppearBeforeLevelsAndButton()
+    {
+        var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+        var transition = ImageCodec.EncodePng(pixels, 1920, 1080);
+        DismantleEntryTests.Paste(pixels, "resources/templates/upgrade/title_unit_info.png", 217, 18);
+        var title = ImageCodec.EncodePng(pixels, 1920, 1080);
+        Array.Clear(pixels);
+        var levels = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Upgrade/unit_levels.png")));
+        for (var y = 0; y < 66; y++)
+            Buffer.BlockCopy(levels.Bgra, (66 + y) * 180 * 4, pixels, ((306 + y) * 1920 + 1328) * 4, 180 * 4);
+        var waiting = ImageCodec.EncodePng(pixels, 1920, 1080);
+        DismantleEntryTests.Paste(pixels, "resources/templates/upgrade/button_lv_upgrade.png", 1590, 315);
+        var frames = new Queue<byte[]>([transition, title, waiting, waiting, ImageCodec.EncodePng(pixels, 1920, 1080)]);
+        var adb = new FakeAdbService(transition) { ScreenshotProvider = frames.Dequeue };
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), new TestLog(), textOcr: ocr);
+        var hit = await new UnitUpgradeService(automation, ocr).WaitForUnitAsync("test", default);
+        Assert.Equal((1, 60), (hit.Current, hit.Maximum));
+        Assert.Empty(frames);
+        Assert.Empty(adb.Taps);
+    }
+
+    [Fact]
+    public async Task UnitVerificationFailureSavesLevelsAndMatchesBeforeRecovery()
+    {
+        var list = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Upgrade/filtered_ld1080_lv1.png"));
+        var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+        DismantleEntryTests.Paste(pixels, "resources/templates/upgrade/title_unit_info.png", 217, 18);
+        DismantleEntryTests.Paste(pixels, "resources/templates/common/back.png", 40, 14);
+        var levels = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Upgrade/unit_levels.png")));
+        for (var y = 0; y < 66; y++)
+            Buffer.BlockCopy(levels.Bgra, ((66 + y) * 180) * 4, pixels, ((306 + y) * 1920 + 1328) * 4, 180 * 4);
+        var failed = ImageCodec.EncodePng(pixels, 1920, 1080);
+        var adb = new FakeAdbService(list);
+        adb.ScreenshotProvider = () => adb.Taps.Count == 0 ? list : failed;
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
+        var dir = Directory.CreateTempSubdirectory("ggea-level-test-");
+        try
+        {
+            var upgrade = new UnitUpgradeService(automation, ocr, new RecognitionEvidence(dir.FullName, log));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => upgrade.ApplyFromFilteredListAsync("test", 1, default));
+            Assert.Single(adb.Taps);
+            using var zip = System.IO.Compression.ZipFile.OpenRead(Assert.Single(dir.GetFiles("*.zip")).FullName);
+            using var png = zip.GetEntry("frame.png")!.Open();
+            using var copy = new MemoryStream();
+            png.CopyTo(copy);
+            Assert.Equal(ImageCodec.DecodePng(failed).Bgra, ImageCodec.DecodePng(copy.ToArray()).Bgra);
+            using var metadata = zip.GetEntry("diagnostic.json")!.Open();
+            using var json = System.Text.Json.JsonDocument.Parse(metadata);
+            var context = json.RootElement.GetProperty("context");
+            Assert.Equal("1", context.GetProperty("current").GetProperty("Ocr").GetProperty("Text").GetString());
+            Assert.Equal("60", context.GetProperty("maximum").GetProperty("Ocr").GetProperty("Text").GetString());
+            Assert.True(context.GetProperty("current").GetProperty("Ocr").GetProperty("MinimumConfidence").GetDouble() >= .80);
+            Assert.True(context.GetProperty("title").GetProperty("best").GetProperty("Confidence").GetDouble() >= .90);
+            Assert.True(context.GetProperty("backButton").GetProperty("Confidence").GetDouble() >= .90);
+            Assert.False(context.GetProperty("lvButton").GetProperty("accepted").GetBoolean());
+            Assert.True(context.GetProperty("lvButton").GetProperty("best").GetProperty("Confidence").GetDouble() < .90);
+        }
+        finally { dir.Delete(true); }
+    }
+
     // 两个正例来自独立实机帧，仅保留右下角按钮以隔离背景和模板来源。
     private static byte[] ListFrame(string direction)
     {
