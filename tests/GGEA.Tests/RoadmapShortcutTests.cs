@@ -57,6 +57,27 @@ public sealed class RoadmapShortcutTests(Xunit.Abstractions.ITestOutputHelper ou
         Assert.Empty(adb.Taps);
     }
 
+    [Fact]
+    [Trait("Category", "Smoke")]
+    public async Task IronBloodedRequestFindsWorkerAfterLeftEdge()
+    {
+        const string worker = "ogk_g4300u03000";
+        var atEdge = Frame((Ball, 1.3, 1240));
+        var below = Frame((worker, 1.3, 720));
+        var adb = new FakeAdbService(atEdge);
+        adb.ScreenshotProvider = () => adb.Swipes.Any(s => s.Y2 < s.Y1) ? below : atEdge;
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        var service = new DevelopService(automation, log, fixedUnitScales: true);
+        var hit = await service.FindOnRoadmapCoreAsync("test", Template(worker), "", 0, 100, .86, "", .84,
+            default, true, DevelopmentMaps.Get("4300"));
+        Assert.NotNull(hit);
+        Assert.InRange(hit.CenterX, 720, 1040);
+        Assert.Equal(2, adb.Swipes.Count(s => s.X2 > s.X1));
+        Assert.Single(adb.Swipes, s => s.Y2 < s.Y1);
+        Assert.Empty(adb.Taps);
+    }
+
     /// <summary>同一张可平移的地图按真实手势更新视口，检验左列优先与惯性跨过目标后的回查。</summary>
     [Theory]
     [InlineData(false, false)]

@@ -9,6 +9,7 @@ namespace GGEA.Tests;
 public sealed class RoadmapDragBoundaryTests
 {
     [Fact]
+    [Trait("Category", "Smoke")]
     public async Task ElasticEdge_SettlesBeforeAdvancingToNextColumn()
     {
         var temp = Directory.CreateTempSubdirectory("ggea-roadmap-rebound-");
@@ -48,6 +49,7 @@ public sealed class RoadmapDragBoundaryTests
     }
 
     [Fact]
+    [Trait("Category", "Smoke")]
     public void CoverageDoesNotRenewOnReturnToPreviousViewOrAnEmptyLeadingStrip()
     {
         byte[] Frame(int y, bool centerOnly = false)
@@ -68,6 +70,7 @@ public sealed class RoadmapDragBoundaryTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    [Trait("Category", "Smoke")]
     public async Task ProductiveRequestAxisReachesTargetBeyondTwelveDrags(bool vertical)
     {
         var template = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".png");
@@ -106,6 +109,7 @@ public sealed class RoadmapDragBoundaryTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    [Trait("Category", "Smoke")]
     public async Task RequestChangesAxisWhenSameDirectionKeepsReportingMovement(bool ironBloodedRequest)
     {
         var temp = Directory.CreateTempSubdirectory("ggea-roadmap-direction-");
@@ -142,6 +146,7 @@ public sealed class RoadmapDragBoundaryTests
     [Theory]
     [InlineData("3700")]
     [InlineData("1750")]
+    [Trait("Category", "Smoke")]
     public async Task RequestReversesOutOfEmptyGridBeforeChangingAxis(string series)
     {
         var temp = Directory.CreateTempSubdirectory("ggea-roadmap-grid-");

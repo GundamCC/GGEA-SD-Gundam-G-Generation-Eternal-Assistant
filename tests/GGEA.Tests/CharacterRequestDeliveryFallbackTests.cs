@@ -132,6 +132,12 @@ public partial class CharacterRequestPageTests
         Assert.Equal(new[] { (427, 410), (122, 51) }, adb.Taps);
     }
 
+    [Fact]
+    [Trait("Category", "Smoke")]
+    public Task FailedRoadmapRecoversBothRemainingSlots() =>
+        Delivery_ReopensOriginalRoleAndOnlyRetriesInventoryOnce(made: false, eligible: false, obtain: true,
+            unitNotRecognized: true, failedOnDetail: true, failedOnRoadmap: true);
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -148,7 +154,6 @@ public partial class CharacterRequestPageTests
     [InlineData(false, false, true, true, false, false, false, false, true)]
     [InlineData(true, true, false, false, false, false, false, false, false, true)]
     [InlineData(true, true, false, false, true, false, false, false, false, true)]
-    [InlineData(false, false, true, true, false, false, false, false, true, false, true)]
     public async Task Delivery_ReopensOriginalRoleAndOnlyRetriesInventoryOnce(bool made, bool eligible, bool obtain = false, bool unitNotRecognized = false, bool special = false, bool needsAccept = false, bool unreadableCard = false, bool inventoryMethods = false, bool failedOnDetail = false, bool latePortrait = false, bool failedOnRoadmap = false)
     {
         void Fix(ScreenImage f, string name, int x, int y) =>
