@@ -35,6 +35,59 @@ internal static class RoadmapMotion
         return foreground * 1000 <= samples * 15;
     }
 
+    // 只有净位移带入的新画布含可定位的轮廓，才延长委托扫描。细线、颜色闪动和固定按钮不能单独续期。
+    internal sealed class RequestCoverage
+    {
+        private readonly List<byte[]> _views = [];
+
+        internal void RememberStart(byte[] frame)
+        {
+            using var canvas = ReadCanvas(frame);
+            _views.Add(Signature(canvas));
+        }
+
+        internal bool EnteredNewView(byte[] frame, bool horizontal, int displacement)
+        {
+            using var canvas = ReadCanvas(frame);
+            int extent = horizontal ? canvas.Width : canvas.Height;
+            int width = Math.Min(Math.Abs(displacement) / 2, extent);
+            if (width < 12) return false;
+            int start = displacement > 0 ? 0 : extent - width;
+            // 横移排除上方进度及右下控制区，纵移只观察两者左侧的画布。
+            var bounds = horizontal ? new Rect(start, 76, width, 340) : new Rect(0, start, 390, width);
+            using var strip = new Mat(canvas, bounds);
+            using var gray = new Mat();
+            Cv2.CvtColor(strip, gray, ColorConversionCodes.BGR2GRAY);
+            using var smooth = gray.GaussianBlur(new Size(7, 7), 0);
+            using var mask = new Mat();
+            var corners = Cv2.GoodFeaturesToTrack(smooth, 24, .05, 10, mask, 3, false, .04);
+            if (corners.Length < 3 || corners.Max(p => p.X) - corners.Min(p => p.X) < 10 ||
+                corners.Max(p => p.Y) - corners.Min(p => p.Y) < 10) return false;
+            Cv2.MinMaxLoc(smooth, out double low, out double high);
+            if (high - low < 35) return false;
+
+            var view = Signature(canvas);
+            foreach (var old in _views)
+            {
+                int changes = 0;
+                for (int i = 0; i < view.Length && changes < 10; i++)
+                    if (Math.Abs(view[i] - old[i]) > 20) changes++;
+                if (changes < 10) return false;
+            }
+            _views.Add(view);
+            return true;
+        }
+
+        private static byte[] Signature(Mat canvas)
+        {
+            using var small = canvas.Resize(new Size(40, 25), interpolation: InterpolationFlags.Area);
+            using var gray = new Mat();
+            Cv2.CvtColor(small, gray, ColorConversionCodes.BGR2GRAY);
+            gray.GetArray(out byte[] values);
+            return values;
+        }
+    }
+
     // 补查首排时，用至少三块位移一致的纹理核对已检视区域。固定标题、进度条和小地图不参与。
     internal static bool OverlapsScannedView(byte[] first, byte[] current, int dx, int dy)
     {

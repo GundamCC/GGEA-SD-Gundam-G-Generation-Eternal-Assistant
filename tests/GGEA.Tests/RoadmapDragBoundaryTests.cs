@@ -47,6 +47,62 @@ public sealed class RoadmapDragBoundaryTests
         finally { temp.Delete(true); }
     }
 
+    [Fact]
+    public void CoverageDoesNotRenewOnReturnToPreviousViewOrAnEmptyLeadingStrip()
+    {
+        byte[] Frame(int y, bool centerOnly = false)
+        {
+            var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+            TestImageFactory.PasteColoredBlock(pixels, 1920, 130, 110, centerOnly ? 900 : 410, y, 230, 190, 80);
+            return ImageCodec.EncodePng(pixels, 1920, 1080);
+        }
+        var coverage = new RoadmapMotion.RequestCoverage();
+        var start = Frame(320);
+        coverage.RememberStart(start);
+        Assert.True(coverage.EnteredNewView(Frame(710), true, 230));
+        Assert.False(coverage.EnteredNewView(start, true, 230));
+        Assert.False(coverage.EnteredNewView(Frame(711), true, 230));
+        Assert.False(coverage.EnteredNewView(Frame(520, centerOnly: true), true, 230));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProductiveRequestAxisReachesTargetBeyondTwelveDrags(bool vertical)
+    {
+        var template = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".png");
+        try
+        {
+            File.WriteAllBytes(template, ImageCodec.EncodePng(TestImageFactory.CreateBgra(40, 30, 240), 40, 30));
+            var frames = Enumerable.Range(0, 15).Select(step =>
+            {
+                var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+                for (int node = 0; node <= 30; node++)
+                {
+                    int axis = (vertical ? 140 : 400) + (step - node + 10) * 160;
+                    int cross = 430 + node * 113 % 390;
+                    int x = vertical ? cross : axis;
+                    int y = vertical ? axis : cross;
+                    if (x < 360 || x + 98 >= 1920 || y < 100 || y + 98 >= 1080) continue;
+                    TestImageFactory.PasteColoredBlock(pixels, 1920, 96, 89, x, y, 150, 180, 35);
+                    TestImageFactory.PasteColoredBlock(pixels, 1920, 23 + node % 17, 31, x + 10, y + 9, 25, 20, 80);
+                }
+                if (step == 14) TestImageFactory.PasteBlock(pixels, 1920, 40, 30, 890, 500, 240);
+                return ImageCodec.EncodePng(pixels, 1920, 1080);
+            }).ToArray();
+            var adb = new FakeAdbService(frames[0]);
+            adb.ScreenshotProvider = () => frames[Math.Min(adb.Swipes.Count, 14)];
+            var log = new TestLog();
+            using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+            var match = await new DevelopService(automation, log).FindOnRoadmapCoreAsync("test", template, "", 0,
+                100, .86, "", .84, default, true, DevelopmentMaps.Get(vertical ? "3700" : "4300"));
+            Assert.NotNull(match);
+            Assert.Equal(14, adb.Swipes.Count);
+            Assert.All(adb.Swipes, s => Assert.True(vertical ? s.Y2 > s.Y1 : s.X2 > s.X1));
+        }
+        finally { File.Delete(template); }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

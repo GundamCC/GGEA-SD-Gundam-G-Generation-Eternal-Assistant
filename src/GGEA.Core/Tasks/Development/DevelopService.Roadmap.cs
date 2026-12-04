@@ -106,6 +106,7 @@ public sealed partial class DevelopService
         long directionStarted = 0;
         const int requestGestureLimit = 12;
         const int requestTimeLimitMs = 60_000;
+        var coverage = requestMap is null ? null : new RoadmapMotion.RequestCoverage();
         int requestGestures = 0;
         long requestStarted = 0;
         // 回查、反向校正和重对齐都使用同一份委托预算，不能靠换方向重新计时。
@@ -180,7 +181,7 @@ public sealed partial class DevelopService
                         sameDirectionGestures = 0;
                         directionStarted = Environment.TickCount64;
                     }
-                    // 首轴最多使用一半的委托总预算，复核和惯性回查也计入，给换轴留出实际手势。
+                    // 首轴最多使用一半的无进展预算，复核和惯性回查也计入，给换轴留出实际手势。
                     bool reservedForNextAxis = aligningFirstAxis && requestGestures > 0 &&
                         (requestGestures >= requestGestureLimit / 2 || Environment.TickCount64 - requestStarted >= requestTimeLimitMs / 2);
                     if (reservedForNextAxis ||
@@ -236,6 +237,12 @@ public sealed partial class DevelopService
                     && Math.Abs(displacement) < Math.Abs(recoil);
                 if (!rebounded && displacement != 0 && local != 0)
                 {
+                    if (coverage?.EnteredNewView(previous!, dx != 0, displacement) == true)
+                    {
+                        // 续期依据是有参照的新视野。换向、回弹、旧画面和失去参照均不清零。
+                        requestGestures = sameDirectionGestures = 0;
+                        directionStarted = Environment.TickCount64;
+                    }
                     if (dx != 0) positionX += displacement;
                     else positionY += displacement;
                     timeout.CancelAfter(TimeSpan.FromMinutes(5));
@@ -277,6 +284,7 @@ public sealed partial class DevelopService
         await CaptureAsync();
         if (await StillEmptyAsync()) await ReanchorAsync();
         if (result is not null) return result;
+        coverage?.RememberStart(previous!);
         // 两张大图共用首次画面，不增加截图或改变游戏缩放；自定义目标不推断相邻关系。
         var shortcut = GetRoadmapShortcut(msTemplatePath, msLargeTemplatePath);
         var largeWait = wait with { RoadmapFixedScales = true, RoadmapLargeOnly = true };
@@ -411,8 +419,7 @@ public sealed partial class DevelopService
         // 只有一根长连线；从中段直接横向找左界会绕开整列机体。
         async Task AlignCornerAxisAsync(int dx, int dy)
         {
-            int limit = maxDragsPerDirection > 0 ? Math.Min(7, maxDragsPerDirection) : 7;
-            for (int step = 0; step < limit; step++)
+            for (int step = 0; maxDragsPerDirection == 0 || step < maxDragsPerDirection; step++)
             {
                 try
                 {
