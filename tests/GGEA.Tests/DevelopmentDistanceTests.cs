@@ -93,6 +93,58 @@ public class DevelopmentDistanceTests(ITestOutputHelper output)
         }
     }
 
+#if DEBUG
+    [Fact]
+    public void StrikeDaggerReplaySeedIncludesAllFourFailedRequestsInFirstSeven()
+    {
+        var tasks = DevelopmentRequestIndex.PreviewCases(12777);
+        Assert.Equal(139, tasks.Length);
+        Assert.Equal(new[] { "request-1130000320015", "request-1130000170015", "request-1130000170005", "request-1130000170009" },
+            new[] { tasks[0].Id, tasks[2].Id, tasks[3].Id, tasks[6].Id });
+    }
+#endif
+
+    [Theory]
+    [InlineData(68)]
+    [InlineData(89)]
+    [InlineData(91)]
+    [InlineData(102)]
+    [InlineData(100)]
+    public async Task StrikeDaggerReframesCoveredNodesBeforeSelecting(int number)
+    {
+        var directory = Environment.GetEnvironmentVariable("GGEA_TEST_STRIKE_DAGGER_RUN");
+        if (string.IsNullOrEmpty(directory)) return;
+        byte[] Frame(int index, string stage)
+        {
+            var raw = File.ReadAllBytes(Directory.GetFiles(directory, $"{index:000}-*-{stage}.png").Single());
+            return GameResolution.ReadPng(raw).Normalize(raw);
+        }
+        var success = Frame(100, "map-1");
+        var initial = number == 100 ? success : Frame(number, "failed");
+        var adb = new FakeAdbService(initial);
+        // 原报告没有手势后的录像。只有把顶部遮挡向下移开后才提供真实成功帧。
+        var centered = number == 89 ? Frame(68, "failed") : initial;
+        if (number != 100)
+        {
+            var correction = DevelopmentNodeLayout.RevealTopRow(ImageCodec.DecodePng(centered), default);
+            Assert.True(correction is { Y: > 0 }, $"第 {number} 项的顶部机体应向下移入视野");
+        }
+        adb.ScreenshotProvider = () => adb.Swipes.Any(s => s.Y2 > s.Y1) ? success :
+            adb.Swipes.Any(s => s.X2 < s.X1) ? centered : initial;
+        using var automation = new AutomationService(adb, new TemplateMatcher(), new TestLog());
+        var map = DevelopmentMaps.Get("3000");
+        var diagram = map.Diagrams.Single(d => d.Tab == 1);
+        var target = diagram.Nodes!.Single(n => n.UnitId == "1300003600");
+        var hit = await new DevelopService(automation, new TestLog(), true).FindOnRoadmapCoreAsync("replay",
+            ConfigService.ResolvePath($"resources/templates/develop/dev_unit/{target.Sprite}.png"), "", 0, 350,
+            .86, "", .84, default, true, map, diagram, target.UnitId, initialFrame: initial,
+            settleDraggedSelection: true, detailInspection: new());
+        Assert.NotNull(hit);
+        Assert.InRange(hit.CenterX, 394, 434);
+        Assert.InRange(hit.CenterY, 431, 471);
+        Assert.Equal(number != 100, adb.Swipes.Any(s => s.Y2 > s.Y1));
+    }
+
     [Fact]
     public void AllOrdinaryDiagramsHaveReferencesForEveryCoordinate()
     {

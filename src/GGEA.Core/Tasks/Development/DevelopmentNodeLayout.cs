@@ -91,6 +91,15 @@ internal static class DevelopmentNodeLayout
         return best;
     }
 
+    // 定向移动仍未命中时，画面中央的其他机体不能否决顶栏下被遮住的节点。
+    internal static (int X, int Y)? RevealTopRow(ScreenImage frame, CancellationToken ct)
+    {
+        using var raw = Mat.FromPixelData(frame.Height, frame.Width, MatType.CV_8UC4, frame.Bgra);
+        using var gray = raw.CvtColor(ColorConversionCodes.BGRA2GRAY);
+        var clipped = ReadPlates(gray, ct).Where(p => p.Y - 1.5 * p.Width < 225).ToList();
+        return RevealCoveredArt(clipped);
+    }
+
     private static List<Rect> ReadPlates(Mat gray, CancellationToken ct)
     {
         var plates = new List<Rect>();

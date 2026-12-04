@@ -328,6 +328,8 @@ public sealed partial class DevelopService
                     if (!reframed && view is { Candidates.Length: 0 } && coveredArtDrag is { } covered)
                         throw new ClippedRoadmapView(covered.X, covered.Y);
                     // 已到预计位置仍缺少身份证据时，向最近的邻居取一次共同视野。重复回到相同位置没有新证据。
+                    if (!reframed && DevelopmentNodeLayout.RevealTopRow(ImageCodec.DecodePng(previous!), token) is { } top)
+                        throw new ClippedRoadmapView(top.X, top.Y);
                     if (revealed || plan.EstimatedDrags > 0) break;
                     var neighbor = diagram.Nodes!.Where(n => n != targetNode).MinBy(n =>
                         Math.Abs(n.Row - targetNode.Row) + Math.Abs(n.Column - targetNode.Column));
@@ -380,10 +382,10 @@ public sealed partial class DevelopService
                 await CaptureAsync();
                 if (await InspectAsync()) return Found();
             } while (await GameTiming.WaitForNextObservationAsync(deadline, 200, token));
-            if (!reacquired && view is { Anchor: null, Candidates.Length: 0 })
+            if (!reacquired)
             {
                 reacquired = true;
-                if (!reframed && (coveredArtDrag ?? RoadmapViewport.InwardDrag(ImageCodec.DecodePng(previous!))) is { } inward)
+                if (!reframed && (coveredArtDrag ?? DevelopmentNodeLayout.RevealTopRow(ImageCodec.DecodePng(previous!), token) ?? RoadmapViewport.InwardDrag(ImageCodec.DecodePng(previous!))) is { } inward)
                     throw new ClippedRoadmapView(inward.X, inward.Y);
                 return await AcquirePlanAsync();
             }
