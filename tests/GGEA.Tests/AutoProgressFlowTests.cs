@@ -859,6 +859,8 @@ public sealed partial class AutoProgressFlowTests
             _templates = new(_paths["menu"], _paths["skip"], _paths["story"], _paths["title"], _paths["auto_close"], _paths["auto_all"], _paths["auto_enemy"], _paths["series_close"], _paths["main_title"], _paths["series_title"]);
         }
 
+        public Task<bool> WaitForFarmExit(CancellationToken ct) => _service.WaitForFarmExitAsync("test", ct);
+
         public Task<SortieFlowResult> RunHardRewardReturn() =>
             _service.ExecuteAfterSortieAsync("test", true, true, false, forAutoProgress: true,
                 pollIntervalMs: 1, tapToNextPollIntervalMs: 1, continueStartDelayMs: 0,

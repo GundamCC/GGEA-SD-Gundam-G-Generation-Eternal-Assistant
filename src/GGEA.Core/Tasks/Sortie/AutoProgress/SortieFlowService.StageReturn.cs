@@ -20,6 +20,7 @@ public sealed partial class SortieFlowService
         var title = new SelectStageTitleRecognizer(titleTemplate);
         var clock = timeProvider ?? TimeProvider.System;
         var started = clock.GetTimestamp();
+        var exit = new SettlementExit();
         var preparationFrames = 0;
         _log.Info("HARD 结算已发送返回点击，等待实际选择关卡页，确认后再读取下一关。");
         while (clock.GetElapsedTime(started).TotalMilliseconds < timeoutMs)
@@ -37,6 +38,11 @@ public sealed partial class SortieFlowService
                 continue;
             }
             preparationFrames = 0;
+            if (await HandleSettlementExitAsync(serial, screen, exit, true, ct))
+            {
+                await Task.Delay(Math.Max(1, pollIntervalMs), ct);
+                continue;
+            }
             if (IsProgressStageReady(screen, ct, confirmSelectedNode))
             {
                 _log.Info(title.Recognize(screen, ct)
@@ -44,8 +50,6 @@ public sealed partial class SortieFlowService
                     : "HARD 结算后标题暂未识别，已通过实际入口或选中关卡确认返回，开始读取真实节点。");
                 return SortieFlowResult.ProgressStageCompleted;
             }
-            // 结算后的功能解放等继续页也属于推图；沿用同一冷却和完整文字门槛，点击不代表返回成功。
-            if (await HandleSettlementContinuationAsync(serial, screen, ct, forAutoProgress: true)) continue;
             await Task.Delay(Math.Max(1, pollIntervalMs), ct);
         }
         ct.ThrowIfCancellationRequested();

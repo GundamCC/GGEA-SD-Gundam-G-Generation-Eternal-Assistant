@@ -165,6 +165,34 @@ public sealed partial class SortieFlowService
             sortieOpening: sortieOpening)
             != GlobalScreenResult.None;
 
+    // 返回途中只重发安全的选关导航。旧结算帧留足切页时间，同一页最多补点一次；
+    // 奖励展示是新的页面证据，展示结束后可立即处理再次出现的结算页。
+    private sealed class SettlementExit
+    {
+        public long RetryAt = Environment.TickCount64 + ContinueRetryDelayMs;
+        public bool Retried;
+    }
+
+    private async Task<bool> HandleSettlementExitAsync(string serial, ScreenImage screen, SettlementExit exit,
+        bool forProgress, CancellationToken ct)
+    {
+        if (await HandleSettlementContinuationAsync(serial, screen, ct, forProgress))
+        {
+            exit.RetryAt = 0;
+            exit.Retried = false;
+            return true;
+        }
+        var next = Match(screen, _continueTemplatePath, ContinueButtonRoi(screen), ContinueTemplateThreshold);
+        if (!TryRecognizeResultPageBeforeContinue(screen, next, out _, out var select, forProgress)) return false;
+        if (!exit.Retried && Environment.TickCount64 >= exit.RetryAt)
+        {
+            await _automation.TapAsync(serial, select!.CenterX, select.CenterY, ct);
+            exit.Retried = true;
+            _log.Info("返回途中再次确认结算双按钮，点击选择关卡，继续等待选关页。");
+        }
+        return true;
+    }
+
     /// <summary>首次、再次与下载后入口共用底部 OCR；只读匹配不接管取消、安全检查或开场确认。</summary>
     private Task<TemplateMatchResult?> MatchTapToNextAsync(ScreenImage screen, CancellationToken ct, bool forAutoProgress = false)
         => Task.Run(() => _automation.TapToNext.Recognize(screen, ct,

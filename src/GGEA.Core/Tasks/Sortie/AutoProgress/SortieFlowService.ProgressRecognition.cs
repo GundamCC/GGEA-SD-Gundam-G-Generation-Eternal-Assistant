@@ -42,6 +42,8 @@ public sealed partial class SortieFlowService
             RecognitionRegions.Resolve(RecognitionRegion.BottomButtons, screen.Width, screen.Height),
             RecognitionRegions.BottomButtonThreshold, ct, templateScale: .98);
 
+    // 故事按钮可能高于右下继续按钮，沿用推图固定画布的底部 250 像素。
+    private static readonly Roi ProgressStoryRoi = new(1152, 830, 768, 250);
     private static readonly Roi ProgressMenuRoi = new(1595, 0, 325, 100);
     // 标准 1920×1080 画面的右上四分之一；正常轮询与超时恢复共用此区域。
     private static readonly Roi ProgressSkipRoi = new(960, 0, 960, 540);
@@ -63,7 +65,7 @@ public sealed partial class SortieFlowService
         foreach (var name in ProgressEntryButtons)
             _progressButtons.Validate(ConfigService.ResolvePath($"resources/templates/stage/sortie/{name}.png"), ProgressEntryRoi);
         foreach (var (path, width, height) in new[] {
-            (templates.Menu, 325, 100), (templates.Skip, ProgressSkipRoi.Width, ProgressSkipRoi.Height), (templates.Story, 768, 250),
+            (templates.Menu, 325, 100), (templates.Skip, ProgressSkipRoi.Width, ProgressSkipRoi.Height), (templates.Story, ProgressStoryRoi.Width, ProgressStoryRoi.Height),
             (templates.SelectStageTitle, 1000, 120),
             (templates.AutoClose, 200, 115), (templates.AutoAll, 200, 115), (templates.AutoEnemy, 200, 115),
             (templates.SeriesCompleteClose, 1920, 200), (templates.MainStageTitle, 737, 104),

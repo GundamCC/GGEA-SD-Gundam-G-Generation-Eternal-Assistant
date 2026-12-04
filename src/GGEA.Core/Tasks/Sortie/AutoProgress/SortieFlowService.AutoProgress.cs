@@ -343,7 +343,7 @@ public sealed partial class SortieFlowService
                 if (levelUp is not null) { await Click(levelUp, "玩家升级提示", SortiePage.LevelUp); continue; }
 
                 // 故事与继续同区域且外框相似，以同帧较高分决定文字，不能让继续抢占故事。
-                var story = _progressButtons.Match(screen, templates.Story, ContinueButtonRoi(screen), StageSortieTemplateThreshold, ct);
+                var story = _progressButtons.Match(screen, templates.Story, ProgressStoryRoi, StageSortieTemplateThreshold, ct);
                 var next = _progressButtons.Match(screen, _continueTemplatePath, ContinueButtonRoi(screen), ContinueTemplateThreshold, ct);
                 var continuation = story is not null && (next is null || story.Confidence >= next.Confidence) ? story : next;
                 if (TryRecognizeResultPageBeforeContinue(screen, continuation, out _, out var selectStage, true))
@@ -428,6 +428,8 @@ public sealed partial class SortieFlowService
             if (tap is not null)
             {
                 await Click(tap, "TAP TO NEXT", SortiePage.TapToNext);
+                // 掉落展示已推进，重新开放结算识别；仍以真实返回页确认完成。
+                waitingForStageReturn = false;
                 skipDeadline = null;
                 menuAttempted = false;
                 continue;

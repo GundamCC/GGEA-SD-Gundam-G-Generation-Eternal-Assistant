@@ -23,9 +23,11 @@ public sealed partial class SortieFlowService
     internal async Task<bool> WaitForFarmExitAsync(string serial, CancellationToken ct)
     {
         var title = new SelectStageTitleRecognizer("resources/templates/stage/sortie/title_select_stage.png");
+        var exit = new SettlementExit();
         var arrived = await StableObservation.FirstAsync(async () =>
         {
             var frame = await _automation.CaptureScreenAsync(serial, ct);
+            if (await HandleSettlementExitAsync(serial, frame, exit, false, ct)) return null;
             return title.Recognize(frame, ct) || IsProgressStageReady(frame, ct) ? frame : null;
         }, 60000, ct);
         return arrived is not null;

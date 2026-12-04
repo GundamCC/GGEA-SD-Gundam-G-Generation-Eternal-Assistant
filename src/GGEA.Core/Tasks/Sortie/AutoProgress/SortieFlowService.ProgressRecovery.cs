@@ -38,7 +38,7 @@ public sealed partial class SortieFlowService
         if (Find(templates.MainStageTitle, WorkLogoVision.MainStageTitleRoi) is not null)
             return new(SortiePage.MainStage);
 
-        var story = _progressButtons.Match(screen, templates.Story, ContinueButtonRoi(screen), StageSortieTemplateThreshold, ct);
+        var story = _progressButtons.Match(screen, templates.Story, ProgressStoryRoi, StageSortieTemplateThreshold, ct);
         var next = _progressButtons.Match(screen, _continueTemplatePath, ContinueButtonRoi(screen), ContinueTemplateThreshold, ct);
         var continuation = story is not null && (next is null || story.Confidence >= next.Confidence) ? story : next;
         if (TryRecognizeResultPageBeforeContinue(screen, continuation, out _, out _, true)) return new(SortiePage.Result);

@@ -7,6 +7,33 @@ namespace GGEA.Tests;
 
 public sealed partial class AutoProgressFlowTests
 {
+    [Theory]
+    [InlineData("normal")]
+    [InlineData("hard")]
+    [InlineData("farm")]
+    public async Task DroppedUnit_ReturnsThroughRepeatedResult(string mode)
+    {
+        using var scene = new Scene();
+        var result = scene.Frame(("again", 1150, 935), ("select", 1520, 935));
+        var reward = scene.Frame(("tap", 820, 950));
+        var stage = scene.Frame(("title", 200, 20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        if (mode == "normal")
+        {
+            scene.Steps(result, reward, result, stage);
+            Assert.Equal(SortieFlowResult.ProgressStageCompleted, await scene.Run(ct: timeout.Token));
+        }
+        else
+        {
+            scene.Steps(reward, result, stage);
+            if (mode == "farm") Assert.True(await scene.WaitForFarmExit(timeout.Token));
+            else Assert.Equal(SortieFlowResult.ProgressStageCompleted, await scene.ConfirmHardReturn(new ManualProgressTime(), timeout.Token));
+        }
+        var select = scene.Center("select", 1520, 935);
+        var tap = scene.Center("tap", 820, 950);
+        Assert.Equal(mode == "normal" ? new[] { select, tap, select } : new[] { tap, select }, scene.Adb.Taps);
+    }
+
     [Fact]
     public async Task HardRewardWithRemainingCount_ReturnsToStageSelection()
     {
