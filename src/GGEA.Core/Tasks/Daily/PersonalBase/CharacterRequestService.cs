@@ -18,6 +18,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     // 以整轮开始时的刷新期约束消费和报告；回放可重现跨点时刻。
     internal static long RefreshPeriod => DateTimeOffset.UtcNow.ToUnixTimeSeconds() / (8 * 3600);
     internal Func<long> ReadRefreshPeriod { get; init; } = () => RefreshPeriod;
+    internal Func<string, CancellationToken, Task<bool>>? ReopenRequestList { get; init; }
     internal Action<string>? NotifyManualRequest { get; init; }
     internal SortieRequestService? Sortie { get; init; }
     private const double RequestTitleThreshold = .90;
@@ -127,7 +128,11 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                         var reason = L.Format($"第 {slot + 1} 栏未完成：{ex.Message}");
                         log.Warn(reason);
                         // 只撤回可识别的页面，不重放可能已经生效的承接、开发或交付。
-                        if (!await RecoverSlotListAsync(serial, ct)) throw;
+                        if (!await RecoverSlotListAsync(serial, ct))
+                        {
+                            if (ReopenRequestList is null || !await ReopenRequestList(serial, ct)) throw;
+                            await WaitForListAsync(serial, ct);
+                        }
                         if (failures.Count == previousFailures) failures.Add(reason);
                         log.Info(L.Text("已恢复角色要求列表，继续检查后续栏位。"));
                     }

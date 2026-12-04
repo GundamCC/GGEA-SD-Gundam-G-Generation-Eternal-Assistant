@@ -47,8 +47,10 @@ public sealed class RoadmapDragBoundaryTests
         finally { temp.Delete(true); }
     }
 
-    [Fact]
-    public async Task RequestChangesAxisWhenSameDirectionKeepsReportingMovement()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RequestChangesAxisWhenSameDirectionKeepsReportingMovement(bool ironBloodedRequest)
     {
         var temp = Directory.CreateTempSubdirectory("ggea-roadmap-direction-");
         try
@@ -69,11 +71,13 @@ public sealed class RoadmapDragBoundaryTests
                 ? nextColumn : frames[Math.Min(adb.Swipes.Count, 12)];
             var log = new TestLog();
             using var automation = new AutomationService(adb, new TemplateMatcher(), log);
-            var match = await new DevelopService(automation, log).FindOnRoadmapAsync("test", template, "", preferLeftEdge: true);
+            var match = await new DevelopService(automation, log).FindOnRoadmapCoreAsync("test", template, "", 0,
+                700, .86, "", .84, default, true, ironBloodedRequest ? DevelopmentMaps.Get("4300") : null);
             Assert.NotNull(match);
             Assert.Contains(log.Entries, e => e.Message.Contains("未确认左边界"));
-            Assert.InRange(adb.Swipes.Count(s => s.X2 > s.X1), 1, 12);
-            Assert.Single(adb.Swipes, s => s.Y1 != s.Y2);
+            Assert.InRange(adb.Swipes.Count(s => s.X2 > s.X1), 1, ironBloodedRequest ? 6 : 12);
+            var vertical = Assert.Single(adb.Swipes, s => s.Y1 != s.Y2);
+            Assert.Equal(ironBloodedRequest, vertical.Y2 < vertical.Y1);
             Assert.Empty(adb.Taps);
         }
         finally { temp.Delete(true); }

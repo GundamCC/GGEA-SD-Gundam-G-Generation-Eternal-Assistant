@@ -104,7 +104,7 @@ public partial class MainWindow
                             {
                                 run.Summary.RecordNotice(message);
                                 Dispatcher.InvokeAsync(() => ShowWindowsNotification(message, L.Text("角色要求"), false));
-                            });
+                            }, recoverMain: EnsureMainScreenAsync);
                         _logger!.Info(L.Format($"本轮承接 {result.Accepted} 个角色要求，已完成 {result.Reported} 个委托。"));
                         foreach (var notice in result.Notices) run.Summary.RecordNotice(notice);
                         failedSubtasks.AddRange(result.FailedRoles);

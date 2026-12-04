@@ -104,6 +104,8 @@ public sealed partial class DevelopService
         (int X, int Y) lastDirection = default;
         int sameDirectionGestures = 0;
         long directionStarted = 0;
+        const int requestGestureLimit = 12;
+        const int requestTimeLimitMs = 60_000;
         int requestGestures = 0;
         long requestStarted = 0;
         // 回查、反向校正和重对齐都使用同一份委托预算，不能靠换方向重新计时。
@@ -111,7 +113,7 @@ public sealed partial class DevelopService
         {
             if (requestMap is null) return true;
             if (requestGestures == 0) requestStarted = Environment.TickCount64;
-            if (requestGestures < 12 && Environment.TickCount64 - requestStarted < 60_000)
+            if (requestGestures < requestGestureLimit && Environment.TickCount64 - requestStarted < requestTimeLimitMs)
             {
                 requestGestures++;
                 return true;
@@ -122,6 +124,7 @@ public sealed partial class DevelopService
                     step = "委托定位预算已用完" });
             throw new InvalidOperationException(L.Text("委托路线图定位范围内未确认目标机体，已停止拖动。"));
         }
+        bool aligningFirstAxis = false;
         bool reanchored = false;
         async Task<bool> StillEmptyAsync()
         {
@@ -177,7 +180,11 @@ public sealed partial class DevelopService
                         sameDirectionGestures = 0;
                         directionStarted = Environment.TickCount64;
                     }
-                    if (sameDirectionGestures >= 12 || Environment.TickCount64 - directionStarted >= 60_000)
+                    // 首轴最多使用一半的委托总预算，复核和惯性回查也计入，给换轴留出实际手势。
+                    bool reservedForNextAxis = aligningFirstAxis && requestGestures > 0 &&
+                        (requestGestures >= requestGestureLimit / 2 || Environment.TickCount64 - requestStarted >= requestTimeLimitMs / 2);
+                    if (reservedForNextAxis ||
+                        sameDirectionGestures >= 12 || Environment.TickCount64 - directionStarted >= 60_000)
                     {
                         if (await InspectAsync()) return (false, true);
                         await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-motion", serial,
@@ -358,7 +365,8 @@ public sealed partial class DevelopService
 
         if (preferLeftEdge && requestMap is not { Column: 0, Row: 0 }) _log.Info("角色委托：从当前行向地图左侧搜索，到左边界后再纵向扫描");
         var advance = preferLeftEdge ? (X: -stepX, Y: 0) : (X: 0, Y: -stepY);
-        var firstSweep = preferLeftEdge ? (X: 0, Y: -stepY) : (X: -stepX, Y: 0);
+        // 铁血的铁华团机动工兵位于第 12 行，先从当前列向下找，再反扫。
+        var firstSweep = preferLeftEdge ? (X: 0, Y: requestMap is { Row: >= 11 } ? stepY : -stepY) : (X: -stepX, Y: 0);
         var stripName = preferLeftEdge ? "列" : "行";
 
         async Task<TemplateMatchResult?> FinishSearchAsync()
@@ -430,7 +438,9 @@ public sealed partial class DevelopService
             if (requestMap is { Column: 0, Row: 0 })
             {
                 _log.Info(L.Text("委托基准节点在首行首列，先沿当前列找顶行，再沿顶行向左查找。"));
-                await AlignCornerAxisAsync(0, 540);
+                aligningFirstAxis = true;
+                try { await AlignCornerAxisAsync(0, 540); }
+                finally { aligningFirstAxis = false; }
                 if (result is not null) return result;
                 await AlignCornerAxisAsync(stepX, 0);
                 if (result is not null) return result;
@@ -439,6 +449,7 @@ public sealed partial class DevelopService
             {
                 try
                 {
+                    aligningFirstAxis = requestMap is not null;
                     if (!await ReachEdgeAsync(-advance.X, -advance.Y, aligning: true) || result is not null) return await FinishSearchAsync();
                 }
                 catch (RoadmapDirectionLimitException ex) when (preferLeftEdge)
@@ -449,9 +460,11 @@ public sealed partial class DevelopService
                     _log.Info(L.Text("委托路线图未确认左边界，改从当前列纵向查找目标。"));
                 }
 
+                finally { aligningFirstAxis = false; }
+
                 if (preferLeftEdge)
                 {
-                    // 角色委托先沿当前行找向左边界，再从左列开始覆盖其余画布。先往上看，再从顶端向下扫完这一列，避免横穿整图后才回到起点上方。
+                    // 角色委托先沿当前行找向左边界，再从左列开始覆盖其余画布。先往目标行所在的一侧看，再反向覆盖这一列。
                     if (!await ReachEdgeAsync(0, -firstSweep.Y, aligning: true) || result is not null) return await FinishSearchAsync();
                 }
             }

@@ -148,11 +148,12 @@ public partial class CharacterRequestPageTests
     [InlineData(false, false, true, true, false, false, false, false, true)]
     [InlineData(true, true, false, false, false, false, false, false, false, true)]
     [InlineData(true, true, false, false, true, false, false, false, false, true)]
-    public async Task Delivery_ReopensOriginalRoleAndOnlyRetriesInventoryOnce(bool made, bool eligible, bool obtain = false, bool unitNotRecognized = false, bool special = false, bool needsAccept = false, bool unreadableCard = false, bool inventoryMethods = false, bool failedOnDetail = false, bool latePortrait = false)
+    [InlineData(false, false, true, true, false, false, false, false, true, false, true)]
+    public async Task Delivery_ReopensOriginalRoleAndOnlyRetriesInventoryOnce(bool made, bool eligible, bool obtain = false, bool unitNotRecognized = false, bool special = false, bool needsAccept = false, bool unreadableCard = false, bool inventoryMethods = false, bool failedOnDetail = false, bool latePortrait = false, bool failedOnRoadmap = false)
     {
         void Fix(ScreenImage f, string name, int x, int y) =>
             Paste(f, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/delivery_" + name + ".png"), x, y);
-        var cards = CreateList(true, false, true);
+        var cards = CreateList(!failedOnRoadmap, failedOnRoadmap, true);
         void Complete(int slot)
         {
             for (int y = 604; y < 678; y++) Array.Clear(cards.Bgra, (y * 1920 + 191 + 535 * slot) * 4, 166 * 4);
@@ -244,11 +245,15 @@ public partial class CharacterRequestPageTests
             PasteTemplate(next, "title_special_request.png", 1472, 247);
             Paste(next, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
             steps.AddRange([list, Encode(next)]);
+            if (failedOnRoadmap) steps.AddRange([list, Encode(next)]);
         }
         var adb = new FakeAdbService(list);
+        bool stranded = false;
+        var unknown = Encode(Empty());
         long? opened = null;
         adb.ScreenshotProvider = () =>
         {
+            if (stranded) return unknown;
             if (latePortrait && adb.Taps.Count == 1)
             {
                 opened ??= Environment.TickCount64;
@@ -262,6 +267,13 @@ public partial class CharacterRequestPageTests
         int calls = 0;
         using var service = new CharacterRequestService(auto, log, ocr)
         {
+            ReopenRequestList = failedOnRoadmap ? async (device, token) =>
+            {
+                Assert.True(stranded);
+                stranded = false;
+                await auto.TapAsync(device, 1378, 241, token);
+                return true;
+            } : null,
             RestockFromMethods = (_, offer, isCurrent, _) =>
             {
                 Assert.True(obtain || inventoryMethods);
@@ -271,6 +283,7 @@ public partial class CharacterRequestPageTests
                 Assert.True(isCurrent());
                 Assert.True(isCurrent());
                 calls++;
+                stranded = failedOnRoadmap;
                 if (failedOnDetail) throw new InvalidOperationException("测试：开发步骤未确认");
                 return Task.FromResult(unitNotRecognized ? ObtainResult.UnitNotRecognized :
                     made ? ObtainResult.Produced : ObtainResult.Unavailable);
@@ -292,7 +305,8 @@ public partial class CharacterRequestPageTests
         if (unitNotRecognized)
         {
             Assert.Contains(failedOnDetail ? "测试：开发步骤未确认" : "未识别到目标机体", Assert.Single(result.FailedRoles));
-            Assert.Equal((962, 410), adb.Taps[^2]);
+            Assert.Contains((962, 410), adb.Taps);
+            Assert.Equal((failedOnRoadmap ? 1497 : 962, 410), adb.Taps[^2]);
         }
         if (unreadableCard) Assert.Contains("卡位", Assert.Single(result.FailedRoles));
         Assert.Equal(unreadableCard ? 0 : 1, calls);
