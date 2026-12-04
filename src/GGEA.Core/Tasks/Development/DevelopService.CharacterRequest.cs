@@ -22,9 +22,9 @@ public sealed partial class DevelopService
         await _automation.TapAsync(serial, firstTabX, firstTabY, ct);
         _log.Info(L.Format($"委托开发：点击左侧第一张路线图 ({firstTabX},{firstTabY})。"));
         await GameTiming.DelayIfPositiveAsync(request.StepDelayMs, ct);
-        var unit = await FindOnRoadmapAsync(serial, unitPath, "",
+        var unit = await FindOnRoadmapCoreAsync(serial, unitPath, "",
             request.MaxDragsPerDirection, request.DragDurationMs, request.Threshold, title, request.TitleThreshold, ct,
-            preferLeftEdge: true) ?? throw new InvalidOperationException(L.Text("未找到委托指定的基准机体。"));
+            preferLeftEdge: true, requestMap: DevelopmentMaps.Get(order.Offer.SeriesId)) ?? throw new InvalidOperationException(L.Text("未找到委托指定的基准机体。"));
         await _automation.TapAsync(serial, unit.CenterX, unit.CenterY, ct);
         _log.Info(L.Format($"委托开发 {order.Offer.UnitName} ×{amount}。"));
         var result = await BatchDevelopment.ExecuteAsync(_automation, this, serial, amount, request, _log.Info, ct);

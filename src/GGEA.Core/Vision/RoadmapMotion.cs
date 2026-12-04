@@ -10,6 +10,31 @@ internal static class RoadmapMotion
     private const int Patch = 20;
     private static readonly Rect Canvas = new(360, 100, 1560, 980);
 
+    // 青蓝色网格上只有细连线和粒子时，大部分采样点仍属背景色。局部成片的异色
+    // 可能是机体、台座或数量标识，此时宁可继续原识别。固定的进度栏、地图和按钮不计入。
+    internal static bool IsEmptyGrid(ScreenImage frame)
+    {
+        if (frame.Width != 1920 || frame.Height != 1080) return false;
+        int samples = 0, foreground = 0;
+        for (int top = 104; top < 1060; top += 32)
+        for (int left = 360; left < 1896; left += 32)
+        {
+            if ((top < 248 && left + 32 > 1150) || (top + 32 > 935 && left + 32 > 1750)) continue;
+            int different = 0;
+            for (int y = top; y < Math.Min(top + 32, 1080); y += 4)
+            for (int x = left; x < left + 32; x += 4)
+            {
+                int i = (y * frame.Width + x) * 4;
+                int red = frame.Bgra[i + 2];
+                if (frame.Bgra[i] <= red + 16 || frame.Bgra[i + 1] <= red + 12) different++;
+                samples++;
+            }
+            if (different >= 32) return false;
+            foreground += different;
+        }
+        return foreground * 1000 <= samples * 15;
+    }
+
     // 补查首排时，用至少三块位移一致的纹理核对已检视区域。固定标题、进度条和小地图不参与。
     internal static bool OverlapsScannedView(byte[] first, byte[] current, int dx, int dy)
     {

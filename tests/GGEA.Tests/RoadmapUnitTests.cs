@@ -409,7 +409,7 @@ public sealed class RoadmapUnitTests
         Assert.Empty(fake.Taps);
     }
 
-    /// <summary>不同未知尺寸和起点均完整逐行扫描；归位撞边也检索目标，一次拖动只截一帧。</summary>
+    /// <summary>不同未知尺寸和起点均完整逐行扫描；归位撞边也检索目标，每次拖动检查松手帧和停稳帧。</summary>
     [Theory]
     [InlineData(1, 1, 0, 0, false)]
     [InlineData(3, 2, 1, 1, false)]
@@ -472,7 +472,7 @@ public sealed class RoadmapUnitTests
             var lastXs = positions.Skip(lastStrip).TakeWhile(v => v.Y == rows - 1).Select(v => v.X).ToArray();
             Assert.Equal(rows % 2 == 1 ? lastXs.Order() : lastXs.OrderDescending(), lastXs);
         }
-        Assert.Equal(fake.Swipes.Count + 1, fake.ScreenshotCount);
+        Assert.Equal(1 + 2 * fake.Swipes.Count, fake.ScreenshotCount);
         Assert.Empty(fake.Taps);
         Assert.Empty(fake.PinchInDurations);
     }

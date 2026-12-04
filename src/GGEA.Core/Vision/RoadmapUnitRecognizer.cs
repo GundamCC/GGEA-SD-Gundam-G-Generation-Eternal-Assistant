@@ -17,7 +17,11 @@ public sealed class RoadmapUnitRecognizer
 
     /// <summary>原生素材使用缓存的已校准固定模板；旧自定义截图仍按历史多尺度路径识别。</summary>
     public TemplateMatchResult? Match(byte[] screenPng, RoadmapUnitTemplate prepared, double threshold,
-        Roi? roi = null, CancellationToken ct = default, bool fixedScales = false, bool largeOnly = false, bool adaptiveSmall = false)
+        Roi? roi = null, CancellationToken ct = default, bool fixedScales = false, bool largeOnly = false, bool adaptiveSmall = false) =>
+        MatchOnCanvas(screenPng, prepared, threshold, roi, ct, fixedScales, largeOnly, adaptiveSmall, null);
+
+    internal TemplateMatchResult? MatchOnCanvas(byte[] screenPng, RoadmapUnitTemplate prepared, double threshold,
+        Roi? roi, CancellationToken ct, bool fixedScales, bool largeOnly, bool adaptiveSmall, int? canvasLeft)
     {
         ct.ThrowIfCancellationRequested();
         if (!double.IsFinite(threshold) || threshold is < 0 or > 1)
@@ -42,7 +46,7 @@ public sealed class RoadmapUnitRecognizer
         var fixedCandidates = new List<TemplateMatchResult>();
         if (fixedScales || largeOnly)
         {
-            MatchFixedScales(canvas, bounds, prepared, smallThreshold, ct, largeOnly, fixedCandidates);
+            MatchFixedScales(canvas, bounds, prepared, smallThreshold, ct, largeOnly, fixedCandidates, canvasLeft);
             var fixedHit = BestDistinctMatch(fixedCandidates, threshold);
             if (fixedHit is not null || largeOnly || !adaptiveSmall) return fixedHit;
         }
@@ -130,6 +134,7 @@ public sealed class RoadmapUnitRecognizer
             Cv2.InRange(scores, Scalar.All(-1.001), Scalar.All(1.001), valid);
             Cv2.BitwiseNot(valid, valid);
             scores.SetTo(-1, valid);
+            ExcludeSidebar(scores, canvasLeft, bounds.X + searchRect.X, width, seed is null ? 2 : 1);
             for (var i = 0; i < 2; i++)
             {
                 Cv2.MinMaxLoc(scores, out _, out var score, out _, out var point);
@@ -149,7 +154,7 @@ public sealed class RoadmapUnitRecognizer
 
     /// <summary>默认原生素材只搜索已校准固定比例；合并各档独立位置后统一执行阈值和歧义判断。</summary>
     private static void MatchFixedScales(Mat canvas, Roi bounds,
-        RoadmapUnitTemplate prepared, double threshold, CancellationToken ct, bool largeOnly, List<TemplateMatchResult> candidates)
+        RoadmapUnitTemplate prepared, double threshold, CancellationToken ct, bool largeOnly, List<TemplateMatchResult> candidates, int? canvasLeft)
     {
         // 快捷方向探测仅使用缓存的大图，仍保留同尺度不同位置的歧义拒绝。
         var variants = largeOnly ? prepared.Preferred.OrderByDescending(item => item.Key).Take(1).Select(item => item.Value)
@@ -166,6 +171,7 @@ public sealed class RoadmapUnitRecognizer
             Cv2.InRange(scores, Scalar.All(-1.001), Scalar.All(1.001), valid);
             Cv2.BitwiseNot(valid, valid);
             scores.SetTo(-1, valid);
+            ExcludeSidebar(scores, canvasLeft, bounds.X, image.Width, 1);
             // 每档保留两个相隔足够远的峰值，重复单位不得因切换档位而绕过安全拒绝。
             for (var accepted = 0; accepted < 2;)
             {
@@ -186,6 +192,16 @@ public sealed class RoadmapUnitRecognizer
             }
         }
         ct.ThrowIfCancellationRequested();
+    }
+
+    // 在选取前两个峰值之前排除不可点击的中心，避免侧栏纹理挤掉真正的机体。
+    private static void ExcludeSidebar(Mat scores, int? canvasLeft, int origin, int width, int scale)
+    {
+        if (canvasLeft is not int left) return;
+        int columns = Math.Min(scores.Width, (left - origin - width / 2 + scale - 1) / scale);
+        if (columns <= 0) return;
+        using var sidebar = scores.ColRange(0, columns);
+        sidebar.SetTo(-1);
     }
 
     private static TemplateMatchResult? BestDistinctMatch(List<TemplateMatchResult> candidates, double threshold)

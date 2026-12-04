@@ -203,8 +203,8 @@ public sealed partial class AutomationService : IDisposable
             for (var offset = 3; offset < template.Bgra.Length; offset += 4)
                 if (template.Bgra[offset] < 128) { hasTransparency = true; break; }
             if (hasTransparency)
-                return new RoadmapUnitRecognizer().Match(png, template.Roadmap.Value, wait.Threshold,
-                    wait.Roi, ct, wait.RoadmapFixedScales, wait.RoadmapLargeOnly, wait.RoadmapAdaptiveSmall);
+                return new RoadmapUnitRecognizer().MatchOnCanvas(png, template.Roadmap.Value, wait.Threshold,
+                    wait.Roi, ct, wait.RoadmapFixedScales, wait.RoadmapLargeOnly, wait.RoadmapAdaptiveSmall, wait.RoadmapCanvasLeft);
             var screen = ImageCodec.DecodePng(png);
             return MatchSingle(screen, template, wait, ct);
         }, ct, _resources), ct);

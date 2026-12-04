@@ -79,6 +79,54 @@ public sealed class RoadmapDragBoundaryTests
         finally { temp.Delete(true); }
     }
 
+    [Theory]
+    [InlineData("3700")]
+    [InlineData("1750")]
+    public async Task RequestReversesOutOfEmptyGridBeforeChangingAxis(string series)
+    {
+        var temp = Directory.CreateTempSubdirectory("ggea-roadmap-grid-");
+        try
+        {
+            var template = Path.Combine(temp.FullName, "unit.png");
+            File.WriteAllBytes(template, ImageCodec.EncodePng(TestImageFactory.CreateBgra(40, 30, 240), 40, 30));
+            byte[] Frame(bool hasNode, bool hasTarget, int lineX)
+            {
+                var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+                TestImageFactory.PasteColoredBlock(pixels, 1920, 1560, 980, 360, 100, 10, 62, 72);
+                TestImageFactory.PasteColoredBlock(pixels, 1920, 4, 980, lineX, 100, 200, 220, 255);
+                if (hasNode) PaintBlue(pixels, 620);
+                if (hasTarget) TestImageFactory.PasteBlock(pixels, 1920, 40, 30, 810, 510, 240);
+                return ImageCodec.EncodePng(pixels, 1920, 1080);
+            }
+            var start = Frame(true, false, 700);
+            var blankA = Frame(false, false, 900);
+            var blankB = Frame(false, false, 930);
+            var target = Frame(true, true, 700);
+            Assert.True(RoadmapMotion.IsEmptyGrid(ImageCodec.DecodePng(blankA)));
+            Assert.False(RoadmapMotion.IsEmptyGrid(ImageCodec.DecodePng(start)));
+            var adb = new FakeAdbService(start);
+            int reads = 0;
+            adb.ScreenshotProvider = () => adb.Swipes.Count switch
+            {
+                0 or 2 => start,
+                1 => reads++ % 2 == 0 ? blankA : blankB,
+                _ => target
+            };
+            var log = new TestLog();
+            using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+            var match = await new DevelopService(automation, log).FindOnRoadmapCoreAsync("test", template, "", 0,
+                100, .86, "", .84, default, true, DevelopmentMaps.Get(series));
+            Assert.NotNull(match);
+            Assert.Equal(3, adb.Swipes.Count);
+            var first = adb.Swipes[0];
+            Assert.True(first.Y2 > first.Y1);
+            Assert.Equal((first.X2, first.Y2, first.X1, first.Y1, first.DurationMs), adb.Swipes[1]);
+            Assert.True(adb.Swipes[2].X2 > adb.Swipes[2].X1);
+            Assert.Empty(adb.Taps);
+        }
+        finally { temp.Delete(true); }
+    }
+
     /// <summary>第一次扫描手势未改变截图时，应在画布另一位置有限重试，而非立即换行。</summary>
     [Fact]
     public async Task FirstScanGestureIgnored_RetriesAtAnotherOrigin()

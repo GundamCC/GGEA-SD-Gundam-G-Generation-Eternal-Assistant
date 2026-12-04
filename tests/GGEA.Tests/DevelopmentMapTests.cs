@@ -81,6 +81,92 @@ public class DevelopmentMapTests
         }
     }
 
+    [Fact]
+    public async Task Gundam00RequestSelectsVisibleTopRowWithoutDragging()
+    {
+        var title = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
+        var unit = ConfigService.ResolvePath("resources/templates/develop/dev_unit/ogk_g3700u01300.png");
+        var frame = new ScreenImage { Width = 1920, Height = 1080, Bgra = TestImageFactory.CreateBgra(1920, 1080, 20) };
+        Paste(frame, ImageCodec.DecodePng(File.ReadAllBytes(title)), 219, 19);
+        var crop = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Roadmap/zero-base.png")));
+        // 实机裁剪放回路线图背景色，避免人造灰底与普通 0 高达的灰白装甲混淆。
+        TestImageFactory.PasteColoredBlock(frame.Bgra, 1920, 1560, 976, 360, 104, 8, 90, 70);
+        Paste(frame, crop, 680, 80);
+        var adb = new FakeAdbService(ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height));
+        using var stop = new CancellationTokenSource();
+        adb.TapFailure = (x, _) =>
+        {
+            if (x == 198) return null;
+            stop.Cancel();
+            return new OperationCanceledException(stop.Token);
+        };
+        using var auto = new AutomationService(adb, new TemplateMatcher(), new TestLog());
+        var request = new DevelopRequest
+        {
+            MainLayout = new(), DevelopLayout = new(), RoadmapFirstTemplatePath = "",
+            MsTemplatePath = unit, MsLargeTemplatePath = "", DevelopAllTemplatePath = "", DevelopAllDisabledTemplatePath = "",
+            ExecuteDevelopTemplatePath = "", ExecuteConfirmTemplatePath = "", ShowcaseTapToNextTemplatePath = "",
+            BackButtonTemplatePath = "", DevelopTitleTemplatePath = title
+        };
+        var order = new DevelopmentOrder(new("test", "3700", "1370001300", "0高达", unit, 1, 3500), 0);
+        var log = new TestLog();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new DevelopService(auto, log, true).DevelopForCharacterAsync("device", order, request, stop.Token));
+        Assert.Empty(adb.Swipes);
+        Assert.Equal(2, adb.Taps.Count);
+        Assert.InRange(adb.Taps[1].X, 810, 890);
+        Assert.InRange(adb.Taps[1].Y, 104, 239);
+    }
+
+    [Theory]
+    [InlineData("3700", true)]
+    [InlineData("1750", true)]
+    [InlineData("1750", false)]
+    public async Task EmptyRequestMapReselectsFirstDiagramOnce(string series, bool restored)
+    {
+        var map = DevelopmentMaps.Get(series);
+        var title = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
+        var temp = Directory.CreateTempSubdirectory("ggea-reanchor-");
+        try
+        {
+            var unit = Path.Combine(temp.FullName, "unit.png");
+            File.WriteAllBytes(unit, ImageCodec.EncodePng(TestImageFactory.CreateBgra(40, 30, 240), 40, 30));
+            byte[] Frame(int selected, bool showUnit)
+            {
+                var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+                TestImageFactory.PasteColoredBlock(pixels, 1920, 1560, 980, 360, 100, 10, 62, 72);
+                var frame = new ScreenImage { Bgra = pixels, Width = 1920, Height = 1080 };
+                Paste(frame, ImageCodec.DecodePng(File.ReadAllBytes(title)), 219, 19);
+                foreach (var diagram in map.Diagrams.Where(d => d.Tab <= 2))
+                {
+                    var y = 195 + (diagram.Tab - 1) * 155;
+                    using var art = OpenCvSharp.Cv2.ImRead(ConfigService.ResolvePath(diagram.Banner));
+                    using var scaled = art.Resize(new OpenCvSharp.Size(281, 107), interpolation: OpenCvSharp.InterpolationFlags.Area);
+                    Paste(frame, ImageCodec.DecodePng(OpenCvSharp.Cv2.ImEncode(".png", scaled, out var bytes) ? bytes : throw new InvalidDataException()), 55, y);
+                    if (selected == diagram.Tab)
+                        TestImageFactory.PasteColoredBlock(pixels, 1920, 4, 60, 336, y + 24, 50, 200, 250);
+                }
+                if (showUnit) TestImageFactory.PasteBlock(pixels, 1920, 40, 30, 810, 510, 240);
+                return ImageCodec.EncodePng(pixels, 1920, 1080);
+            }
+            var first = Frame(1, false);
+            var alternate = Frame(2, true);
+            var returned = restored ? Frame(1, true) : first;
+            var adb = new FakeAdbService(first);
+            adb.ScreenshotProvider = () => adb.Taps.Count switch { 0 => first, 1 => alternate, _ => returned };
+            var log = new TestLog();
+            using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+            var search = new DevelopService(auto, log).FindOnRoadmapCoreAsync("test", unit, "", 0, 100, .86, title, .84, default, true, map);
+            if (restored) Assert.NotNull(await search);
+            else Assert.Contains("未恢复可见机体", (await Assert.ThrowsAsync<InvalidOperationException>(() => search)).Message);
+            Assert.Equal(2, adb.Taps.Count);
+            Assert.InRange(adb.Taps[0].Y, 390, 430);
+            Assert.InRange(adb.Taps[1].Y, 225, 270);
+            Assert.Empty(adb.Swipes);
+        }
+        finally { temp.Delete(true); }
+    }
+
     [Theory]
     [InlineData("10", true, true)]
     [InlineData("10", false, true)]

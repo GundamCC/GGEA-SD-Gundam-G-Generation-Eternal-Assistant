@@ -22,6 +22,9 @@ public sealed record WaitOptions
     /// <summary>委托搜索在固定档无法确认时复核更小的远景候选。</summary>
     public bool RoadmapAdaptiveSmall { get; init; }
 
+    /// <summary>侧栏可作为立绘边缘的像素参照，但侧栏内的中心不是可点击候选。</summary>
+    internal int? RoadmapCanvasLeft { get; init; }
+
     /// <summary>路线图首次方向探测只识别放大素材。</summary>
     public bool RoadmapLargeOnly { get; init; }
 
