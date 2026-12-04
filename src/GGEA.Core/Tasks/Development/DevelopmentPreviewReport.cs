@@ -16,7 +16,10 @@ internal sealed class DevelopmentPreviewReport
         public string Status { get; internal set; } = "pending";
         public string Stage { get; internal set; } = "";
         public string Detail { get; internal set; } = "";
+        public string? ObservedSeriesId { get; internal set; }
+        public string? ObservedDiagramId { get; internal set; }
         public DevelopmentPreviewPortraits.Hit? Portrait { get; internal set; }
+        public string? ConfirmedUnitId => Portrait?.Accepts(Task.Target.UnitId) == true ? Task.Target.UnitId : null;
         public Dictionary<string, string> Screenshots { get; } = [];
         public long ElapsedMs { get; internal set; }
     }
@@ -83,7 +86,8 @@ internal sealed class DevelopmentPreviewReport
             try
             {
                 await probe(entry, ct);
-                if (entry.Portrait?.Accepts(entry.Task.Target.UnitId) != true || !entry.Screenshots.ContainsKey("preview") ||
+                if (entry.ObservedSeriesId != entry.Task.Target.SeriesId || entry.ObservedDiagramId != entry.Task.DiagramId ||
+                    entry.ConfirmedUnitId is null || !entry.Screenshots.ContainsKey("preview") ||
                     !entry.Screenshots.Keys.Any(k => k.StartsWith("map-", StringComparison.Ordinal)) ||
                     !entry.Screenshots.Keys.Any(k => k.StartsWith("detail-", StringComparison.Ordinal)))
                     throw new InvalidOperationException(L.Text("缺少目标头像或开发页面截图。"));

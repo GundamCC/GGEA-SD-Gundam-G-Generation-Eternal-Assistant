@@ -47,12 +47,25 @@ internal sealed class DevelopmentPreviewRunner(AutomationService automation, IGg
     {
         var task = entry.Task;
         var target = task.Target;
-        entry.Stage = "series";
-        if (!await _series.OpenAsync(serial, target.SeriesId, ct)) throw new InvalidOperationException(L.Text("开发列表没有目标作品。"));
-        entry.Stage = "diagram";
         var unit = ConfigService.ResolvePath(target.Template);
-        if (!await _develop.WaitForRequestRoadmapAsync(serial, request, unit, ct))
-            throw new InvalidOperationException(L.Text("未进入委托开发路线图。"));
+        for (int attempt = 1; ; attempt++)
+        {
+            entry.Stage = "series";
+            if (!await _series.OpenAsync(serial, target.SeriesId, ct, (page, png) => report.Screenshot(entry, $"series-page-{page}", png)))
+                throw new InvalidOperationException(L.Text("开发列表没有目标作品。"));
+            entry.Stage = "diagram";
+            if (!await _develop.WaitForRequestRoadmapAsync(serial, request, unit, ct))
+                throw new InvalidOperationException(L.Text("未进入委托开发路线图。"));
+            var frame = await automation.ScreenshotAsync(serial, ct);
+            var seen = DevelopmentMinimap.Identify(ImageCodec.DecodePng(frame), ct);
+            entry.ObservedSeriesId = seen?.Series;
+            entry.ObservedDiagramId = seen?.Diagram;
+            if (seen is null || seen.Value.Series == target.SeriesId) break;
+            report.Screenshot(entry, $"wrong-series-{attempt}", frame);
+            var reason = L.Format($"缩略图显示作品 {seen.Value.Series}，目标作品为 {target.SeriesId}。");
+            log.Warn(reason);
+            if (attempt == 2 || !await ReturnToListAsync(entry, ct)) throw new InvalidOperationException(reason);
+        }
         var map = DevelopmentMaps.Get(target.SeriesId);
         var diagram = map.Diagrams.Single(d => d.Id == task.DiagramId && !d.Ultimate);
         if (map.Diagrams.Length > 1 && !await new DevelopmentTabNavigator(automation).SelectAsync(serial, diagram,
@@ -61,7 +74,16 @@ internal sealed class DevelopmentPreviewRunner(AutomationService automation, IGg
             throw new InvalidOperationException(L.Text("未能选中委托的开发分图。"));
         entry.Stage = "unit";
         var bulk = await _develop.OpenRequestUnitAsync(serial, target, request, unit, request.DevelopTitleTemplatePath, ct,
-            diagram, (stage, png) => report.Screenshot(entry, stage, png));
+            diagram, (stage, png) =>
+            {
+                if (stage.StartsWith("map-", StringComparison.Ordinal))
+                {
+                    var seen = DevelopmentMinimap.Identify(ImageCodec.DecodePng(png), ct);
+                    entry.ObservedSeriesId = seen?.Series;
+                    entry.ObservedDiagramId = seen?.Diagram;
+                }
+                report.Screenshot(entry, stage, png);
+            });
         entry.Stage = "preview";
         await automation.TapAsync(serial, bulk.CenterX, bulk.CenterY, ct);
         var deadline = Environment.TickCount64 + request.DevelopWaitTimeoutMs;

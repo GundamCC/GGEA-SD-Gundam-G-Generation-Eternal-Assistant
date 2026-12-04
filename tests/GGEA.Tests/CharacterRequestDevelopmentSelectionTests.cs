@@ -26,6 +26,7 @@ public partial class CharacterRequestPageTests
     private static byte[] WorkerMap(DevelopRequest request, int? x = null, int y = 165)
     {
         var frame = Empty();
+        DevelopmentMapTests.DrawMinimap(frame, DevelopmentMaps.Get("4300").Diagrams.First(d => d.Tab == 1));
         TestImageFactory.PasteColoredBlock(frame.Bgra, 1920, 1560, 976, 360, 104, 11, 66, 72);
         Paste(frame, request.DevelopTitleTemplatePath, 219, 19);
         Paste(frame, request.BackButtonTemplatePath, 0, 0);
@@ -100,6 +101,7 @@ public partial class CharacterRequestPageTests
         var stable = WorkerMap(request, 1020, 348);
         var bulk = Button(request.DevelopAllTemplatePath, 1598, 935);
         var preview = Empty();
+        PastePreviewPortrait(preview, DevelopmentRequestIndex.Find("1430002500", 6)!.UnitId);
         Paste(preview, request.ExecuteDevelopTemplatePath, 968, 934);
         Paste(preview, ConfigService.ResolvePath("resources/templates/develop/button/set_min_button.png"), 1090, 801);
         Paste(preview, ConfigService.ResolvePath("resources/templates/develop/button/increment_button.png"), 1566, 801);
@@ -199,5 +201,55 @@ public partial class CharacterRequestPageTests
         var hit = recognizer.Match(screen.ToBytes(".png"), prepared, .86, roi, fixedScales: true, adaptiveSmall: true);
         Assert.NotNull(hit);
         Assert.Equal((791, 197), (hit.CenterX, hit.CenterY));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IdenticalUnitArtworkCannotAuthorizeSelectionInAnotherOrUnreadableWork(bool wrongWork)
+    {
+        var request = WorkerRequest() with { TitleWaitMs = 100 };
+        var frame = ImageCodec.DecodePng(WorkerMap(request, 747));
+        using (var raw = Mat.FromPixelData(1080, 1920, MatType.CV_8UC4, frame.Bgra))
+        using (var mini = raw[new Rect(54, 640, 279, 435)]) mini.SetTo(0);
+        if (wrongWork) DevelopmentMapTests.DrawMinimap(frame, DevelopmentMaps.Get("2000").Diagrams[0]);
+        var adb = new FakeAdbService(Encode(frame));
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        var offer = DevelopmentRequestIndex.Find("1430002500", 6)!;
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new DevelopService(auto, log, true).OpenRequestUnitAsync("replay", offer, request, WorkerPath, request.DevelopTitleTemplatePath, default));
+        Assert.Contains(wrongWork ? "2000" : "未能从路线图缩略图确认", error.Message);
+        Assert.Empty(adb.Swipes);
+        Assert.Empty(adb.Taps);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CharacterCommissionRequiresCorrectSmallPortraitBeforeQuantityAndBeforeExecution(bool wrongAtEntry)
+    {
+        var order = new DevelopmentOrder(DevelopmentRequestIndex.Find("1430002500", 6)!, 2);
+        var request = WorkerRequest();
+        var map = WorkerMap(request, 747);
+        var detail = Empty();
+        Paste(detail, request.DevelopAllTemplatePath, 1598, 935);
+        var detailPng = Encode(detail);
+        var preview = Empty();
+        Paste(preview, request.ExecuteDevelopTemplatePath, 968, 934);
+        Paste(preview, ConfigService.ResolvePath("resources/templates/develop/button/set_min_button.png"), 1090, 801);
+        PastePreviewPortrait(preview, order.Offer.UnitId);
+        var correct = Encode(preview);
+        PastePreviewPortrait(preview, "1370001300");
+        var wrong = Encode(preview);
+        var adb = new FakeAdbService(map);
+        adb.ScreenshotProvider = () => adb.Taps.Count switch { < 2 => map, 2 => detailPng, 3 when !wrongAtEntry => correct, _ => wrong };
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log, textOcr: TapToNextOcrSamples.SharedOcr);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new DevelopService(auto, log, true).DevelopForCharacterAsync("replay", order, request, default));
+        Assert.Contains("目标机体小图", ex.Message);
+        Assert.Equal(wrongAtEntry ? 3 : 4, adb.Taps.Count);
+        Assert.DoesNotContain(adb.Taps, tap => tap.X is > 950 and < 1370 && tap.Y > 920);
     }
 }

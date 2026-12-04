@@ -46,11 +46,14 @@ public sealed class RoadmapUnitRecognizer
         var smallThreshold = refineSmall ? Math.Min(threshold, CommissionSmallThreshold) : threshold;
         var smallWidth = Math.Round(template.Width * RoadmapUnitTemplate.SmallScale);
         var fixedCandidates = new List<TemplateMatchResult>();
+        TemplateMatchResult[] intermediateSeeds = [];
         if (fixedScales || largeOnly)
         {
             MatchFixedScales(canvas, bounds, prepared, smallThreshold, ct, largeOnly, fixedCandidates, excludeControls);
-            // 固定小图也可能在同色背景上得到高 RGB 分。与估计尺寸的小图共用当帧内部纹理校验。
-            if (refineSmall) fixedCandidates.RemoveAll(c => c.Width <= smallWidth && !MatchesStructure(c));
+            if (refineSmall)
+                intermediateSeeds = fixedCandidates.Where(c => c.Width > smallWidth && c.Confidence >= threshold - AmbiguityMargin).ToArray();
+            // 相似配色的大机体也能得到很高的 RGB 分。先排除内部纹理不符的位置，再比较其余候选。
+            if (refineSmall) fixedCandidates.RemoveAll(c => !MatchesStructure(c));
             var fixedHit = BestDistinctMatch(fixedCandidates, threshold);
             if (fixedHit is not null || largeOnly || !adaptiveSmall) return fixedHit;
         }
@@ -58,6 +61,24 @@ public sealed class RoadmapUnitRecognizer
         Cv2.Resize(canvas, preview, new Size(), 0.5, 0.5, InterpolationFlags.Area);
         var candidates = new List<TemplateMatchResult>();
         var visited = new HashSet<int>();
+
+        // 透视会让同屏不同高度的机体处于大小档之间。原尺寸偏差可造成高 RGB、低纹理分，
+        // 在已有落点附近细查这些比例；仍须通过完整立绘、型号差异及不同位置的分差核对。
+        foreach (var seed in intermediateSeeds)
+        {
+            visited.Clear();
+            for (var percent = 87; percent <= 126; percent += 3)
+                InspectWidth((int)Math.Round(template.Width * percent / 100d), seed);
+        }
+        if (candidates.Count > 0)
+        {
+            fixedCandidates.AddRange(candidates.Where(c => c.Confidence >= threshold && MatchesStructure(c, .76) &&
+                prepared.AcceptsAppearance(canvas, new Rect(c.X - bounds.X, c.Y - bounds.Y, c.Width, c.Height))));
+            var refined = BestDistinctMatch(fixedCandidates, threshold);
+            if (refined is not null) return refined;
+            candidates.Clear();
+            visited.Clear();
+        }
 
         // 细化前先覆盖原有大小模板之间的比例；原始尺寸本身必须包含，不能被步长跳过。
         // 委托远景按画面提出候选宽度，再在候选附近逐像素细查。32px 沿用局部细查下限。
@@ -81,13 +102,14 @@ public sealed class RoadmapUnitRecognizer
                 InspectWidth(width, seed);
         }
         candidates.RemoveAll(c => !prepared.AcceptsAppearance(canvas, new Rect(c.X - bounds.X, c.Y - bounds.Y, c.Width, c.Height)));
+        if (refineSmall) candidates.RemoveAll(c => !MatchesStructure(c));
         candidates.AddRange(fixedCandidates);
         var best = BestDistinctMatch(candidates, smallThreshold);
         // 大尺寸候选参与分差比较，但不能凭小单位阈值获选。
         if (best is not null && best.Confidence < threshold && best.Width > smallWidth) return null;
-        return best is not null && refineSmall && !MatchesStructure(best) ? null : best;
+        return best;
 
-        bool MatchesStructure(TemplateMatchResult hit)
+        bool MatchesStructure(TemplateMatchResult hit, double minimum = .50)
         {
             using var region = canvas[new Rect(hit.X - bounds.X, hit.Y - bounds.Y, hit.Width, hit.Height)];
             using var scaled = template.Resize(region.Size());
@@ -96,7 +118,27 @@ public sealed class RoadmapUnitRecognizer
             using var mask = interior.Erode(edgeKernel);
             using var structure = region.MatchTemplate(scaled, TemplateMatchModes.CCoeffNormed, mask);
             var correlation = structure.At<float>(0, 0);
-            return float.IsFinite(correlation) && correlation >= .50;
+            if (!float.IsFinite(correlation) || correlation < minimum) return false;
+            if (correlation >= .70) return true;
+            if (hit.Width > smallWidth) return false;
+            // 缩小的机体会丢失笔画，但应保留自身配色。剔除亮度差，再核对不透明像素的色差，
+            // 避免红色机体的局部装甲冒充灰色铁球，同时允许灰色战车在阴影和低分辨率下命中。
+            var src = region.AsRows<Vec3b>();
+            var expected = scaled.AsRows<Vec3b>();
+            var opaque = mask.AsRows<byte>();
+            int samples = 0, agreement = 0;
+            int height = region.Height, width = region.Width;
+            for (int y = 0; y < height; y += 2)
+            for (int x = 0; x < width; x += 2)
+            {
+                if (opaque[y][x] == 0) continue;
+                var a = src[y][x];
+                var b = expected[y][x];
+                int db = a.Item0 - b.Item0, dg = a.Item1 - b.Item1, dr = a.Item2 - b.Item2;
+                if (Math.Max(db, Math.Max(dg, dr)) - Math.Min(db, Math.Min(dg, dr)) <= 24) agreement++;
+                samples++;
+            }
+            return samples >= 8 && agreement >= .80 * samples;
         }
 
         // 每个比例保留两个独立位置，供跨尺度的歧义判定使用。

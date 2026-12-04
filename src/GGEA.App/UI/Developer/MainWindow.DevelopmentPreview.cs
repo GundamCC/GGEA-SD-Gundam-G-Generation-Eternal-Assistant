@@ -50,10 +50,11 @@ public partial class MainWindow
         }
         try
         {
-            if (!await EnsureDeviceCompatibilityAsync(serial, owner.Token)) { DevelopmentPreviewStatus.Text = L.Text("设备画面不兼容，已停止，请检查设备状态。"); return; }
+            var device = await CheckDeviceCompatibilityAsync(serial, owner.Token);
+            if (device is not { IsCompatible: true }) { DevelopmentPreviewStatus.Text = L.Text("设备画面不兼容，已停止，请检查设备状态。"); return; }
             var cases = DevelopmentRequestIndex.PreviewCases(seed);
             report = new(Path.Combine(Updates.UpdateLauncher.UserRoot, "logs", "development-preview"), serial,
-                _adb!.LastCaptureResolution(serial), seed, cases);
+                new Vision.GameResolution(device.Width, device.Height), seed, cases);
             _previewDirectory = report.DirectoryPath;
             DevelopmentPreviewFiles.IsEnabled = true;
             using var portraits = new DevelopmentPreviewPortraits(cases.Select(c => c.Target.UnitId));

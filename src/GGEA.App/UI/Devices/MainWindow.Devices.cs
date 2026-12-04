@@ -351,12 +351,15 @@ public partial class MainWindow
     /// 验证当前截图属于支持的四档横屏尺寸。不兼容时仅阻止业务自动化，
     /// 手动截图仍保持可用，方便用户调整模拟器设置后再次检查。
     /// </summary>
-    private async Task<bool> EnsureDeviceCompatibilityAsync(string serial, CancellationToken ct)
+    private async Task<bool> EnsureDeviceCompatibilityAsync(string serial, CancellationToken ct) =>
+        (await CheckDeviceCompatibilityAsync(serial, ct)) is { IsCompatible: true };
+
+    private async Task<DeviceCompatibilityResult?> CheckDeviceCompatibilityAsync(string serial, CancellationToken ct)
     {
         var compatibility = _deviceCompatibility;
         if (compatibility is null)
         {
-            return false;
+            return null;
         }
 
         AccountStatusText.Text = L.Text("正在检查设备画面…");
@@ -365,12 +368,12 @@ public partial class MainWindow
         if (result.IsCompatible)
         {
             _logger?.Info(result.Message);
-            return true;
+            return result;
         }
 
         _logger?.Warn(result.Message);
         ConnectionStateText.Text = result.Width == 0 ? L.Text("等待设备就绪") : L.Text("设备画面不兼容");
         AccountStatusText.Text = result.Message;
-        return false;
+        return result;
     }
 }

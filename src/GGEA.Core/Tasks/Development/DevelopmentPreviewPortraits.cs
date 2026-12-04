@@ -1,4 +1,3 @@
-#if DEBUG
 using OpenCvSharp;
 
 namespace GGEA.App.Tasks;
@@ -59,4 +58,3 @@ internal sealed class DevelopmentPreviewPortraits : IDisposable
         _icons.Clear();
     }
 }
-#endif

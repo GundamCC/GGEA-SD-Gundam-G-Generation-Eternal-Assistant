@@ -8,6 +8,18 @@ namespace GGEA.Tests;
 
 public class DevelopmentMapTests
 {
+    internal static void DrawMinimap(ScreenImage frame, DevelopmentDiagram diagram)
+    {
+        using var image = OpenCvSharp.Mat.FromPixelData(frame.Height, frame.Width, OpenCvSharp.MatType.CV_8UC4, frame.Bgra);
+        foreach (var node in diagram.Nodes!)
+        {
+            var at = new OpenCvSharp.Point((int)Math.Round(84 + node.Column * 250d / diagram.Columns),
+                (int)Math.Round(714 + node.Row * 315d / (diagram.Rows + 1)));
+            OpenCvSharp.Cv2.Circle(image, at, 7, new(238, 201, 87, 255), 2, OpenCvSharp.LineTypes.AntiAlias);
+            OpenCvSharp.Cv2.Circle(image, at, 3, new(252, 239, 176, 255), -1);
+        }
+    }
+
     internal static ScreenImage Canvas(string fixture, int x, int y)
     {
         var patch = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Develop", fixture + ".png")));
@@ -211,6 +223,16 @@ public class DevelopmentMapTests
         Assert.InRange(hit.Value.CenterY, 335, 349);
     }
 
+    [Fact]
+    public void SeedDestinyBaselineStartsTowardsItsNearTopRow()
+    {
+        var diagram = DevelopmentMaps.Get("3300").Diagrams.Single(d => d.Id == "133002");
+        var target = diagram.Nodes!.Single(n => n.UnitId == "1330001800");
+        var (first, second) = diagram.SearchDirections(target.Column, target.Row, baseline: true);
+        Assert.Equal(new RequestCanvasSearch.Step(-1, 0), first);
+        Assert.Equal(new RequestCanvasSearch.Step(0, -1), second);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -256,6 +278,7 @@ public class DevelopmentMapTests
         // 实机裁剪放回路线图背景色，避免人造灰底与普通 0 高达的灰白装甲混淆。
         TestImageFactory.PasteColoredBlock(frame.Bgra, 1920, 1560, 976, 360, 104, 8, 90, 70);
         Paste(frame, crop, 680, 80);
+        DrawMinimap(frame, DevelopmentMaps.Get("3700").Diagrams.First(d => d.Tab == 1));
         var adb = new FakeAdbService(ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height));
         using var stop = new CancellationTokenSource();
         adb.TapFailure = (x, _) =>

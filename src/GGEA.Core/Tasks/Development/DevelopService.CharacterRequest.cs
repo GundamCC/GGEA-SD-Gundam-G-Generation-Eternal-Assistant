@@ -14,6 +14,8 @@ public sealed partial class DevelopService
         var amount = order.Offer.Amount - order.Progress;
         if (amount is < 1 or > 32) throw new ArgumentOutOfRangeException(nameof(order));
         var unitPath = ConfigService.ResolvePath(order.Offer.Template);
+        using var portraits = new DevelopmentPreviewPortraits(DevelopmentRequestIndex.BaselineUnitIds);
+        request = request with { MatchesPreviewUnit = (frame, token) => portraits.Identify(frame, token).Accepts(order.Offer.UnitId) };
         var title = string.IsNullOrWhiteSpace(request.DevelopTitleTemplatePath)
             ? ConfigService.ResolvePath("resources/templates/develop/title_develop.png") : request.DevelopTitleTemplatePath;
         if (!await WaitForRoadmapAsync(serial, title, request.DevelopLayout, request.TitleThreshold, request.TitleWaitMs,
@@ -47,14 +49,21 @@ public sealed partial class DevelopService
         DevelopmentDiagram? diagram = null, Action<string, byte[]>? record = null)
     {
         var map = DevelopmentMaps.Get(offer.SeriesId);
+        diagram ??= map.Diagrams.Single(d => d.Tab == 1 && !d.Ultimate);
+        var sprite = DevelopmentMaps.NativeSprite(unitPath);
+        if (!map.Diagrams.Contains(diagram) || diagram.FindNode(sprite, offer.UnitId) is null)
+            throw new InvalidOperationException(L.Text("目标机体 ID 与该作品分图的节点资料不符。"));
         var wait = BallFactoryService.BulkDevelopmentWait;
+        var detailPath = ConfigService.ResolvePath("resources/templates/develop/delivery/unit_detail.png");
+        var detailTitle = record is not null && File.Exists(detailPath) ? new TemplateImages(detailPath) : null;
         for (int attempt = 1; ; attempt++)
         {
             byte[]? selectedFrame = null;
+            var initialFrame = await DevelopmentMinimap.ConfirmAsync(_automation, serial, offer.SeriesId, diagram.Id, request.TitleWaitMs, ct);
             var unit = await FindOnRoadmapCoreAsync(serial, unitPath, "", request.MaxDragsPerDirection,
                 request.DragDurationMs, request.Threshold, title, request.TitleThreshold, ct, preferLeftEdge: true,
                 requestMap: map, selectedDiagram: diagram, targetUnitId: offer.UnitId, onMatchedFrame: png => selectedFrame = png,
-                settleDraggedSelection: attempt > 1);
+                settleDraggedSelection: attempt > 1, initialFrame: initialFrame);
             if (unit is null) throw new InvalidOperationException(attempt == 1 ? L.Text("未找到委托指定的基准机体。") :
                 L.Format($"仍在路线图，重新查找时未能定位「{offer.UnitName}」。"));
             if (request.IsRequestCurrent?.Invoke() == false) throw new InvalidOperationException(L.Text("委托已刷新。"));
@@ -68,19 +77,22 @@ public sealed partial class DevelopService
             var retryAfter = started + Math.Max(request.StepDelayMs, GameTiming.AnimationSettleMs);
             ScreenImage last;
             bool onMap = false;
-            var detailButtons = record is null ? null : new DevelopmentDetailButtons(request.ExecuteDevelopTemplatePath, request.DevelopAllTemplatePath);
-            bool savedDetail = false;
+            bool savedTitle = false;
             do
             {
                 var png = await _automation.ScreenshotAsync(serial, ct);
                 last = ImageCodec.DecodePng(png);
                 var bulk = await _automation.MatchImageAsync(last, request.DevelopAllTemplatePath, wait, ct);
-                if (record is not null && !savedDetail && (bulk is not null || detailButtons!.Read(last, ct) is not null))
+                if (bulk is not null)
                 {
-                    record($"detail-{attempt}", png);
-                    savedDetail = true;
+                    record?.Invoke($"detail-{attempt}", png);
+                    return bulk;
                 }
-                if (bulk is not null) return bulk;
+                if (!savedTitle && detailTitle?.MatchesTitle(last, new(0, 0, 720, 155), .85, ct) == true)
+                {
+                    record?.Invoke($"detail-{attempt}", png);
+                    savedTitle = true;
+                }
                 if (attempt == 1 && Environment.TickCount64 >= retryAfter &&
                     (onMap = await IsOpenRequestCanvasAsync(last, title, request.TitleThreshold, ct))) break;
             } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct));

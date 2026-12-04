@@ -61,12 +61,8 @@ public partial class CharacterRequestPageTests
         Assert.Empty(adb.Taps);
     }
 
-#if DEBUG
-    private static byte[] PreviewFrame(string id)
+    private static void PastePreviewPortrait(ScreenImage frame, string id)
     {
-        var frame = Empty();
-        Paste(frame, ConfigService.ResolvePath("resources/templates/develop/delivery/preview.png"), 879, 65);
-        Paste(frame, ConfigService.ResolvePath("resources/templates/develop/delivery/cancel.png"), 718, 960);
         using var stream = typeof(DevelopService).Assembly.GetManifestResourceStream($"GGEA.Preview.{id}.png")!;
         using var data = new MemoryStream();
         stream.CopyTo(data);
@@ -76,6 +72,51 @@ public partial class CharacterRequestPageTests
         using var bg = Mat.FromPixelData(1080, 1920, MatType.CV_8UC4, frame.Bgra);
         using var area = bg[new Rect(170, 253, 95, 75)];
         sized.CopyTo(area, alpha);
+    }
+
+#if DEBUG
+    [Theory]
+    [InlineData(1920, 1080)]
+    [InlineData(1280, 720)]
+    public void EachBaselineMatchesItsOwnSmallMapArtworkAndItsDiagram(int width, int height)
+    {
+        var bases = DevelopmentRequestIndex.PreviewCases(17).Where(c => c.Id.StartsWith("base-")).ToArray();
+        Assert.Equal(32, bases.Length);
+        var recognizer = new RoadmapUnitRecognizer();
+        foreach (var item in bases)
+        {
+            var target = item.Target;
+            var diagram = DevelopmentMaps.Get(target.SeriesId).Diagrams.Single(d => d.Id == item.DiagramId);
+            var frame = Empty();
+            DevelopmentMapTests.DrawMinimap(frame, diagram);
+            var path = ConfigService.ResolvePath(target.Template);
+            var prepared = RoadmapUnitTemplate.ForAsset(File.ReadAllBytes(path), path);
+            using var art = Cv2.ImRead(path, ImreadModes.Unchanged);
+            using var canvas = Mat.FromPixelData(1080, 1920, MatType.CV_8UC4, frame.Bgra);
+            foreach (double scale in new[] { RoadmapUnitTemplate.SmallScale, RoadmapUnitTemplate.InitialSmallScale })
+            {
+                using var area = canvas[new Rect(620, 300, 430, 330)];
+                area.SetTo(new Scalar(83, 71, 26, 255));
+                int w = (int)Math.Round(art.Width * scale);
+                using var sprite = art.Resize(new Size(w, Math.Round(art.Height * (double)w / art.Width)));
+                using var alpha = sprite.ExtractChannel(3);
+                using var spot = canvas[new Rect(700, 340, w, sprite.Height)];
+                sprite.CopyTo(spot, alpha);
+                var png = ResolutionReplay.Png(Encode(frame), width, height);
+                Assert.Equal((target.SeriesId, diagram.Id), DevelopmentMinimap.Identify(ImageCodec.DecodePng(png), default));
+                var hit = recognizer.MatchOnCanvas(png, prepared, .86, new(620, 300, 430, 330), default, true, false, true, true);
+                Assert.True(hit is not null && Math.Abs(hit.CenterX - (700 + w / 2)) <= 4 &&
+                    Math.Abs(hit.CenterY - (340 + sprite.Height / 2)) <= 4, $"{width} {item.Id} {target.UnitName} {scale} {hit}");
+            }
+        }
+    }
+
+    private static byte[] PreviewFrame(string id)
+    {
+        var frame = Empty();
+        Paste(frame, ConfigService.ResolvePath("resources/templates/develop/delivery/preview.png"), 879, 65);
+        Paste(frame, ConfigService.ResolvePath("resources/templates/develop/delivery/cancel.png"), 718, 960);
+        PastePreviewPortrait(frame, id);
         return Encode(frame);
     }
 
@@ -114,6 +155,7 @@ public partial class CharacterRequestPageTests
             var list = DevelopmentMapTests.Canvas("ld-original-gundam-first-row", 100, 130);
             Paste(list, ConfigService.ResolvePath("resources/templates/develop/series_list_header.png"), 700, 145);
             var selected = ImageCodec.DecodePng(DevelopmentMapTests.EmptyDiagram(series, request.DevelopTitleTemplatePath, 1));
+            DevelopmentMapTests.DrawMinimap(selected, series.Diagrams.Single(d => d.Id == task.DiagramId));
             Paste(selected, request.BackButtonTemplatePath, 0, 0);
             PasteTemplate(selected, "roadmap_expand.png", 1780, 977);
             using (var art = Cv2.ImRead(ConfigService.ResolvePath(task.Target.Template), ImreadModes.Unchanged))
@@ -170,6 +212,9 @@ public partial class CharacterRequestPageTests
                 string.Join("\n", messages.Concat(log.Entries.Select(e => e.Message))));
             var row = Assert.Single(report.Entries);
             Assert.True(row.Status == (wrongUnit ? "failed" : "passed"), row.Stage + " " + row.Detail);
+            Assert.Equal(task.Target.SeriesId, row.ObservedSeriesId);
+            Assert.Equal(task.DiagramId, row.ObservedDiagramId);
+            Assert.Equal(wrongUnit ? null : task.Target.UnitId, row.ConfirmedUnitId);
             Assert.Equal(wrongUnit ? 0 : 1, report.Passed);
             Assert.Equal(6, adb.Taps.Count);
             Assert.Equal(0, stage);

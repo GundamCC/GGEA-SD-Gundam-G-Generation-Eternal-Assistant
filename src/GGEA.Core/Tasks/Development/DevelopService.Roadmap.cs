@@ -37,7 +37,7 @@ public sealed partial class DevelopService
         string msLargeTemplatePath, int maxDragsPerDirection, int dragDurationMs, double threshold,
         string titleTemplatePath, double titleThreshold, CancellationToken ct, bool preferLeftEdge, DevelopmentMap? requestMap,
         DevelopmentDiagram? selectedDiagram = null, string? targetUnitId = null, bool checkVisibleTab = false,
-        Action<byte[]>? onMatchedFrame = null, bool settleDraggedSelection = false)
+        Action<byte[]>? onMatchedFrame = null, bool settleDraggedSelection = false, byte[]? initialFrame = null)
     {
         // 露出部分轮廓的视野只能用于一次导航。额外手势使原扫描坐标失效，须从实际新画面重新定位。
         for (int pass = 0; ; pass++)
@@ -46,7 +46,8 @@ public sealed partial class DevelopService
             {
                 return await SearchRoadmapAsync(serial, msTemplatePath, msLargeTemplatePath, maxDragsPerDirection,
                     dragDurationMs, threshold, titleTemplatePath, titleThreshold, ct, preferLeftEdge, requestMap,
-                    selectedDiagram, targetUnitId, checkVisibleTab && pass == 0, onMatchedFrame, settleDraggedSelection, pass != 0);
+                    selectedDiagram, targetUnitId, checkVisibleTab && pass == 0, onMatchedFrame, settleDraggedSelection, pass != 0,
+                    pass == 0 ? initialFrame : null);
             }
             catch (ClippedRoadmapView clipped) when (pass == 0)
             {
@@ -62,7 +63,7 @@ public sealed partial class DevelopService
         string msLargeTemplatePath, int maxDragsPerDirection, int dragDurationMs, double threshold,
         string titleTemplatePath, double titleThreshold, CancellationToken ct, bool preferLeftEdge, DevelopmentMap? requestMap,
         DevelopmentDiagram? selectedDiagram, string? targetUnitId, bool checkVisibleTab,
-        Action<byte[]>? onMatchedFrame, bool settleDraggedSelection, bool reframed)
+        Action<byte[]>? onMatchedFrame, bool settleDraggedSelection, bool reframed, byte[]? initialFrame)
     {
         if (maxDragsPerDirection is < 0 or > 30) throw new ArgumentOutOfRangeException(nameof(maxDragsPerDirection));
         if (!double.IsFinite(threshold) || threshold is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(threshold));
@@ -85,7 +86,7 @@ public sealed partial class DevelopService
         bool titleConfirmed = false;
         bool coverageUncertain = false;
 
-        async Task CaptureAsync()
+        async Task CaptureAsync(byte[]? supplied = null)
         {
             token.ThrowIfCancellationRequested();
             async Task<byte[]> Capture()
@@ -96,7 +97,7 @@ public sealed partial class DevelopService
                     throw new InvalidOperationException("开发路线图需要 1920×1080 游戏画面，请先调整模拟器分辨率");
                 return png;
             }
-            previous = await Capture();
+            previous = supplied ?? await Capture();
             if (titleConfirmed || string.IsNullOrEmpty(titleTemplatePath)) return;
             var options = new WaitOptions { Threshold = titleThreshold, Roi = new Roi(200, 0, 650, 150) };
             var deadline = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
@@ -125,6 +126,21 @@ public sealed partial class DevelopService
             if (result is not null && (!searchArea.Contains(result.CenterX, result.CenterY) ||
                 (diagram is not null && !RoadmapViewport.CanSelect(result.CenterX, result.CenterY)) ||
                 ((result.X < searchArea.X || result.Y < searchArea.Y) && result.Confidence < .90))) result = null;
+            if (result is null && requestMap is not null && diagram is not null && targetUnitId is not null)
+            {
+                result = DevelopmentNodeLayout.Match(ImageCodec.DecodePng(previous!), diagram, targetUnitId, msTemplatePath, token);
+                if (result is not null) _log.Info(L.Text("已按分图节点布局和目标机体立绘共同定位。"));
+            }
+            if (result is not null && requestMap is not null && targetUnitId is not null &&
+                DevelopmentMinimap.Identify(ImageCodec.DecodePng(previous!), token)?.Diagram != diagram!.Id)
+            {
+                // 转场中的残影不能授权选点。等目标分图就绪后重新定位机体，不复用旧坐标。
+                string series = DevelopmentMaps.All.First(m => m.Value == requestMap).Key;
+                result = null;
+                previous = await DevelopmentMinimap.ConfirmAsync(_automation, serial, series, diagram.Id,
+                    GameTiming.ShortRecognitionTimeoutMs, token);
+                return await InspectAsync();
+            }
             _log.Info($"路线图单帧检索耗时 {elapsed.Elapsed.TotalMilliseconds:F0}ms，{(result is null ? "未命中" : "命中目标")}");
             if (result is not null) onMatchedFrame?.Invoke(previous!);
             if (result is null && diagram is not null && !reframed &&
@@ -297,7 +313,7 @@ public sealed partial class DevelopService
             return RoadmapPan.Unlocated;
         }
 
-        await CaptureAsync();
+        await CaptureAsync(initialFrame);
         // 铁球工厂沿用 0079 卡片入口。游戏若保留了另一个已选页签，在查找机体前切回目标分图。
         // 已在该分图或页签暂不可读时，继续使用这张截图，保留只出现一帧的机体命中。
         if (checkVisibleTab && diagram is not null &&
@@ -309,6 +325,18 @@ public sealed partial class DevelopService
             await CaptureAsync();
         }
         if (diagram is not null && (reframed ? await InspectDraggedTargetAsync() : await InspectAsync())) return result;
+        // 标题可先于机体出现。手势会丢失游戏刚定位的视野，因此先从新帧复查入场位置。
+        if (diagram is not null && targetUnitId is not null && !reframed)
+        {
+            var deadline = Environment.TickCount64 + GameTiming.MinimumRecognitionWindowMs;
+            do
+            {
+                await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
+                await CaptureAsync();
+                if (await InspectAsync()) return result;
+                if (!RoadmapMotion.IsEmptyGrid(ImageCodec.DecodePng(previous!))) break;
+            } while (Environment.TickCount64 < deadline);
+        }
         if (await StillEmptyAsync()) await TryRecenterAtEntryAsync();
         if (result is not null) return result;
         landmarks?.RememberStart(previous!);
@@ -404,13 +432,14 @@ public sealed partial class DevelopService
             // 相邻格仍有重叠；网格尺寸固定，惯性校正只会改变设备手势长度。
             int pitchX = Math.Min(stepX, Math.Max(1, Math.Min(searchArea.Width, maxShiftX) / 2));
             int pitchY = Math.Min(stepY, Math.Max(1, Math.Min(searchArea.Height, maxShiftY) / 2));
-            maxShiftX = pitchX;
-            maxShiftY = pitchY;
+            // 采样间距小于相邻视野仍能完整覆盖机体的最大位移。小幅惯性越过采样点仍有重叠，
+            // 按实测距离记账；仅在超过实际可覆盖范围时回查，避免将正常拖动不断修短。
             var search = new RequestCanvasSearch(
                 Reach(diagram.Columns > 0 ? diagram.Columns : 23, searchArea.Width, pitchX),
                 Reach(diagram.Rows > 0 ? diagram.Rows : 28, searchArea.Height, pitchY), pitchX, pitchY);
             var node = diagram.FindNode(DevelopmentMaps.NativeSprite(msTemplatePath), targetUnitId);
-            var directions = diagram.SearchDirections(node?.Column ?? requestMap?.Column, node?.Row ?? requestMap?.Row);
+            var directions = diagram.SearchDirections(node?.Column ?? requestMap?.Column, node?.Row ?? requestMap?.Row,
+                baseline: requestMap is not null && targetUnitId is not null);
             _log.Info(L.Format($"开发分图 {diagram.Id}：从当前视野开始查找，遇到空白转向相邻视野。"));
             async Task<RequestCanvasSearch.Reading> PanAsync(RequestCanvasSearch.Step direction, int distance)
             {
@@ -429,8 +458,8 @@ public sealed partial class DevelopService
                 if (pan != RoadmapPan.Found && await InspectAsync()) pan = RoadmapPan.Found;
                 if (pan == RoadmapPan.DirectionLimit) return new(pan, null, 0);
                 var net = ((direction.X != 0 ? positionX : positionY) - before) * -(direction.X + direction.Y);
-                var pitch = direction.X != 0 ? pitchX : pitchY;
-                return new(pan, pan != RoadmapPan.Unlocated && net > 0 && net <= pitch ? (int)net : null, command);
+                var coverage = direction.X != 0 ? maxShiftX : maxShiftY;
+                return new(pan, pan != RoadmapPan.Unlocated && net > 0 && net <= coverage ? (int)net : null, command);
             }
             RequestCanvasSearch.Outcome outcome;
             try

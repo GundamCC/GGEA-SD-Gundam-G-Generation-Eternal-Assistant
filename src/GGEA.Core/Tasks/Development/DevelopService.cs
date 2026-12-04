@@ -253,10 +253,11 @@ public sealed partial class DevelopService : IDevelopService
         // 3. 确认弹窗中点击“执行开发”
         // 数量调整已结束，重新截图；两种任务共用暗态判定，不能沿用调整前的亮态证据。
         var executeMatch = directButton;
-        if (executeMatch is null)
+        if (executeMatch is null || request.MatchesPreviewUnit is not null)
         {
             var button = await DevelopExecutionButton.WaitAsync(_automation, serial,
-                executeDevelopTemplatePath, developWaitTimeoutMs, ct, classifyShortage: request.IsRequestCurrent is null);
+                executeDevelopTemplatePath, developWaitTimeoutMs, ct, classifyShortage: request.IsRequestCurrent is null,
+                matchesUnit: request.MatchesPreviewUnit);
             if (button.State == DevelopButtonState.Disabled) return DevelopResult.Unavailable;
             if (button.State is DevelopButtonState.UnitLimitReached or DevelopButtonState.InsufficientCoins)
             {
@@ -268,6 +269,8 @@ public sealed partial class DevelopService : IDevelopService
             executeMatch = button.Match?.Region;
             if (executeMatch is null)
             {
+                if (request.MatchesPreviewUnit is not null)
+                    throw new InvalidOperationException(L.Text("未能在开发预览中同时确认目标机体小图和执行按钮，已停止开发。"));
                 _log.Warn("未检测到执行开发按钮，流程中断");
                 await RecognizePageTitleOnceAsync(serial, developTitleTemplatePath, titleThreshold, ct);
                 return DevelopResult.Failed;
@@ -282,7 +285,8 @@ public sealed partial class DevelopService : IDevelopService
 
         // 4. 第二层确认弹窗“确认执行开发”中的“执行”按钮
         var executeConfirmMatch = await DevelopConfirmationWait.WaitAsync(_automation, serial,
-            executeDevelopTemplatePath, executeConfirmTemplatePath, developWaitTimeoutMs, _log.Info, ct, allowFirstRetry: directButton is null);
+            executeDevelopTemplatePath, executeConfirmTemplatePath, developWaitTimeoutMs, _log.Info, ct,
+            allowFirstRetry: directButton is null, matchesUnit: request.MatchesPreviewUnit);
         if (executeConfirmMatch is null)
         {
             _log.Warn("未检测到第二层确认的执行按钮，流程中断");

@@ -19,9 +19,13 @@ internal static class BatchDevelopment
             return DevelopResult.Failed;
         }
         await automation.TapAsync(serial, bulk.CenterX, bulk.CenterY, ct);
-        var button = await DevelopExecutionButton.WaitAsync(automation, serial, request.ExecuteDevelopTemplatePath, GameTiming.RecognitionTimeoutMs, ct, classifyShortage: false);
+        var button = await DevelopExecutionButton.WaitAsync(automation, serial, request.ExecuteDevelopTemplatePath,
+            request.MatchesPreviewUnit is null ? GameTiming.RecognitionTimeoutMs : request.DevelopWaitTimeoutMs, ct,
+            classifyShortage: false, matchesUnit: request.MatchesPreviewUnit);
         if (button.Match is null)
         {
+            if (request.MatchesPreviewUnit is not null)
+                throw new InvalidOperationException(L.Text("未能在开发预览中同时确认目标机体小图和执行按钮，已停止开发。"));
             report(L.Text("未找到批量开发预览的执行按钮。"));
             return DevelopResult.Failed;
         }

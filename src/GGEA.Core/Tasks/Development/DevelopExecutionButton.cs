@@ -38,7 +38,8 @@ public static class DevelopExecutionButton
 
     /// <summary>等待亮态或暗态出现；超时交由任务失败入口诊断，不在正常截图中扫描错误弹窗。</summary>
     public static async Task<(DevelopButtonState State, TemplateMatchResult? Match)> WaitAsync(
-        AutomationService automation, string serial, string enabledTemplate, int timeoutMs, CancellationToken ct = default, bool classifyShortage = true)
+        AutomationService automation, string serial, string enabledTemplate, int timeoutMs, CancellationToken ct = default,
+        bool classifyShortage = true, Func<ScreenImage, CancellationToken, bool>? matchesUnit = null)
     {
         var deadline = Environment.TickCount64 + timeoutMs;
         do
@@ -46,10 +47,9 @@ public static class DevelopExecutionButton
             ct.ThrowIfCancellationRequested();
             var png = await automation.ScreenshotAsync(serial, ct);
             var result = await ObserveAsync(automation, png, enabledTemplate, ct, classifyShortage);
-            if (result.Match is not null) return result;
-            if (Environment.TickCount64 >= deadline) break;
-            await Task.Delay(GameTiming.RecognitionIntervalMs, ct);
-        } while (Environment.TickCount64 < deadline);
+            if (result.Match is not null && (matchesUnit is null || matchesUnit(ImageCodec.DecodePng(png), ct))) return result;
+        } while (await GameTiming.WaitForNextObservationAsync(deadline,
+            matchesUnit is null ? GameTiming.RecognitionIntervalMs : GameTiming.ConfirmationIntervalMs, ct));
         return (DevelopButtonState.Unknown, null);
     }
 }

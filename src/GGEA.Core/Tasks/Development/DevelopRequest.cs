@@ -10,6 +10,7 @@ public sealed record DevelopRequest
 
     // 仅角色委托提供有效期；两层确认之间也可能跨过刷新点。
     internal Func<bool>? IsRequestCurrent { get; init; }
+    internal Func<Vision.ScreenImage, CancellationToken, bool>? MatchesPreviewUnit { get; init; }
 
     /// <summary>主界面布局。</summary>
     public required UiLayout MainLayout { get; init; }

@@ -20,7 +20,8 @@ internal sealed record DevelopmentDiagram(string Id, int Tab, bool Ultimate, str
         return candidates.Length == 1 ? candidates[0] : null;
     }
 
-    internal (RequestCanvasSearch.Step First, RequestCanvasSearch.Step Second) SearchDirections(int? column, int? row)
+    internal (RequestCanvasSearch.Step First, RequestCanvasSearch.Step Second) SearchDirections(int? column, int? row,
+        bool baseline = false)
     {
         // 首排和末排先沿纵轴找，内部节点先探较近的一侧。行列只能决定搜索顺序。
         int top = 0, bottom = Rows - 1, left = 0, right = Columns - 1;
@@ -32,7 +33,9 @@ internal sealed record DevelopmentDiagram(string Id, int Tab, bool Ultimate, str
             right = Nodes.Max(n => n.Column);
         }
         var horizontal = new RequestCanvasSearch.Step(right > left && column is int x && x - left > right - x ? 1 : -1, 0);
-        var vertical = new RequestCanvasSearch.Step(0, row > top ? 1 : -1);
+        // 基准机位于首列附近，可能在很高的图上紧邻顶排。其他节点保留从当前入口向内扫描的顺序。
+        bool down = row is int y && y > top && (!baseline || y - top >= bottom - y);
+        var vertical = new RequestCanvasSearch.Step(0, down ? 1 : -1);
         return row is not null && (row == top || row == bottom) ? (vertical, horizontal) : (horizontal, vertical);
     }
 }
@@ -43,6 +46,7 @@ internal static class DevelopmentMaps
         JsonSerializer.Deserialize<Dictionary<string, DevelopmentMap>>(File.ReadAllBytes(
             ConfigService.ResolvePath("resources/data/series_development_bases.json"))) ?? throw new InvalidDataException());
     internal static DevelopmentMap Get(string series) => Maps.Value[series];
+    internal static IReadOnlyDictionary<string, DevelopmentMap> All => Maps.Value;
 
     // 只有配置真正指向随包棋子才关联主数据。外部同名截图仍服从用户配置的开发入口。
     internal static string? NativeSprite(string path)
@@ -71,7 +75,8 @@ internal sealed class DevelopmentSeriesLogo(string series)
     private sealed record Shape(byte[] Gray, byte[] Mask, int Width, int Height);
     private sealed record Hit(double Score, Roi Bounds);
     private readonly Shape[] _target = Prepare(series);
-    private readonly Shape[]? _sibling = series switch { "320" => Prepare("330"), "330" => Prepare("320"), _ => null };
+    private readonly Lazy<Shape[][]> _competitors = new(() =>
+        DevelopmentMaps.All.Keys.Where(id => id != series).Select(Prepare).ToArray());
 
     private static Shape[] Prepare(string seriesId)
     {
@@ -116,15 +121,21 @@ internal sealed class DevelopmentSeriesLogo(string series)
         for (int column = 0; column < 5; column++)
         {
             int x = 234 + column * ColumnSpacing;
-            var hit = Search(gray, _target, x, 250, 903, ct);
-            if (hit is not { Score: >= .80 } || best is not null && best.Score >= hit.Score) continue;
-            if (_sibling is not null)
+            var regions = new Stack<(int Top, int End)>();
+            regions.Push((250, 903));
+            while (regions.TryPop(out var region))
             {
-                var y = hit.Bounds.CenterY;
-                var other = Search(gray, _sibling, x, Math.Max(250, y - 53), Math.Min(903, y + 53), ct);
-                if (other is not null && other.Score + .010 >= hit.Score) continue;
+                var hit = Search(gray, _target, x, region.Top, region.End, ct);
+                if (hit is not { Score: >= .80 } || best is not null && best.Score >= hit.Score) continue;
+                int y = hit.Bounds.CenterY;
+                // 即便目标 Logo 得分很高，也要在同一卡位胜过其他作品，避免相同字样或背景抢占目标。
+                bool contested = _competitors.Value.Any(shapes =>
+                    Search(gray, shapes, x, Math.Max(250, y - 67), Math.Min(903, y + 67), ct) is { } other &&
+                    other.Score + .010 >= hit.Score);
+                if (!contested) { best = hit; continue; }
+                if (y - 67 > region.Top) regions.Push((region.Top, y - 67));
+                if (y + 67 < region.End) regions.Push((y + 67, region.End));
             }
-            best = hit;
         }
         return best?.Bounds;
     }

@@ -11,26 +11,42 @@ internal sealed class DevelopmentSeriesNavigator(AutomationService automation, I
     private readonly TemplateImages _list = new("resources/templates/develop/series_list_header.png");
     private readonly TemplateImages _unitCatalog = new("resources/templates/develop/unit_catalog_card.png");
     private readonly TemplateMatcher _matcher = new();
-    private sealed record CatalogView(int Top, int End, Roi? Banner, bool FromUnitCatalog);
+    private sealed record CatalogView(int Top, int End, Roi? Banner, bool FromUnitCatalog, byte[] Frame);
 
-    internal async Task<bool> OpenAsync(string serial, string series, CancellationToken ct)
+    internal async Task<bool> OpenAsync(string serial, string series, CancellationToken ct, Action<int, byte[]>? recordMissing = null)
     {
         var banner = new DevelopmentSeriesLogo(series);
         var view = await ReadListAsync(serial, banner, ct);
+        List<byte[]>? pages = recordMissing is null ? null : [];
         // 开发列表可能沿用上次的滚动位置。先查当前屏，再从顶部向下覆盖所有作品。
         foreach (var down in new[] { false, true })
         {
-            for (var i = 0; view.Banner is null && (down ? view.End < 884 : view.Top > 266); i++)
+            if (down) pages?.Add(view.Frame);
+            var stalled = 0;
+            var furthest = view.Top;
+            while (view.Banner is null && (down ? view.End < 884 : view.Top > 266))
             {
-                if (i >= 16) throw new InvalidOperationException(L.Text("无法核对补开发页面或结果，已停止本轮。"));
-                var old = view;
                 await automation.DragAsync(serial, 930, down ? 775 : 397, 930, down ? 405 : 767, 450, ct);
-                view = await ReadListAsync(serial, banner, ct, v => v.Banner is not null ||
-                    (down ? v.Top > old.Top : v.Top < old.Top));
+                // 拖动后卡片仍随惯性滚动。滑块停止时才使用该帧的作品坐标。
+                int? previousTop = null;
+                view = await ReadListAsync(serial, banner, ct, v =>
+                {
+                    bool settled = previousTop is int previous && Math.Abs(v.Top - previous) <= 1;
+                    previousTop = v.Top;
+                    return settled;
+                });
+                bool progressed = down ? view.Top > furthest + 1 : view.Top < furthest - 1;
+                if (progressed) furthest = view.Top;
+                stalled = progressed ? 0 : stalled + 1;
+                if (down && stalled == 0) pages?.Add(view.Frame);
+                if (view.Banner is null && stalled >= 2 && (down ? view.End < 884 : view.Top > 266))
+                    throw new InvalidOperationException(L.Text("作品列表滚动后未观察到位移，未能核对剩余作品。"));
             }
         }
         if (view.Banner is not { } work)
         {
+            if (pages is not null)
+                for (var i = 0; i < pages.Count; i++) recordMissing!(i + 1, pages[i]);
             log.Info(L.Format($"开发列表没有找到作品 {series}。"));
             return false;
         }
@@ -42,13 +58,18 @@ internal sealed class DevelopmentSeriesNavigator(AutomationService automation, I
     internal async Task ConfirmListAsync(string serial, CancellationToken ct) =>
         _ = await ReadListAsync(serial, null, ct);
 
-    internal bool ShowsList(ScreenImage frame, CancellationToken ct) =>
-        frame.Width == 1920 && frame.Height == 1080 && _list.Match(_matcher, frame, .90, new(647, 130, 389, 112), ct) is not null;
+    internal bool ShowsList(ScreenImage frame, CancellationToken ct)
+    {
+        if (frame.Width != 1920 || frame.Height != 1080) return false;
+        // 两页都有大面积深蓝色。用标题栏特有的线路与方块确认列表，避免背景充当返回成功的证据。
+        return _list.MatchesTitle(frame, new(647, 130, 389, 112), .80, ct);
+    }
 
     private async Task<CatalogView> ReadListAsync(string serial, DevelopmentSeriesLogo? banner, CancellationToken ct,
         Func<CatalogView, bool>? accept = null) => await StableObservation.FirstAsync(async () =>
     {
-        var frame = await automation.CaptureScreenAsync(serial, ct);
+        var png = await automation.ScreenshotAsync(serial, ct);
+        var frame = ImageCodec.DecodePng(png);
         if (!ShowsList(frame, ct)) return null;
         int first = -1, last = -1;
         for (int y = 260; y < 895; y++)
@@ -78,7 +99,7 @@ internal sealed class DevelopmentSeriesNavigator(AutomationService automation, I
             var anchor = catalog!.Region;
             match = new Roi(anchor.X + 80 + DevelopmentSeriesLogo.ColumnSpacing, anchor.Y + 67, 1, 1);
         }
-        var v = new CatalogView(first, last, match, fromUnitCatalog);
+        var v = new CatalogView(first, last, match, fromUnitCatalog, png);
         return accept is null || accept(v) ? v : null;
     }, GameTiming.RecognitionTimeoutMs, ct) ?? throw new InvalidOperationException(L.Text("无法核对补开发页面或结果，已停止本轮。"));
 

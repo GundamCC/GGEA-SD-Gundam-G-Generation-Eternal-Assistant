@@ -1,4 +1,4 @@
-"""从同版 OCTO 快照提取开发预览左上方目标头像的内部区域，只嵌入开发版。"""
+"""从同版 OCTO 快照提取开发预览左上角的单位头像，供角色委托和开发版预览验证共用。"""
 import argparse
 import json
 from pathlib import Path

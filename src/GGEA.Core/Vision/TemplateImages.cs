@@ -42,6 +42,25 @@ internal sealed class TemplateImages
     public ScreenImage Primary => _images[0].Value;
     public IEnumerable<ScreenImage> Candidates => _images.Select(image => image.Value);
 
+    // 适用于四周有深色底的整块标题。去除背景亮度的影响，只比较文字和装饰的明暗结构。
+    internal bool MatchesTitle(ScreenImage frame, Roi area, double threshold, CancellationToken ct)
+    {
+        using var source = Mat.FromPixelData(frame.Height, frame.Width, MatType.CV_8UC4, frame.Bgra);
+        using var crop = source[new Rect(area.X, area.Y, area.Width, area.Height)];
+        using var gray = crop.CvtColor(ColorConversionCodes.BGRA2GRAY);
+        foreach (var header in Candidates)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (header.Width > area.Width || header.Height > area.Height) continue;
+            using var bgra = Mat.FromPixelData(header.Height, header.Width, MatType.CV_8UC4, header.Bgra);
+            using var text = bgra.CvtColor(ColorConversionCodes.BGRA2GRAY);
+            using var scores = gray.MatchTemplate(text, TemplateMatchModes.CCoeffNormed);
+            Cv2.MinMaxLoc(scores, out _, out double peak);
+            if (double.IsFinite(peak) && peak >= threshold) return true;
+        }
+        return false;
+    }
+
     /// <summary>复合校验须由同一候选完整通过；只在返回空时尝试下一份像素。</summary>
     public TemplateMatchResult? Match(Func<ScreenImage, TemplateMatchResult?> match, CancellationToken ct = default)
     {

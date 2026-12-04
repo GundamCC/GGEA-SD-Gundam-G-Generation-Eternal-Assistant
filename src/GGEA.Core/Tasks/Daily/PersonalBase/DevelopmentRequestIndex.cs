@@ -25,6 +25,7 @@ internal static partial class DevelopmentRequestIndex
     private static readonly Lazy<Dictionary<string, Baseline>> Bases = new(() =>
         LoadFile<Dictionary<string, Baseline>>("series_development_bases.json"));
     private static readonly Lazy<Dictionary<(string, string), DevelopmentOffer>> Entries = new(Load);
+    internal static IEnumerable<string> BaselineUnitIds => Bases.Value.Values.Select(b => b.UnitId);
 
     private static readonly Lazy<Dictionary<(string, int), DeliveryOffer>> SpecialDeliveries = new(LoadSpecialDeliveries);
 
