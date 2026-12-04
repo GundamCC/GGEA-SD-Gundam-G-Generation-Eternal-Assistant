@@ -39,6 +39,13 @@ public sealed class ThemeTests
 #if DEBUG
                 RenderLocalizationPreview(window, 1064, 660, "development-preview");
                 Assert.Equal(Visibility.Visible, window.DevelopmentPreviewPanel.Visibility);
+                Assert.Equal(DevelopmentPreviewScope.Requests, window.SelectedPreviewScope);
+                Assert.True(window.DevelopmentPreviewScopeBox.ActualWidth > 0);
+                window.DevelopmentPreviewBaselines.IsSelected = true;
+                Assert.Equal(DevelopmentPreviewScope.Baselines, window.SelectedPreviewScope);
+                window.DevelopmentPreviewCombined.IsSelected = true;
+                Assert.Equal(DevelopmentPreviewScope.Combined, window.SelectedPreviewScope);
+                window.DevelopmentPreviewScopeBox.SelectedIndex = 0;
                 Assert.True(window.DevelopmentPreviewStart.ActualWidth > 0);
                 Assert.False(window.DevelopmentPreviewFiles.IsEnabled);
                 Assert.True(int.TryParse(window.DevelopmentPreviewSeed.Text, out _));

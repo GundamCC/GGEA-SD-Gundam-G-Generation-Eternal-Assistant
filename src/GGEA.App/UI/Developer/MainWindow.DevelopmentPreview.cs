@@ -12,6 +12,8 @@ public partial class MainWindow
 {
     private CancellationTokenSource? _previewCts;
     private string? _previewDirectory;
+    internal DevelopmentPreviewScope SelectedPreviewScope => DevelopmentPreviewBaselines.IsSelected ? DevelopmentPreviewScope.Baselines :
+        DevelopmentPreviewCombined.IsSelected ? DevelopmentPreviewScope.Combined : DevelopmentPreviewScope.Requests;
 
     private void ConnectDevelopmentPreview()
     {
@@ -33,6 +35,7 @@ public partial class MainWindow
             DevelopmentPreviewStatus.Text = L.Text("请输入整数作为乱序种子。");
             return;
         }
+        var scope = SelectedPreviewScope;
         using var lease = TryBeginExecution();
         if (lease is null) return;
         if (_automation is null || _logger is null) { DevelopmentPreviewStatus.Text = L.Text("请先连接并选择模拟器。"); return; }
@@ -52,12 +55,13 @@ public partial class MainWindow
         {
             var device = await CheckDeviceCompatibilityAsync(serial, owner.Token);
             if (device is not { IsCompatible: true }) { DevelopmentPreviewStatus.Text = L.Text("设备画面不兼容，已停止，请检查设备状态。"); return; }
-            var cases = DevelopmentRequestIndex.PreviewCases(seed);
+            var cases = DevelopmentRequestIndex.PreviewCases(seed, scope);
             report = new(Path.Combine(Updates.UpdateLauncher.UserRoot, "logs", "development-preview"), serial,
                 new Vision.GameResolution(device.Width, device.Height), seed, cases);
             _previewDirectory = report.DirectoryPath;
             DevelopmentPreviewFiles.IsEnabled = true;
-            using var portraits = new DevelopmentPreviewPortraits(cases.Select(c => c.Target.UnitId));
+            // 验证范围只决定执行队列。预览仍须与完整基准头像库比对，防止缩小队列后相似机体误过。
+            using var portraits = new DevelopmentPreviewPortraits(DevelopmentRequestIndex.BaselineUnitIds);
             var runner = new DevelopmentPreviewRunner(_automation, _logger, serial, CreateDevelopRequest(), report, portraits);
             Progress(L.Format($"开始开发预览验证，共 {cases.Length} 项，种子 {seed}。"));
             await runner.StartAtListAsync(token => EnsureMainScreenAsync(serial, token), owner.Token);

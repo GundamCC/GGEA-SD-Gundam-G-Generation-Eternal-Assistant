@@ -217,8 +217,13 @@
                                         <StackPanel>
                                             <StackPanel x:Name="DevelopmentPreviewPanel" Visibility="Collapsed" Margin="0,0,0,14">
                                                 <TextBlock Text="{loc:Text Source='开发预览验证'}" Foreground="{DynamicResource Brush.Text}" FontWeight="SemiBold"/>
-                                                <TextBlock Text="{loc:Text Source='打乱全部开发委托和作品基准单位，核对预览头像并保存截图。相同种子使用相同顺序。'}" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                                                <TextBlock Text="{loc:Text Source='预览会核对机体头像并保存截图。两台设备使用相同的验证范围和种子可逐项对照。'}" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,4,0,8"/>
                                                 <WrapPanel>
+                                                    <ComboBox x:Name="DevelopmentPreviewScopeBox" SelectedIndex="0" Width="168" Style="{StaticResource ComboBoxDark}" Margin="0,0,8,0" AutomationProperties.Name="{loc:Text Source='验证范围'}">
+                                                        <ComboBoxItem Content="{loc:Text Source='仅角色开发委托'}"/>
+                                                        <ComboBoxItem x:Name="DevelopmentPreviewBaselines" Content="{loc:Text Source='仅作品基准单位'}"/>
+                                                        <ComboBoxItem x:Name="DevelopmentPreviewCombined" Content="{loc:Text Source='委托和作品基准单位'}"/>
+                                                    </ComboBox>
                                                     <TextBlock Text="{loc:Text Source='乱序种子'}" VerticalAlignment="Center" Style="{StaticResource HintText}" Margin="0,0,6,0"/>
                                                     <TextBox x:Name="DevelopmentPreviewSeed" Width="106" VerticalContentAlignment="Center" Style="{StaticResource TextBoxDark}" Margin="0,0,8,0" AutomationProperties.Name="{loc:Text Source='乱序种子'}"/>
                                                     <Button x:Name="DevelopmentPreviewStart" Content="{loc:Text Source='开始预览验证'}" Style="{StaticResource ButtonSecondary}" Padding="12,5" Margin="0,0,8,0"/>

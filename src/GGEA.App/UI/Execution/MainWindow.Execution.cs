@@ -83,6 +83,7 @@ public partial class MainWindow
         DeliveryOptions.IsEnabled = !busy;
 #if DEBUG
         DevelopmentPreviewSeed.IsEnabled = !busy;
+        DevelopmentPreviewScopeBox.IsEnabled = !busy;
         DevelopmentPreviewStart.IsEnabled = !_windowTasks.IsStopping && (!busy || _previewCts?.IsCancellationRequested == false);
 #endif
         DeviceCombo.IsEnabled = !busy || (_scanningFromRefreshButton && !_windowTasks.IsStopping);

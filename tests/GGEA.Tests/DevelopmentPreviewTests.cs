@@ -80,7 +80,7 @@ public partial class CharacterRequestPageTests
     [InlineData(1280, 720)]
     public void EachBaselineMatchesItsOwnSmallMapArtworkAndItsDiagram(int width, int height)
     {
-        var bases = DevelopmentRequestIndex.PreviewCases(17).Where(c => c.Id.StartsWith("base-")).ToArray();
+        var bases = DevelopmentRequestIndex.PreviewCases(17, DevelopmentPreviewScope.Baselines);
         Assert.Equal(32, bases.Length);
         var recognizer = new RoadmapUnitRecognizer();
         foreach (var item in bases)
@@ -125,12 +125,12 @@ public partial class CharacterRequestPageTests
     [InlineData(1280, 720)]
     public void EveryShuffledCaseHasTheRightDistinctPreviewPortrait(int width, int height)
     {
-        var cases = DevelopmentRequestIndex.PreviewCases(4200);
+        var cases = DevelopmentRequestIndex.PreviewCases(4200, DevelopmentPreviewScope.Combined);
         Assert.Equal(139, cases.Count(c => c.Id.StartsWith("request-")));
         Assert.Equal(32, cases.Count(c => c.Id.StartsWith("base-")));
         Assert.Equal(171, cases.Select(c => c.Id).Distinct().Count());
-        Assert.Equal(cases, DevelopmentRequestIndex.PreviewCases(4200));
-        Assert.NotEqual(cases.Select(c => c.Id), DevelopmentRequestIndex.PreviewCases(4201).Select(c => c.Id));
+        Assert.Equal(cases, DevelopmentRequestIndex.PreviewCases(4200, DevelopmentPreviewScope.Combined));
+        Assert.NotEqual(cases.Select(c => c.Id), DevelopmentRequestIndex.PreviewCases(4201, DevelopmentPreviewScope.Combined).Select(c => c.Id));
         using var icons = new DevelopmentPreviewPortraits(cases.Select(c => c.Target.UnitId));
         var seen = cases.Select(c => c.Target.UnitId).Distinct().ToDictionary(id => id,
             id => icons.Identify(ResolutionReplay.Screen(PreviewFrame(id), width, height), default));
@@ -149,7 +149,7 @@ public partial class CharacterRequestPageTests
         try
         {
             var request = WorkerRequest() with { DevelopWaitTimeoutMs = 2600 };
-            var cases = DevelopmentRequestIndex.PreviewCases(99);
+            var cases = DevelopmentRequestIndex.PreviewCases(99, DevelopmentPreviewScope.Combined);
             var task = cases.Single(c => c.Id == "base-10");
             var series = DevelopmentMaps.Get("10");
             var list = DevelopmentMapTests.Canvas("ld-original-gundam-first-row", 100, 130);
@@ -246,6 +246,8 @@ public partial class CharacterRequestPageTests
             Assert.Equal(error.Message, report.StopReason);
             using var file = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(report.DirectoryPath, "results.json")));
             Assert.Equal(1, file.RootElement.GetProperty("Incomplete").GetInt32());
+            Assert.Equal(3, file.RootElement.GetProperty("RequestCount").GetInt32());
+            Assert.Equal(0, file.RootElement.GetProperty("BaselineCount").GetInt32());
             Assert.False(file.RootElement.GetProperty("AllPassed").GetBoolean());
             Assert.Equal(720, file.RootElement.GetProperty("Resolution").GetProperty("Height").GetInt32());
         }
@@ -279,7 +281,7 @@ public partial class CharacterRequestPageTests
         }
         PlaceLogo("220", 4, 340);
         PlaceLogo("320", nextColumn, 512);
-        var task = DevelopmentRequestIndex.PreviewCases(7).Single(c => c.Id == "base-240");
+        var task = DevelopmentRequestIndex.PreviewCases(7, DevelopmentPreviewScope.Baselines).Single(c => c.Id == "base-240");
         var root = Directory.CreateTempSubdirectory("ggea-event-card-");
         try
         {
@@ -300,6 +302,31 @@ public partial class CharacterRequestPageTests
             Assert.Equal(1 - nextColumn, report.NotListed);
         }
         finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public void DefaultPreviewQueueContainsEveryRealDevelopmentRequestAndNoStandaloneBaselines()
+    {
+        const int seed = 417310;
+        using var index = JsonDocument.Parse(File.ReadAllBytes(ConfigService.ResolvePath("resources/data/character_request_index.json")));
+        var expected = index.RootElement.GetProperty("Offers").EnumerateObject()
+            .Where(e => e.Value.GetProperty("Kind").GetString() == "开发指定系列单位")
+            .Select(e => "request-" + e.Name).ToHashSet(StringComparer.Ordinal);
+        var requests = DevelopmentRequestIndex.PreviewCases(seed);
+        var baselines = DevelopmentRequestIndex.PreviewCases(seed, DevelopmentPreviewScope.Baselines);
+        var combined = DevelopmentRequestIndex.PreviewCases(seed, DevelopmentPreviewScope.Combined);
+        Assert.Equal(139, requests.Length);
+        Assert.True(expected.SetEquals(requests.Select(c => c.Id)));
+        Assert.DoesNotContain(requests, c => c.Target.SeriesId == "240" || c.Target.UnitId == "1024000100");
+        Assert.Equal(requests, DevelopmentRequestIndex.PreviewCases(seed, DevelopmentPreviewScope.Requests));
+        Assert.Equal(new[] { "10", "1500", "1750" }, requests[..3].Select(c => c.Target.SeriesId));
+        Assert.Equal("3700", requests[5].Target.SeriesId);
+        Assert.Equal("request-1100100180105", requests[0].Id);
+        Assert.Equal(32, baselines.Length);
+        Assert.All(baselines, c => Assert.StartsWith("base-", c.Id));
+        Assert.Contains(baselines, c => c.Id == "base-240");
+        Assert.Equal(171, combined.Length);
+        Assert.True(requests.Concat(baselines).ToHashSet().SetEquals(combined));
     }
 
     // 用本地雷电原始取证帧回放首次找战车：点击移动中的旧位置会打开核心战机，其余输入按实际页面响应。

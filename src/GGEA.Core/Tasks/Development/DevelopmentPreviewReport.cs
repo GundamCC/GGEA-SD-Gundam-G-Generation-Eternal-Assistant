@@ -30,6 +30,7 @@ internal sealed class DevelopmentPreviewReport
     private readonly Vision.GameResolution? _resolution;
     internal string DirectoryPath { get; }
     internal int Seed { get; }
+    private int RequestCount { get; }
     internal Entry[] Entries { get; }
     internal int Passed => Entries.Count(e => e.Status == "passed");
     internal int Failed => Entries.Count(e => e.Status == "failed");
@@ -45,6 +46,7 @@ internal sealed class DevelopmentPreviewReport
         DirectoryPath = Path.Combine(parent, $"{DateTime.Now:yyyyMMdd-HHmmss}-{seed}-{Guid.NewGuid():N}");
         Directory.CreateDirectory(DirectoryPath);
         Entries = cases.Select((c, i) => new Entry(i + 1, c)).ToArray();
+        RequestCount = cases.Count(c => c.Id.StartsWith("request-", StringComparison.Ordinal));
         Save();
     }
 
@@ -63,7 +65,8 @@ internal sealed class DevelopmentPreviewReport
     {
         var path = Path.Combine(DirectoryPath, "results.json");
         var size = _resolution is { } resolution ? new { resolution.Width, resolution.Height } : null;
-        var payload = new { Device = _device, Resolution = size, Seed, Total = Entries.Length, Passed, Failed, NotListed, AllPassed,
+        var payload = new { Device = _device, Resolution = size, Seed, Total = Entries.Length, RequestCount,
+            BaselineCount = Entries.Length - RequestCount, Passed, Failed, NotListed, AllPassed,
             Finished = _finished, StopReason, Incomplete = Entries.Length - Passed - Failed - NotListed, Entries };
         File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(payload, Json));
         File.Move(path + ".tmp", path, true);
