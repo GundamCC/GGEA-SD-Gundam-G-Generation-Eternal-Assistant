@@ -1,5 +1,4 @@
 #if DEBUG
-using System.Diagnostics;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using GGEA.App.Localization;
@@ -74,23 +73,28 @@ internal sealed class DevelopmentPreviewReport
     }
 
     internal async Task RunAsync(Func<Entry, CancellationToken, Task> probe, Func<Entry, CancellationToken, Task<bool>> returnToList,
-        Action<string> progress, CancellationToken ct)
+        Action<string> progress, CancellationToken ct, TimeProvider? clock = null)
     {
+        clock ??= TimeProvider.System;
         foreach (var entry in Entries)
         {
             ct.ThrowIfCancellationRequested();
             entry.Status = "running";
             Save();
-            var timer = Stopwatch.StartNew();
             progress($"[{entry.Number}/{Entries.Length}] {entry.Task.Source} · {entry.Task.SeriesName} · {entry.Task.Target.UnitName}");
+            var started = clock.GetTimestamp();
             try
             {
-                await probe(entry, ct);
-                if (entry.ObservedSeriesId != entry.Task.Target.SeriesId || entry.ObservedDiagramId != entry.Task.DiagramId ||
-                    entry.ConfirmedUnitId is null || !entry.Screenshots.ContainsKey("preview") ||
-                    !entry.Screenshots.Keys.Any(k => k.StartsWith("map-", StringComparison.Ordinal)) ||
-                    !entry.Screenshots.Keys.Any(k => k.StartsWith("detail-", StringComparison.Ordinal)))
-                    throw new InvalidOperationException(L.Text("缺少目标头像或开发页面截图。"));
+                await DevelopmentSearchBudget.RunAsync(async token =>
+                {
+                    await probe(entry, token);
+                    if (entry.ObservedSeriesId != entry.Task.Target.SeriesId || entry.ObservedDiagramId != entry.Task.DiagramId ||
+                        entry.ConfirmedUnitId is null || !entry.Screenshots.ContainsKey("preview") ||
+                        !entry.Screenshots.Keys.Any(k => k.StartsWith("map-", StringComparison.Ordinal)) ||
+                        !entry.Screenshots.Keys.Any(k => k.StartsWith("detail-", StringComparison.Ordinal)))
+                        throw new InvalidOperationException(L.Text("缺少目标头像或开发页面截图。"));
+                    return true;
+                }, ct, clock);
                 entry.Status = "passed";
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { entry.Status = "cancelled"; throw; }
@@ -99,7 +103,7 @@ internal sealed class DevelopmentPreviewReport
                 entry.Status = "failed";
                 entry.Detail = ex.Message;
             }
-            finally { entry.ElapsedMs = timer.ElapsedMilliseconds; Save(); }
+            finally { entry.ElapsedMs = (long)clock.GetElapsedTime(started).TotalMilliseconds; Save(); }
             var verdict = entry.Status == "passed" ? L.Text("通过") : L.Text("失败");
             progress($"[{entry.Number}/{Entries.Length}] {entry.Task.Target.UnitName} · {verdict} {entry.Detail} {Summary}");
             ct.ThrowIfCancellationRequested();

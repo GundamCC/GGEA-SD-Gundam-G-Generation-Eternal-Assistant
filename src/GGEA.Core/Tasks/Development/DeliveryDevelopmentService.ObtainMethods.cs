@@ -14,7 +14,6 @@ internal sealed partial class DeliveryDevelopmentService
     internal async Task<ObtainResult> FromMethodsAsync(string serial, DeliveryOffer offer, DeliveryProtection protection,
         DevelopRequest request, CancellationToken ct)
     {
-        if (!await new ObtainMethodsNavigator(automation).OpenDevelopmentAsync(serial, ct)) return ObtainResult.Unavailable;
         if (string.IsNullOrWhiteSpace(request.DevelopTitleTemplatePath))
             request = request with { DevelopTitleTemplatePath = ConfigService.ResolvePath("resources/templates/develop/title_develop.png") };
         var develop = new DevelopService(automation, log, fixedUnitScales: true);
@@ -22,9 +21,14 @@ internal sealed partial class DeliveryDevelopmentService
         var unitPath = ConfigService.ResolvePath(template);
         var title = new TemplateImages(request.DevelopTitleTemplatePath);
         var routes = DevelopmentRequestIndex.DeliveryTargets(offer, protection);
-        var landing = await ObserveLandingAsync(serial, title, template,
-            request.Threshold, request.TitleThreshold, ct, frame => develop.ConfirmRoadmapSettingsAsync(serial, frame,
-                request.DevelopLayout, request.RoadmapDisplaySettingsTitleTemplatePath, request.TitleThreshold, ct));
+        var landing = await DevelopmentSearchBudget.RunAsync(async token =>
+        {
+            if (!await new ObtainMethodsNavigator(automation).OpenDevelopmentAsync(serial, token)) return null;
+            return await ObserveLandingAsync(serial, title, template,
+                request.Threshold, request.TitleThreshold, token, frame => develop.ConfirmRoadmapSettingsAsync(serial, frame,
+                    request.DevelopLayout, request.RoadmapDisplaySettingsTitleTemplatePath, request.TitleThreshold, token));
+        }, ct);
+        if (landing is null) return ObtainResult.Unavailable;
         if (landing.Unit is not null) log.Info($"已在路线图落点识别交付机体 {offer.UnitId}。");
         var result = ObtainResult.UnitNotRecognized;
         if (landing.Unit is {} unit)

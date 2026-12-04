@@ -95,15 +95,25 @@ internal sealed class DevelopmentSeriesLogo(string series)
         }
         using var src = Mat.FromPixelData(sprite.Height, sprite.Width, MatType.CV_8UC1, pixels);
         // 初代高达的 G 字有半透明白色外沿。雷电实机在 0.651 倍保留这圈轮廓时更易与卡片背景区分。
-        (double Scale, int AlphaCutoff)[] variants = [(.640, 95), (.643, 95), (.646, 95)];
+        (double Scale, int AlphaCutoff, bool Sample720)[] variants = [(.640, 95, false), (.643, 95, false),
+            (.646, 95, false), (.651, 140, true)];
         if (seriesId == "10")
-            variants = [.. variants, (.651, 8)];
+            variants = [.. variants, (.651, 8, false)];
         return variants.Select(variant =>
         {
             using var gray = new Mat();
             using var mask = new Mat();
             Cv2.Resize(src, gray, default, variant.Scale, variant.Scale, InterpolationFlags.Area);
             Cv2.Resize(alpha, mask, gray.Size(), interpolation: InterpolationFlags.Area);
+            if (variant.Sample720)
+            {
+                // 低分辨率的细笔画先在设备栅格采样，再随截图归一化。直接缩放原图会漏掉 EW 的浅色 Logo。
+                var device = new Size(Math.Round(gray.Width * 2d / 3), Math.Round(gray.Height * 2d / 3));
+                using var small = src.Resize(device, interpolation: InterpolationFlags.Area);
+                using var smallAlpha = alpha.Resize(device, interpolation: InterpolationFlags.Area);
+                Cv2.Resize(small, gray, gray.Size(), interpolation: InterpolationFlags.Linear);
+                Cv2.Resize(smallAlpha, mask, gray.Size(), interpolation: InterpolationFlags.Linear);
+            }
             Cv2.Threshold(mask, mask, variant.AlphaCutoff, 255, ThresholdTypes.Binary);
             gray.GetArray(out byte[] data);
             mask.GetArray(out byte[] opacity);

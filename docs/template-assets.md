@@ -180,3 +180,7 @@
 ### HARD 关卡底座与锁标
 
 素材来自 GGEA-STUDY 的「分类导出-2.8.1 / 精灵」。普通 HARD 底座和边缘模板取自 `85f35e4bb87d931dfbd7e29c1d26a260/UI_Stage_BattleStageList_HardBase.png`，锁定底座取自同目录的 `UI_Stage_BattleStageList_HardBase_Lock.png`。独立锁标取自 `30980a35b3108da8ed77febdcb2fe080/UI_Common_Icon_Lock.png`。识别范围由素材透明通道生成；节点区域内命中锁标即可确认未解锁。
+
+## 开发分图定位棋子
+
+`resources/common/data/series_development_bases.json` 的行列来自 study 导出的 `m_unit_development_piece`。用 `tools/export-development-landmarks.py <分类导出目录> resources/common/data` 可以按分图引用的 Sprite 键，从同一快照的 `OCTO美术/assets.csv` 生成 `development_landmarks.zip`。归档保留棋子的原始尺寸和透明范围。运行时只加载当前普通分图的素材，按可见纹理、配色和节点之间的相对位置比较参照机体。

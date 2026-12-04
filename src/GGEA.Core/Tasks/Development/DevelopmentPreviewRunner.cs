@@ -52,7 +52,7 @@ internal sealed class DevelopmentPreviewRunner(AutomationService automation, IGg
         {
             entry.Stage = "series";
             if (!await _series.OpenAsync(serial, target.SeriesId, ct, (page, png) => report.Screenshot(entry, $"series-page-{page}", png)))
-                throw new InvalidOperationException(L.Text("开发列表没有目标作品。"));
+                throw new InvalidOperationException(L.Format($"本轮开发作品列表未识别到「{task.SeriesName}」({target.SeriesId})，可核对已保存的列表截图。"));
             entry.Stage = "diagram";
             if (!await _develop.WaitForRequestRoadmapAsync(serial, request, unit, ct))
                 throw new InvalidOperationException(L.Text("未进入委托开发路线图。"));

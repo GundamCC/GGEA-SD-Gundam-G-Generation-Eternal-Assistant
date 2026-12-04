@@ -44,104 +44,108 @@ public sealed partial class DevelopService
         string roadmapDisplaySettingsTitleTemplatePath = "",
         CancellationToken ct = default)
     {
-        var navDevelop = mainLayout.Require("navDevelop", "主界面布局缺少 navDevelop 锚点");
-        var firstRoadmap = developLayout.Require("firstRoadmap", "开发布局缺少 firstRoadmap 锚点");
+        var selected = await DevelopmentSearchBudget.RunAsync(SelectAsync, ct);
+        if (selected is not null) await GameTiming.DelayIfPositiveAsync(networkSettleDelayMs, ct);
+        return selected;
 
-        // 1. 从主界面进入开发页
-        _log.Info($"进入开发页: ({navDevelop.CenterX}, {navDevelop.CenterY})");
-        await _automation.TapAsync(serial, navDevelop.CenterX, navDevelop.CenterY, ct);
-        await Task.Delay(stepDelayMs, ct);
+        async Task<TemplateMatchResult?> SelectAsync(CancellationToken token)
+        {
+            var navDevelop = mainLayout.Require("navDevelop", "主界面布局缺少 navDevelop 锚点");
+            var firstRoadmap = developLayout.Require("firstRoadmap", "开发布局缺少 firstRoadmap 锚点");
 
-        // 2. 内置配置识别目标作品卡；自定义入口沿用配置的模板与布局。
-        var builtin = string.Equals(ConfigService.ResolvePath(roadmapFirstTemplatePath),
-            ConfigService.ResolvePath("resources/templates/develop/dev_0079.png"), GGEA.App.IO.FileSystemPaths.Comparison);
-        // 铁球固定在 0079 首张路线图。保留原入口点击后的切页等待，避免在过渡画面选分图。
-        var isBall = string.Equals(ConfigService.ResolvePath(msTemplatePath),
-            ConfigService.ResolvePath(BallFactoryService.UnitTemplate), GGEA.App.IO.FileSystemPaths.Comparison);
-        var useSeriesNavigation = builtin && !isBall;
-        if (builtin && string.IsNullOrWhiteSpace(developTitleTemplatePath))
-            developTitleTemplatePath = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
-        var known = builtin ? DevelopmentRequestIndex.RouteForTemplate(msTemplatePath) : null;
-        var seriesId = known?.SeriesId ?? "10";
-        if (useSeriesNavigation)
-        {
-            var navigator = new DevelopmentSeriesNavigator(_automation, _log);
-            if (!await navigator.OpenAsync(serial, seriesId, ct)) return null;
-        }
-        else
-        {
-            var roadmapWait = new WaitOptions
+            // 1. 从主界面进入开发页
+            _log.Info($"进入开发页: ({navDevelop.CenterX}, {navDevelop.CenterY})");
+            await _automation.TapAsync(serial, navDevelop.CenterX, navDevelop.CenterY, token);
+            await Task.Delay(stepDelayMs, token);
+
+            // 2. 内置配置识别目标作品卡；自定义入口沿用配置的模板与布局。
+            var builtin = string.Equals(ConfigService.ResolvePath(roadmapFirstTemplatePath),
+                ConfigService.ResolvePath("resources/templates/develop/dev_0079.png"), GGEA.App.IO.FileSystemPaths.Comparison);
+            // 铁球固定在 0079 首张路线图。保留原入口点击后的切页等待，避免在过渡画面选分图。
+            var isBall = string.Equals(ConfigService.ResolvePath(msTemplatePath),
+                ConfigService.ResolvePath(BallFactoryService.UnitTemplate), GGEA.App.IO.FileSystemPaths.Comparison);
+            var useSeriesNavigation = builtin && !isBall;
+            if (builtin && string.IsNullOrWhiteSpace(developTitleTemplatePath))
+                developTitleTemplatePath = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
+            var known = builtin ? DevelopmentRequestIndex.RouteForTemplate(msTemplatePath) : null;
+            var seriesId = known?.SeriesId ?? "10";
+            if (useSeriesNavigation)
             {
-                TimeoutMs = GameTiming.ShortRecognitionTimeoutMs,
-                PollIntervalMs = GameTiming.RecognitionIntervalMs,
-                Threshold = 0.85,
-                Roi = firstRoadmap.Roi,
-            };
-            var roadmapFound = await _automation.WaitForImageAsync(
-                serial,
-                roadmapFirstTemplatePath,
-                roadmapWait,
-                ct,
-                matchTarget: (screen, token) => MatchFirstRoadmapAsync(screen, roadmapFirstTemplatePath, roadmapWait, token));
-            if (roadmapFound is null)
-            {
-                // 入口偶发停留在未完整载入的中间页面；恢复点击会直接进入路线图页，
-                // 因此随后需要用标题或目标机体确认页面，而不能再次等待入口卡片模板。
-                _log.Warn(
-                    $"未检测到开发路线图，点击 ({RoadmapRecoveryTapX},{RoadmapRecoveryTapY}) 后核验路线图");
-                await _automation.TapAsync(serial, RoadmapRecoveryTapX, RoadmapRecoveryTapY, ct);
-                await Task.Delay(stepDelayMs, ct);
+                var navigator = new DevelopmentSeriesNavigator(_automation, _log);
+                if (!await navigator.OpenAsync(serial, seriesId, token)) return null;
             }
             else
             {
-                _log.Info($"点击第一个路线图: ({firstRoadmap.CenterX}, {firstRoadmap.CenterY})");
-                await _automation.TapAsync(serial, firstRoadmap.CenterX, firstRoadmap.CenterY, ct);
-                await Task.Delay(stepDelayMs, ct);
+                var roadmapWait = new WaitOptions
+                {
+                    TimeoutMs = GameTiming.ShortRecognitionTimeoutMs,
+                    PollIntervalMs = GameTiming.RecognitionIntervalMs,
+                    Threshold = 0.85,
+                    Roi = firstRoadmap.Roi,
+                };
+                var roadmapFound = await _automation.WaitForImageAsync(
+                    serial,
+                    roadmapFirstTemplatePath,
+                    roadmapWait,
+                    token,
+                    matchTarget: (screen, token) => MatchFirstRoadmapAsync(screen, roadmapFirstTemplatePath, roadmapWait, token));
+                if (roadmapFound is null)
+                {
+                    // 入口偶发停留在未完整载入的中间页面；恢复点击会直接进入路线图页，
+                    // 因此随后需要用标题或目标机体确认页面，而不能再次等待入口卡片模板。
+                    _log.Warn(
+                        $"未检测到开发路线图，点击 ({RoadmapRecoveryTapX},{RoadmapRecoveryTapY}) 后核验路线图");
+                    await _automation.TapAsync(serial, RoadmapRecoveryTapX, RoadmapRecoveryTapY, token);
+                    await Task.Delay(stepDelayMs, token);
+                }
+                else
+                {
+                    _log.Info($"点击第一个路线图: ({firstRoadmap.CenterX}, {firstRoadmap.CenterY})");
+                    await _automation.TapAsync(serial, firstRoadmap.CenterX, firstRoadmap.CenterY, token);
+                    await Task.Delay(stepDelayMs, token);
+                }
             }
-        }
 
-        // 3. 用路线图标题或目标机体确认页面；自定义入口可关闭这一步
-        if (!string.IsNullOrEmpty(developTitleTemplatePath) && !await WaitForRoadmapAsync(
-                serial,
-                developTitleTemplatePath,
-                developLayout,
-                titleThreshold,
-                titleWaitMs,
-                roadmapDisplaySettingsTitleTemplatePath,
-                ct, msTemplatePath, msLargeTemplatePath, threshold))
-        {
-            _log.Warn("未确认开发路线图标题或目标机体，流程中断");
-            return null;
-        }
-
-        TemplateMatchResult? match = null;
-        if (builtin)
-        {
-            var map = DevelopmentMaps.Get(seriesId);
-            var tabs = new DevelopmentTabNavigator(_automation);
-            var normal = map.Diagrams.Where(g => !g.Ultimate &&
-                (known is { } target ? g.Id == target.DiagramId : !isBall || g.Tab == 1));
-            foreach (var diagram in normal)
+            // 3. 用路线图标题或目标机体确认页面；自定义入口可关闭这一步
+            if (!string.IsNullOrEmpty(developTitleTemplatePath) && !await WaitForRoadmapAsync(
+                    serial,
+                    developTitleTemplatePath,
+                    developLayout,
+                    titleThreshold,
+                    titleWaitMs,
+                    roadmapDisplaySettingsTitleTemplatePath,
+                    token, msTemplatePath, msLargeTemplatePath, threshold))
             {
-                if (!isBall && map.Diagrams.Length > 1 && !await tabs.SelectAsync(serial, diagram, developTitleTemplatePath, titleThreshold, ct,
-                        png => MatchesRoadmapUnitAsync(png, msTemplatePath, msLargeTemplatePath, threshold, ct)))
-                    continue;
-                match = await SearchAsync(diagram);
-                if (match is not null) break;
+                _log.Warn("未确认开发路线图标题或目标机体，流程中断");
+                return null;
             }
-        }
-        else match = await SearchAsync(null);
 
-        Task<TemplateMatchResult?> SearchAsync(DevelopmentDiagram? diagram) => FindOnRoadmapCoreAsync(serial,
-            msTemplatePath, msLargeTemplatePath, maxDragsPerDirection, dragDurationMs, threshold,
-            isBall ? "" : developTitleTemplatePath, titleThreshold, ct, preferLeftEdge: false, requestMap: null,
-            selectedDiagram: diagram, checkVisibleTab: builtin && isBall);
-        if (match is not null)
-        {
-            await _automation.TapAsync(serial, match.CenterX, match.CenterY, ct);
-            await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
+            TemplateMatchResult? match = null;
+            if (builtin)
+            {
+                var map = DevelopmentMaps.Get(seriesId);
+                var tabs = new DevelopmentTabNavigator(_automation);
+                var normal = map.Diagrams.Where(g => !g.Ultimate &&
+                    (known is { } target ? g.Id == target.DiagramId : !isBall || g.Tab == 1));
+                foreach (var diagram in normal)
+                {
+                    if (!isBall && map.Diagrams.Length > 1 && !await tabs.SelectAsync(serial, diagram, developTitleTemplatePath, titleThreshold, token,
+                            png => MatchesRoadmapUnitAsync(png, msTemplatePath, msLargeTemplatePath, threshold, token)))
+                        continue;
+                    match = await SearchAsync(diagram);
+                    if (match is not null) break;
+                }
+            }
+            else match = await SearchAsync(null);
+
+            Task<TemplateMatchResult?> SearchAsync(DevelopmentDiagram? diagram) => FindOnRoadmapCoreAsync(serial,
+                msTemplatePath, msLargeTemplatePath, maxDragsPerDirection, dragDurationMs, threshold,
+                isBall ? "" : developTitleTemplatePath, titleThreshold, token, preferLeftEdge: false, requestMap: null,
+                selectedDiagram: diagram, checkVisibleTab: builtin && isBall);
+            if (match is not null)
+                await _automation.TapAsync(serial, match.CenterX, match.CenterY, token);
+            return match;
         }
-        return match;
     }
 
     /// <summary>同帧优先识别原路线图，仅在未命中时补试未完成状态；共用入口 ROI、阈值与等待预算。</summary>

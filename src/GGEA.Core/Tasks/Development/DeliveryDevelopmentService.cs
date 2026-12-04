@@ -21,35 +21,36 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
     {
         if (string.IsNullOrWhiteSpace(request.DevelopTitleTemplatePath))
             request = request with { DevelopTitleTemplatePath = ConfigService.ResolvePath("resources/templates/develop/title_develop.png") };
-        using var requests = new CharacterRequestPage(ocr);
-        if (await FirstAsync(serial, f => requests.ReadList(f, ct), ct) is null) throw Unknown();
-        var nav = request.MainLayout.Require("navDevelop", "缺少开发入口");
-        var bar = request.MainLayout.Require("navBase", "缺少个人基地入口");
-        await automation.TapAsync(serial, nav.CenterX, bar.CenterY, ct);
         var navigator = new DevelopmentSeriesNavigator(automation, log);
-        if (!await navigator.OpenAsync(serial, target.Route.SeriesId, ct)) return false;
         var develop = new DevelopService(automation, log, fixedUnitScales: true);
         var unitPath = ConfigService.ResolvePath(target.Template);
-        if (!await develop.WaitForRequestRoadmapAsync(serial, request, unitPath, ct)) throw Unknown();
-        log.Info(L.Format($"补开发机体 {target.UnitId}，作品 {target.Route.SeriesId}，路线图 {target.Route.DiagramId}。"));
-        var map = DevelopmentMaps.Get(target.Route.SeriesId);
-        var diagram = map.Diagrams.Single(g => g.Id == target.Route.DiagramId && g.Tab == target.Route.Tab);
-        var ready = map.Diagrams.Length == 1 || await new DevelopmentTabNavigator(automation)
-            .SelectAsync(serial, diagram, request.DevelopTitleTemplatePath, request.TitleThreshold, ct,
-                png => develop.MatchesRoadmapUnitAsync(png, unitPath, "", request.Threshold, ct));
-        var made = false;
-        if (ready)
+        bool opened = false;
+        var selected = await DevelopmentSearchBudget.RunAsync(async token =>
         {
+            using var requests = new CharacterRequestPage(ocr);
+            if (await FirstAsync(serial, f => requests.ReadList(f, token), token) is null) throw Unknown();
+            var nav = request.MainLayout.Require("navDevelop", "缺少开发入口");
+            var bar = request.MainLayout.Require("navBase", "缺少个人基地入口");
+            await automation.TapAsync(serial, nav.CenterX, bar.CenterY, token);
+            opened = await navigator.OpenAsync(serial, target.Route.SeriesId, token);
+            if (!opened) return false;
+            if (!await develop.WaitForRequestRoadmapAsync(serial, request, unitPath, token)) throw Unknown();
+            log.Info(L.Format($"补开发机体 {target.UnitId}，作品 {target.Route.SeriesId}，路线图 {target.Route.DiagramId}。"));
+            var map = DevelopmentMaps.Get(target.Route.SeriesId);
+            var diagram = map.Diagrams.Single(g => g.Id == target.Route.DiagramId && g.Tab == target.Route.Tab);
+            if (map.Diagrams.Length > 1 && !await new DevelopmentTabNavigator(automation).SelectAsync(serial, diagram,
+                    request.DevelopTitleTemplatePath, request.TitleThreshold, token,
+                    png => develop.MatchesRoadmapUnitAsync(png, unitPath, "", request.Threshold, token))) return false;
             var unit = await develop.FindOnRoadmapCoreAsync(serial, unitPath, "",
                 request.MaxDragsPerDirection, request.DragDurationMs, request.Threshold,
-                request.DevelopTitleTemplatePath, request.TitleThreshold, ct,
+                request.DevelopTitleTemplatePath, request.TitleThreshold, token,
                 preferLeftEdge: true, requestMap: null, selectedDiagram: diagram, targetUnitId: target.UnitId);
-            if (unit is not null)
-            {
-                await automation.TapAsync(serial, unit.CenterX, unit.CenterY, ct);
-                made = await FromUnitDetailAsync(serial, request, develop, ct);
-            }
-        }
+            if (unit is null) return false;
+            await automation.TapAsync(serial, unit.CenterX, unit.CenterY, token);
+            return true;
+        }, ct);
+        if (!opened) return false;
+        var made = selected && await FromUnitDetailAsync(serial, request, develop, ct);
         if (!await develop.WaitForRequestRoadmapAsync(serial, request, unitPath, ct, exit: true)) throw Unknown();
         await navigator.ConfirmListAsync(serial, ct);
         return made;

@@ -18,16 +18,21 @@ public sealed partial class DevelopService
         request = request with { MatchesPreviewUnit = (frame, token) => portraits.Identify(frame, token).Accepts(order.Offer.UnitId) };
         var title = string.IsNullOrWhiteSpace(request.DevelopTitleTemplatePath)
             ? ConfigService.ResolvePath("resources/templates/develop/title_develop.png") : request.DevelopTitleTemplatePath;
-        if (!await WaitForRoadmapAsync(serial, title, request.DevelopLayout, request.TitleThreshold, request.TitleWaitMs,
-                request.RoadmapDisplaySettingsTitleTemplatePath, ct, unitPath, "", request.Threshold)) throw new InvalidOperationException(L.Text("未进入委托开发路线图。"));
-        // 委托挑战已定位到正确作品。第一项位于固定位置，直接切回后从新画面找基准机体。
-        const int firstTabX = 198, firstTabY = 255;
-        await _automation.TapAsync(serial, firstTabX, firstTabY, ct);
-        _log.Info(L.Format($"委托开发：点击左侧第一张路线图 ({firstTabX},{firstTabY})。"));
-        await GameTiming.DelayIfPositiveAsync(request.StepDelayMs, ct);
-        var bulk = await OpenRequestUnitAsync(serial, order.Offer, request, unitPath, title, ct);
+        var verified = await DevelopmentSearchBudget.RunAsync(async token =>
+        {
+            if (!await WaitForRoadmapAsync(serial, title, request.DevelopLayout, request.TitleThreshold, request.TitleWaitMs,
+                    request.RoadmapDisplaySettingsTitleTemplatePath, token, unitPath, "", request.Threshold))
+                throw new InvalidOperationException(L.Text("未进入委托开发路线图。"));
+            const int firstTabX = 198, firstTabY = 255;
+            await _automation.TapAsync(serial, firstTabX, firstTabY, token);
+            _log.Info(L.Format($"委托开发：点击左侧第一张路线图 ({firstTabX},{firstTabY})。"));
+            await GameTiming.DelayIfPositiveAsync(request.StepDelayMs, token);
+            var bulk = await OpenRequestUnitAsync(serial, order.Offer, request, unitPath, title, token);
+            return await BatchDevelopment.PrepareAsync(_automation, serial, request, _log.Info, token, bulk);
+        }, ct);
+        if (!verified) throw new InvalidOperationException(L.Text("委托的批量开发未完成，请查看开发步骤日志。"));
         _log.Info(L.Format($"委托开发 {order.Offer.UnitName} ×{amount}。"));
-        var result = await BatchDevelopment.ExecuteAsync(_automation, this, serial, amount, request, _log.Info, ct, bulk);
+        var result = await BatchDevelopment.ExecuteVerifiedAsync(_automation, this, serial, amount, request, _log.Info, ct);
         if (result is DevelopResult.InsufficientCoins or DevelopResult.UnitLimitReached or DevelopResult.Unavailable)
         {
             if (!await DevelopmentResourceRecovery.CancelLayersAsync(_automation, serial, 2, _log.Info, ct))
