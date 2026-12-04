@@ -95,6 +95,13 @@ public sealed partial class DevelopService
 
         bool titleConfirmed = false;
         bool coverageUncertain = false;
+        bool verifyLanding = reframed && settleDraggedSelection;
+
+        async Task DragCanvasAsync(int x, int y, int endX, int endY)
+        {
+            await _automation.DragAsync(serial, x, y, endX, endY, dragDurationMs, token);
+            verifyLanding = settleDraggedSelection;
+        }
 
         async Task CaptureAsync(byte[]? supplied = null)
         {
@@ -126,7 +133,7 @@ public sealed partial class DevelopService
             titleConfirmed = true;
         }
 
-        async Task<bool> InspectAsync()
+        async Task<bool> InspectFrameAsync()
         {
             if (ReferenceEquals(inspectedFrame, previous) || (inspectedFrame is not null && previous!.AsSpan().SequenceEqual(inspectedFrame))) return result is not null;
             inspectedFrame = previous;
@@ -141,7 +148,7 @@ public sealed partial class DevelopService
                     var series = DevelopmentMaps.All.First(e => e.Value.Diagrams.Contains(diagram)).Key;
                     previous = await DevelopmentMinimap.ConfirmAsync(_automation, serial, series, diagram.Id,
                         GameTiming.ShortRecognitionTimeoutMs, token);
-                    return await InspectAsync();
+                    return await InspectFrameAsync();
                 }
             }
             view = diagramConfirmed ? locator!.Observe(image, targetNode!, token) : null;
@@ -176,7 +183,7 @@ public sealed partial class DevelopService
                 diagramConfirmed = false;
                 previous = await DevelopmentMinimap.ConfirmAsync(_automation, serial, series, diagram.Id,
                     GameTiming.ShortRecognitionTimeoutMs, token);
-                return await InspectAsync();
+                return await InspectFrameAsync();
             }
             _log.Info($"路线图单帧检索耗时 {elapsed.Elapsed.TotalMilliseconds:F0}ms，{(result is null ? "未命中" : "命中目标")}");
             if (result is not null) onMatchedFrame?.Invoke(previous!);
@@ -187,20 +194,27 @@ public sealed partial class DevelopService
             return result is not null;
         }
 
-        // 上次点选已落空且本轮又拖动画布时，只复核机体的落点。常规搜索仍可使用只出现一帧的机体。
-        async Task<bool> InspectDraggedTargetAsync()
+        // 雷电曾在抬手后识别到战车，但点下时该处已移入相邻的核心战机。所有搜索出口共用这次手势的落点复核。
+        // 没有拖动的入场画面直接使用首个命中；只在接下来需要点击移动过的节点时观察位移。
+        async Task<bool> InspectAsync()
         {
-            if (!await InspectAsync()) return false;
-            if (!settleDraggedSelection) return true;
+            if (!await InspectFrameAsync()) return false;
+            if (!verifyLanding) return true;
             var deadline = Environment.TickCount64 + GameTiming.MinimumRecognitionWindowMs;
             do
             {
                 var lastHit = result!;
                 await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
                 await CaptureAsync();
-                if (!await InspectAsync()) return false;
-                if (Math.Abs(result!.CenterX - lastHit.CenterX) <= Math.Max(2, result.Width / 4) &&
-                    Math.Abs(result.CenterY - lastHit.CenterY) <= Math.Max(2, result.Height / 4)) return true;
+                if (!await InspectFrameAsync()) return false;
+                var hit = result!;
+                int tolerance = Math.Clamp(Math.Min(hit.Width, hit.Height) / 16, 2, 8);
+                if (Math.Abs(hit.CenterX - lastHit.CenterX) <= tolerance &&
+                    Math.Abs(hit.CenterY - lastHit.CenterY) <= tolerance)
+                {
+                    verifyLanding = false;
+                    return true;
+                }
             } while (Environment.TickCount64 < deadline);
             result = null;
             return false;
@@ -236,14 +250,14 @@ public sealed partial class DevelopService
                 if (maxDragsPerDirection > 0 && pass >= maxDragsPerDirection) continue;
                 var (x, y) = drag.Start;
                 var before = previous!;
-                await _automation.DragAsync(serial, x, y, x + drag.X, y + drag.Y, dragDurationMs, token);
+                await DragCanvasAsync(x, y, x + drag.X, y + drag.Y);
                 attempts++;
                 var until = Environment.TickCount64 + 950;
                 bool stationary;
                 do
                 {
                     await CaptureAsync();
-                    if (await InspectDraggedTargetAsync()) return result;
+                    if (await InspectAsync()) return result;
                     if (view?.Anchor is not null) return await FollowPlanAsync();
                     RoadmapMotion.Measure(before, previous!, drag.X, drag.Y, out stationary);
                     if (!stationary) break;
@@ -303,16 +317,16 @@ public sealed partial class DevelopService
                 var before = previous!;
                 var oldAnchor = view?.Anchor;
                 var (x, y) = drag.Start;
-                await _automation.DragAsync(serial, x, y, x + drag.X, y + drag.Y, dragDurationMs, token);
+                await DragCanvasAsync(x, y, x + drag.X, y + drag.Y);
                 count++;
-                // 雷电低帧率可能先返回手势前的画面。命中当帧立即采用；只在没有观察到位移时等待重绘。
+                // 雷电低帧率可能先返回手势前的画面。按目标落点和实际位移分别判断是否能选点或继续测距。
                 var until = Environment.TickCount64 + 1250;
                 int shift;
                 bool stationary;
                 do
                 {
                     await CaptureAsync();
-                    if (await InspectDraggedTargetAsync()) return Found();
+                    if (await InspectAsync()) return Found();
                     if (oldAnchor is { } a && view?.Anchor is { } b)
                     {
                         double delta = drag.Horizontal ? a.Camera.X - b.Camera.X : a.Camera.Y - b.Camera.Y;
@@ -335,7 +349,7 @@ public sealed partial class DevelopService
             do
             {
                 await CaptureAsync();
-                if (await InspectDraggedTargetAsync()) return Found();
+                if (await InspectAsync()) return Found();
             } while (await GameTiming.WaitForNextObservationAsync(deadline, 200, token));
             await _automation.RecognitionEvidence.SaveContextAsync("development-roadmap-unit", serial,
                 ImageCodec.DecodePng(previous!), new { diagram.Id, targetNode.UnitId, count, step = "按节点格距移动后未确认机体" });
@@ -349,12 +363,12 @@ public sealed partial class DevelopService
         int sameDirectionGestures = 0;
         long directionStarted = 0;
         var landmarks = diagram is null ? null : new RoadmapMotion.RequestCoverage();
-        async Task<bool> StillEmptyAsync(bool afterDrag = false)
+        async Task<bool> StillEmptyAsync()
         {
             if (diagram is null || !RoadmapMotion.IsEmptyGrid(ImageCodec.DecodePng(previous!))) return false;
             await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
             await CaptureAsync();
-            if (afterDrag ? await InspectDraggedTargetAsync() : await InspectAsync()) return false;
+            if (await InspectAsync()) return false;
             return RoadmapMotion.IsEmptyGrid(ImageCodec.DecodePng(previous!));
         }
 
@@ -412,12 +426,12 @@ public sealed partial class DevelopService
                 }
                 var lastBefore = previous!;
                 _log.Info($"路线图精确拖动: ({sx},{sy}) → ({sx + stepX},{sy + stepY})，查看地图{direction}侧");
-                await _automation.DragAsync(serial, sx, sy, sx + stepX, sy + stepY, dragDurationMs, token);
+                await DragCanvasAsync(sx, sy, sx + stepX, sy + stepY);
                 // DragAsync 已等待抬手。短暂等待后按新帧确认页面和移动，不在每个网格额外等五秒。
                 await CaptureAsync();
                 // 松手后的第一帧可能短暂显示机体大图；等待画布停稳前先核对目标。
-                if (await InspectDraggedTargetAsync()) return RoadmapPan.Found;
-                if (await StillEmptyAsync(afterDrag: true))
+                if (await InspectAsync()) return RoadmapPan.Found;
+                if (await StillEmptyAsync())
                 {
                     // 没有机体的画布里也可能有可追踪的网格或连线。可信的平移仍可用于测距。
                     var emptyShift = RoadmapMotion.Measure(lastBefore, previous!, stepX, stepY);
@@ -434,7 +448,7 @@ public sealed partial class DevelopService
                     var movingFrame = previous!;
                     await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
                     await CaptureAsync();
-                    if (await InspectDraggedTargetAsync()) return RoadmapPan.Found;
+                    if (await InspectAsync()) return RoadmapPan.Found;
                     RoadmapMotion.Measure(movingFrame, previous!, stepX, stepY, out var settled);
                     if (settled) break;
                     if (Environment.TickCount64 - settleStarted >= GameTiming.MinimumRecognitionWindowMs)
@@ -502,7 +516,7 @@ public sealed partial class DevelopService
                 return null;
             await CaptureAsync();
         }
-        if (diagram is not null && (reframed ? await InspectDraggedTargetAsync() : await InspectAsync())) return result;
+        if (diagram is not null && await InspectAsync()) return result;
         if (view?.Anchor is not null) return await FollowPlanAsync();
         // 标题可先于机体出现。手势会丢失游戏刚定位的视野，因此先从新帧复查入场位置。
         if (diagram is not null && targetUnitId is not null && !reframed)
@@ -551,13 +565,13 @@ public sealed partial class DevelopService
                 var sx = 1140 - direction.Dx / 2;
                 var sy = 840 - attempt * 50;
                 _log.Info($"放大辅助单位已确认，向{(direction.Dx > 0 ? "右" : "左")}快捷拖动（{attempt + 1}/2）并识别目标");
-                await _automation.DragAsync(serial, sx, sy, sx + direction.Dx, sy, dragDurationMs, token);
+                await DragCanvasAsync(sx, sy, sx + direction.Dx, sy);
                 await Task.Delay(GameTiming.RecognitionIntervalMs, token);
                 await CaptureAsync();
                 // 每次手势后都识别，即使像素未变也不沿用上一轮未命中结论。
                 inspectedFrame = null;
-                if (await InspectDraggedTargetAsync()) return result;
-                if (await StillEmptyAsync(afterDrag: true)) break;
+                if (await InspectAsync()) return result;
+                if (await StillEmptyAsync()) break;
                 if (result is not null) return result;
             }
             _log.Info("两次快捷拖动后均未确认目标，从当前视口按实际边界扫描");

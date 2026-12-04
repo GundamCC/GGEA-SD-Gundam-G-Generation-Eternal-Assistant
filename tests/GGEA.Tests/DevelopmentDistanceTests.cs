@@ -31,12 +31,22 @@ public class DevelopmentDistanceTests(ITestOutputHelper output)
             var raw = File.ReadAllBytes(item.File);
             var png = GameResolution.ReadPng(raw).Normalize(raw);
             var image = ImageCodec.DecodePng(png);
-            if (item.Expected is "visible-card" or "missing-card")
+            if (item.Expected is "visible-card" or "missing-card" or "not-listed")
             {
                 var card = new DevelopmentSeriesLogo(item.Series).Find(image, default);
-                if (item.Expected == "missing-card") Assert.Null(card);
-                else Assert.True(card is { } found && Math.Abs(found.CenterX - item.X) < 15 &&
+                if (item.Expected == "visible-card") Assert.True(card is { } found && Math.Abs(found.CenterX - item.X) < 15 &&
                     Math.Abs(found.CenterY - item.Y) < 20, item.File);
+                else Assert.Null(card);
+#if DEBUG
+                if (item.Expected == "not-listed")
+                    Assert.True(DevelopmentSeriesNavigator.EventCardAbsent(item.Series, image, default), item.File);
+#endif
+                continue;
+            }
+            if (item.Expected is "right-preview" or "wrong-preview")
+            {
+                using var portraits = new DevelopmentPreviewPortraits(DevelopmentRequestIndex.BaselineUnitIds);
+                Assert.Equal(item.Expected == "right-preview", portraits.Identify(image, default).Accepts(target.UnitId));
                 continue;
             }
             Assert.Equal(diagram.Id, DevelopmentMinimap.Identify(image, default)?.Diagram);

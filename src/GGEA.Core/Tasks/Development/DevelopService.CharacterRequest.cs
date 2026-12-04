@@ -68,7 +68,7 @@ public sealed partial class DevelopService
             var unit = await FindOnRoadmapCoreAsync(serial, unitPath, "", request.MaxDragsPerDirection,
                 request.DragDurationMs, request.Threshold, title, request.TitleThreshold, ct, preferLeftEdge: true,
                 requestMap: map, selectedDiagram: diagram, targetUnitId: offer.UnitId, onMatchedFrame: png => selectedFrame = png,
-                settleDraggedSelection: attempt > 1, initialFrame: initialFrame);
+                settleDraggedSelection: true, initialFrame: initialFrame);
             if (unit is null) throw new InvalidOperationException(attempt == 1 ? L.Text("未找到委托指定的基准机体。") :
                 L.Format($"仍在路线图，重新查找时未能定位「{offer.UnitName}」。"));
             if (request.IsRequestCurrent?.Invoke() == false) throw new InvalidOperationException(L.Text("委托已刷新。"));

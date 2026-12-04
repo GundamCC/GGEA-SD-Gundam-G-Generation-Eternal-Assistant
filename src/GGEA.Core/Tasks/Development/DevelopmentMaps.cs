@@ -39,7 +39,8 @@ internal sealed record DevelopmentDiagram(string Id, int Tab, bool Ultimate, str
         return row is not null && (row == top || row == bottom) ? (vertical, horizontal) : (horizontal, vertical);
     }
 }
-internal sealed record DevelopmentMap(string Logo, DevelopmentDiagram[] Diagrams, int? Column, int? Row);
+internal sealed record DevelopmentMap(string Logo, DevelopmentDiagram[] Diagrams, int? Column, int? Row,
+    int ListOrder = 0, int? StoryEventId = null);
 internal static class DevelopmentMaps
 {
     private static readonly Lazy<Dictionary<string, DevelopmentMap>> Maps = new(() =>
@@ -99,6 +100,9 @@ internal sealed class DevelopmentSeriesLogo(string series)
             (.646, 95, false), (.651, 140, true)];
         if (seriesId == "10")
             variants = [.. variants, (.651, 8, false)];
+        // 哈萨维在亮色机体背景上有一圈半透明细字。按 720p 像素栅格采样并取实心笔画，保留原置信度门槛。
+        if (seriesId == "1500")
+            variants = [.. variants, (.643, 180, true)];
         return variants.Select(variant =>
         {
             using var gray = new Mat();

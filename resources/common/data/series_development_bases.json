@@ -305,7 +305,8 @@
     "Column": 0,
     "Row": 2,
     "Capital": 1000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 10
   },
   "130": {
     "Logo": "resources/templates/develop/series/logo_s_series_0130.png",
@@ -407,7 +408,8 @@
     "Column": 0,
     "Row": 0,
     "Capital": 2000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 130
   },
   "170": {
     "Logo": "resources/templates/develop/series/logo_s_series_0170.png",
@@ -503,7 +505,8 @@
     "Column": 0,
     "Row": 0,
     "Capital": 2000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 170
   },
   "220": {
     "Logo": "resources/templates/develop/series/logo_s_series_0220.png",
@@ -575,7 +578,8 @@
     "Column": 0,
     "Row": 0,
     "Capital": 2000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 220
   },
   "240": {
     "Logo": "resources/templates/develop/series/logo_s_series_0240.png",
@@ -655,7 +659,9 @@
     "Capital": 2000,
     "Materials": {
       "180000000240": 3
-    }
+    },
+    "ListOrder": 240,
+    "StoryEventId": 200018
   },
   "320": {
     "Logo": "resources/templates/develop/series/logo_s_series_0320.png",
@@ -739,7 +745,8 @@
     "Column": 0,
     "Row": 0,
     "Capital": 2000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 320
   },
   "330": {
     "Logo": "resources/templates/develop/series/logo_s_series_0330.png",
@@ -901,7 +908,8 @@
     "Column": 0,
     "Row": 0,
     "Capital": 2000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 330
   },
   "600": {
     "Logo": "resources/templates/develop/series/logo_s_series_0600.png",
@@ -1039,7 +1047,8 @@
     "Column": 0,
     "Row": 4,
     "Capital": 2000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 600
   },
   "810": {
     "Logo": "resources/templates/develop/series/logo_s_series_0810.png",
@@ -1299,7 +1308,8 @@
     "Column": 1,
     "Row": 0,
     "Capital": 2000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 810
   },
   "950": {
     "Logo": "resources/templates/develop/series/logo_s_series_0950.png",
@@ -1565,7 +1575,8 @@
     "Column": 0,
     "Row": 0,
     "Capital": 3000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 950
   },
   "1100": {
     "Logo": "resources/templates/develop/series/logo_s_series_1100.png",
@@ -1719,7 +1730,8 @@
     "Column": 0,
     "Row": 2,
     "Capital": 4000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 1100
   },
   "1250": {
     "Logo": "resources/templates/develop/series/logo_s_series_1250.png",
@@ -2039,7 +2051,8 @@
     "Column": 0,
     "Row": 2,
     "Capital": 4000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 1250
   },
   "1440": {
     "Logo": "resources/templates/develop/series/logo_s_series_1440.png",
@@ -2187,7 +2200,8 @@
     "Column": 0,
     "Row": 8,
     "Capital": 4000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 1440
   },
   "1500": {
     "Logo": "resources/templates/develop/series/logo_s_series_1500.png",
@@ -2247,7 +2261,8 @@
     "Column": 0,
     "Row": 0,
     "Capital": 4000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 1500
   },
   "1620": {
     "Logo": "resources/templates/develop/series/logo_s_series_1620.png",
@@ -2455,7 +2470,8 @@
     "Column": 0,
     "Row": 0,
     "Capital": 4000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 1620
   },
   "1750": {
     "Logo": "resources/templates/develop/series/logo_s_series_1750.png",
@@ -2745,7 +2761,8 @@
     "Column": 0,
     "Row": 0,
     "Capital": 4000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 1750
   },
   "2000": {
     "Logo": "resources/templates/develop/series/logo_s_series_2000.png",
@@ -2995,7 +3012,8 @@
     "Column": 0,
     "Row": 4,
     "Capital": 3500,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 2000
   },
   "2100": {
     "Logo": "resources/templates/develop/series/logo_s_series_2100.png",
@@ -3191,7 +3209,8 @@
     "Column": 0,
     "Row": 0,
     "Capital": 3000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 2100
   },
   "2170": {
     "Logo": "resources/templates/develop/series/logo_s_series_2170.png",
@@ -3329,7 +3348,9 @@
     "Column": 0,
     "Row": 0,
     "Capital": 2000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 2170,
+    "StoryEventId": 200019
   },
   "2190": {
     "Logo": "resources/templates/develop/series/logo_s_series_2190.png",
@@ -3465,7 +3486,8 @@
     "Column": 0,
     "Row": 0,
     "Capital": 4000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 2190
   },
   "2300": {
     "Logo": "resources/templates/develop/series/logo_s_series_2300.png",
@@ -3757,7 +3779,8 @@
     "Column": 0,
     "Row": 12,
     "Capital": 3500,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 2300
   },
   "3000": {
     "Logo": "resources/templates/develop/series/logo_s_series_3000.png",
@@ -4155,7 +4178,8 @@
     "Column": 1,
     "Row": 2,
     "Capital": 2000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 3000
   },
   "3050": {
     "Logo": "resources/templates/develop/series/logo_s_series_3050.png",
@@ -4227,7 +4251,8 @@
     "Column": 0,
     "Row": 1,
     "Capital": 2000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 3050
   },
   "3080": {
     "Logo": "resources/templates/develop/series/logo_s_series_3080.png",
@@ -4284,7 +4309,8 @@
     "Materials": {
       "180000003080": 7,
       "181308000400": 3
-    }
+    },
+    "ListOrder": 3080
   },
   "3300": {
     "Logo": "resources/templates/develop/series/logo_s_series_3300.png",
@@ -4592,7 +4618,8 @@
     "Column": 0,
     "Row": 2,
     "Capital": 3500,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 3300
   },
   "3360": {
     "Logo": "resources/templates/develop/series/logo_s_series_3360.png",
@@ -4664,7 +4691,9 @@
     "Column": 0,
     "Row": 0,
     "Capital": 2000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 3360,
+    "StoryEventId": 200014
   },
   "3700": {
     "Logo": "resources/templates/develop/series/logo_s_series_3700.png",
@@ -5104,7 +5133,8 @@
     "Column": 0,
     "Row": 0,
     "Capital": 3500,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 3700
   },
   "3760": {
     "Logo": "resources/templates/develop/series/logo_s_series_3760.png",
@@ -5218,7 +5248,9 @@
     "Column": 0,
     "Row": 0,
     "Capital": 2000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 3760,
+    "StoryEventId": 200017
   },
   "4000": {
     "Logo": "resources/templates/develop/series/logo_s_series_4000.png",
@@ -5482,7 +5514,8 @@
     "Column": 0,
     "Row": 6,
     "Capital": 4000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 4000
   },
   "4300": {
     "Logo": "resources/templates/develop/series/logo_s_series_4300.png",
@@ -5834,7 +5867,8 @@
     "Column": 0,
     "Row": 11,
     "Capital": 3500,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 4300
   },
   "4310": {
     "Logo": "resources/templates/develop/series/logo_s_series_4310.png",
@@ -5948,7 +5982,8 @@
     "Column": 0,
     "Row": 0,
     "Capital": 2000,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 4310
   },
   "5010": {
     "Logo": "resources/templates/develop/series/logo_s_series_5010.png",
@@ -6156,6 +6191,7 @@
     "Column": 0,
     "Row": 0,
     "Capital": 3500,
-    "Materials": {}
+    "Materials": {},
+    "ListOrder": 5010
   }
 }

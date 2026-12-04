@@ -47,12 +47,23 @@ internal sealed class DevelopmentPreviewRunner(AutomationService automation, IGg
     {
         var task = entry.Task;
         var target = task.Target;
+        var map = DevelopmentMaps.Get(target.SeriesId);
         var unit = ConfigService.ResolvePath(target.Template);
         for (int attempt = 1; ; attempt++)
         {
             entry.Stage = "series";
-            if (!await _series.OpenAsync(serial, target.SeriesId, ct, (page, png) => report.Screenshot(entry, $"series-page-{page}", png)))
+            bool absent = false;
+            if (!await _series.OpenAsync(serial, target.SeriesId, ct, (page, png) =>
+            {
+                report.Screenshot(entry, $"series-page-{page}", png);
+                if (!absent && map.StoryEventId is not null && task.Id.StartsWith("base-", StringComparison.Ordinal))
+                    absent = DevelopmentSeriesNavigator.EventCardAbsent(target.SeriesId, ImageCodec.DecodePng(png), ct);
+            }))
+            {
+                if (absent) throw new DevelopmentSeriesNotListedException(
+                    L.Format($"已核对相邻卡位，本轮普通开发列表未列出「{task.SeriesName}」。该基准单位关联活动 {map.StoryEventId}，开发预览未验证。"));
                 throw new InvalidOperationException(L.Format($"本轮开发作品列表未识别到「{task.SeriesName}」({target.SeriesId})，可核对已保存的列表截图。"));
+            }
             entry.Stage = "diagram";
             if (!await _develop.WaitForRequestRoadmapAsync(serial, request, unit, ct))
                 throw new InvalidOperationException(L.Text("未进入委托开发路线图。"));
@@ -66,7 +77,6 @@ internal sealed class DevelopmentPreviewRunner(AutomationService automation, IGg
             log.Warn(reason);
             if (attempt == 2 || !await ReturnToListAsync(entry, ct)) throw new InvalidOperationException(reason);
         }
-        var map = DevelopmentMaps.Get(target.SeriesId);
         var diagram = map.Diagrams.Single(d => d.Id == task.DiagramId && !d.Ultimate);
         if (map.Diagrams.Length > 1 && !await new DevelopmentTabNavigator(automation).SelectAsync(serial, diagram,
                 request.DevelopTitleTemplatePath, request.TitleThreshold, ct,

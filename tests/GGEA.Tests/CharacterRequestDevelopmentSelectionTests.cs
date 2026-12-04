@@ -159,6 +159,38 @@ public partial class CharacterRequestPageTests
         Assert.Contains(log.Entries, e => e.Message.Contains("第 1 栏已领取委托奖励"));
     }
 
+    [Theory]
+    [InlineData(1920, 1080)]
+    [InlineData(1280, 720)]
+    public async Task FirstDraggedSelectionClicksAndRecordsTheSettledNode(int width, int height)
+    {
+        var request = WorkerRequest();
+        var offer = DevelopmentRequestIndex.Find("1430002500", 6)!;
+        byte[] Device(byte[] png) => ResolutionReplay.Png(png, width, height);
+        var entry = Device(WorkerMap(request));
+        var positions = new[] { 815, 1002, 1017 };
+        var moving = positions.Select(x => Device(WorkerMap(request, x, 348))).ToArray();
+        var detail = Empty();
+        Paste(detail, request.DevelopAllTemplatePath, 1598, 935);
+        var opened = Device(Encode(detail));
+        int reads = 0;
+        var adb = new FakeAdbService(entry);
+        adb.ScreenshotProvider = () => adb.Taps.Count > 0 ? opened : adb.Swipes.Count == 0 ? entry :
+            moving[Math.Min(reads++, moving.Length - 1)];
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        using var stop = new CancellationTokenSource(DevelopmentSearchBudget.Limit);
+        var saved = new Dictionary<string, byte[]>();
+        await new DevelopService(auto, log, true).OpenRequestUnitAsync("replay", offer, request, WorkerPath,
+            request.DevelopTitleTemplatePath, stop.Token, record: (stage, png) => saved[stage] = png);
+        var tap = Assert.Single(adb.Taps);
+        Assert.InRange(tap.X, 1058, 1064);
+        Assert.InRange(tap.Y, 377, 383);
+        Assert.True(reads >= 4);
+        Assert.Equal(moving[^1], saved["map-1"]);
+        Assert.Equal(opened, saved["detail-1"]);
+    }
+
     [Fact]
     public async Task UnknownPageAfterSelectingWorkerStopsBeforeAnyRetryOrDevelopment()
     {

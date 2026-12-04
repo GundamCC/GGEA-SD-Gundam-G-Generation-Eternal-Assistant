@@ -251,5 +251,106 @@ public partial class CharacterRequestPageTests
         }
         finally { root.Delete(true); }
     }
+
+    [Theory]
+    [InlineData(0, "not-listed")]
+    [InlineData(1, "failed")]
+    public async Task MissingEventBaselineRequiresAdjacentCardsAcrossTheRowBreak(int nextColumn, string expected)
+    {
+        var list = Empty();
+        Paste(list, ConfigService.ResolvePath("resources/templates/develop/series_list_header.png"), 700, 145);
+        TestImageFactory.PasteColoredBlock(list.Bgra, 1920, 4, 622, 1820, 264, 255, 255, 255);
+        void PlaceLogo(string work, int column, int y)
+        {
+            using var file = Cv2.ImRead(ConfigService.ResolvePath(DevelopmentMaps.Get(work).Logo), ImreadModes.Unchanged);
+            using var logo = file.Resize(default, .643, .643, InterpolationFlags.Area);
+            int width = logo.Width, height = logo.Height;
+            var pixels = new byte[width * height * 4];
+            System.Runtime.InteropServices.Marshal.Copy(logo.Data, pixels, 0, pixels.Length);
+            int x = 234 + column * DevelopmentSeriesLogo.ColumnSpacing - width / 2;
+            for (int row = 0; row < height; row++)
+            for (int col = 0; col < width; col++)
+            {
+                int i = (row * width + col) * 4;
+                int j = ((y - height / 2 + row) * list.Width + x + col) * 4;
+                for (int k = 0; k < 3; k++)
+                    list.Bgra[j + k] = (byte)((pixels[i + k] * pixels[i + 3] + 42 * (255 - pixels[i + 3])) / 255);
+            }
+        }
+        PlaceLogo("220", 4, 340);
+        PlaceLogo("320", nextColumn, 512);
+        var task = DevelopmentRequestIndex.PreviewCases(7).Single(c => c.Id == "base-240");
+        var root = Directory.CreateTempSubdirectory("ggea-event-card-");
+        try
+        {
+            var adb = new FakeAdbService(Encode(list));
+            var log = new TestLog();
+            using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+            using var portraits = new DevelopmentPreviewPortraits([task.Target.UnitId]);
+            var report = new DevelopmentPreviewReport(root.FullName, "replay", null, 7, [task]);
+            var runner = new DevelopmentPreviewRunner(auto, log, "replay", WorkerRequest(), report, portraits);
+            await report.RunAsync(runner.ProbeAsync, runner.ReturnToListAsync, _ => { }, default);
+            var item = Assert.Single(report.Entries);
+            Assert.True(item.Status == expected, item.Detail);
+            Assert.Contains("series-page-1", item.Screenshots.Keys);
+            Assert.Empty(adb.Taps);
+            Assert.False(report.AllPassed);
+            Assert.Equal(0, report.Passed);
+            Assert.Equal(nextColumn, report.Failed);
+            Assert.Equal(1 - nextColumn, report.NotListed);
+        }
+        finally { root.Delete(true); }
+    }
+
+    // 用本地雷电原始取证帧回放首次找战车：点击移动中的旧位置会打开核心战机，其余输入按实际页面响应。
+    [Fact]
+    public async Task SavedTankDragOpensTheTankOnTheFirstSelection()
+    {
+        var directory = Environment.GetEnvironmentVariable("GGEA_TEST_TANK_DRAG_REPLAY");
+        if (string.IsNullOrEmpty(directory)) return;
+        byte[] Frame(string name) => File.ReadAllBytes(Path.Combine(directory, name + ".png"));
+        var list = Frame("list");
+        var entry = Frame("entry");
+        var moving = Frame("moving");
+        var settled = Frame("settled");
+        var reportRoot = Directory.CreateTempSubdirectory("ggea-tank-selection-");
+        try
+        {
+            var test = DevelopmentRequestIndex.PreviewCases(7).Single(c => c.Id == "request-1100100180105");
+            var report = new DevelopmentPreviewReport(reportRoot.FullName, "replay", new(1280, 720), 7, [test]);
+            var adb = new FakeAdbService(list);
+            int seenTaps = 0, stage = 0, movedFrames = 0;
+            bool tank = false;
+            adb.ScreenshotProvider = () =>
+            {
+                while (seenTaps < adb.Taps.Count)
+                {
+                    var (x, y) = adb.Taps[seenTaps++];
+                    if (stage == 0 && x is > 445 and < 750 && y is > 245 and < 420) stage = 1;
+                    else if (stage == 1 && x < 350) continue; // 确认分图
+                    else if (stage == 1) { tank = Math.Abs(x - 407) <= 12 && Math.Abs(y - 420) <= 12; stage = 2; }
+                    else if (stage == 2 && x > 1500 && y > 890) stage = 3;
+                    else throw new InvalidOperationException($"Unexpected input {stage} {x},{y}");
+                }
+                return stage switch {
+                    0 => list, 1 when adb.Swipes.Count == 0 => entry, 1 => movedFrames++ == 0 ? moving : settled,
+                    2 => Frame(tank ? "tank-detail" : "fighter-detail"), _ => Frame(tank ? "tank-preview" : "fighter-preview")
+                };
+            };
+            var log = new TestLog();
+            using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+            using var portraits = new DevelopmentPreviewPortraits(DevelopmentRequestIndex.BaselineUnitIds);
+            var runner = new DevelopmentPreviewRunner(auto, log, "replay", WorkerRequest() with { TitleWaitMs = 5000 }, report, portraits);
+            var item = Assert.Single(report.Entries);
+            await DevelopmentSearchBudget.RunAsync(async ct => { await runner.ProbeAsync(item, ct); return true; }, default);
+            Assert.True(tank);
+            Assert.Single(adb.Swipes);
+            Assert.Equal(test.Target.UnitId, item.ConfirmedUnitId);
+            Assert.Equal(settled, FrameFromReport("map-1"));
+            Assert.Equal(Frame("tank-preview"), FrameFromReport("preview"));
+            byte[] FrameFromReport(string key) => File.ReadAllBytes(Path.Combine(report.DirectoryPath, item.Screenshots[key]));
+        }
+        finally { reportRoot.Delete(true); }
+    }
 #endif
 }

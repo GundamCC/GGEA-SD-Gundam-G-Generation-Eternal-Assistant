@@ -5,6 +5,8 @@ using GGEA.App.Localization;
 
 namespace GGEA.App.Tasks;
 
+internal sealed class DevelopmentSeriesNotListedException(string message) : Exception(message);
+
 /// <summary>每轮独立保存完整乱序清单，截图先落盘再计通过；停止时仍能区分未运行和已失败。</summary>
 internal sealed class DevelopmentPreviewReport
 {
@@ -31,10 +33,11 @@ internal sealed class DevelopmentPreviewReport
     internal Entry[] Entries { get; }
     internal int Passed => Entries.Count(e => e.Status == "passed");
     internal int Failed => Entries.Count(e => e.Status == "failed");
+    internal int NotListed => Entries.Count(e => e.Status == "not-listed");
     private bool _finished;
     internal string? StopReason { get; private set; }
     internal bool AllPassed => _finished && Entries.Length > 0 && Passed == Entries.Length;
-    internal string Summary => L.Format($"通过 {Passed}/{Entries.Length}，失败 {Failed}，未完成 {Entries.Length - Passed - Failed}。");
+    internal string Summary => L.Format($"通过 {Passed}/{Entries.Length}，失败 {Failed}，普通列表无入口 {NotListed}，未完成 {Entries.Length - Passed - Failed - NotListed}。");
 
     internal DevelopmentPreviewReport(string parent, string device, Vision.GameResolution? resolution, int seed, DevelopmentPreviewCase[] cases)
     {
@@ -60,8 +63,8 @@ internal sealed class DevelopmentPreviewReport
     {
         var path = Path.Combine(DirectoryPath, "results.json");
         var size = _resolution is { } resolution ? new { resolution.Width, resolution.Height } : null;
-        var payload = new { Device = _device, Resolution = size, Seed, Total = Entries.Length, Passed, Failed, AllPassed,
-            Finished = _finished, StopReason, Incomplete = Entries.Length - Passed - Failed, Entries };
+        var payload = new { Device = _device, Resolution = size, Seed, Total = Entries.Length, Passed, Failed, NotListed, AllPassed,
+            Finished = _finished, StopReason, Incomplete = Entries.Length - Passed - Failed - NotListed, Entries };
         File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(payload, Json));
         File.Move(path + ".tmp", path, true);
     }
@@ -98,13 +101,14 @@ internal sealed class DevelopmentPreviewReport
                 entry.Status = "passed";
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { entry.Status = "cancelled"; throw; }
+            catch (DevelopmentSeriesNotListedException ex) { entry.Status = "not-listed"; entry.Detail = ex.Message; }
             catch (Exception ex) when (ex is not (IOException or UnauthorizedAccessException))
             {
                 entry.Status = "failed";
                 entry.Detail = ex.Message;
             }
             finally { entry.ElapsedMs = (long)clock.GetElapsedTime(started).TotalMilliseconds; Save(); }
-            var verdict = entry.Status == "passed" ? L.Text("通过") : L.Text("失败");
+            var verdict = entry.Status switch { "passed" => L.Text("通过"), "not-listed" => L.Text("普通列表无入口"), _ => L.Text("失败") };
             progress($"[{entry.Number}/{Entries.Length}] {entry.Task.Target.UnitName} · {verdict} {entry.Detail} {Summary}");
             ct.ThrowIfCancellationRequested();
             if (!await returnToList(entry, ct))

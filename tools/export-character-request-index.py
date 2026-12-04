@@ -31,6 +31,16 @@ def development_layouts(pieces, units):
     return layouts
 
 
+def development_list_entry(work, events):
+    entry = dict(ListOrder=work[5])
+    if not work[4]:
+        # 限时作品可能只在活动里提供开发横幅。保留普通列表顺序，运行时仍以当次列表卡片为准。
+        ids = {e[0] for e in events if e[2] == work[0] and e[10] and e[11]}
+        if len(ids) == 1:
+            entry["StoryEventId"] = ids.pop()
+    return entry
+
+
 def collect_delivery_routes(offers, diagrams, pieces, units, memberships):
     # 全部开发预览从根节点开始制造，不扣已有前置机体。价格沿该节点的固定前置链累加。
     delivery_ids = {
@@ -182,6 +192,7 @@ def collect(workbook, snapshot, resources):
     for unit, item, count in read_table(master, "m_unit_development_material"):
         materials[unit][str(item)] = count
     bases = {}
+    story_events = read_table(master, "m_story_event")
     for work in read_table(master, "m_unit_development_series"):
         series = str(work[0])
         # 挑战入口默认第一张普通路线图。按前置节点、额外材料和单位作品核对可直接生产的根。
@@ -203,7 +214,8 @@ def collect(workbook, snapshot, resources):
                                             Banner=copy_sprite(g[2], "develop/tabs"), **layouts[g[0]]) for g in pages],
                              SeriesName=works[series], UnitId=str(unit), UnitName=unit_names[units[unit][6]],
                              DiagramId=str(diagram[0]), NodeId=str(node[0]),
-                             Column=node[3], Row=node[2], Capital=units[unit][31], Materials=materials[unit])
+                             Column=node[3], Row=node[2], Capital=units[unit][31], Materials=materials[unit],
+                             **development_list_entry(work, story_events))
     delivery_routes = collect_delivery_routes(offers, diagrams, pieces, units, memberships)
     catalog_units = {}
     for unit in sorted(unit_ids):

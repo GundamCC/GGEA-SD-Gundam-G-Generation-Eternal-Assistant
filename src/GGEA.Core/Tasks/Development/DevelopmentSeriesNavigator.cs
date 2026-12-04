@@ -58,6 +58,25 @@ internal sealed class DevelopmentSeriesNavigator(AutomationService automation, I
     internal async Task ConfirmListAsync(string serial, CancellationToken ct) =>
         _ = await ReadListAsync(serial, null, ct);
 
+#if DEBUG
+    // 同一帧内，主数据排序中分居目标两侧的作品占据连续卡位，才能证明普通列表没有为目标留出卡位。
+    internal static bool EventCardAbsent(string series, ScreenImage frame, CancellationToken ct)
+    {
+        var target = DevelopmentMaps.Get(series);
+        if (target.StoryEventId is null) return false;
+        var regular = DevelopmentMaps.All.Where(w => w.Value.StoryEventId is null && w.Value.ListOrder > 0)
+            .OrderBy(w => w.Value.ListOrder).ToArray();
+        var before = regular.LastOrDefault(w => w.Value.ListOrder < target.ListOrder).Key;
+        var after = regular.FirstOrDefault(w => w.Value.ListOrder > target.ListOrder).Key;
+        if (before is null || after is null ||
+            new DevelopmentSeriesLogo(before).Find(frame, ct) is not { } a ||
+            new DevelopmentSeriesLogo(after).Find(frame, ct) is not { } b) return false;
+        const int pitchX = DevelopmentSeriesLogo.ColumnSpacing;
+        return Math.Abs(b.CenterX - a.CenterX - pitchX) <= 18 && Math.Abs(b.CenterY - a.CenterY) <= 16 ||
+            Math.Abs(a.CenterX - b.CenterX - 4 * pitchX) <= 18 && b.CenterY - a.CenterY is >= 152 and <= 190;
+    }
+#endif
+
     internal bool ShowsList(ScreenImage frame, CancellationToken ct)
     {
         if (frame.Width != 1920 || frame.Height != 1080) return false;
