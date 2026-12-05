@@ -96,6 +96,22 @@ public sealed class UpgradeListTests
     }
 
     [Fact]
+    public void LdUnitDetailsRecognizeOneOfSeventyFromSavedEvidence()
+    {
+        var file = Environment.GetEnvironmentVariable("GGEA_TEST_LD_LEVEL_EVIDENCE");
+        if (string.IsNullOrEmpty(file)) return;
+        using var archive = System.IO.Compression.ZipFile.OpenRead(file);
+        using var source = archive.GetEntry("frame.png")!.Open();
+        using var buffer = new MemoryStream();
+        source.CopyTo(buffer);
+        using var automation = new AutomationService(new FakeAdbService([]), new TemplateMatcher(), new TestLog());
+        using var ocr = new OnnxTextRecognizer();
+        var unit = new UnitUpgradeService(automation, ocr).ReadUnit(ImageCodec.DecodePng(buffer.ToArray()), default);
+        Assert.NotNull(unit);
+        Assert.Equal((1, 70), (unit.Current, unit.Maximum));
+    }
+
+    [Fact]
     public void LevelCountsRepeatedDigitsAndRejectsVisibleMinus()
     {
         var levels = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Upgrade/unit_levels.png")));
@@ -112,6 +128,10 @@ public sealed class UpgradeListTests
         var read = UpgradeNumbers.ReadLevel(ocr, screen, area, default);
         Assert.Equal(3, read.GlyphCount);
         Assert.Equal(100, read.Value);
+        // 用一行低亮度像素连接两个零，复现低分辨率放大后的粘连。
+        var joined = new ScreenImage { Width = 100, Height = 59, Bgra = (byte[])screen.Bgra.Clone() };
+        Array.Fill(joined.Bgra, (byte)100, (30 * 100 + 48) * 4, 28 * 4);
+        Assert.Equal(3, UpgradeNumbers.ReadLevel(ocr, joined, area, default).GlyphCount);
         for (var y = 29; y < 33; y++)
             Array.Fill(screen.Bgra, (byte)245, (y * 100 + 1) * 4, 12 * 4);
         var signed = UpgradeNumbers.ReadLevel(ocr, screen, area, default);

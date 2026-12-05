@@ -28,11 +28,13 @@ internal static class UpgradeNumbers
     {
         var line = PrepareLine(frame, roi, false, out var contrast);
         if (line is null) return new(contrast, 0, false, null);
+        int start = 0;
         int count = 0, left = roi.Width, top = roi.Height, bottom = -1;
         bool whole = true;
         for (int x = 0; x <= roi.Width; x++)
         {
             bool ink = false;
+            if (bottom < 0) start = x;
             if (x < roi.Width)
             {
                 for (var y = 0; y < roi.Height; y++)
@@ -45,7 +47,7 @@ internal static class UpgradeNumbers
                 }
             }
             if (ink || bottom < 0) continue;
-            count++;
+            count += CountSeparatedCores(line, roi, start, x);
             // 短横等低矮符号也计入字形，禁止把真实负号当留白抹掉。
             whole &= bottom - top + 1 >= roi.Height / 2;
             top = roi.Height;
@@ -54,6 +56,31 @@ internal static class UpgradeNumbers
         left = Math.Max(0, left - 3);
         var result = ocr.RecognizeNumberLine(line, roi.Width, new(left, 0, roi.Width - left, roi.Height), ct);
         return new(contrast, count, whole && count > 0, result);
+    }
+
+    // 720p 放大后的抗锯齿边缘可能把 7 和 0 粘成一段。只在段内有多个完整亮笔画时拆分，
+    // 低亮度的独立字符（包括负号）仍由外层计数，OCR 始终读取完整灰度图。
+    private static int CountSeparatedCores(byte[] line, Roi roi, int start, int end)
+    {
+        int count = 0, top = roi.Height, bottom = -1;
+        for (int x = start; x <= end; x++)
+        {
+            bool ink = false;
+            if (x < end)
+                for (int y = 0; y < roi.Height; y++)
+                    if (line[y * roi.Width + x] >= 130)
+                    {
+                        ink = true;
+                        top = Math.Min(top, y);
+                        bottom = Math.Max(bottom, y);
+                    }
+            if (ink || bottom < 0) continue;
+            if (bottom - top + 1 < roi.Height / 2) return 1;
+            count++;
+            top = roi.Height;
+            bottom = -1;
+        }
+        return Math.Max(1, count);
     }
 
     private static byte[]? PrepareLine(ScreenImage screen, Roi roi, bool darkInk, out int contrast)
