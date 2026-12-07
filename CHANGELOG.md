@@ -2,6 +2,10 @@
 
 本文件保存完整更新历史。以后新增版本时，请在顶部添加唯一版本章节，并同步 RELEASE.txt；发布流程会校验两者一致。GitHub Release 更新内容会汇总上一个已发布稳定版本之后、本版本及之前的所有章节；程序包中的 RELEASE.txt 仍仅包含当前版本摘要。
 
+## v1.5.50.1 — 正式发布 / Release
+
+修复 MuMu 模拟器进入历史作品《Cross Dimension 0079》总览后，左下角 Logo 顶部超出识别范围导致自动推图停止的问题。
+
 ## v1.5.50.0 — 正式发布 / Release
 
 自动推图的历史关卡新增 Mobile Suit Gundam MS IGLOO。完成 7 个 NORMAL 关卡后，助手会切换到 ANOTHER 继续推进 8 关；已解锁 ANOTHER 时可直接接续，最后返回总览核对事件关卡攻略度。

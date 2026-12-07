@@ -33,7 +33,7 @@ public sealed class HistoryStageVision : IHistoryStageVision, IDisposable
 {
     public static readonly Roi ListRegion = new(0, 120, 365, 850);
     public static readonly Roi SelectedRegion = new(650, 250, 800, 350);
-    public static readonly Roi DetailRegion = new(0, 700, 650, 270);
+    public static readonly Roi DetailRegion = new(0, 600, 650, 370);
     private readonly HistoryStageCatalog _catalog;
     private readonly TemplateMatcher _matcher = new();
     private readonly SIFT _sift = SIFT.Create(0, 3, .015);
@@ -99,7 +99,7 @@ public sealed class HistoryStageVision : IHistoryStageVision, IDisposable
         if (go is null)
         {
             var separateTabs = _catalog.Works.Any(w => w.Id == targetId && w.AnotherCount > 0);
-            var id = Confirm(gray, separateTabs ? new(0, 600, 650, 370) : DetailRegion, .3, 1.0, ct);
+            var id = Confirm(gray, DetailRegion, .3, 1.0, ct);
             var igloo = separateTabs && id == targetId;
             var overview = historyTitle && _progress.IsOverview(screen, ct, igloo);
             var page = bossTitle ? HistoryPageKind.Boss : overview ? HistoryPageKind.Overview :

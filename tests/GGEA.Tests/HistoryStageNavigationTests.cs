@@ -19,12 +19,14 @@ public sealed class HistoryStageNavigationTests
     [InlineData("bandit-stage", 9, 1, true)]
     [InlineData("xastray-selected", 7, 2, false)]
     [InlineData("xastray-stage", 7, 2, true)]
+    [InlineData("cross-dimension-mumu", 10, 9, true)]
     [InlineData("eight-node", 8, 4, true)]
     public void ActualLogo_ConfirmsIdentityAndRejectsSimilarWork(string fixture, int expected, int rival, bool detail)
     {
         using var vision = new HistoryStageVision(Catalog(), StageDirectory);
         var region = detail ? new Roi(100, 700, 550, 230) : HistoryStageVision.SelectedRegion;
-        if (fixture == "eight-node") region = HistoryStageVision.DetailRegion;
+        if (fixture == "eight-node") region = new(0, 700, 650, 270);
+        if (fixture == "cross-dimension-mumu") region = new(0, 600, 650, 370);
         var screen = Frame(fixture, region, !detail);
         var state = vision.Inspect(screen, rival, default);
         Assert.True(state.HistoryTitle);
