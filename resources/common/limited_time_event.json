@@ -8,6 +8,7 @@
             "hardCount": 2,
             "specialHardCount": 0,
             "phase": "first",
+            "dailyRewardSet": "missing_link_first",
             "screenshot": "se_banner_200020_sc",
             "posterLogo": "logo_l_series_0290"
         },
@@ -19,6 +20,7 @@
             "hardCount": 3,
             "specialHardCount": 0,
             "phase": "second",
+            "dailyRewardSet": "missing_link_second",
             "screenshot": "se_banner_200021_sc",
             "posterLogo": "logo_l_series_0290"
         }

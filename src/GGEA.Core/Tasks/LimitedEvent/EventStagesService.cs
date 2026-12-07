@@ -1,3 +1,5 @@
+using System.IO;
+using OpenCvSharp;
 using GGEA.App.Localization;
 using GGEA.App.Automation;
 using GGEA.App.Config;
@@ -332,15 +334,15 @@ internal sealed class EventStagesService(AutomationService automation, string se
     }
 
     // 进度条每格对应一次；只接受连续蓝段后接连续空段的十格，未知颜色不能当作零。
-    private static int? ReadTenStepBar(ScreenImage frame, Roi rowTitle)
+    private static int? ReadStepBar(ScreenImage frame, int startX, int centerY, int steps)
     {
         int filled = 0;
         bool emptySeen = false;
-        for (int step = 0; step < 10; step++)
+        for (int step = 0; step < steps; step++)
         {
-            int x = rowTitle.X + 175 + step * 23;
+            int x = startX + step * (230 / steps);
             bool? sample = null;
-            for (int y = rowTitle.Y + 140; y <= rowTitle.Y + 144; y += 2)
+            for (int y = centerY - 2; y <= centerY + 2; y += 2)
             {
                 int offset = (frame.Width * y + x) * 4;
                 var blue = frame.Bgra[offset];
@@ -364,21 +366,53 @@ internal sealed class EventStagesService(AutomationService automation, string se
     internal async Task<int?> ReadDailyTenCountAsync(ScreenImage frame, CancellationToken ct)
     {
         if (await Match(frame, Daily, ct) is null) return null;
+        if (Activity.DailyRewardSet is { } rewards)
+            return ReadRewardProgress(frame, rewards, 10, ct);
         var first = await Match(frame, TenFirstRow, ct);
         var second = await Match(frame, TenSecondRow, ct);
         if ((first is null) == (second is null)) return null;
         var title = (first ?? second)!.Region;
         var completed = E("mission_daily_complete", new(title.X + 207, title.Y + 78, 147, 71), .982);
         if (await Match(frame, completed, ct) is not null) return 10;
-        return ReadTenStepBar(frame, title);
+        return ReadStepBar(frame, title.X + 175, title.Y + 142, 10);
     }
 
-    private async Task<int?> ReadMissionProgressAsync(CancellationToken ct)
+    private readonly Dictionary<string, ScreenImage> rewardIcons = new();
+
+    // 红、紫两期的奖励形状和数量相同，保留彩色纹理；领取状态和任务排序不参与定位。
+    internal int? ReadRewardProgress(ScreenImage frame, string rewards, int steps, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        string name = $"{rewards}_reward_{(steps == 1 ? 25 : 300)}";
+        if (!rewardIcons.TryGetValue(name, out var icon))
+            rewardIcons[name] = icon = ImageCodec.DecodePng(File.ReadAllBytes(PathFor(name)));
+        var area = new Rect(729, 182, 128, 674);
+        using var full = Mat.FromPixelData(frame.Height, frame.Width, MatType.CV_8UC4, frame.Bgra);
+        using var column = new Mat(full, area);
+        using var pattern = Mat.FromPixelData(icon.Height, icon.Width, MatType.CV_8UC4, icon.Bgra);
+        using var scores = new Mat();
+        Cv2.MatchTemplate(column, pattern, scores, TemplateMatchModes.CCoeffNormed);
+        scores.MinMaxLoc(out _, out double score, out _, out var point);
+        int barY = area.Y + point.Y + 112;
+        if (score < .97 || barY + 2 >= area.Bottom) return null;
+        return ReadStepBar(frame, area.X + point.X + 314, barY, steps);
+    }
+
+    internal async Task<int?> ReadMissionProgressAsync(CancellationToken ct)
+    {
+        int scrolls = 0;
         var result = await StableObservation.FirstAsync<MissionProgress>(async () =>
         {
             var frame = await automation.CaptureScreenAsync(serial, ct);
-            return await ReadDailyTenCountAsync(frame, ct) is int value ? new(value) : null;
+            if (await ReadDailyTenCountAsync(frame, ct) is int value) return new(value);
+            // 四项任务可能把最后一行推出视窗。同一期勋章行可见时，先查看底部，再回顶部核对因排序而被裁掉的首行。
+            if (scrolls < 2 && Activity.DailyRewardSet is { } rewards && await Match(frame, Daily, ct) is not null &&
+                ReadRewardProgress(frame, rewards, 1, ct) is not null)
+            {
+                await automation.SwipeAsync(serial, 1240, scrolls == 0 ? 775 : 355, 1240, scrolls == 0 ? 355 : 775, 500, ct);
+                scrolls++;
+            }
+            return null;
         }, GameTiming.RecognitionTimeoutMs, ct);
         if (result is null) return null;
         automation.Log.Info($"限时活动每日使命进度 {result.Count}/10。");

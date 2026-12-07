@@ -9,6 +9,37 @@ namespace GGEA.Tests;
 
 public class EventStagesDailyTests
 {
+    [Theory]
+    [InlineData("top", "first", 0, 0)]
+    [InlineData("top", "second", 1, null)]
+    [InlineData("bottom", "first", null, 0)]
+    [InlineData("bottom", "second", 1, 10)]
+    public async Task DailyRewardsIdentifyPhaseWithoutMissionText(string view, string phase, int? once, int? ten)
+    {
+        var png = File.ReadAllBytes(ConfigService.ResolvePath($"Fixtures/Navigation/daily-reward-{view}.png"));
+        var frame = ImageCodec.DecodePng(png);
+        var activity = LimitedEventDefinition.Load().Single(e => e.Phase == phase);
+        using var automation = new AutomationService(new FakeAdbService(png), new TemplateMatcher(), new TestLog());
+        var service = new EventStagesService(automation, "test", activity);
+        Assert.Equal(once, service.ReadRewardProgress(frame, activity.DailyRewardSet!, 1, default));
+        Assert.Equal(ten, await service.ReadDailyTenCountAsync(frame, default));
+    }
+
+    [Fact]
+    public async Task DailyRewardScrollRevealsSecondHalfTicket()
+    {
+        byte[] Frame(string view) => File.ReadAllBytes(ConfigService.ResolvePath($"Fixtures/Navigation/daily-reward-{view}.png"));
+        var top = Frame("top");
+        var bottom = Frame("bottom");
+        var device = new FakeAdbService(top);
+        device.ScreenshotProvider = () => device.Swipes.Count == 0 ? top : bottom;
+        using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
+        var activity = LimitedEventDefinition.Load().Single(e => e.Phase == "second");
+        Assert.Equal(10, await new EventStagesService(automation, "test", activity).ReadMissionProgressAsync(default));
+        Assert.Equal((1240, 775, 1240, 355, 500), Assert.Single(device.Swipes));
+        Assert.Empty(device.Taps);
+    }
+
     // 历史回放中的海报和左栏都属于 G-Unit，独立于用户本期的活动目录。
     private static readonly LimitedEventDefinition ListFixtureActivity = new(1, "G-Unit", 7, 0, 3, 1, "logo_l_series_2170");
 
@@ -70,7 +101,7 @@ public class EventStagesDailyTests
         if (hideTitle) TestImageFactory.PasteColoredBlock(frame.Bgra, frame.Width, 142, 43, 885, 208, 0, 0, 0);
         if (hideBar) TestImageFactory.PasteColoredBlock(frame.Bgra, frame.Width, 232, 12, 1048, 343, 0, 0, 0);
         using var automation = new AutomationService(new FakeAdbService([]), new TemplateMatcher(), new TestLog());
-        Assert.Equal(expected, await new EventStagesService(automation, "test").ReadDailyTenCountAsync(frame, default));
+        Assert.Equal(expected, await new EventStagesService(automation, "test", ListFixtureActivity).ReadDailyTenCountAsync(frame, default));
     }
 
     // 原始 1080p 采集只保留识别区域；每一步均验证点击落点，错误输入不能推进回放。
@@ -122,7 +153,7 @@ public class EventStagesDailyTests
             PostSkipConfirmation=title.Recognize, SettleAfterOkMs=0
         });
         var navigation = new StageService(automation, new FakeStageWorkRecognizer(), log);
-        var service = new EventStagesService(automation,"test");
+        var service = new EventStagesService(automation,"test", ListFixtureActivity);
         if (rewardsOnly) await service.ClaimFromStoryAsync(default);
         else await service.DailyAsync(settlement,
             new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json")),navigation,default,claimRewards);
