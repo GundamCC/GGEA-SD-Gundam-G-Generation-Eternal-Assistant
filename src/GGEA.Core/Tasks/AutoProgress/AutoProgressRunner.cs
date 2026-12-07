@@ -35,7 +35,7 @@ public sealed class AutoProgressRunner
         foreach (var work in works)
         {
             var total = WorkStageSequencePlanner.GetTotalCount(work.NormalCount, work.SideStories, work.HardCount);
-            if (work.NormalCount < 1 || work.HardCount < 1 || work.SideStories < 0)
+            if (work.NormalCount < 1 || (work.HardCount < 0 || work.HardCount == 0 && work.InferFinalBoss) || work.SideStories < 0)
                 return new(false, completedWorks, completedStages, L.Format($"作品 {work.Work} 的关卡数量无效。"));
             var creditedPositions = new HashSet<WorkStagePosition>();
             var finished = false;
@@ -57,7 +57,8 @@ public sealed class AutoProgressRunner
                     report(L.Format($"作品 {work.Work} 恢复后已确认关卡攻略度 100%。"));
                     break;
                 }
-                report(needsWorkNavigation ? L.Format($"进入作品 {work.Work}，目标 HARD {work.HardCount}…")
+                if (work.HardCount == 0) report(L.Format($"读取 {work.Work} 当前页签进度，目标第 {work.NormalCount} 关。"));
+                else report(needsWorkNavigation ? L.Format($"进入作品 {work.Work}，目标 HARD {work.HardCount}…")
                     : L.Format($"在当前选关页读取作品 {work.Work} 的进度，目标 HARD {work.HardCount}…"));
                 // 战斗返回的页面证据决定是否重入；识别失败不能触发每关回主界面的隐式兜底。
                 var node = needsWorkNavigation ? await _openWork(work, ct) : await _readCurrentWork(work, ct);
@@ -87,11 +88,12 @@ public sealed class AutoProgressRunner
                         report(L.Format($"作品 {work.Work} 已通过节点缺号，已用总览关卡攻略度 100% 确认完成。"));
                         break;
                     }
-                    if (known && position!.OverallIndex == total && node.Kind == WorkStageKind.Hard && node.Number == work.HardCount)
+                    if (known && position!.OverallIndex == total)
                     {
                         completedWorks++;
                         finished = true;
-                        report(L.Format($"作品 {work.Work} 已确认完成 HARD {node.Number}。"));
+                        report(node.Kind == WorkStageKind.Hard ? L.Format($"作品 {work.Work} 已确认完成 HARD {node.Number}。")
+                            : L.Format($"作品 {work.Work} 已确认完成 {node.Kind} {node.Number}。"));
                         break;
                     }
                     return new(false, completedWorks, completedStages,

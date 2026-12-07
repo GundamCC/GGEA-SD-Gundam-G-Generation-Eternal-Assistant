@@ -12,6 +12,48 @@ public sealed class HistoryProgressNavigator(AutomationService automation, Histo
     Func<CancellationToken, Task> openMainStage,
     DownloadDialogService? downloadDialog = null, bool allowDownload = false)
 {
+    private readonly Lazy<IglooTabRecognizer> iglooTabs = new(() => new());
+
+    // 只在同帧已确认本作品的关卡轨道上切页。切换动作只发送一次，等待新帧的选中态。
+    internal async Task<IglooTabState> WaitForIglooTabAsync(bool selectAnother, CancellationToken ct)
+    {
+        bool tapped = false;
+        var deadline = Environment.TickCount64 + GameTiming.ShortRecognitionTimeoutMs;
+        do
+        {
+            var frame = await automation.CaptureScreenAsync(serial, ct);
+            var page = await Task.Run(() => vision.Inspect(frame, work.Id, ct), ct);
+            if (page.Page == HistoryPageKind.StageNodes && page.DetailWorkId == work.Id)
+            {
+                var state = iglooTabs.Value.Read(frame, ct);
+                if (state == IglooTabState.Another || (!selectAnother && state != IglooTabState.Unknown))
+                    return state;
+                if (state == IglooTabState.Available && !tapped)
+                {
+                    await automation.TapAsync(serial, 430, 165, ct);
+                    tapped = true;
+                }
+            }
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct));
+        throw new InvalidOperationException(L.Text("未确认 MS IGLOO 目标页签，已停止出击。"));
+    }
+
+    // ANOTHER 可用就是普通关已全部通关的游戏内证据；已有进度的账号直接接续。
+    internal async Task<AutoProgressResult> RunIglooTracksAsync(
+        Func<HardStageEntry, bool, CancellationToken, Task<AutoProgressResult>> runTrack, CancellationToken token)
+    {
+        int normalBattles = 0;
+        if (await WaitForIglooTabAsync(false, token) == IglooTabState.Locked)
+        {
+            var normal = await runTrack(work.ForHistoryTab(false), false, token);
+            if (!normal.Completed) return normal;
+            normalBattles = normal.CompletedStages;
+        }
+        await WaitForIglooTabAsync(true, token);
+        var result = await runTrack(work.ForHistoryTab(true), true, token);
+        return result with { CompletedStages = normalBattles + result.CompletedStages };
+    }
+
     /// <summary>允许从已知历史页继续；仅未知入口才恢复主界面和主要关卡，战斗中不调用本方法。</summary>
     public async Task<HistoryProgressObservation> OpenOverviewAsync(CancellationToken ct)
     {
@@ -40,7 +82,7 @@ public sealed class HistoryProgressNavigator(AutomationService automation, Histo
             var next = await ObserveAsync(ct);
             Require(next, HistoryPageKind.Overview);
             confirmed = state.Progress == next.Progress ? next.Progress : null;
-            if (confirmed is { Stage: not HistoryCompletion.Unknown, Boss: not HistoryCompletion.Unknown }) break;
+            if (confirmed is { Stage: not HistoryCompletion.Unknown } && (work.AnotherCount > 0 || confirmed.Boss != HistoryCompletion.Unknown)) break;
             state = next;
         }
         // 只攻略关卡时，两帧一致的关卡百分比就可交接；BOSS 数值缺失时仍不能授权挑战。

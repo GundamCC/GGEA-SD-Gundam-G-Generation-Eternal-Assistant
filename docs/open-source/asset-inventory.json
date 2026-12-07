@@ -12551,6 +12551,116 @@
       "source": "LDPlayer 1920x1080; skip preview controls and AP fields (560,205)",
       "redistribution": "pending-owner-confirmation",
       "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "resources/common/templates/logo/logo_l_series_0090.png",
+      "sha256": "bbed6b21183189e8b65618c0b947cc3019af6632714dabd2cc8bfaa6d3f1868d",
+      "width": 700,
+      "height": 298,
+      "category": "recognition-resource",
+      "source": "Study 2.8.1 OCTO series Logo, series 0090",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "series-logo"
+    },
+    {
+      "path": "resources/common/templates/stage/igloo_tab_another.png",
+      "sha256": "3f1384b257812f8d855524aef573fc370c9133b79a940b12fd7b99f39385a965",
+      "width": 184,
+      "height": 39,
+      "category": "recognition-resource",
+      "source": "MuMu Simplified Chinese, MS IGLOO history UI, native 1920x1080",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "resources/common/templates/stage/igloo_tab_lock.png",
+      "sha256": "fc2fe3c515645998089b773f6fd952c003396abe2c2392357aea404d2696a759",
+      "width": 29,
+      "height": 34,
+      "category": "recognition-resource",
+      "source": "MuMu Simplified Chinese, MS IGLOO history UI, native 1920x1080",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "resources/common/templates/stage/igloo_tab_normal.png",
+      "sha256": "7384dc6207b160663409fe87dbf772bc0f278979691979b902d02e8b2256c381",
+      "width": 168,
+      "height": 39,
+      "category": "recognition-resource",
+      "source": "MuMu Simplified Chinese, MS IGLOO history UI, native 1920x1080",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "resources/zh-CN/templates/stage/igloo_progress_label.png",
+      "sha256": "c90e38ba8ef0c86407a29426051fd9f49157dc2b646cf63386da1510e1103b0f",
+      "width": 154,
+      "height": 30,
+      "category": "recognition-resource",
+      "source": "MuMu Simplified Chinese, MS IGLOO history UI, native 1920x1080",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "tests/GGEA.Tests/Fixtures/Navigation/ighist.png",
+      "sha256": "29a0cc6a81bb80033a156a595f620e7906e2b41fc828b337f6deac1df441c8b3",
+      "width": 1920,
+      "height": 1080,
+      "category": "test-fixture",
+      "source": "MuMu Simplified Chinese, MS IGLOO history UI, native 1920x1080",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "tests/GGEA.Tests/Fixtures/Navigation/igtab.png",
+      "sha256": "648d9603d327c0fcf5bdf7e2a90bc355011749635c1861faec92c2a4b79a8a1d",
+      "width": 1920,
+      "height": 1080,
+      "category": "test-fixture",
+      "source": "MuMu Simplified Chinese, MS IGLOO history UI, native 1920x1080",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "tests/GGEA.Tests/Fixtures/Navigation/igoverview.png",
+      "sha256": "d727ccaf60cb5e92e48998d98a122600e2359e09be62e8f4338764dcb9ebd2b5",
+      "width": 1920,
+      "height": 1080,
+      "category": "test-fixture",
+      "source": "MuMu Simplified Chinese, MS IGLOO history UI, native 1920x1080",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "tests/GGEA.Tests/Fixtures/Navigation/igloo-active-simulated.png",
+      "sha256": "c19fd236a289cd8e373832bd3589c9f5b0f12f97c7a8d052dcb4f2904dc1438d",
+      "width": 1920,
+      "height": 1080,
+      "category": "test-fixture",
+      "source": "Simulated tab state on MuMu IGLOO stage crop",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "tests/GGEA.Tests/Fixtures/Navigation/igloo-unlocked-simulated.png",
+      "sha256": "554d3e71b71ccfe82fadfe345ec0e284798cbef1f8610fb4fd8e5c2a0e2297e6",
+      "width": 1920,
+      "height": 1080,
+      "category": "test-fixture",
+      "source": "Simulated tab state on MuMu IGLOO stage crop",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "resources/common/templates/stage/igloo_progress_100.png",
+      "sha256": "bce77454b33af7d537894bc3664bf9e839625c4fa48263523c06160ee72e9ed0",
+      "width": 100,
+      "height": 36,
+      "category": "recognition-resource",
+      "source": "MuMu MS IGLOO overview, 100% digits from evaluation panel (1713,624,100,36)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "cropped-game-ui"
     }
   ]
 }

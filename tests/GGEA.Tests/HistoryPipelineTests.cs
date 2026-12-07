@@ -12,6 +12,65 @@ public sealed class HistoryPipelineTests
     private static readonly string Templates = Path.Combine(AppContext.BaseDirectory, "resources/common/templates/stage");
     private static HardStageEntry Work => new() { Id = 7, Work = "X Astray", NormalCount = 7, HardCount = 3 };
 
+    [Theory]
+    [InlineData("ighist", HistoryPageKind.List)]
+    [InlineData("igoverview", HistoryPageKind.Overview)]
+    [InlineData("igtab", HistoryPageKind.StageNodes)]
+    public void IglooPagesConfirmWorkAndStageProgress(string name, HistoryPageKind page)
+    {
+        var catalog = HistoryStageCatalog.Load(Path.Combine(AppContext.BaseDirectory, "resources/common/history_stages.json"));
+        var work = catalog.Works.Single(w => w.Id == 11);
+        Assert.Equal((7, 8, 0), (work.NormalCount, work.AnotherCount, work.HardCount));
+        using var vision = new HistoryStageVision(catalog, Templates);
+        var screen = Frame((name + ".png", 0, 0));
+        var obs = vision.Inspect(screen, work.Id, default);
+        Assert.True(page == obs.Page, $"expected {page}, got {obs}");
+        Assert.Equal(work.Id, page == HistoryPageKind.List ? obs.SelectedWorkId : obs.DetailWorkId);
+        if (page == HistoryPageKind.List) Assert.NotNull(obs.Candidate);
+        if (page == HistoryPageKind.Overview)
+        {
+            Assert.Equal(HistoryCompletion.Incomplete, obs.Progress?.Stage);
+            var percent = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(Templates, "igloo_progress_100.png")));
+            Paste(screen.Bgra, 1920, percent, 1268, 624);
+            Assert.Equal(HistoryCompletion.Complete, vision.Inspect(screen, work.Id, default).Progress?.Stage);
+        }
+        if (page != HistoryPageKind.StageNodes) return;
+        Assert.Equal(IglooTabState.Locked, new IglooTabRecognizer().Read(screen, default));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IglooRunsNormalOnlyWhileAnotherIsLocked(bool locked)
+    {
+        var catalog = HistoryStageCatalog.Load(Path.Combine(AppContext.BaseDirectory, "resources/common/history_stages.json"));
+        var work = catalog.Works.Single(w => w.Id == 11);
+        byte[] Screen(string view) => File.ReadAllBytes(ConfigService.ResolvePath($"Fixtures/Navigation/{view}.png"));
+        var device = new FakeAdbService(Screen("igtab"));
+        bool normalDone = !locked;
+        var available = Screen("igloo-unlocked-simulated");
+        var active = Screen("igloo-active-simulated");
+        device.ScreenshotProvider = () => !normalDone ? Screen("igtab") : device.Taps.Count == 0 ? available : active;
+        var log = new TestLog();
+        using var automation = new AutomationService(device, new TemplateMatcher(), log);
+        using var vision = new HistoryStageVision(catalog, Templates);
+        var navigator = new HistoryProgressNavigator(automation, vision, catalog, work, "test", log,
+            _ => throw new InvalidOperationException());
+        var sections = new List<int>();
+        var result = await navigator.RunIglooTracksAsync((track, another, token) =>
+        {
+            Assert.Equal(normalDone, another);
+            Assert.True(WorkStageSequencePlanner.TryGetPosition(track.NormalCount, 0, 0,
+                WorkStageKind.Normal, track.NormalCount, out _, track.InferFinalBoss));
+            normalDone = true;
+            sections.Add(track.NormalCount);
+            return Task.FromResult(new AutoProgressResult(true, 1, track.NormalCount, ""));
+        }, default);
+        Assert.True(result.Completed);
+        Assert.Equal(locked ? new[] { 7, 8 } : new[] { 8 }, sections);
+        Assert.Equal((430, 165), Assert.Single(device.Taps));
+    }
+
     /// <summary>第 08 MS 小队浅色山体曾形成第二条白色候选行；必须读取真实 HARD 3 与 COMPLETE。</summary>
     [Fact]
     public void Actual08thHard3_BrightBackgroundKeepsNumberAndCompletion()

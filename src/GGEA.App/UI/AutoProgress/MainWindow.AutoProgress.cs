@@ -14,6 +14,10 @@ public partial class MainWindow
     private void ConnectAutoProgressView()
     {
         AutoProgressView.AutoProgressTypeCombo.SelectionChanged += AutoProgressTypeChanged;
+        AutoProgressView.AutoProgressWorkCombo.SelectionChanged += (_, _) =>
+            AutoProgressView.AutoProgressHistoryBossCheck.Visibility =
+                AutoProgressView.AutoProgressWorkCombo.SelectedItem is AutoProgressTarget { HistoryWork.AnotherCount: 0 }
+                    ? Visibility.Visible : Visibility.Collapsed;
         AutoProgressView.AutoProgressAddButton.Click += AutoProgressAddButton_Click;
         AutoProgressView.AutoProgressSeriesCheck.Checked += AutoProgressOptionsChanged;
         AutoProgressView.AutoProgressSeriesCheck.Unchecked += AutoProgressOptionsChanged;
@@ -287,7 +291,7 @@ public partial class MainWindow
         if (AutoProgressView.AutoProgressWorkCombo.SelectedItem is not AutoProgressTarget work) return;
         if (!FierceEnemyAvailable && work.Enemy is not null) return;
         // 添加时冻结本目标的攻略范围，后续勾选变化不影响已有队列。
-        if (work.HistoryWork is not null) work = work with { AttackHistoryBoss = AutoProgressView.AutoProgressHistoryBossCheck.IsChecked == true };
+        if (work.HistoryWork is not null) work = work with { AttackHistoryBoss = work.HistoryWork.AnotherCount == 0 && AutoProgressView.AutoProgressHistoryBossCheck.IsChecked == true };
         AddAutoProgressTarget(work);
     }
 

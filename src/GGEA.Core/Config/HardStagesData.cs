@@ -37,6 +37,16 @@ public sealed class HardStageEntry
     [JsonPropertyName("sideStories")]
     public int SideStories { get; set; }
 
+    [JsonPropertyName("anotherCount")]
+    public int AnotherCount { get; set; }
+
+    // 独立页签内关号从一重新开始，按页签内的末关确认完成。
+    internal HardStageEntry ForHistoryTab(bool another) => new()
+    {
+        Id = Id, Work = Work, Screenshot = Screenshot, InferFinalBoss = false,
+        NormalCount = another ? AnotherCount : NormalCount
+    };
+
     [JsonPropertyName("hardCount")]
     public int HardCount { get; set; }
 

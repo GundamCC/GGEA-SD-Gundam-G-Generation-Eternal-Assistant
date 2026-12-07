@@ -24,6 +24,7 @@ public sealed class HistoryStageCatalog
             ?? throw new InvalidDataException("历史关卡配置为空。");
         if (catalog.Works is null || catalog.Works.Count == 0 || catalog.ConfusableGroups is null ||
             catalog.Works.Any(w => w is null || w.Id <= 0 || string.IsNullOrWhiteSpace(w.Work) ||
+                w.AnotherCount < 0 || (w.AnotherCount > 0 && (w.NormalCount <= 0 || w.HardCount != 0 || w.SideStories != 0)) ||
                 string.IsNullOrWhiteSpace(w.Screenshot) || Path.GetFileName(w.Screenshot) != w.Screenshot ||
                 !File.Exists(ConfigService.ResolvePath(Path.Combine(logoDirectory, w.Screenshot)))) ||
             catalog.Works.Select(w => w.Id).Distinct().Count() != catalog.Works.Count)

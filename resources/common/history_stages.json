@@ -80,6 +80,15 @@
                            "sideStories": 0,
                            "hardCount":  3,
                            "screenshot":  "logo_l_series_0210.png"
+                       },
+                       {
+                           "id":  11,
+                           "work":  "Mobile Suit Gundam MS IGLOO",
+                           "normalCount":  7,
+                           "anotherCount":  8,
+                           "sideStories": 0,
+                           "hardCount":  0,
+                           "screenshot":  "logo_l_series_0090.png"
                        }
                    ]
 }

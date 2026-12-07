@@ -32,6 +32,7 @@ public partial class MainWindow
             ConfigService.ResolvePath(_config.StageNodeTemplateDirectory),
             numberRecognizer: new OnnxStageNumberRecognizer(GetTextOcr()), layout: StageNodeLayout.History);
         nodes.ValidateForProgress();
+        attackBoss &= work.AnotherCount == 0;
         var bossRecognizer = new HistoryBossProgressRecognizer(GetTextOcr());
         if (attackBoss) bossRecognizer.Validate();
         // 返回识别与导航共用本作品的资源生命周期；不借用主线节点，也不额外截图或点击。
@@ -55,24 +56,47 @@ public partial class MainWindow
         // 每个作品的关卡与 BOSS 分别拥有首关记录，重入导航时沿用，不能彼此抵消。
         var stageInitialFormation = new AutoFormationSession();
         var bossInitialFormation = new AutoFormationSession();
-        return await new HistoryWorkProgressRunner(navigation.OpenOverviewAsync, async token =>
+        async Task<AutoProgressResult> RunTrack(HardStageEntry track, bool another, CancellationToken token)
         {
-            await navigation.OpenPartAsync(HistoryProgressStep.Stage, token);
-            var runner = new StageProgressSession(serial, reader, (_, token) => navigation.WaitForPageAsync(HistoryPageKind.StageNodes, token), async (node, battleToken) =>
+            bool normalCleared = false;
+            async Task ConfirmTrack(CancellationToken check)
             {
-                await navigation.WaitForPageAsync(HistoryPageKind.StageNodes, battleToken);
+                if (work.AnotherCount == 0) await navigation.WaitForPageAsync(HistoryPageKind.StageNodes, check);
+                else if ((await navigation.WaitForIglooTabAsync(another, check) == IglooTabState.Another) != another)
+                    throw new InvalidOperationException(L.Text("未确认 MS IGLOO 目标页签，已停止出击。"));
+            }
+            var runner = new StageProgressSession(serial, reader, (_, check) => ConfirmTrack(check), async (node, battleToken) =>
+            {
+                await ConfirmTrack(battleToken);
                 var firstStage = node is { Kind: WorkStageKind.Normal, Number: 1, Position.OverallIndex: 1, HasPassed: false };
-                return await stageBattle.RunAsync(serial, settings, node.Kind, report, battleToken,
+                var battle = await stageBattle.RunAsync(serial, settings, node.Kind, report, battleToken,
                     initialFormation: firstStage ? stageInitialFormation : null);
-            }, token => navigation.WaitForPageAsync(HistoryPageKind.StageNodes, token),
-            async (_, restoreToken) =>
+                if (work.AnotherCount > 0 && !another && battle.Completed && !battle.NeedsWorkNavigation &&
+                    (node.Number is null || node.Number == track.NormalCount))
+                {
+                    normalCleared = await navigation.WaitForIglooTabAsync(false, battleToken) is
+                        IglooTabState.Available or IglooTabState.Another;
+                    if (normalCleared) return battle with { NeedsWorkNavigation = true };
+                }
+                return battle;
+            }, ConfirmTrack, async (_, restoreToken) =>
             {
+                if (normalCleared) return true;
                 var overview = await navigation.OpenOverviewAsync(restoreToken);
                 if (overview.Stage == HistoryCompletion.Complete) return true;
                 await navigation.OpenPartAsync(HistoryProgressStep.Stage, restoreToken);
+                if (work.AnotherCount > 0 && !another)
+                    return await navigation.WaitForIglooTabAsync(false, restoreToken) is IglooTabState.Available or IglooTabState.Another;
                 return false;
             });
-            return await runner.RunAsync([work], report, token);
+            return await runner.RunAsync([track], report, token);
+        }
+
+        return await new HistoryWorkProgressRunner(navigation.OpenOverviewAsync, async token =>
+        {
+            await navigation.OpenPartAsync(HistoryProgressStep.Stage, token);
+            if (work.AnotherCount == 0) return await RunTrack(work, false, token);
+            return await navigation.RunIglooTracksAsync(RunTrack, token);
         }, async token =>
         {
             await navigation.OpenPartAsync(HistoryProgressStep.Boss, token);

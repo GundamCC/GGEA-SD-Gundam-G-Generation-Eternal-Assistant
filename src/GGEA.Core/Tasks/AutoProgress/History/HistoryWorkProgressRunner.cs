@@ -18,7 +18,7 @@ public sealed class HistoryWorkProgressRunner(
         ct.ThrowIfCancellationRequested();
         if (progress.Stage == HistoryCompletion.Incomplete)
         {
-            report(L.Format($"历史作品 {work}：关卡未达 100%，先推进至最后 HARD。"));
+            report(L.Format($"历史作品 {work}：关卡未达 100%，先推进至最后关卡。"));
             var result = await stages(ct);
             ct.ThrowIfCancellationRequested();
             completed += result.CompletedStages;

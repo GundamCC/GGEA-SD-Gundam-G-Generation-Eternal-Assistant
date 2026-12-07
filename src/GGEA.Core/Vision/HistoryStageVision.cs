@@ -98,15 +98,17 @@ public sealed class HistoryStageVision : IHistoryStageVision, IDisposable
         var go = historyTitle ? Match(screen, _go, new(1490, 830, 380, 130), ct) : null;
         if (go is null)
         {
-            var id = Confirm(gray, DetailRegion, .3, 1.0, ct);
-            var overview = historyTitle && _progress.IsOverview(screen, ct);
+            var separateTabs = _catalog.Works.Any(w => w.Id == targetId && w.AnotherCount > 0);
+            var id = Confirm(gray, separateTabs ? new(0, 600, 650, 370) : DetailRegion, .3, 1.0, ct);
+            var igloo = separateTabs && id == targetId;
+            var overview = historyTitle && _progress.IsOverview(screen, ct, igloo);
             var page = bossTitle ? HistoryPageKind.Boss : overview ? HistoryPageKind.Overview :
                 _nodeButtons.Any(path => _entryButtons.Match(screen, path, new(1470, 754, 450, 226), .90, ct) is not null)
                     ? HistoryPageKind.StageNodes : HistoryPageKind.Unknown;
             return new(historyTitle, null, null, null, null, id)
             {
                 Back = Match(screen, _back, new(0, 0, 210, 110), ct), Page = page,
-                Progress = overview ? _progress.Inspect(screen, ct) : null
+                Progress = overview ? _progress.Inspect(screen, ct, igloo) : null
             };
         }
 

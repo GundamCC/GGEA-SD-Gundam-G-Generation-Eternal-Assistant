@@ -7,7 +7,8 @@ namespace GGEA.App.Tasks;
 public sealed record AutoProgressTarget(HardStageEntry? MainWork, FierceEnemyUnit? Enemy, HardStageEntry? HistoryWork = null, bool AttackHistoryBoss = true)
 {
     internal LimitedEventDefinition? Activity { get; init; }
-    public string Key => Activity is { } activity ? $"event:{activity.Id}" : HistoryWork is { } history ? $"history:{history.Id}" : MainWork is { } work ? $"main:{work.Id}" : $"enemy:{Enemy!.Id}";
+    public string Key => Activity is { } activity ? $"event:{activity.Id}" : HistoryWork is { AnotherCount: > 0 } split
+        ? L.Format($"历史 · NORMAL {split.NormalCount} 关 → ANOTHER {split.AnotherCount} 关") : HistoryWork is { } history ? $"history:{history.Id}" : MainWork is { } work ? $"main:{work.Id}" : $"enemy:{Enemy!.Id}";
     public string Work => Activity?.Work ?? HistoryWork?.Work ?? MainWork?.Work ?? Enemy!.Name;
     public string Summary => Activity is not null ? L.Text("限时活动 · 事件关卡推图") : HistoryWork is { } history
         ? AttackHistoryBoss ? L.Format($"历史 · 关卡至 HARD {history.HardCount} → BOSS 六关 → 双 100% 复核")

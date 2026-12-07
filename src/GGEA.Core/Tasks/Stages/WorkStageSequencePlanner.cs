@@ -21,7 +21,7 @@ public static class WorkStageSequencePlanner
         out WorkStagePosition? position, bool inferFinalBoss = true)
     {
         position = null;
-        if (normalCount < 1 || sideStories < 0 || hardCount < 1 || number < 1)
+        if (normalCount < 1 || sideStories < 0 || (hardCount < 0 || hardCount == 0 && inferFinalBoss) || number < 1)
         {
             return false;
         }

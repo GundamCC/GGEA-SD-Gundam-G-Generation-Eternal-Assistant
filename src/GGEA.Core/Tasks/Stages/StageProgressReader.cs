@@ -9,6 +9,10 @@ namespace GGEA.App.Tasks;
 public sealed class StageProgressReader(AutomationService automation, IStageNodeRecognizer nodes,
     IGgeaLog log, StageNavigationOptions options, Func<string, CancellationToken, Task> clearContinuations)
 {
+    private static bool IsFinalNode(StageNodeRecognition node, HardStageEntry work) =>
+        work.HardCount > 0 ? node.Kind == WorkStageKind.Hard && node.Number == work.HardCount :
+        node.Position?.OverallIndex == work.NormalCount && node.Number == work.NormalCount;
+
     /// <summary>原页读取进度；保留旧已通关选中节点时通过 NEXT 选关，再复核实际选中结果。</summary>
     public Task<StageNodeRecognition> ReadCurrentWorkForProgressAsync(string serial, HardStageEntry work, CancellationToken ct)
         => ReadProgressAsync(serial, work, ct, afterBattle: false);
@@ -44,7 +48,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
         {
             // 只有确证仍选着已通关节点才需要 NEXT；观察缺失不触发选关操作。
             if (node.HasPassed &&
-                !(node.Kind == WorkStageKind.Hard && node.Number == work.HardCount))
+                !(IsFinalNode(node, work)))
                 return await SelectNextForProgressAsync(serial, work, node, ct, requireConfirmation: node.Position is null);
             return node;
         }
@@ -72,7 +76,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
         if (completed.Position is null) return current;
         // 游戏可能在读取间隙完成自动选关；此时保留其真实选择，不能额外跳过一关。
         if (current.Position != completed.Position || current.State == WorkStageNodeState.Locked ||
-            (current.Kind == WorkStageKind.Hard && current.Number == work.HardCount)) return current;
+            (IsFinalNode(current, work))) return current;
         return await SelectNextForProgressAsync(serial, work, current, ct, requireConfirmation: true);
     }
 

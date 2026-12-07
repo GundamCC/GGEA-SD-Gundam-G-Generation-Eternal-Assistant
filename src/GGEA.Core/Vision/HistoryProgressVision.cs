@@ -1,3 +1,4 @@
+using GGEA.App.Config;
 using System.IO;
 
 namespace GGEA.App.Vision;
@@ -15,6 +16,7 @@ public sealed class HistoryProgressVision : IDisposable
     public static readonly Roi StageRegion = new(1305, 650, 110, 36);
     public static readonly Roi BossRegion = new(1715, 550, 110, 36);
     private readonly TemplateImages _stage, _boss, _label, _locked;
+    private readonly Lazy<TemplateImages> _iglooLabel, _iglooComplete;
     private readonly TemplateMatcher _matcher = new();
     private readonly OnnxTextRecognizer _ocr;
     private readonly bool _ownsOcr;
@@ -22,6 +24,9 @@ public sealed class HistoryProgressVision : IDisposable
     /// <summary>从实机截图裁剪的素材随发布提供；缺失时由调用方停止流程。</summary>
     public HistoryProgressVision(string directory, OnnxTextRecognizer? ocr = null)
     {
+        _iglooComplete = new(() => Load("igloo_progress_100.png"));
+        _iglooLabel = new(() => ConfigService.Resources.TemplateCandidates(Path.Combine(directory, "igloo_progress_label.png")).Any(File.Exists)
+            ? Load("igloo_progress_label.png") : Load("history_progress_label.png"));
         _stage = Load("history_stage_100.png"); _boss = Load("history_boss_100.png");
         _label = Load("history_progress_label.png"); _locked = Load("history_boss_lock.png");
         _ocr = ocr ?? new OnnxTextRecognizer();
@@ -30,19 +35,22 @@ public sealed class HistoryProgressVision : IDisposable
     }
 
     /// <summary>作品总览的固定攻略度标签区别于节点页；数字暂时遮挡不能把总览误判成关卡轨道。</summary>
-    public bool IsOverview(ScreenImage screen, CancellationToken ct)
+    public bool IsOverview(ScreenImage screen, CancellationToken ct, bool another = false)
     {
         ct.ThrowIfCancellationRequested();
-        return screen.Width == 1920 && screen.Height == 1080 && HasLabel(screen, new(1080, 652, 154, 30), ct);
+        return screen.Width == 1920 && screen.Height == 1080 && (another ? MatchesGlyphRegion(screen, new(1035, 626, 154, 30), _iglooLabel.Value, allowNarrow: false, ct)
+            : HasLabel(screen, new(1080, 652, 154, 30), ct));
     }
 
     /// <summary>调用方必须先确认历史作品身份；缺标签、缺数字、动画或非标准分辨率均不授权推图。</summary>
-    public HistoryProgressObservation Inspect(ScreenImage screen, CancellationToken ct)
+    public HistoryProgressObservation Inspect(ScreenImage screen, CancellationToken ct, bool another = false)
     {
         ct.ThrowIfCancellationRequested();
         if (screen.Width != 1920 || screen.Height != 1080)
             return new(HistoryCompletion.Unknown, HistoryCompletion.Unknown);
-        var stage = HasLabel(screen, new(1080, 652, 154, 30), ct) ? Read(StageRegion, _stage) : HistoryCompletion.Unknown;
+        var stage = IsOverview(screen, ct, another)
+            ? Read(another ? new(1260, 624, 110, 36) : StageRegion, another ? _iglooComplete.Value : _stage) : HistoryCompletion.Unknown;
+        if (another) return new(stage, HistoryCompletion.Unknown);
         var boss = HasBossLock(screen, ct)
             ? HistoryCompletion.Locked
             : HasLabel(screen, new(1490, 552, 154, 30), ct) ? Read(BossRegion, _boss) : HistoryCompletion.Unknown;
