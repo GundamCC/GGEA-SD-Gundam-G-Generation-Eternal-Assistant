@@ -1,13 +1,24 @@
 {
-    "event":  [
-                       {
-                           "id":  2,
-                           "work":  "Mobile Suit Gundam Side Story: Missing Link",
-                           "normalCount":  11,
-                           "sideStories": 0,
-                           "hardCount":  2,
-                           "specialHardCount":0,
-                           "screenshot":  "logo_l_series_0290"
-                       }
-                   ]
+    "event": [
+        {
+            "id": 2,
+            "work": "Mobile Suit Gundam Side Story: Missing Link（前半）",
+            "normalCount": 11,
+            "sideStories": 0,
+            "hardCount": 2,
+            "specialHardCount": 0,
+            "screenshot": "se_banner_200020_sc",
+            "posterLogo": "logo_l_series_0290"
+        },
+        {
+            "id": 3,
+            "work": "Mobile Suit Gundam Side Story: Missing Link（后半）",
+            "normalCount": 2,
+            "sideStories": 0,
+            "hardCount": 3,
+            "specialHardCount": 0,
+            "screenshot": "se_banner_200021_sc",
+            "posterLogo": "logo_l_series_0290"
+        }
+    ]
 }

@@ -192,6 +192,12 @@ def prepare(args, stage, new, changes, day):
             if not start <= effective <= end:
                 continue
             series = new.index("m_story_event")[e[5]][2]
+            # 分期活动沿用独立横幅和共用海报，按事件入口恢复已核对的识别配置。
+            phase = known.get(f"{e[2]}_sc")
+            if phase and phase.get("posterLogo"):
+                entry = story_entry(new.rows("m_scenario_stage"), series, phase["id"], phase["work"])
+                entries.append({**entry, "screenshot": phase["screenshot"], "posterLogo": phase["posterLogo"]})
+                continue
             key = f"logo_l_series_{series:04d}"
             if any(r["screenshot"] == key for r in entries):
                 raise ValueError(f"多个入口使用同一作品 Logo：{key}")

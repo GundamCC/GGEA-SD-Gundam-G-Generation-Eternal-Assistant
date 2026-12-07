@@ -129,6 +129,8 @@ internal sealed class EventStagesService(AutomationService automation, string se
     private async Task OpenFromListAsync(CancellationToken ct)
     {
         var selected = new FierceEnemyAssaultRecognizer(ConfigService.ResolvePath($"resources/templates/logo/{Activity.Screenshot}.png"));
+        var poster = Activity.PosterLogo is { } logo
+            ? new FierceEnemyAssaultRecognizer(ConfigService.ResolvePath($"resources/templates/logo/{logo}.png")) : selected;
         var options = new WaitOptions { Region = RecognitionRegion.PageTitle, Threshold = .85,
             TimeoutMs = GameTiming.RecognitionTimeoutMs, AllowGlobalContinuation = false };
         if (!await FierceEnemyAssaultService.WaitEventListAsync(automation, serial,
@@ -136,11 +138,11 @@ internal sealed class EventStagesService(AutomationService automation, string se
             throw new InvalidOperationException("未确认事件列表标题。");
         if (!await FierceEnemyAssaultService.SelectEventBannerAsync(automation, serial,
             ConfigService.ResolvePath(FierceEnemyAssaultService.TitleTemplate), options,
-            (frame, token) => Task.Run(() => selected.MatchStoryBanner(frame, token), token), ct))
+            (frame, token) => Task.Run(() => Activity.PosterLogo is null ? selected.MatchStoryBanner(frame, token) : selected.MatchPhaseBanner(frame, token), token), ct))
             throw new InvalidOperationException("事件列表未确认当前活动横幅。");
         if (!await FierceEnemyAssaultEntryService.EnterSelectedAsync(automation, serial,
             options with { Region = null, Roi = FierceEnemyAssaultEntryService.ButtonRegion },
-            (screen, token) => Task.Run(() => selected.Match(screen, new(730, 220, 660, 410), [(1,1), (.99,.99), (1.01,1.01)], token) is not null, token), ct))
+            (screen, token) => Task.Run(() => (Activity.PosterLogo is null || selected.IsPhaseBannerSelected(screen, token)) && poster.Match(screen, new(730, 220, 660, 410), [(1,1), (.99,.99), (1.01,1.01)], token) is not null, token), ct))
             throw new InvalidOperationException("未确认当前故事事件的前往按钮。");
         await WaitForEntryTitleAsync(Story, ct);
     }

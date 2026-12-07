@@ -79,7 +79,7 @@ public partial class MainWindow
         new(_automation!, serial, activity, _downloadDialogService ?? CreateDownloadDialogService(), _config.AllowGgeaDownload);
 
     private Task NavigateLimitedAsync(string serial, LimitedEventDefinition activity, EventStagesService.Destination destination,
-        CancellationToken ct, bool allowAnnouncement = true, bool verifyActivity = false)
+        CancellationToken ct, bool allowAnnouncement = true)
         => CreateEventStages(serial, activity).NavigateAsync(destination, async token =>
         {
             if (!await EnsureMainScreenAsync(serial, token, allowAnnouncement))
@@ -87,7 +87,7 @@ public partial class MainWindow
             var menu = await new StageMenuEntryService(_automation!, _logger!).OpenFromHomeAsync(serial, _mainLayout,
                 _config.StagePageSettleMs, token);
             if (!menu.Success) throw new InvalidOperationException(menu.Message);
-        }, ct, verifyActivity);
+        }, ct, _limitedActivities.Length > 1);
 
     private async Task<string> RunEventStagesDailyAsync(string serial, CancellationToken ct, bool claimRewards = true, LimitedEventDefinition? activity = null, Func<CancellationToken, Task>? afterHard = null)
     {
@@ -118,7 +118,7 @@ public partial class MainWindow
     private async Task<AutoProgressResult> RunEventProgressAsync(string serial, LimitedEventDefinition activity,
         AutoProgressSettings settings, Action<string> report, CancellationToken ct)
     {
-        await NavigateLimitedAsync(serial, activity, EventStagesService.Destination.Stages, ct, verifyActivity: _limitedActivities.Length > 1);
+        await NavigateLimitedAsync(serial, activity, EventStagesService.Destination.Stages, ct);
         var stages = CreateEventStages(serial, activity);
         if (!await stages.EnterAsync(true, ct)) return new(true, 1, 0, L.Text("事件关卡攻略度已达 100%。"));
         var work = activity.CreateWork();

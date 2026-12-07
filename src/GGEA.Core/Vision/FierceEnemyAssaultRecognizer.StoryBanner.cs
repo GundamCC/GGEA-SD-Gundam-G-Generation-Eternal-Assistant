@@ -10,6 +10,30 @@ public sealed partial class FierceEnemyAssaultRecognizer
     private static readonly (double X, double Y)[] StoryScales =
         [(.298, .296), (.32, .32), (.245, .245), (.25, .25), (.24, .24)];
 
+    // 前后半共用海报 Logo，左栏通过横幅人物与机体的独立裁图区分。
+    private static readonly (double X, double Y)[] PhaseScales =
+        [(.45, .45), (.46, .46), (.48, .48), (.50, .50), (.47, .47), (.49, .49)];
+
+    internal TemplateMatchResult? MatchPhaseBanner(ScreenImage screen, CancellationToken ct)
+        => Match(screen, StoryCards, PhaseScales, ct);
+
+    internal bool IsPhaseBannerSelected(ScreenImage screen, CancellationToken ct)
+    {
+        if (MatchPhaseBanner(screen, ct) is not { } card) return false;
+        // 卡片左边缘的青色选中箭头随选中行移动。横幅换行后才允许进入共用海报。
+        for (int y = Math.Max(0, card.CenterY - 28); y < Math.Min(screen.Height, card.CenterY + 16); y++)
+        {
+            int cyan = 0;
+            for (int x = 8; x < 32; x++)
+            {
+                int i = (y * screen.Width + x) * 4;
+                if (screen.Bgra[i] > 210 && screen.Bgra[i + 1] > 180 && screen.Bgra[i + 2] < 135) cyan++;
+            }
+            if (cyan >= 20) return true;
+        }
+        return false;
+    }
+
     internal TemplateMatchResult? MatchStoryBanner(ScreenImage screen, CancellationToken ct)
         => Match(screen, StoryCards, StoryScales, ct) ?? MatchStoryFeatures(screen, ct);
 

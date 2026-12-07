@@ -42,6 +42,37 @@ public sealed class StoryBannerRecognitionTests
         Assert.Null(new FierceEnemyAssaultRecognizer(Logo("0290")).MatchStoryBanner(frame, default));
     }
 
+    [Fact]
+    public void LatestMissingLinkPhaseHasItsOwnStagesAndSelectedCard()
+    {
+        var phases = LimitedEventDefinition.Load();
+        var latest = phases[0];
+        Assert.Equal((3, 2, 3), (latest.Id, latest.NormalCount, latest.HardCount));
+        var first = Assert.Single(phases, item => item.Id == 2);
+        Assert.Equal((11, 2), (first.NormalCount, first.HardCount));
+
+        string Banner(LimitedEventDefinition phase) =>
+            ConfigService.ResolvePath($"resources/templates/logo/{phase.Screenshot}.png");
+        using var frame = Cv2.ImRead(ConfigService.ResolvePath("Fixtures/Navigation/limited-event-list.png"), ImreadModes.Color);
+        void PutCard(LimitedEventDefinition phase, int y)
+        {
+            using var art = Cv2.ImRead(Banner(phase), ImreadModes.Color);
+            using var card = new Mat();
+            Cv2.Resize(art, card, new Size(), .48, .48, InterpolationFlags.Area);
+            using var row = new Mat(frame, new Rect(77, y, card.Width, card.Height));
+            card.CopyTo(row);
+        }
+        // 复用列表原帧的已选箭头，第二行虽已显示，尚未选中。
+        PutCard(latest, 183);
+        PutCard(first, 336);
+        var screen = ImageCodec.DecodePng(frame.ToBytes(".png"));
+        var second = new FierceEnemyAssaultRecognizer(Banner(latest));
+        var previous = new FierceEnemyAssaultRecognizer(Banner(first));
+        Assert.True(second.IsPhaseBannerSelected(screen, default));
+        Assert.NotNull(previous.MatchPhaseBanner(screen, default));
+        Assert.False(previous.IsPhaseBannerSelected(screen, default));
+    }
+
     private static ScreenImage Card(string series, double scale, int x, int y, out Size size)
     {
         using var original = Cv2.ImRead(Logo(series), ImreadModes.Unchanged);
