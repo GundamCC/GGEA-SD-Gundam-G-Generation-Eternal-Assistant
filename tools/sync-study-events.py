@@ -211,6 +211,10 @@ def prepare(args, stage, new, changes, day):
             if not name:
                 raise ValueError(f"缺少作品英文名，请用 --series-name {series}=英文名")
             entry = story_entry(new.rows("m_scenario_stage"), series, old["id"] if old else next_id, name)
+            if old and "specialHardStages" in old:
+                if any(entry[k] != old[k] for k in ("hardCount", "specialHardCount")):
+                    raise ValueError(f"作品 {series} 的 HARD 数量变化，请复核不可略过的关卡编号")
+                entry["specialHardStages"] = old["specialHardStages"]
             next_id += int(old is None)
             copy_logo(args, stage, series)
             entries.append(entry)

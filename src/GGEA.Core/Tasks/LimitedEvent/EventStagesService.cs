@@ -465,7 +465,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
                 return message;
             }
             bool noAp = false;
-            for (int hard = 1; hard <= current.HardCount; hard++)
+            foreach (int hard in current.SkippableHardStages())
             {
                 if (HardUnavailable(hard == 1 ? track : await automation.CaptureScreenAsync(serial, ct), hard)) break;
                 var selected = await navigation.SelectHardStageAsync(serial, eventLayout, [work], work.Id, hard, ct);

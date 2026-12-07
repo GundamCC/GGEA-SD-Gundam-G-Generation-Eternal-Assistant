@@ -47,7 +47,12 @@ public sealed class StoryBannerRecognitionTests
     {
         var phases = LimitedEventDefinition.Load();
         var latest = phases[0];
-        Assert.Equal((3, 2, 3), (latest.Id, latest.NormalCount, latest.HardCount));
+        Assert.Equal((3, 2, 2, 1), (latest.Id, latest.NormalCount, latest.HardCount, latest.SpecialHardCount));
+        Assert.Equal(3, latest.CreateWork().HardCount);
+        Assert.Equal(new[] { 3 }, latest.SpecialHardStages);
+        Assert.Equal(new[] { 1, 2 }, latest.SkippableHardStages());
+        Assert.Equal(new[] { 1, 3 }, (latest with { SpecialHardStages = [2] }).SkippableHardStages());
+        Assert.Equal(new[] { 1, 2 }, (latest with { SpecialHardStages = null }).SkippableHardStages());
         var first = Assert.Single(phases, item => item.Id == 2);
         Assert.Equal((11, 2), (first.NormalCount, first.HardCount));
 
