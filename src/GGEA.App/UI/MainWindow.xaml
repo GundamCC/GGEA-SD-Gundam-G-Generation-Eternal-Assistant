@@ -279,7 +279,7 @@
                                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="12"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                         <TextBlock Text="{loc:Text Source='当前活动'}" Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                        <ComboBox x:Name="LimitedActivity" Grid.Column="1" HorizontalAlignment="Stretch" Style="{StaticResource ComboBoxDark}" DisplayMemberPath="Work"/>
+                                        <ComboBox x:Name="LimitedActivity" SelectionChanged="LimitedActivity_SelectionChanged" Grid.Column="1" HorizontalAlignment="Stretch" Style="{StaticResource ComboBoxDark}" DisplayMemberPath="Work"/>
                                         <TextBlock Grid.Column="2" Text="{loc:Text Source='略过BOSS难度'}" Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="16,0,10,0"/>
                                         <ComboBox x:Name="LimitedDifficulty" Grid.Column="3" Style="{StaticResource ComboBoxDark}" Width="130" SelectedIndex="0">
                                             <ComboBoxItem Content="EXPERT"/><ComboBoxItem Content="HARD"/><ComboBoxItem Content="NORMAL"/>

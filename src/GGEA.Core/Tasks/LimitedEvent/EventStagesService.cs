@@ -451,33 +451,23 @@ internal sealed class EventStagesService(AutomationService automation, string se
         return new UiLayout { ScreenWidth = layout.ScreenWidth, ScreenHeight = layout.ScreenHeight, Anchors = anchors.Values.ToList() };
     }
 
-    internal async Task<string> DailyForEventAsync(IEnumerable<LimitedEventDefinition> activities, StageSkipService settlement,
+    internal async Task<string> DailyForEventAsync(StageSkipService settlement,
         UiLayout layout, StageService navigation, CancellationToken ct, bool claimRewards, Func<CancellationToken, Task>? afterHard)
     {
         var selected = Activity;
         if (selected.SharedEntryLogo is null)
             return await DailyAsync(settlement, layout, navigation, ct, claimRewards, afterHard);
 
-        // 共用入口的期别一起执行。先做另一半，结束时恢复用户选择，供 BOSS 和奖章任务接续。
-        var results = new List<string>();
-        bool complete = true;
-        foreach (var phase in activities.Where(e => e.SharedEntryLogo == selected.SharedEntryLogo)
-                     .OrderBy(e => e.Id == selected.Id))
+        var progress = await ReadPhaseDailyFromStoryAsync(ct);
+        if (progress.Ten < 10)
         {
-            var stages = new EventStagesService(automation, serial, phase, downloadDialog, allowDownload);
-            var progress = await stages.ReadPhaseDailyFromStoryAsync(ct);
-            if (progress.Ten < 10)
-            {
-                await stages.SelectPhaseAsync(phase.Phase!, ct);
-                await stages.DailyAsync(settlement, layout, navigation, ct, claimRewards: false);
-                progress = await stages.ReadPhaseDailyFromStoryAsync(ct);
-            }
-            complete &= progress == (1, 10);
-            results.Add($"{phase.Work} {progress.Once}/1、{progress.Ten}/10");
+            await SelectPhaseAsync(selected.Phase!, ct);
+            await DailyAsync(settlement, layout, navigation, ct, claimRewards: false);
+            progress = await ReadPhaseDailyFromStoryAsync(ct);
         }
+        string summary = $"{selected.Work} {progress.Once}/1、{progress.Ten}/10";
+        if (progress != (1, 10)) throw new InvalidOperationException(summary);
         await SelectPhaseAsync(selected.Phase!, ct);
-        string summary = string.Join("；", results);
-        if (!complete) throw new InvalidOperationException(summary);
         if (afterHard is not null) await afterHard(ct);
         if (claimRewards) await ClaimFromStoryAsync(ct);
         return summary;

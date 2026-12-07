@@ -49,8 +49,20 @@ public sealed class AppConfig
     /// <summary>固定任务的相对顺序；动态任务仍使用各自配置里的整列索引。</summary>
     public string[] DailyTaskOrder { get; set; } = [];
 
-    /// <summary>限时活动的三个子项共享一个每日队列位置。</summary>
+    /// <summary>兼容旧版只保存一条限时活动任务的配置。</summary>
     public LimitedEventDailySettings? LimitedEventDaily { get; set; }
+    public List<LimitedEventDailySettings>? LimitedEventDailyTasks { get; set; }
+
+    internal IReadOnlyList<LimitedEventDailySettings> ReadLimitedDailyTasks() =>
+        LimitedEventDailyTasks ?? (LimitedEventDaily is { } legacy ? [legacy] : []);
+
+    // 首次修改队列时将旧版单条配置迁入列表，保留其活动、勾选和排序。
+    internal List<LimitedEventDailySettings> GetLimitedDailyTasks()
+    {
+        LimitedEventDailyTasks ??= [.. ReadLimitedDailyTasks()];
+        LimitedEventDaily = null;
+        return LimitedEventDailyTasks;
+    }
 
     /// <summary>已加入每日的强敌任务；为空表示未添加或已经删除。</summary>
     public FierceEnemyDailySettings? FierceEnemyDaily { get; set; }

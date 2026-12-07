@@ -77,7 +77,7 @@ public sealed class ThemeTests
                 VerifyHeaderHoverDelay(window);
                 var eventWindow = new MainWindow();
                 // 此窗口同样没有 Loaded 事件，先载入活动目录后才能添加每日项。
-                typeof(MainWindow).GetMethod("RestoreLimitedDaily", flags)!.Invoke(eventWindow, null);
+                typeof(MainWindow).GetMethod("ReloadLimitedActivities", flags)!.Invoke(eventWindow, null);
                 eventWindow.IncludeBoss.IsChecked = false;
                 eventWindow.AddLimitedDaily.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 eventWindow.IncludeMedals.IsChecked = false;
@@ -85,6 +85,16 @@ public sealed class ThemeTests
                 var limited = Assert.Single(eventWindow.DailyView.DailyTaskList.Items.OfType<GGEA.App.Tasks.DailyTaskItem>(),
                     item => item.Kind == GGEA.App.Tasks.DailyTaskKind.LimitedEvent);
                 Assert.True(limited.LimitedEventSelection is { Stages: true, Boss: false, Medals: false });
+                var other = eventWindow.LimitedActivity.Items.OfType<LimitedEventDefinition>()
+                    .Single(activity => activity.Phase == "first");
+                eventWindow.LimitedActivity.SelectedItem = other;
+                eventWindow.IncludeBoss.IsChecked = true;
+                eventWindow.AddLimitedDaily.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var halves = eventWindow.DailyView.DailyTaskList.Items.OfType<DailyTaskItem>()
+                    .Where(item => item.LimitedEventSelection is not null).ToArray();
+                Assert.Equal(2, halves.Length);
+                Assert.Contains(halves, item => item.Name.Contains("前半") && item.LimitedEventSelection!.Boss);
+                Assert.Contains(halves, item => item.Name.Contains("后半") && !item.LimitedEventSelection!.Boss);
                 VerifyDailyListRestart();
                 VerifyFierceEnemyTasks(window);
                 VerifyAutoProgressSelector(window);

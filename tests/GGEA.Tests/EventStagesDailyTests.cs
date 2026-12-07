@@ -230,7 +230,24 @@ public class EventStagesDailyTests
     }
 
     [Fact]
-    public async Task OneDailyTaskConfirmsBothCompletedHalvesWithoutEnteringStages()
+    public void LegacyDailyKeepsSavedPhaseAndRoundTripsBothRows()
+    {
+        var saved = new LimitedEventDailySettings(true, true, false, FierceEnemyDifficulty.EXPERT,
+            IsChecked: false, Index: 3, ActivityId: 101);
+        var config = new AppConfig { LimitedEventDaily = saved };
+        var rows = config.GetLimitedDailyTasks();
+        Assert.Equal(saved, Assert.Single(rows));
+        rows.Add(saved with { ActivityId = 102, IsChecked = true, Index = 4 });
+        var json = System.Text.Json.JsonSerializer.Serialize(config);
+        var restored = System.Text.Json.JsonSerializer.Deserialize<AppConfig>(json)!;
+        Assert.Null(restored.LimitedEventDaily);
+        Assert.Equal(rows.ToArray(), restored.GetLimitedDailyTasks().ToArray());
+    }
+
+    [Theory]
+    [InlineData("first", "前半")]
+    [InlineData("second", "后半")]
+    public async Task DailyChecksOnlySelectedHalf(string phase, string label)
     {
         byte[] Frame(string name) => File.ReadAllBytes(ConfigService.ResolvePath($"Fixtures/Navigation/{name}.png"));
         byte[] Finished(string view, int offset)
@@ -245,20 +262,25 @@ public class EventStagesDailyTests
         }
         var top = Finished("top", 0);
         var bottom = Finished("bottom", -72);
-        var story = Frame("shared-entry-story");
+        var storyFrame = ImageCodec.DecodePng(Frame("shared-entry-story"));
+        if (phase == "first")
+        {
+            var first = ImageCodec.DecodePng(Frame("story-phase-first"));
+            for (int y = 602; y < 661; y++)
+                Buffer.BlockCopy(first.Bgra, (y * 1920 + 292) * 4, storyFrame.Bgra, (y * 1920 + 292) * 4, 104 * 4);
+        }
+        var story = ImageCodec.EncodePng(storyFrame.Bgra, 1920, 1080);
         var device = new FakeAdbService(story);
         device.ScreenshotProvider = () => device.Taps.Count % 2 == 0 ? story :
             device.Swipes.Count == 0 ? top : bottom;
         var catalog = LimitedEventDefinition.Load();
         var log = new TestLog();
         using var automation = new AutomationService(device, new TemplateMatcher(), log);
-        var service = new EventStagesService(automation, "test", catalog.Single(e => e.Phase == "second"));
-        var summary = await service.DailyForEventAsync(catalog, new StageSkipService(automation, log, new StageSkipOptions()),
+        var service = new EventStagesService(automation, "test", catalog.Single(e => e.Phase == phase));
+        var summary = await service.DailyForEventAsync(new StageSkipService(automation, log, new StageSkipOptions()),
             new UiLayout(), new StageService(automation, new FakeStageWorkRecognizer(), log), default, false, null);
-        Assert.Contains("前半） 1/1、10/10", summary);
-        Assert.Contains("后半） 1/1、10/10", summary);
-        Assert.Equal(4, device.Taps.Count);
-        Assert.Single(device.Swipes);
+        Assert.EndsWith($"{label}） 1/1、10/10", summary);
+        Assert.Equal(2, device.Taps.Count);
     }
 
     [Fact]

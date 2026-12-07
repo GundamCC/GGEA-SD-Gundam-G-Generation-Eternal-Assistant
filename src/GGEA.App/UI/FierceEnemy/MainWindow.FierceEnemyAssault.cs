@@ -101,7 +101,8 @@ public partial class MainWindow
         else FierceEnemyAssaultView.FierceEnemyAssaultStatusText.Text = L.Text("已删除每日任务中的强敌来袭略过。");
         SaveDailyPreferences(config =>
         {
-            if (item.Kind == DailyTaskKind.LimitedEvent) config.LimitedEventDaily = null;
+            if (item.LimitedEventSelection is { } selection)
+                config.GetLimitedDailyTasks().RemoveAll(entry => entry.ActivityId == selection.ActivityId);
             else config.FierceEnemyDaily = null;
             UpdateDynamicDailyPositions(config);
         });

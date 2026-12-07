@@ -110,16 +110,12 @@ public partial class MainWindow
             }
         }
         finally { _applyingDailyChoices = false; }
-        if (_config.LimitedEventDaily?.Index < _config.FierceEnemyDaily?.Index)
-        {
-            RestoreLimitedDaily();
-            RestoreFierceEnemyDailyTask();
-        }
-        else
-        {
-            RestoreFierceEnemyDailyTask();
-            RestoreLimitedDaily();
-        }
+        ReloadLimitedActivities();
+        var dynamicRows = _config.ReadLimitedDailyTasks()
+            .Select(saved => (saved.Index, Restore: (Action)(() => RestoreLimitedDaily(saved)))).ToList();
+        if (_config.FierceEnemyDaily is { } fierce)
+            dynamicRows.Add((fierce.Index, RestoreFierceEnemyDailyTask));
+        foreach (var row in dynamicRows.OrderBy(row => row.Index)) row.Restore();
         UpdateDailySelectAllState();
     }
 
@@ -149,8 +145,9 @@ public partial class MainWindow
                 if (config.FierceEnemyDaily is { } fierce) fierce.IsChecked = task.IsChecked;
                 break;
             case DailyTaskKind.LimitedEvent:
-                if (config.LimitedEventDaily is { } limited)
-                    config.LimitedEventDaily = limited with { IsChecked = task.IsChecked };
+                var tasks = config.GetLimitedDailyTasks();
+                int i = tasks.FindIndex(entry => entry.ActivityId == task.LimitedEventSelection?.ActivityId);
+                if (i >= 0) tasks[i] = tasks[i] with { IsChecked = task.IsChecked };
                 break;
             default:
                 (config.DailyTaskChecks ??= new())[task.Kind.ToString()] = task.IsChecked;
@@ -165,8 +162,12 @@ public partial class MainWindow
             var kind = _dailyTasks[index].Kind;
             if (kind == DailyTaskKind.FierceEnemySkip && config.FierceEnemyDaily is { } fierce)
                 fierce.Index = index;
-            if (kind == DailyTaskKind.LimitedEvent && config.LimitedEventDaily is { } limited)
-                config.LimitedEventDaily = limited with { Index = index };
+            if (_dailyTasks[index].LimitedEventSelection is { } selection)
+            {
+                var tasks = config.GetLimitedDailyTasks();
+                int i = tasks.FindIndex(entry => entry.ActivityId == selection.ActivityId);
+                if (i >= 0) tasks[i] = tasks[i] with { Index = index };
+            }
         }
     }
 

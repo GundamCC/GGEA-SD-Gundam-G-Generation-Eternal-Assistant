@@ -24,6 +24,14 @@ public partial class MainWindow
             .FirstOrDefault(item => Equals(item.Content, choice.Difficulty.ToString()));
     }
 
+    private void LimitedActivity_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (LimitedActivity.SelectedItem is not LimitedEventDefinition activity) return;
+        var saved = _dailyTasks.Select(task => task.LimitedEventSelection).FirstOrDefault(entry =>
+            entry is not null && (entry.ActivityId ?? _limitedActivities.FirstOrDefault()?.Id) == activity.Id);
+        if (saved is not null) ShowLimitedDaily(saved, selectActivity: false);
+    }
+
     private void ReloadLimitedActivities()
     {
         try
@@ -37,16 +45,16 @@ public partial class MainWindow
         catch (Exception ex) { LimitedStatus.Text = ex.Message; _logger?.Warn(ex.Message); }
     }
 
-    private void RestoreLimitedDaily()
+    private void RestoreLimitedDaily(LimitedEventDailySettings saved)
     {
-        ReloadLimitedActivities();
-        if (_config.LimitedEventDaily is not { } saved) return;
         try
         {
-            var item = saved.CreateItem();
+            var activity = saved.ActivityId is int id ? _limitedActivities.FirstOrDefault(e => e.Id == id) : _limitedActivities.FirstOrDefault();
+            var item = saved.CreateItem(activity?.Work);
             item.PropertyChanged += DailyTask_StateChanged;
             _dailyTasks.Insert(Math.Clamp(saved.Index, 0, _dailyTasks.Count), item);
-            ShowLimitedDaily(saved, selectActivity: false);
+            if (activity is not null && Equals(activity, LimitedActivity.SelectedItem))
+                ShowLimitedDaily(saved, selectActivity: false);
             UpdateDailySelectAllState();
         }
         catch (InvalidOperationException ex) { LimitedStatus.Text = ex.Message; }
@@ -56,12 +64,13 @@ public partial class MainWindow
     {
         if (_busy || _windowTasks.IsStopping) return;
         if (LimitedActivity.SelectedItem is not LimitedEventDefinition activity) { LimitedStatus.Text = L.Text("当前没有可用的限时活动。"); return; }
-        var existing = _dailyTasks.FirstOrDefault(task => task.Kind == DailyTaskKind.LimitedEvent);
+        var existing = _dailyTasks.FirstOrDefault(task => task.LimitedEventSelection is { } entry &&
+            (entry.ActivityId ?? _limitedActivities.FirstOrDefault()?.Id) == activity.Id);
         var choice = new LimitedEventDailySettings(IncludeStages.IsChecked == true, IncludeBoss.IsChecked == true,
             IncludeMedals.IsChecked == true, Enum.Parse<FierceEnemyDifficulty>((string)((ComboBoxItem)LimitedDifficulty.SelectedItem).Content),
             existing?.IsChecked ?? true, MissionRewards: IncludeMissionRewards.IsChecked == true, ActivityId: activity.Id);
         if (!choice.Stages && !choice.Boss && !choice.Medals && !choice.ClaimRewards) { LimitedStatus.Text = L.Text("请选择有效的限时活动子任务。"); return; }
-        var item = choice.CreateItem();
+        var item = choice.CreateItem(activity.Work);
         item.PropertyChanged += DailyTask_StateChanged;
         if (existing is null)
         {
@@ -76,7 +85,9 @@ public partial class MainWindow
         LimitedStatus.Text = $"{item.Name}：{choice.Describe()}";
         SaveDailyPreferences(config =>
         {
-            config.LimitedEventDaily = choice;
+            var tasks = config.GetLimitedDailyTasks();
+            tasks.RemoveAll(entry => (entry.ActivityId ?? _limitedActivities.FirstOrDefault()?.Id) == activity.Id);
+            tasks.Add(choice);
             UpdateDynamicDailyPositions(config);
         });
         UpdateDailySelectAllState();

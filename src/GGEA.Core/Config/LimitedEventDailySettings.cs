@@ -9,11 +9,11 @@ public sealed record LimitedEventDailySettings(bool Stages, bool Boss, bool Meda
     // 旧配置把领取奖励包含在每日关卡中。
     internal bool ClaimRewards => MissionRewards ?? Stages;
 
-    public DailyTaskItem CreateItem()
+    public DailyTaskItem CreateItem(string? activityName = null)
     {
         if (!(Stages || Boss || Medals || ClaimRewards) || !Enum.IsDefined(Difficulty))
             throw new InvalidOperationException(L.Text("请选择有效的限时活动子任务。"));
-        return new DailyTaskItem { Name = L.Text("限时活动"), Kind = DailyTaskKind.LimitedEvent,
+        return new DailyTaskItem { Name = activityName is null ? L.Text("限时活动") : $"{L.Text("限时活动")} · {activityName}", Kind = DailyTaskKind.LimitedEvent,
             LimitedEventSelection = this, IsChecked = IsChecked };
     }
 
