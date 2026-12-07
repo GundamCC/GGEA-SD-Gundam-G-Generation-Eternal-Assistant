@@ -12,6 +12,27 @@ public class EventStagesDailyTests
     // 历史回放中的海报和左栏都属于 G-Unit，独立于用户本期的活动目录。
     private static readonly LimitedEventDefinition ListFixtureActivity = new(1, "G-Unit", 7, 0, 3, 1, "logo_l_series_2170");
 
+    [Theory]
+    [InlineData("first", "second", 498)]
+    [InlineData("second", "first", 207)]
+    [InlineData("first", "first", 0)]
+    [InlineData("second", "second", 0)]
+    public async Task StoryPhaseUsesCurrentFrameAndConfirmsSelection(string initial, string target, int x)
+    {
+        byte[] Frame(string phase) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,
+            $"Fixtures/Navigation/story-phase-{phase}.png"));
+        var before = Frame(initial);
+        var after = Frame(target);
+        var device = new FakeAdbService(before);
+        int reads = 0;
+        device.ScreenshotProvider = () => ++reads == 1 ? before : after;
+        using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
+        await new EventStagesService(automation, "test").SelectPhaseAsync(target, default);
+        if (x == 0) Assert.Empty(device.Taps);
+        else Assert.Equal((x, 801), Assert.Single(device.Taps));
+        Assert.Equal(x == 0 ? 1 : 2, reads);
+    }
+
     // 雷电第一行 9/10，第二行 1/1。遮掉第一行的标题或进度条后，第二行满格不能授权完成。
     [Fact]
     public void MissingLinkTrackRecognizesUnclearedNormalEight()

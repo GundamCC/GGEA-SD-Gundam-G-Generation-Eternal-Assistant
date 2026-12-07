@@ -195,8 +195,12 @@ def prepare(args, stage, new, changes, day):
             # 分期活动沿用独立横幅和共用海报，按事件入口恢复已核对的识别配置。
             phase = known.get(f"{e[2]}_sc")
             if phase and phase.get("posterLogo"):
-                entry = story_entry(new.rows("m_scenario_stage"), series, phase["id"], phase["work"])
-                entries.append({**entry, "screenshot": phase["screenshot"], "posterLogo": phase["posterLogo"]})
+                # 同一作品的关卡汇总无法区分前后半，保留逐期核对的数量。
+                if phase.get("phase"):
+                    entries.append(phase)
+                else:
+                    entry = story_entry(new.rows("m_scenario_stage"), series, phase["id"], phase["work"])
+                    entries.append({**phase, **entry, "screenshot": phase["screenshot"]})
                 continue
             key = f"logo_l_series_{series:04d}"
             if any(r["screenshot"] == key for r in entries):

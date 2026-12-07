@@ -99,7 +99,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
         var seen = await Observe(null, [receipt, Mission, Story, Stage, boss, supply, list, menu], ct, GameTiming.MinimumRecognitionWindowMs);
         var page = seen?.Target;
         // 多个活动共享页面标题。队列切换目标时，先在列表复核绑定的活动 LOGO。
-        if (verifyActivity && (page == Story || page == Stage || page == boss || page == supply || page == Mission))
+        if ((verifyActivity || Activity.Phase is not null) && (page == Story || page == Stage || page == boss || page == supply || page == Mission))
         {
             if (page != Story) await Click(page, Back, ct);
             await Click(Story, Back, ct);
@@ -145,6 +145,30 @@ internal sealed class EventStagesService(AutomationService automation, string se
             (screen, token) => Task.Run(() => (Activity.PosterLogo is null || selected.IsPhaseBannerSelected(screen, token)) && poster.Match(screen, new(730, 220, 660, 410), [(1,1), (.99,.99), (1.01,1.01)], token) is not null, token), ct))
             throw new InvalidOperationException("未确认当前故事事件的前往按钮。");
         await WaitForEntryTitleAsync(Story, ct);
+        if (Activity.Phase is { } phase) await SelectPhaseAsync(phase, ct);
+    }
+
+    // 标题下方的期别表示选中状态。两个按钮始终可见，不能用按钮文字判断当前期别。
+    internal async Task SelectPhaseAsync(string phase, CancellationToken ct)
+    {
+        var labelArea = new Roi(292, 602, 104, 59);
+        var wanted = E($"phase_{phase}_label", labelArea, .90);
+        var otherPhase = phase == "first" ? "second" : "first";
+        var other = E($"phase_{otherPhase}_label", labelArea, .90);
+        int x = phase == "first" ? 207 : 498;
+        var button = E($"phase_{phase}_button", new(x - 53, 844, 106, 60), .90);
+        var seen = await StableObservation.FirstAsync<Seen>(async () =>
+        {
+            var frame = await automation.CaptureScreenAsync(serial, ct);
+            if (await Match(frame, wanted, ct) is { } active) return new(wanted, active);
+            if (await Match(frame, other, ct) is not null && await Match(frame, button, ct) is { } hit)
+                return new(button, hit);
+            return null;
+        }, GameTiming.RecognitionTimeoutMs, ct);
+        if (seen is null) throw new InvalidOperationException("未确认故事事件的期别或切换按钮。");
+        if (seen.Target == wanted) return;
+        await automation.TapAsync(serial, x, 801, ct);
+        await Require(null, ct, wanted);
     }
 
     // 首次进入可能连续发放机体。奖励动作只推进演出，确认标题才算完成导航。

@@ -95,7 +95,7 @@ public sealed class UpgradeSkipAllTests
         };
 
         var layout = new UiLayout { Anchors = [new() { Name = "navStage", X = 900, Y = 900, Width = 200, Height = 100 }] };
-        await new EventStagesService(automation, "test").NavigateAsync(EventStagesService.Destination.Story, async ct =>
+        await new EventStagesService(automation, "test", new(1, "G-Unit", 7, 0, 3, 1, "logo_l_series_2170")).NavigateAsync(EventStagesService.Destination.Story, async ct =>
         {
             var result = await new StageMenuEntryService(automation, log).OpenFromHomeAsync("test", layout, 0, ct);
             Assert.True(result.Success, result.Message);
