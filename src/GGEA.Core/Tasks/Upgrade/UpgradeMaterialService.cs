@@ -201,7 +201,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             return next is null ? null : new(true, next.Region);
         }
         overlay = false;
-        if (_unit.Match(_matcher, frame, .90, new Roi(175, 0, 390, 108), ct) is not { } unit)
+        if (_unit.Match(_matcher, frame, UnitUpgradeService.UnitTitleThreshold, new Roi(175, 0, 390, 108), ct) is not { } unit)
         {
             observed.Page("未识别页面");
             return null;
