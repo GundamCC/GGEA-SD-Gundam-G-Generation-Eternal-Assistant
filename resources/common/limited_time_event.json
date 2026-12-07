@@ -8,6 +8,7 @@
             "hardCount": 2,
             "specialHardCount": 0,
             "phase": "first",
+            "sharedEntryLogo": "logo_l_series_0290",
             "dailyRewardSet": "missing_link_first",
             "screenshot": "se_banner_200020_sc",
             "posterLogo": "logo_l_series_0290"
@@ -21,6 +22,7 @@
             "specialHardCount": 1,
             "specialHardStages": [3],
             "phase": "second",
+            "sharedEntryLogo": "logo_l_series_0290",
             "dailyRewardSet": "missing_link_second",
             "screenshot": "se_banner_200021_sc",
             "posterLogo": "logo_l_series_0290"

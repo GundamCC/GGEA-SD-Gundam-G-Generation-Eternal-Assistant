@@ -130,7 +130,8 @@ internal sealed class EventStagesService(AutomationService automation, string se
 
     private async Task OpenFromListAsync(CancellationToken ct)
     {
-        var selected = new FierceEnemyAssaultRecognizer(ConfigService.ResolvePath($"resources/templates/logo/{Activity.Screenshot}.png"));
+        var selected = new FierceEnemyAssaultRecognizer(ConfigService.ResolvePath($"resources/templates/logo/{Activity.SharedEntryLogo ?? Activity.Screenshot}.png"));
+        bool separateBanner = Activity.SharedEntryLogo is null && Activity.PosterLogo is not null;
         var poster = Activity.PosterLogo is { } logo
             ? new FierceEnemyAssaultRecognizer(ConfigService.ResolvePath($"resources/templates/logo/{logo}.png")) : selected;
         var options = new WaitOptions { Region = RecognitionRegion.PageTitle, Threshold = .85,
@@ -140,11 +141,11 @@ internal sealed class EventStagesService(AutomationService automation, string se
             throw new InvalidOperationException("未确认事件列表标题。");
         if (!await FierceEnemyAssaultService.SelectEventBannerAsync(automation, serial,
             ConfigService.ResolvePath(FierceEnemyAssaultService.TitleTemplate), options,
-            (frame, token) => Task.Run(() => Activity.PosterLogo is null ? selected.MatchStoryBanner(frame, token) : selected.MatchPhaseBanner(frame, token), token), ct))
+            (frame, token) => Task.Run(() => separateBanner ? selected.MatchPhaseBanner(frame, token) : selected.MatchStoryBanner(frame, token), token), ct))
             throw new InvalidOperationException("事件列表未确认当前活动横幅。");
         if (!await FierceEnemyAssaultEntryService.EnterSelectedAsync(automation, serial,
             options with { Region = null, Roi = FierceEnemyAssaultEntryService.ButtonRegion },
-            (screen, token) => Task.Run(() => (Activity.PosterLogo is null || selected.IsPhaseBannerSelected(screen, token)) && poster.Match(screen, new(730, 220, 660, 410), [(1,1), (.99,.99), (1.01,1.01)], token) is not null, token), ct))
+            (screen, token) => Task.Run(() => (!separateBanner || selected.IsPhaseBannerSelected(screen, token)) && poster.Match(screen, new(730, 220, 660, 410), [(1,1), (.99,.99), (1.01,1.01)], token) is not null, token), ct))
             throw new InvalidOperationException("未确认当前故事事件的前往按钮。");
         await WaitForEntryTitleAsync(Story, ct);
         if (Activity.Phase is { } phase) await SelectPhaseAsync(phase, ct);
@@ -398,16 +399,18 @@ internal sealed class EventStagesService(AutomationService automation, string se
         return ReadStepBar(frame, area.X + point.X + 314, barY, steps);
     }
 
-    internal async Task<int?> ReadMissionProgressAsync(CancellationToken ct)
+    internal async Task<int?> ReadMissionProgressAsync(CancellationToken ct, int steps = 10)
     {
         int scrolls = 0;
         var result = await StableObservation.FirstAsync<MissionProgress>(async () =>
         {
             var frame = await automation.CaptureScreenAsync(serial, ct);
-            if (await ReadDailyTenCountAsync(frame, ct) is int value) return new(value);
-            // 四项任务可能把最后一行推出视窗。同一期勋章行可见时，先查看底部，再回顶部核对因排序而被裁掉的首行。
-            if (scrolls < 2 && Activity.DailyRewardSet is { } rewards && await Match(frame, Daily, ct) is not null &&
-                ReadRewardProgress(frame, rewards, 1, ct) is not null)
+            if (Activity.DailyRewardSet is not { } rewards)
+                return await ReadDailyTenCountAsync(frame, ct) is int legacy ? new(legacy) : null;
+            if (await Match(frame, Daily, ct) is null) return null;
+            if (ReadRewardProgress(frame, rewards, steps, ct) is int count) return new(count);
+            // 列表排序可能把目标行裁在上、下边缘。只在已确认的每日页签内翻看两端。
+            if (scrolls < 2)
             {
                 await automation.SwipeAsync(serial, 1240, scrolls == 0 ? 775 : 355, 1240, scrolls == 0 ? 355 : 775, 500, ct);
                 scrolls++;
@@ -415,8 +418,20 @@ internal sealed class EventStagesService(AutomationService automation, string se
             return null;
         }, GameTiming.RecognitionTimeoutMs, ct);
         if (result is null) return null;
-        automation.Log.Info($"限时活动每日使命进度 {result.Count}/10。");
+        automation.Log.Info($"{Activity.Work} 每日使命进度 {result.Count}/{steps}。");
         return result.Count;
+    }
+
+    // 两期使命共用同一列表，勋章和券分别核对，未读出的进度不能作为已完成。
+    internal async Task<(int Once, int Ten)> ReadPhaseDailyFromStoryAsync(CancellationToken ct)
+    {
+        await OpenMissionFromStory(ct);
+        int? once = await ReadMissionProgressAsync(ct, 1);
+        int? ten = await ReadMissionProgressAsync(ct);
+        await FinishMissionAsync(false, ct);
+        if (once is null || ten is null)
+            throw new InvalidOperationException($"{Activity.Work}：未确认每日使命奖励行。");
+        return (once.Value, ten.Value);
     }
 
     private LimitedEventDefinition Activity => activity ?? LimitedEventDefinition.Load().First();
@@ -434,6 +449,38 @@ internal sealed class EventStagesService(AutomationService automation, string se
         anchors["stageTitle"] = new UiAnchor { Name = "stageTitle", X = 1120, Y = 90, Width = 700, Height = 78 };
         anchors["skipDialogCancel"] = new UiAnchor { Name = "skipDialogCancel", X = 590, Y = 935, Width = 360, Height = 115 };
         return new UiLayout { ScreenWidth = layout.ScreenWidth, ScreenHeight = layout.ScreenHeight, Anchors = anchors.Values.ToList() };
+    }
+
+    internal async Task<string> DailyForEventAsync(IEnumerable<LimitedEventDefinition> activities, StageSkipService settlement,
+        UiLayout layout, StageService navigation, CancellationToken ct, bool claimRewards, Func<CancellationToken, Task>? afterHard)
+    {
+        var selected = Activity;
+        if (selected.SharedEntryLogo is null)
+            return await DailyAsync(settlement, layout, navigation, ct, claimRewards, afterHard);
+
+        // 共用入口的期别一起执行。先做另一半，结束时恢复用户选择，供 BOSS 和奖章任务接续。
+        var results = new List<string>();
+        bool complete = true;
+        foreach (var phase in activities.Where(e => e.SharedEntryLogo == selected.SharedEntryLogo)
+                     .OrderBy(e => e.Id == selected.Id))
+        {
+            var stages = new EventStagesService(automation, serial, phase, downloadDialog, allowDownload);
+            var progress = await stages.ReadPhaseDailyFromStoryAsync(ct);
+            if (progress.Ten < 10)
+            {
+                await stages.SelectPhaseAsync(phase.Phase!, ct);
+                await stages.DailyAsync(settlement, layout, navigation, ct, claimRewards: false);
+                progress = await stages.ReadPhaseDailyFromStoryAsync(ct);
+            }
+            complete &= progress == (1, 10);
+            results.Add($"{phase.Work} {progress.Once}/1、{progress.Ten}/10");
+        }
+        await SelectPhaseAsync(selected.Phase!, ct);
+        string summary = string.Join("；", results);
+        if (!complete) throw new InvalidOperationException(summary);
+        if (afterHard is not null) await afterHard(ct);
+        if (claimRewards) await ClaimFromStoryAsync(ct);
+        return summary;
     }
 
     internal async Task<string> DailyAsync(StageSkipService settlement, UiLayout layout, StageService navigation,

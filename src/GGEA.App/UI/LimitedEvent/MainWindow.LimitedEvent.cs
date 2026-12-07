@@ -96,7 +96,8 @@ public partial class MainWindow
         using var nodes = CreateEventNodeRecognizer();
         var titles = new OnnxStageTitleRecognizer(_adb!, _logger!, GetTextOcr(), eventSuffix: true);
         var navigation = _stageService!.ForEndAlignedTrack(nodes, titles);
-        return await CreateEventStages(serial, activity ?? SelectedActivity).DailyAsync(settlement, _stageLayout, navigation, ct, claimRewards, afterHard);
+        return await CreateEventStages(serial, activity ?? SelectedActivity).DailyForEventAsync(
+            _limitedActivities, settlement, _stageLayout, navigation, ct, claimRewards, afterHard);
     }
 
     private StageNodeRecognizer CreateEventNodeRecognizer() =>

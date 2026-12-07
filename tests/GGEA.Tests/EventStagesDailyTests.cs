@@ -208,6 +208,59 @@ public class EventStagesDailyTests
         Assert.InRange(device.Taps[2].X, 1660, 1690);
     }
 
+    [Theory]
+    [InlineData("first", 4)]
+    [InlineData("second", 3)]
+    public async Task SharedMissingLinkEntryOpensEitherPhase(string phase, int taps)
+    {
+        byte[] Frame(string name) => File.ReadAllBytes(ConfigService.ResolvePath($"Fixtures/Navigation/{name}.png"));
+        var list = Frame("shared-entry-unselected");
+        var selected = Frame("shared-entry-selected");
+        var story = Frame("shared-entry-story");
+        var first = Frame("story-phase-first");
+        var device = new FakeAdbService(list);
+        device.ScreenshotProvider = () => device.Taps.Count switch { < 2 => list, 2 => selected, 3 => story, _ => first };
+        using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
+        var activity = LimitedEventDefinition.Load().Single(e => e.Phase == phase);
+        await new EventStagesService(automation, "test", activity).OpenFromMenuAsync(default);
+        Assert.Equal(taps, device.Taps.Count);
+        Assert.InRange(device.Taps[1].Y, 135, 258);
+        Assert.InRange(device.Taps[2].X, 1640, 1710);
+        if (phase == "first") Assert.Equal((207, 801), device.Taps[3]);
+    }
+
+    [Fact]
+    public async Task OneDailyTaskConfirmsBothCompletedHalvesWithoutEnteringStages()
+    {
+        byte[] Frame(string name) => File.ReadAllBytes(ConfigService.ResolvePath($"Fixtures/Navigation/{name}.png"));
+        byte[] Finished(string view, int offset)
+        {
+            var mission = ImageCodec.DecodePng(Frame($"daily-reward-{view}"));
+            var header = ImageCodec.DecodePng(Frame("limited-daily-claimed"));
+            Buffer.BlockCopy(header.Bgra, 0, mission.Bgra, 0, 1920 * 94 * 4);
+            // 将前半两条进度条设为已满。后半沿用采集帧中的真实满格状态。
+            foreach (int y in new[] { 350, 529 })
+                TestImageFactory.PasteColoredBlock(mission.Bgra, 1920, 230, 9, 1048, y + offset - 4, 117, 177, 252);
+            return ImageCodec.EncodePng(mission.Bgra, 1920, 1080);
+        }
+        var top = Finished("top", 0);
+        var bottom = Finished("bottom", -72);
+        var story = Frame("shared-entry-story");
+        var device = new FakeAdbService(story);
+        device.ScreenshotProvider = () => device.Taps.Count % 2 == 0 ? story :
+            device.Swipes.Count == 0 ? top : bottom;
+        var catalog = LimitedEventDefinition.Load();
+        var log = new TestLog();
+        using var automation = new AutomationService(device, new TemplateMatcher(), log);
+        var service = new EventStagesService(automation, "test", catalog.Single(e => e.Phase == "second"));
+        var summary = await service.DailyForEventAsync(catalog, new StageSkipService(automation, log, new StageSkipOptions()),
+            new UiLayout(), new StageService(automation, new FakeStageWorkRecognizer(), log), default, false, null);
+        Assert.Contains("前半） 1/1、10/10", summary);
+        Assert.Contains("后半） 1/1、10/10", summary);
+        Assert.Equal(4, device.Taps.Count);
+        Assert.Single(device.Swipes);
+    }
+
     [Fact]
     public async Task EventListUsesSharedEntryAndVerifiesSelectedPoster()
     {
