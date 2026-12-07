@@ -31,6 +31,7 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
         Off = Event("medal_settings_animation_off", new(1510, 298, 340, 135)),
         On = Event("medal_settings_animation_on", Off.Area),
         Bulk = Event("medal_bulk_enabled", new(1450, 779, 405, 165), .90),
+        Single = Event("medal_exchange_one", new(1090, 795, 380, 120)),
         DarkBulk = Event("medal_bulk_disabled", Bulk.Area),
         Results = Event("medal_exchange_results_title", new(40, 90, 280, 125)),
         ResultStatus = Event("medal_results_status_button", new(23, 946, 380, 130)),
@@ -205,6 +206,17 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
                 {
                     readings["批量按钮"] = "置灰";
                     count = 0;
+                }
+                else if (remaining == 1 && observed == expectedBalance && expectedBalance >= MedalCost &&
+                    await Match(frame, DarkBulk, ct) is not null)
+                {
+                    readings["批量按钮"] = "置灰";
+                    if (await Match(frame, Single, ct) is { } single &&
+                        reader.SingleCostsFive(frame, single, ct, text => readings["当前按钮报价"] = text))
+                    {
+                        count = 1;
+                        action = single;
+                    }
                 }
                 else if (observed == expectedBalance && await Match(frame, Bulk, ct) is { } bulk)
                 {

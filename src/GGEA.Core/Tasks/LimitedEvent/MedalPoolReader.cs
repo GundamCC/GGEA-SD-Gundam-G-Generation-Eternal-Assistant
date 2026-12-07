@@ -41,8 +41,15 @@ internal sealed class MedalPoolReader(OnnxTextRecognizer ocr)
     public int? Balance(ScreenImage frame, CancellationToken ct, Action<string>? observe = null)
     {
         var text = Read(frame, new(1762, 33, 147, 48), true, ct, observe);
-        return Number(text.Replace(",", ""), out var n) ? n : null;
+        if (Number(text.Replace(",", ""), out var n)) return n;
+        // 余额框右侧的背景粒子有时被读成句点。仅当框内复读与完整数字前缀一致时采信。
+        if (!text.EndsWith('.')) return null;
+        var inside = Read(frame, new(1762, 33, 131, 48), true, ct, observe);
+        return inside == text.TrimEnd('.') && Number(inside.Replace(",", ""), out n) ? n : null;
     }
+
+    public bool SingleCostsFive(ScreenImage frame, TemplateMatchResult label, CancellationToken ct, Action<string> observe)
+        => Read(frame, new(label.X + 120, label.Y + 46, 35, 35), true, ct, observe) == "5";
 
     /// <summary>结果页“持有”右侧的当前余额，避开箭头和下一次兑换预览。</summary>
     public int? ResultBalance(ScreenImage frame, CancellationToken ct, Action<string>? observe = null)

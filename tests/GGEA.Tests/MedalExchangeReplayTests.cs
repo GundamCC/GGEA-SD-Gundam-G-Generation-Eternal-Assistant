@@ -142,6 +142,28 @@ public sealed class MedalExchangeReplayTests
     }
 
     [Fact]
+    public async Task FinalRewardUsesSingleOnFirstFundedFrame()
+    {
+        var scene = Scene("supply");
+        Paste(scene, Load(Fixtures + "final-buttons"), 1080, 779);
+        Paste(scene, Load(Fixtures + "final-balance"), 1762, 33);
+        var funded = Encode(scene);
+        for (int y = 865; y < 900; y++)
+            Array.Clear(scene.Bgra, (scene.Width * y + 1326) * 4, 35 * 4);
+        var frames = new Queue<byte[]>(new[] { Encode(scene), funded });
+        var device = new FakeAdbService(funded) { ScreenshotProvider = frames.Dequeue };
+        var log = new TestLog();
+        using var automation = new AutomationService(device, new TemplateMatcher(), log);
+        using var ocr = new OnnxTextRecognizer();
+        var service = new MedalExchangeService(automation, ocr, log, "replay");
+        Assert.Equal(1, await service.SubmitFromSupply(2060, 1, default, 315));
+        Assert.Empty(frames);
+        var tap = Assert.Single(device.Taps);
+        Assert.InRange(tap.X, 1100, 1450);
+        Assert.InRange(tap.Y, 800, 920);
+    }
+
+    [Fact]
     public async Task LdSupplyRecoversMissingBalanceAndSubmitsEightySixOnce()
     {
         var scene = Scene("supply");
