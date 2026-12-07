@@ -78,8 +78,10 @@ do {
     if ([DateTime]::UtcNow -ge $deadline) { throw "Timed out waiting for public deltas: $repo $Tag" }
     Start-Sleep -Seconds 30
 } while ($true)
+$releaseTitle = "$Tag 文件级增量更新"
+$releaseNotes = "供 GGEA 客户端自动更新。完整包：https://github.com/GundamCC/GGEA-SD-Gundam-G-Generation-Eternal-Assistant/releases/tag/$Tag"
 if ($missing) {
-    gh release create $Tag --repo $repo --draft --latest=false --title "$Tag 文件级增量更新" --notes "供 GGEA 客户端自动更新。完整包：https://github.com/GundamCC/GGEA-SD-Gundam-G-Generation-Eternal-Assistant/releases/tag/$Tag"
+    gh release create $Tag --repo $repo --draft --latest=false --title $releaseTitle --notes $releaseNotes
     if ($LASTEXITCODE) { throw 'Could not create delta draft' }
 }
 $release = Read-DeltaRelease
@@ -114,7 +116,8 @@ foreach ($asset in $verified.assets) {
     if ($asset.state -ine 'uploaded' -or $hashes[$asset.name] -cne $asset.digest) { throw "Unverified upload: $($asset.name)" }
 }
 if ($verified.isDraft -and !$VerifyOnly) {
-    gh release edit $Tag --repo $repo --draft=false --latest=false
+    # 旧草稿可能保留主程序日志，在同一次公开请求中覆盖标题和正文。
+    gh release edit $Tag --repo $repo --draft=false --latest=false --title $releaseTitle --notes $releaseNotes
     if ($LASTEXITCODE) { throw 'Could not publish verified delta release' }
 }
 Write-Host "Verified $($hashes.Count) public delta assets for $Tag."
