@@ -1,4 +1,6 @@
-GGEA v1.5.50.2 使用说明 — 正式发布 / Release
+GGEA v1.5.50.3 使用说明 — 正式发布 / Release
+
+《Cross Dimension 0079》有 7 个普通关和 3 个困难关。完成 NORMAL 7 后，助手会按 NEXT 进入 HARD 1。
 
 在「当前活动」选择 MISSING LINK 前半或后半后，助手会在故事事件页核对期别，必要时切换并确认后再继续。
 

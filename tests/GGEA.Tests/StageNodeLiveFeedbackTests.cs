@@ -14,6 +14,27 @@ public sealed class StageNodeLiveFeedbackTests : IDisposable
     private static readonly HardStageEntry Work = new() { Id = 20, Work = "Mobile Suit Victory Gundam", NormalCount = 20, HardCount = 3 };
     private readonly OnnxStageNumberRecognizer _numbers = new(TapToNextOcrSamples.SharedOcr);
 
+    [Fact]
+    public void CrossDimensionSeven_NextIsFirstHard()
+    {
+        var rail = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,
+            "Fixtures/StageNodes/cross-dimension-normal7.png")));
+        var pixels = TestImageFactory.CreateBgra(1920, 1080, 0);
+        for (var y = 0; y < rail.Height; y++)
+            Buffer.BlockCopy(rail.Bgra, y * rail.Width * 4, pixels, (100 + y) * 1920 * 4, rail.Width * 4);
+        var frame = ImageCodec.DecodePng(ImageCodec.EncodePng(pixels, 1920, 1080));
+        var log = new TestLog();
+        using var recognizer = new StageNodeRecognizer(new FakeAdbService([]), new TemplateMatcher(), log,
+            Templates, numberRecognizer: _numbers, layout: StageNodeLayout.History);
+        var work = new HardStageEntry { NormalCount = 7, HardCount = 3, InferFinalBoss = false };
+        var selected = recognizer.RecognizeSelected(frame, work);
+        Assert.Equal(new WorkStagePosition(WorkStageKind.Normal, 7, 7), selected?.Position);
+        Assert.True(selected!.HasPassed);
+        var next = recognizer.RecognizeNext(frame, work);
+        Assert.True(next != null, string.Join("\n", log.Entries.Select(e => e.Message)));
+        Assert.Equal(new WorkStagePosition(WorkStageKind.Hard, 1, 8), next.Position);
+    }
+
     /// <summary>事件轨道切到困难关后只接受连续一致的新节点；持续来回切换时返回未知。</summary>
     [Theory]
     [InlineData(true)]

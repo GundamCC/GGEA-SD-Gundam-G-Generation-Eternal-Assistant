@@ -198,7 +198,10 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
         ct.ThrowIfCancellationRequested();
         var templates = LoadTemplates();
         var search = Clip(_layout.NextMarkers, screen.Width, screen.Height);
-        var marker = Match(screen, search, templates, "next_marker", NextMarkerThreshold, ct);
+        TemplateMatchResult? FindMarker(Roi area) =>
+            Match(screen, area, templates, "next_marker", NextMarkerThreshold, ct) ??
+            (_layout == StageNodeLayout.History ? Match(screen, area, templates, "next_marker_history", NextMarkerThreshold, ct) : null);
+        var marker = FindMarker(search);
         if (marker is null) return null;
         // 排除首个标记所在矩形后再搜索，多个 NEXT 不能靠最高分擅自决定点击目标。
         var region = marker.Region;
@@ -210,7 +213,7 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
             new Roi(region.X, region.Y + region.Height, region.Width, search.Y + search.Height - region.Y - region.Height),
         };
         if (remaining.Any(roi => roi.Width > 0 && roi.Height > 0 &&
-            Match(screen, roi, templates, "next_marker", NextMarkerThreshold, ct) is not null))
+            FindMarker(roi) is not null))
         {
             _log.Info("当前选关页出现多个 NEXT 标记，等待唯一目标。");
             return null;
