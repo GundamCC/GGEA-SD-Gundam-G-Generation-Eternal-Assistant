@@ -9,6 +9,21 @@ public sealed class AutoProgressRunnerTests
 {
     private static readonly HardStageEntry Work = new() { Id = 1, Work = "测试作品", NormalCount = 2, HardCount = 1 };
 
+    [Fact]
+    public async Task PassedNodeWaitsThroughUnreadableFrameThenContinues()
+    {
+        var next = Node(WorkStageKind.Boss, 2);
+        var frames = new Queue<StageNodeRecognition>([StageNodeRecognition.Unidentified, next]);
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(Node(WorkStageKind.Normal, 1, WorkStageNodeState.Completed)),
+            (_, _) => Task.FromResult(frames.Dequeue()), (node, _) =>
+            {
+                Assert.Equal(next, node);
+                return Task.FromResult(new AutoProgressBattleResult(false, "已进入下一关"));
+            });
+        Assert.Equal("已进入下一关", (await runner.RunAsync([Work], _ => { }, default)).Message);
+        Assert.Empty(frames);
+    }
+
     /// <summary>历史关卡由游戏自动推进；战后缺号不触发总览恢复或停止，仍须真实入口与最终完成证据。</summary>
     [Fact]
     public async Task Run_HistoryUnknownAfterBattle_FollowsCurrentSelection()
@@ -197,10 +212,23 @@ public sealed class AutoProgressRunnerTests
         Assert.Empty(nodes);
     }
 
+    [Fact]
+    public async Task PassedNodeWithoutNextWaitsUntilCancelledWithoutSortie()
+    {
+        var passed = Node(WorkStageKind.Normal, 1, WorkStageNodeState.Completed);
+        using var stop = new CancellationTokenSource();
+        var reads = 0;
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(passed),
+            (_, _) => { if (++reads == 2) stop.Cancel(); return Task.FromResult(passed); },
+            (_, _) => throw new InvalidOperationException("等待 NEXT 时不得出击"));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync([Work], _ => { }, stop.Token));
+        Assert.Equal(2, reads);
+    }
+
     /// <summary>未通关的当前节点继续出击并受作品次数上限约束；已通关或锁定节点不出击。</summary>
     [Theory]
     [InlineData(WorkStageNodeState.Incomplete, 3)]
-    [InlineData(WorkStageNodeState.Completed, 0)]
+
     [InlineData(WorkStageNodeState.Locked, 0)]
     public async Task Run_UnconfirmedProgress_Stops(WorkStageNodeState state, int expectedBattles)
     {

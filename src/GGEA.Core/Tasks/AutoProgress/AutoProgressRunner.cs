@@ -42,9 +42,10 @@ public sealed class AutoProgressRunner
             var needsWorkNavigation = true;
             var workBattles = 0;
             var recoveries = 0;
+            WorkStagePosition? waitingAfter = null;
             // 只记录本作品最近一次成功结算的已知节点；未知编号或失败战斗不提供推进依据。
             WorkStagePosition? lastBattlePosition = null;
-            for (var visit = 0; visit <= total + 3; visit++)
+            for (var visit = 0; visit <= total + 3;)
             {
                 ct.ThrowIfCancellationRequested();
                 // 历史作品恢复至总览时可直接用连续 100% 证据结束关卡部分，无须伪造最终 HARD 节点。
@@ -78,6 +79,13 @@ public sealed class AutoProgressRunner
                 if (!known && lastBattlePosition?.OverallIndex == total && !node.HasPassed)
                     return new(false, completedWorks, completedStages, L.Text("最终关卡结算后未能确认通关状态。"));
 
+                if (waitingAfter is not null && (!known || position!.OverallIndex <= waitingAfter.OverallIndex))
+                {
+                    // 已确认留在通关节点。等待只重新读取当前页，不占用战斗预算，也不发起出击。
+                    await Task.Delay(1000, ct);
+                    continue;
+                }
+                waitingAfter = null;
                 if (node.HasPassed)
                 {
                     // 只有已通关证据才触发历史总览完成复核；单纯缺号继续跟随游戏推进，绝不据此停止。
@@ -96,6 +104,13 @@ public sealed class AutoProgressRunner
                             : L.Format($"作品 {work.Work} 已确认完成 {node.Kind} {node.Number}。"));
                         break;
                     }
+                    if (known)
+                    {
+                        waitingAfter = position;
+                        needsWorkNavigation = false;
+                        report($"当前 {node.Kind} {node.Number} 已通过，正在等待 NEXT，可手动选择下一关或中止。");
+                        continue;
+                    }
                     return new(false, completedWorks, completedStages,
                         L.Format($"当前选中 {node.Kind} {node.Number} 已完成，但未确认可点击的 NEXT 未完成关卡；已停止，不重复刷取。"));
                 }
@@ -107,6 +122,7 @@ public sealed class AutoProgressRunner
                 report(known
                     ? L.Format($"记录本轮：{work.Work} / {node.Kind} {node.Number}（{position!.OverallIndex}/{total}），准备出击。")
                     : L.Format($"{work.Work} 当前编号未识别，跟随游戏当前选择检查出击入口（不推算关卡编号）。"));
+                visit++;
                 var battle = await _runStage(known ? node : StageNodeRecognition.Unidentified, ct);
                 ct.ThrowIfCancellationRequested();
                 // 恢复返回导航页并不能证明上一场通关。保留队列、去重集合及计数，只重新观察当前作品。

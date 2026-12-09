@@ -13,6 +13,46 @@ public sealed class StageNextNodeTests
     private static readonly HardStageEntry Work = new() { Id = 20, Work = "Mobile Suit Victory Gundam", NormalCount = 20, HardCount = 3 };
 
     [Fact]
+    public async Task MissingLinkSecondHalf_RealNextClicksTwoAndConfirmsNewSelection()
+    {
+        byte[] Rail(string name)
+        {
+            var frame = ImageCodec.DecodePng(ImageCodec.EncodePng(TestImageFactory.CreateBgra(1920, 1080, 0), 1920, 1080));
+            Paste(frame, ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,
+                "Fixtures", "StageNodes", $"missing-link-next-{name}.png"))), 0, 160);
+            return Encode(frame);
+        }
+        var before = new[] { Rail("first-a"), Rail("first-b") };
+        var after = Rail("visible");
+        var device = new FakeAdbService(before[0]);
+        int index = 0;
+        device.ScreenshotProvider = () => device.Taps.Count == 0 ? before[index++ % before.Length] : after;
+        var log = new TestLog();
+        using var recognizer = new StageNodeRecognizer(device, new TemplateMatcher(), log, Templates,
+            numberRecognizer: new OnnxStageNumberRecognizer(TapToNextOcrSamples.SharedOcr), layout: StageNodeLayout.History);
+        using var automation = new AutomationService(device, new TemplateMatcher(), log);
+        var work = LimitedEventDefinition.Load().Single(e => e.Phase == "second").CreateWork();
+        var reader = new StageProgressReader(automation, recognizer, log,
+            new StageNavigationOptions { PageSettleMs = 0, TitlePollIntervalMs = 1 }, (_, _) => Task.CompletedTask);
+        var result = await reader.ReadAfterBattleAsync("test", work, default);
+        Assert.Equal(new WorkStagePosition(WorkStageKind.Normal, 2, 2), result.Position);
+        Assert.Equal(WorkStageNodeState.Incomplete, result.State);
+        var tap = Assert.Single(device.Taps);
+        Assert.InRange(tap.X, 410, 417);
+        Assert.InRange(tap.Y, 392, 402);
+    }
+
+    [Fact]
+    public async Task IntermittentNext_ClicksOnceAndVerifiesSelectedNode()
+    {
+        using var scene = new Scene("intermittent", afterBattleState: WorkStageNodeState.Completed);
+        var selected = await scene.Advance();
+        Assert.Equal(2, selected.Number);
+        Assert.Equal(3, scene.NextCalls);
+        Assert.Single(scene.Adb.Taps);
+    }
+
+    [Fact]
     public async Task SharedProgressSession_FollowsGameSelectionAfterUnlock()
     {
         var hard = new StageNodeRecognition(400, 880, WorkStageKind.Hard, 1,
@@ -346,7 +386,7 @@ public sealed class StageNextNodeTests
         public Task<StageNodeRecognition?> RecognizeSelectedAsync(string serial, HardStageEntry work, CancellationToken ct = default)
         {
             SelectedCalls++;
-            if (_problem == "after-battle" && Adb.Taps.Count > 0)
+            if ((_problem is "after-battle" or "intermittent") && Adb.Taps.Count > 0)
                 return Task.FromResult<StageNodeRecognition?>(Node(WorkStageKind.Hard, 2, WorkStageNodeState.Incomplete));
             if (_missingSelection || (_problem == "missing-after-click" && Adb.Taps.Count > 0))
                 return Task.FromResult<StageNodeRecognition?>(null);
@@ -358,7 +398,8 @@ public sealed class StageNextNodeTests
         public StageNextNodeRecognition? RecognizeNext(ScreenImage screen, HardStageEntry work, CancellationToken ct = default)
         {
             NextCalls++;
-            if (_problem == "after-battle")
+            if (_problem == "intermittent" && NextCalls == 2) return null;
+            if (_problem is "after-battle" or "intermittent")
                 return new(784, 664, new(WorkStageKind.Hard, 2, 22), new(738, 456, 91, 40), new(772, 639, 24, 50));
             if (_problem == "missing") return null;
             var shift = _problem == "moving" && NextCalls % 2 == 0 ? 20 : 0;

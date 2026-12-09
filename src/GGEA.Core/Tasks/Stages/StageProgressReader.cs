@@ -85,24 +85,19 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
         StageNodeRecognition current, CancellationToken ct, bool requireConfirmation = false)
     {
         if (nodes is not IStageNextNodeRecognizer nextRecognizer) return current;
-        for (var attempt = 0; attempt < 5; attempt++)
+        StageNextNodeRecognition? previous = null;
+        for (var attempt = 0; attempt < 10; attempt++)
         {
-            // 公共截图入口校验有效图像；标记出现也不能绕过新帧复核与取消，网络诊断由异常入口负责。
-            var (first, next) = await PageObservation.ReadAsync<(StageNextNodeRecognition?, StageNextNodeRecognition?)>(async () =>
+            var next = await PageObservation.ReadAsync(async () =>
             {
-                var firstScreen = await automation.CaptureScreenAsync(serial, ct);
-                var marker = await Task.Run(() => nextRecognizer.RecognizeNext(firstScreen, work, ct), ct);
-                if (marker is null) return (null, null);
-                await GameTiming.DelayIfPositiveAsync(GameTiming.ConfirmationIntervalMs, ct);
-                var nextScreen = await automation.CaptureScreenAsync(serial, ct);
-                var confirmed = await Task.Run(() => nextRecognizer.RecognizeNext(nextScreen, work, ct), ct);
-                return (marker, confirmed);
+                var screen = await automation.CaptureScreenAsync(serial, ct);
+                return await Task.Run(() => nextRecognizer.RecognizeNext(screen, work, ct), ct);
             }, ct);
-            if (first is not null)
+            if (next is not null)
             {
-                if (next is not null && first.Position == next.Position &&
-                    Math.Abs(first.MarkerRegion.CenterX - next.MarkerRegion.CenterX) <= 8 &&
-                    Math.Abs(first.MarkerRegion.CenterY - next.MarkerRegion.CenterY) <= 12 &&
+                var first = previous;
+                previous = next;
+                if (first is not null && first.Position == next.Position &&
                     Math.Abs(first.NumberRegion.CenterX - next.NumberRegion.CenterX) <= 8 &&
                     Math.Abs(first.NumberRegion.CenterY - next.NumberRegion.CenterY) <= 12 &&
                     WorkStageSequencePlanner.TryGetPosition(work.NormalCount, work.SideStories, work.HardCount,
@@ -137,9 +132,10 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                     log.Info("NEXT 点击后的编号暂未确认，继续检查游戏当前出击入口。");
                     return StageNodeRecognition.Unidentified;
                 }
-                log.Info("NEXT 标记或目标编号尚未稳定，等待重新识别。");
+                if (first is not null) log.Info("NEXT 目标或编号位置已变化，重新核对当前目标。");
             }
-            await GameTiming.DelayIfPositiveAsync(options.TitlePollIntervalMs, ct);
+            // 标记闪烁时保留最近一次可信目标；只有新帧独立命中同一编号和落点才点击。
+            await GameTiming.DelayIfPositiveAsync(previous is null ? options.TitlePollIntervalMs : GameTiming.ConfirmationIntervalMs, ct);
         }
         log.Info("当前页未找到可确认的 NEXT 目标，不执行恢复点击。");
         return current;
