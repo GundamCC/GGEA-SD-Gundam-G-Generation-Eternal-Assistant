@@ -17,6 +17,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
     internal static SelectStageTitleRecognizer CreateBossTitleRecognizer() =>
         new(ConfigService.Resources.TemplateCandidates(ConfigService.ResolvePath("resources/templates/" + Event + "boss.png")).ToArray(), glyphsOnly: true);
 
+    private readonly Lazy<SelectStageTitleRecognizer> storyTitle = new(EventStagesService.CreateStoryTitleRecognizer);
     private readonly Lazy<SelectStageTitleRecognizer> bossTitle = new(CreateBossTitleRecognizer);
     internal bool SkipLockedOnList { get; private set; }
     private const string Max = "develop/button/set_max_button";
@@ -249,6 +250,8 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
     private Task<TemplateMatchResult?> Find(ScreenImage frame, string key, Roi roi, CancellationToken ct, double threshold = RecognitionRegions.MaximumButtonThreshold)
     {
         lastTarget = key;
+        if (key == Event + "story" && storyTitle.Value.Find(frame, roi, ct) is { } story)
+            return Task.FromResult<TemplateMatchResult?>(story);
         if (key == Event + "boss") return Task.FromResult(bossTitle.Value.Find(frame, roi, ct));
         return automation.MatchImageAsync(frame, ConfigService.ResolvePath($"resources/templates/{key}.png"),
             new WaitOptions { Roi = roi, Threshold = threshold }, ct);

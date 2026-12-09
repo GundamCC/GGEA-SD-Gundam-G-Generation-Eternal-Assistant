@@ -12,6 +12,7 @@ internal sealed class MedalRecognitionException(string message) : InvalidOperati
 /// <summary>以两类报酬的实读数量推进奖池，每次兑换和重置只提交一次。</summary>
 internal sealed class MedalExchangeService(AutomationService automation, OnnxTextRecognizer ocr, IGgeaLog log, string serial, RecognitionEvidence? evidence = null)
 {
+    private readonly Lazy<SelectStageTitleRecognizer> storyTitle = new(EventStagesService.CreateStoryTitleRecognizer);
     private readonly Lazy<SelectStageTitleRecognizer> supplyTitle = new(EventStagesService.CreateSupplyTitleRecognizer);
     private static Lazy<AlphaMaskedTemplateMatcher> CategoryTitle(Target target) => new(() =>
         new(ImageCodec.DecodePng(System.IO.File.ReadAllBytes(ConfigService.ResolvePath($"resources/templates/{target.Key}.png")))));
@@ -476,6 +477,8 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
         // 两个分类的底色、竖线和末尾文字相同，整块亮度相似不能证明分类相同。
         if (target.Key == Key.Key || target.Key == General.Key)
             return Task.FromResult((target.Key == Key.Key ? keyTitle : generalTitle).Value.Match(frame, target.Area, target.Threshold, ct));
+        if (target == Story && storyTitle.Value.Find(frame, target.Area, ct) is { } story)
+            return Task.FromResult<TemplateMatchResult?>(story);
         if (target == Supply && supplyTitle.Value.Find(frame, target.Area, ct) is { } supply)
             return Task.FromResult<TemplateMatchResult?>(supply);
         return automation.MatchImageAsync(frame, ConfigService.ResolvePath($"resources/templates/{target.Key}.png"),

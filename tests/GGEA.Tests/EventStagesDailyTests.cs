@@ -178,6 +178,33 @@ public class EventStagesDailyTests
         Assert.Equal(taps, device.Taps.Count);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FirstHalfImmediateActionRecognizesStoryAndEntersRequestedPage(bool boss)
+    {
+        var png = File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/missing-link-first-navigation.png"));
+        var device = new FakeAdbService(png);
+        var log = new TestLog();
+        using var automation = new AutomationService(device, new TemplateMatcher(), log);
+        var activity = LimitedEventDefinition.Load().Single(e => e.Phase == "first");
+        await new EventStagesService(automation, "test", activity).NavigateAsync(
+            boss ? EventStagesService.Destination.Boss : EventStagesService.Destination.Supply,
+            _ => throw new InvalidOperationException("已在目标故事页"), default, verifyActivity: true);
+        Assert.Empty(device.Taps);
+        using var ocr = new OnnxTextRecognizer();
+        using var stop = new CancellationTokenSource();
+        device.ScreenshotProvider = () =>
+        {
+            if (device.Taps.Count > 0) stop.Cancel();
+            return png;
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => boss
+            ? new LimitedEventBossService(automation, ocr, log, "test").RunAsync(FierceEnemyDifficulty.EXPERT, stop.Token)
+            : new MedalExchangeService(automation, ocr, log, "test").RunAsync(stop.Token));
+        Assert.Equal(boss ? (1650, 314) : (1656, 720), Assert.Single(device.Taps));
+    }
+
     [Fact]
     public async Task QueuedEvent_RecognizesStoryPageAfterSixSecondsWithoutNavigatingAway()
     {

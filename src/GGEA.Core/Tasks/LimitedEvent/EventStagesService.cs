@@ -13,6 +13,8 @@ internal sealed class EventStagesService(AutomationService automation, string se
     DownloadDialogService? downloadDialog = null, bool allowDownload = false)
 {
     private readonly Lazy<SelectStageTitleRecognizer> bossTitle = new(LimitedEventBossService.CreateBossTitleRecognizer);
+    internal static SelectStageTitleRecognizer CreateStoryTitleRecognizer() => new(PathFor("story"));
+    private readonly Lazy<SelectStageTitleRecognizer> storyTitle = new(CreateStoryTitleRecognizer);
     internal static SelectStageTitleRecognizer CreateSupplyTitleRecognizer() =>
         new(ConfigService.Resources.TemplateCandidates(PathFor("medal_supply_title")).ToArray(), glyphsOnly: true);
     private readonly Lazy<SelectStageTitleRecognizer> supplyTitle = new(CreateSupplyTitleRecognizer);
@@ -34,6 +36,8 @@ internal sealed class EventStagesService(AutomationService automation, string se
     internal static string PathFor(string name) => ConfigService.ResolvePath($"resources/templates/{Directory}{name}.png");
     private Task<TemplateMatchResult?> Match(ScreenImage frame, Target target, CancellationToken ct)
     {
+        if (target == Story && storyTitle.Value.Find(frame, target.Area, ct) is { } story)
+            return Task.FromResult<TemplateMatchResult?>(story);
         if (target.Key == Directory + "boss") return Task.FromResult(bossTitle.Value.Find(frame, target.Area, ct));
         if (target.Key == Directory + "medal_supply_title" && supplyTitle.Value.Find(frame, target.Area, ct) is { } supply)
             return Task.FromResult<TemplateMatchResult?>(supply);
@@ -104,6 +108,19 @@ internal sealed class EventStagesService(AutomationService automation, string se
         if ((verifyActivity || Activity.Phase is not null) && (page == Story || page == Stage || page == boss || page == supply || page == Mission))
         {
             if (page != Story) await Click(page, Back, ct);
+            // 主界面活动横幅也能直达故事页，返回未必是事件列表。先用作品 Logo 核对活动身份。
+            if (Activity.SharedEntryLogo is { } logo && Activity.Phase is { } phase)
+            {
+                await Require(null, ct, Story);
+                var frame = await automation.CaptureScreenAsync(serial, ct);
+                var identity = new FierceEnemyAssaultRecognizer(ConfigService.ResolvePath($"resources/templates/logo/{logo}.png"));
+                if (await Match(frame, Story, ct) is not null &&
+                    identity.Match(frame, new(55, 362, 572, 256), [(2d/3, 2d/3), (.65, .65)], ct) is not null)
+                {
+                    await SelectPhaseAsync(phase, ct);
+                    return;
+                }
+            }
             await Click(Story, Back, ct);
             await OpenFromListAsync(ct);
             return;
