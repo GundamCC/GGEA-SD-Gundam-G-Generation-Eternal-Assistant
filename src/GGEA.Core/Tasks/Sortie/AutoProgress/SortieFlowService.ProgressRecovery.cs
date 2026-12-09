@@ -39,7 +39,7 @@ public sealed partial class SortieFlowService
             return new(SortiePage.MainStage);
 
         var story = _progressButtons.Match(screen, templates.Story, ProgressStoryRoi, StageSortieTemplateThreshold, ct);
-        var next = _progressButtons.Match(screen, _continueTemplatePath, ContinueButtonRoi(screen), ContinueTemplateThreshold, ct);
+        var next = _progressButtons.MatchBlueLabel(screen, _continueTemplatePath, ContinueButtonRoi(screen), ContinueTemplateThreshold, ct);
         var continuation = story is not null && (next is null || story.Confidence >= next.Confidence) ? story : next;
         if (TryRecognizeResultPageBeforeContinue(screen, continuation, out _, out _, true)) return new(SortiePage.Result);
         if (continuation is not null) return new(ReferenceEquals(continuation, story) ? SortiePage.Story : SortiePage.Continue);

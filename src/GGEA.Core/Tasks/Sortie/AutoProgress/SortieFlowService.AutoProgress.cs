@@ -344,7 +344,7 @@ public sealed partial class SortieFlowService
 
                 // 故事与继续同区域且外框相似，以同帧较高分决定文字，不能让继续抢占故事。
                 var story = _progressButtons.Match(screen, templates.Story, ProgressStoryRoi, StageSortieTemplateThreshold, ct);
-                var next = _progressButtons.Match(screen, _continueTemplatePath, ContinueButtonRoi(screen), ContinueTemplateThreshold, ct);
+                var next = _progressButtons.MatchBlueLabel(screen, _continueTemplatePath, ContinueButtonRoi(screen), ContinueTemplateThreshold, ct);
                 var continuation = story is not null && (next is null || story.Confidence >= next.Confidence) ? story : next;
                 if (TryRecognizeResultPageBeforeContinue(screen, continuation, out _, out var selectStage, true))
                 {

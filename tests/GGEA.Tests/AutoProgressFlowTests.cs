@@ -244,6 +244,21 @@ public sealed partial class AutoProgressFlowTests
         Assert.Single(scene.Log.Entries, entry => entry.Level == "INFO" && entry.Message.Contains("结束本次菜单等待"));
     }
 
+    [Fact]
+    public async Task WingScore_OneFrameClicksContinueBeforeStory()
+    {
+        using var scene = new Scene();
+        var score = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,
+            "Fixtures", "Sortie", "wing-score-continue.png"));
+        scene.Steps(score, scene.Frame(("story", 1500, 930)), scene.Frame(("title", 200, 20)));
+        Assert.Equal(SortieFlowResult.ProgressStageCompleted, await scene.Run());
+        Assert.Collection(scene.Adb.Taps, tap =>
+        {
+            Assert.InRange(tap.X, 1672, 1682);
+            Assert.InRange(tap.Y, 984, 994);
+        }, tap => Assert.Equal(scene.Center("story", 1500, 930), tap));
+    }
+
     /// <summary>MENU 后关卡自动结算的真实成绩页须继续处理；残留 MENU 命中和局部等待是否到期都不能挡住继续。</summary>
     [Theory]
     [InlineData(0)]
