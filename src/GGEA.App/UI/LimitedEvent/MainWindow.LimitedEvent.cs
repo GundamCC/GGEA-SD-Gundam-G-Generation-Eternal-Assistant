@@ -25,6 +25,7 @@ public partial class MainWindow
             UpdateBusyState();
             return;
         }
+        var activity = SelectedActivity;
         using var execution = TryBeginExecution();
         if (execution is null) return;
         var serial = await GetOnlineTaskSerialAsync(execution, LimitedStatus, _windowTasks.Token);
@@ -43,20 +44,23 @@ public partial class MainWindow
                 throw new InvalidOperationException(L.Text("设备画面不兼容。"));
             var destination = button == LimitedStart ? EventStagesService.Destination.Boss :
                 button == MedalStart ? EventStagesService.Destination.Supply : EventStagesService.Destination.Stages;
-            await NavigateLimitedAsync(serial, SelectedActivity, destination, owner.Token);
+            _logger.Info($"限时活动 · {original} · {activity.Work}");
+            await NavigateLimitedAsync(serial, activity, destination, owner.Token);
             if (button == EventDaily)
             {
-                LimitedStatus.Text = await RunEventStagesDailyAsync(serial, owner.Token);
+                LimitedStatus.Text = await RunEventStagesDailyAsync(serial, owner.Token, activity: activity);
             }
             else if (button == MedalStart)
             {
-                var service = new MedalExchangeService(_automation, GetTextOcr(), _logger, serial, GetRecognitionEvidence());
+                var service = new MedalExchangeService(_automation, GetTextOcr(), _logger, serial, GetRecognitionEvidence())
+                    { EntryPhase = CreateEventStages(serial, activity) };
                 var completed = await Task.Run(() => service.RunAsync(owner.Token), owner.Token);
                 LimitedStatus.Text = completed ? L.Text("批量交换按钮已置灰，自动兑换已结束。") : L.Text("奖章机体补给未解锁，已跳过。");
             }
             else
             {
-                var service = new LimitedEventBossService(_automation, GetTextOcr(), _logger, serial, GetRecognitionEvidence());
+                var service = new LimitedEventBossService(_automation, GetTextOcr(), _logger, serial, GetRecognitionEvidence())
+                    { EntryPhase = CreateEventStages(serial, activity) };
                 var completed = await Task.Run(() => service.RunAsync(difficulty, owner.Token), owner.Token);
                 LimitedStatus.Text = service.SkipLockedOnList ? L.Format($"限时活动 {difficulty} 卡片的略过已锁定，继续后续项目。") : completed ? L.Text("BOSS 挑战券不足，已关闭对话框。") : L.Text("BOSS 战斗未解锁，已跳过。");
             }

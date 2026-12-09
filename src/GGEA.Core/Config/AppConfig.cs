@@ -49,6 +49,9 @@ public sealed class AppConfig
     /// <summary>固定任务的相对顺序；动态任务仍使用各自配置里的整列索引。</summary>
     public string[] DailyTaskOrder { get; set; } = [];
 
+    /// <summary>限时活动页上次选择的活动，独立于已保存的每日队列。</summary>
+    public int? SelectedLimitedActivityId { get; set; }
+
     /// <summary>兼容旧版只保存一条限时活动任务的配置。</summary>
     public LimitedEventDailySettings? LimitedEventDaily { get; set; }
     public List<LimitedEventDailySettings>? LimitedEventDailyTasks { get; set; }

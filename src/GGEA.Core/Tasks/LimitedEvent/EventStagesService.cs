@@ -169,12 +169,21 @@ internal sealed class EventStagesService(AutomationService automation, string se
     }
 
     // 标题下方的期别表示选中状态。两个按钮始终可见，不能用按钮文字判断当前期别。
+    private static Target PhaseLabel(string phase) => E($"phase_{phase}_label", new(292, 602, 104, 59), .90);
+
+    // 锁标与入口必须属于目标期别；切换后的新帧由调用方重新判定。
+    internal async Task<bool> ConfirmEntryPhaseAsync(ScreenImage frame, CancellationToken ct)
+    {
+        if (activity?.Phase is not { } phase || await Match(frame, PhaseLabel(phase), ct) is not null) return true;
+        await SelectPhaseAsync(phase, ct);
+        return false;
+    }
+
     internal async Task SelectPhaseAsync(string phase, CancellationToken ct)
     {
-        var labelArea = new Roi(292, 602, 104, 59);
-        var wanted = E($"phase_{phase}_label", labelArea, .90);
+        var wanted = PhaseLabel(phase);
         var otherPhase = phase == "first" ? "second" : "first";
-        var other = E($"phase_{otherPhase}_label", labelArea, .90);
+        var other = PhaseLabel(otherPhase);
         int x = phase == "first" ? 207 : 498;
         var button = E($"phase_{phase}_button", new(x - 53, 844, 106, 60), .90);
         var seen = await StableObservation.FirstAsync<Seen>(async () =>
@@ -189,6 +198,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
         if (seen.Target == wanted) return;
         await automation.TapAsync(serial, x, 801, ct);
         await Require(null, ct, wanted);
+        automation.Log.Info($"已切换并确认故事事件期别：{(phase == "first" ? "前半" : "后半")}。");
     }
 
     // 首次进入可能连续发放机体。奖励动作只推进演出，确认标题才算完成导航。

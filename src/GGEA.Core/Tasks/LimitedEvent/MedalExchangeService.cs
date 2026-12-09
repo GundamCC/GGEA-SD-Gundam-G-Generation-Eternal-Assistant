@@ -12,6 +12,7 @@ internal sealed class MedalRecognitionException(string message) : InvalidOperati
 /// <summary>以两类报酬的实读数量推进奖池，每次兑换和重置只提交一次。</summary>
 internal sealed class MedalExchangeService(AutomationService automation, OnnxTextRecognizer ocr, IGgeaLog log, string serial, RecognitionEvidence? evidence = null)
 {
+    internal EventStagesService? EntryPhase { get; init; }
     private readonly Lazy<SelectStageTitleRecognizer> storyTitle = new(EventStagesService.CreateStoryTitleRecognizer);
     private readonly Lazy<SelectStageTitleRecognizer> supplyTitle = new(EventStagesService.CreateSupplyTitleRecognizer);
     private static Lazy<AlphaMaskedTemplateMatcher> CategoryTitle(Target target) => new(() =>
@@ -128,6 +129,7 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
             if (await IsResetReceipt(frame, ct)) return Complete;
             if (await Match(frame, Supply, ct) is not null) return Supply;
             if (await Match(frame, Story, ct) is null) return null;
+            if (EntryPhase is not null && !await EntryPhase.ConfirmEntryPhaseAsync(frame, ct)) return null;
             return await Match(frame, locked, ct) is null ? Story : locked;
         }, GameTiming.RecognitionTimeoutMs, ct) ?? throw Failure("确认启动页面（故事事件、补给或重置完成）");
         if (entry == locked) return false;

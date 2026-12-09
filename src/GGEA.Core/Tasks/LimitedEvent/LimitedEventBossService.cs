@@ -17,6 +17,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
     internal static SelectStageTitleRecognizer CreateBossTitleRecognizer() =>
         new(ConfigService.Resources.TemplateCandidates(ConfigService.ResolvePath("resources/templates/" + Event + "boss.png")).ToArray(), glyphsOnly: true);
 
+    internal EventStagesService? EntryPhase { get; init; }
     private readonly Lazy<SelectStageTitleRecognizer> storyTitle = new(EventStagesService.CreateStoryTitleRecognizer);
     private readonly Lazy<SelectStageTitleRecognizer> bossTitle = new(CreateBossTitleRecognizer);
     internal bool SkipLockedOnList { get; private set; }
@@ -50,6 +51,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
         {
             if (await Find(frame, Event + "boss", Title, ct) is { } boss) return new("boss", boss);
             if (await Find(frame, Event + "story", Title, ct, .90) is not { } story) return null;
+            if (EntryPhase is not null && !await EntryPhase.ConfirmEntryPhaseAsync(frame, ct)) return null;
             var locked = await Find(frame, LimitedEntryLock.EntryTemplate, LimitedEntryLock.Boss, ct, .90);
             return locked is null ? new("story", story) : new("locked", locked);
         }

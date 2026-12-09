@@ -184,25 +184,28 @@ public class EventStagesDailyTests
     public async Task FirstHalfImmediateActionRecognizesStoryAndEntersRequestedPage(bool boss)
     {
         var png = File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/missing-link-first-navigation.png"));
-        var device = new FakeAdbService(png);
+        var locked = File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/missing-link-second-navigation.png"));
+        var device = new FakeAdbService(locked);
+        device.ScreenshotProvider = () => device.Taps.Count == 0 ? locked : png;
         var log = new TestLog();
         using var automation = new AutomationService(device, new TemplateMatcher(), log);
         var activity = LimitedEventDefinition.Load().Single(e => e.Phase == "first");
         await new EventStagesService(automation, "test", activity).NavigateAsync(
             boss ? EventStagesService.Destination.Boss : EventStagesService.Destination.Supply,
             _ => throw new InvalidOperationException("已在目标故事页"), default, verifyActivity: true);
-        Assert.Empty(device.Taps);
+        Assert.Equal((207, 801), Assert.Single(device.Taps));
+        var stages = new EventStagesService(automation, "test", activity);
         using var ocr = new OnnxTextRecognizer();
         using var stop = new CancellationTokenSource();
         device.ScreenshotProvider = () =>
         {
-            if (device.Taps.Count > 0) stop.Cancel();
-            return png;
+            if (device.Taps.Count > 2) stop.Cancel();
+            return device.Taps.Count == 1 ? locked : png;
         };
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => boss
-            ? new LimitedEventBossService(automation, ocr, log, "test").RunAsync(FierceEnemyDifficulty.EXPERT, stop.Token)
-            : new MedalExchangeService(automation, ocr, log, "test").RunAsync(stop.Token));
-        Assert.Equal(boss ? (1650, 314) : (1656, 720), Assert.Single(device.Taps));
+            ? new LimitedEventBossService(automation, ocr, log, "test") { EntryPhase = stages }.RunAsync(FierceEnemyDifficulty.EXPERT, stop.Token)
+            : new MedalExchangeService(automation, ocr, log, "test") { EntryPhase = stages }.RunAsync(stop.Token));
+        Assert.Equal(new[] { (207, 801), (207, 801), boss ? (1650, 314) : (1656, 720) }, device.Taps);
     }
 
     [Fact]

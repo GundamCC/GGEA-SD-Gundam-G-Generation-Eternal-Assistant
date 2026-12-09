@@ -27,6 +27,8 @@ public partial class MainWindow
     private void LimitedActivity_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (LimitedActivity.SelectedItem is not LimitedEventDefinition activity) return;
+        if (_config.SelectedLimitedActivityId != activity.Id)
+            SaveDailyPreferences(config => config.SelectedLimitedActivityId = activity.Id);
         var saved = _dailyTasks.Select(task => task.LimitedEventSelection).FirstOrDefault(entry =>
             entry is not null && (entry.ActivityId ?? _limitedActivities.FirstOrDefault()?.Id) == activity.Id);
         if (saved is not null) ShowLimitedDaily(saved, selectActivity: false);
@@ -36,7 +38,7 @@ public partial class MainWindow
     {
         try
         {
-            var selected = (LimitedActivity.SelectedItem as LimitedEventDefinition)?.Id;
+            var selected = (LimitedActivity.SelectedItem as LimitedEventDefinition)?.Id ?? _config.SelectedLimitedActivityId;
             _limitedActivities = LimitedEventDefinition.Load();
             LimitedActivity.ItemsSource = _limitedActivities;
             LimitedActivity.SelectedItem = _limitedActivities.FirstOrDefault(activity => activity.Id == selected) ?? _limitedActivities.FirstOrDefault();
@@ -121,7 +123,7 @@ public partial class MainWindow
         async Task RunBossAsync(CancellationToken token, bool returnToStory)
         {
             AccountStatusText.Text = L.Text("BOSS 战斗");
-            var service = new LimitedEventBossService(_automation!, GetTextOcr(), _logger!, serial, GetRecognitionEvidence());
+            var service = new LimitedEventBossService(_automation!, GetTextOcr(), _logger!, serial, GetRecognitionEvidence()) { EntryPhase = stages };
             var completed = await service.RunAsync(choice.Difficulty, token);
             if (!completed && !service.SkipLockedOnList) _logger!.Info(LimitedStatus.Text = L.Text("BOSS 战斗未解锁，已跳过。"));
             if (returnToStory && (completed || service.SkipLockedOnList)) await stages.ReturnFromBossAsync(token);
@@ -129,7 +131,7 @@ public partial class MainWindow
         if (choice.Medals)
         {
             AccountStatusText.Text = L.Text("奖章机体补给");
-            var completed = await new MedalExchangeService(_automation!, GetTextOcr(), _logger!, serial, GetRecognitionEvidence()).RunAsync(ct);
+            var completed = await new MedalExchangeService(_automation!, GetTextOcr(), _logger!, serial, GetRecognitionEvidence()) { EntryPhase = stages }.RunAsync(ct);
             if (!completed) _logger!.Info(LimitedStatus.Text = L.Text("奖章机体补给未解锁，已跳过。"));
         }
     }
