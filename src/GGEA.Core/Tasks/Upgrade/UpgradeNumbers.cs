@@ -7,11 +7,16 @@ namespace GGEA.App.Tasks;
 internal static class UpgradeNumbers
 {
     internal static string? Read(OnnxTextRecognizer ocr, ScreenImage screen, Roi roi, bool darkInk,
-        CancellationToken ct, out int contrast)
+        CancellationToken ct, out int contrast, Action<string>? trace = null)
     {
         var line = PrepareLine(screen, roi, darkInk, out contrast);
-        if (line is null) return null;
+        if (line is null)
+        {
+            trace?.Invoke($"对比度 {contrast}，未进入 OCR");
+            return null;
+        }
         var result = ocr.RecognizeNumberLine(line, roi.Width, new(0, 0, roi.Width, roi.Height), ct);
+        trace?.Invoke(result.Diagnostic);
         return result.MinimumConfidence >= .80 ? result.Text : null;
     }
 
@@ -106,7 +111,7 @@ internal static class UpgradeNumbers
     internal static bool TryReadPair(string? text, out int left, out int right)
     {
         left = right = 0;
-        var parts = text?.Split('/');
+        var parts = text?.Split('/', StringSplitOptions.TrimEntries);
         return parts is { Length: 2 } && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out left)
             && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out right) && left <= right;
     }

@@ -120,6 +120,34 @@ public class ApConsumptionServiceTests
         Assert.Equal(5, titleRecognizer.CallCount);
     }
 
+    [Fact]
+    public async Task UnreadableDailyApEndsOnlyApChainAndAllowsFinalClaim()
+    {
+        var adb = new FakeAdbService(CreateStageMenuPng());
+        var log = new TestLog();
+        var work = new FakeStageWorkRecognizer();
+        work.EnqueueFindResults(null, null, new StageWorkMatch("mobile_suit_gundam", .92, 734, 445, true));
+        var titles = new FakeStageTitleRecognizer();
+        titles.EnqueueResults(CreateTitle(3), CreateTitle(3));
+        var service = new ApConsumptionService(CreateStageService(adb, work, titles, log), (_, _, _) =>
+            Task.FromResult(StageSkipResult.Fail("无法确认关卡体力") with { DailyApBudgetUnreadable = true }), log);
+        var chain = new ApConsumptionTaskChain("serial", [new() { WorkId = 7, Work = "F91", HardCount = 3, Hard3 = true }]);
+        var steps = new List<string>();
+        var outcome = await DailyQueueRunner.RunAsync(async () =>
+        {
+            steps.Add("首次领取");
+            var ap = await service.ExecuteAsync("serial", chain, CreateMainLayout(), CreateStageLayout(),
+                CreatePositions((7, 1000, 400)), CreateWorks((7, "F91", 5, 3, "f91.png")));
+            Assert.False(ap.Success);
+            if (ap.IsInterrupted) return DailyQueueOutcome.Interrupted;
+            steps.Add("后续任务");
+            return DailyQueueOutcome.Completed;
+        }, () => { steps.Add("队尾领取"); return Task.CompletedTask; }, default);
+        Assert.Equal(DailyQueueOutcome.Completed, outcome);
+        Assert.Equal(1, chain.FailureCount);
+        Assert.Equal(new[] { "首次领取", "后续任务", "队尾领取" }, steps);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

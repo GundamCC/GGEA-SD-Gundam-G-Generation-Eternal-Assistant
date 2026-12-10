@@ -41,6 +41,20 @@ public sealed partial class StageSkipService
         return await ExecuteBudgetedDialogAsync(serial, layout, budget, before, count, hard, ct, capture, isRequestCurrent: isRequestCurrent);
     }
 
+    private async Task<StageSkipResult> FailBudgetReadAsync(string serial, string reason, bool daily, CancellationToken ct)
+    {
+        var failure = StageSkipResult.Fail(reason);
+        if (!daily) return failure;
+        // 每日 AP 收尾的余量不可读时，只取消新帧中已确认的略过窗口，由队列恢复主界面。
+        var reader = _executionDialog ?? new SkipExecutionDialogRecognizer();
+        var pending = await StableObservation.FirstAsync(async () =>
+            reader.Recognize(await _automation.CaptureScreenAsync(serial, ct), ct),
+            GameTiming.ShortRecognitionTimeoutMs, ct);
+        if (pending is not null)
+            await _automation.TapAsync(serial, pending.Cancel.CenterX, pending.Cancel.CenterY, ct);
+        return failure with { DailyApBudgetUnreadable = true };
+    }
+
     private async Task<StageSkipResult> ExecuteBudgetedDialogAsync(string serial, UiLayout layout,
         StageSkipBudget budget, StageSkipBudget.Stage before, int count, bool hard, CancellationToken ct,
         CaptureRequestBudget? capture, SkipExecutionDialog? openDialog = null, bool daily = false, bool rejected = false, Func<bool>? isRequestCurrent = null)
@@ -55,14 +69,14 @@ public sealed partial class StageSkipService
         }, GameTiming.RecognitionTimeoutMs, ct);
 
         var current = openDialog ?? await Observe(null);
-        if (current is null) return StageSkipResult.Fail(L.Text("未能确认略过次数和执行弹窗。"));
+        if (current is null) return await FailBudgetReadAsync(serial, L.Text("未能确认略过次数和执行弹窗。"), daily, ct);
         if (budget.Selected(current.Screen, ct) is not int selected || selected < 1)
-            return StageSkipResult.Fail(L.Text("未能确认略过次数和执行弹窗。"));
+            return await FailBudgetReadAsync(serial, L.Text("未能确认略过次数和执行弹窗。"), daily, ct);
         if (daily)
         {
             // 游戏已限定 HARD 余次。回复窗口关闭后不重发刚被拒绝的批次。
             count = Math.Min(count, selected);
-            if (rejected && count == selected) return StageSkipResult.Fail(L.Text("略过次数或 AP 预览未通过核对。"));
+            if (rejected && count == selected) return await FailBudgetReadAsync(serial, L.Text("略过次数或 AP 预览未通过核对。"), daily, ct);
         }
         if (count == 0)
         {
@@ -86,7 +100,7 @@ public sealed partial class StageSkipService
         if (current is null || budget.OriginalAp(current.Screen, ct) is not int ap ||
             !before.MatchesPreviewBalance(ap) ||
             budget.ProjectedAp(current.Screen, ct) != ap - (long)count * before.Cost || ap < (long)count * before.Cost)
-            return StageSkipResult.Fail(L.Text("略过次数或 AP 预览未通过核对。"));
+            return await FailBudgetReadAsync(serial, L.Text("略过次数或 AP 预览未通过核对。"), daily, ct);
 
         _log.Info(L.Format($"本批略过 {count} 次，当前 AP {ap}，每次消耗 {before.Cost}。"));
         // 夺取委托的 AP 预算只在最终确认后扣除，结果丢失也不重发执行。

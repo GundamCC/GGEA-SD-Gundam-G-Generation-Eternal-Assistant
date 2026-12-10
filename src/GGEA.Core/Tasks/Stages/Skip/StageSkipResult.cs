@@ -7,6 +7,7 @@ public sealed record StageSkipResult(
     bool IsUnavailable = false,
     bool IsApInsufficient = false)
 {
+    internal bool DailyApBudgetUnreadable { get; init; }
     internal bool AwaitingStageConfirmation { get; init; }
     internal int? CapturedUnits { get; init; }
     public int ExecutedCount { get; init; }

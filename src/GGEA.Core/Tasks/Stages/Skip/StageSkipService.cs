@@ -158,8 +158,9 @@ public sealed partial class StageSkipService
 
         // 预览不可读时，游戏的回复 AP 弹窗仍可作为不足证据。其下方就是原略过窗口。
         var fallback = new StageSkipBudget(_automation.GlobalScreens.TextOcr, _automation.Resources);
-        var stage = fallback.ReadStage(dailyStage, true, ct);
-        if (stage is null) return StageSkipResult.Fail(L.Text("无法确认关卡体力、单次消耗或可用次数。"));
+        var stage = fallback.ReadStage(dailyStage, true, ct, trace: _log.Warn);
+        if (stage is null)
+            return await FailBudgetReadAsync(serial, L.Text("无法确认关卡体力、单次消耗或可用次数。"), true, ct);
         return await ExecuteBudgetedDialogAsync(serial, stageLayout, fallback, stage, stage.Ap / stage.Cost, true, ct, null, daily: true, rejected: true);
     }
 

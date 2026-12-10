@@ -18,27 +18,52 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
     internal bool OnStage(ScreenImage f, CancellationToken ct) =>
         f.Width == 1920 && f.Height == 1080 && _title.Recognize(f, ct);
 
-    internal Stage? ReadStage(ScreenImage f, bool hard, CancellationToken ct, bool checkNormalLimit = false)
+    private static readonly Roi BalanceArea = new(1711, 31, 126, 32), CostArea = new(1380, 687, 84, 48),
+        RemainingArea = new(1674, 631, 76, 42), RemainingRightArea = new(1683, 632, 83, 39);
+
+    internal Stage? ReadStage(ScreenImage f, bool hard, CancellationToken ct, bool checkNormalLimit = false, Action<string>? trace = null)
     {
-        if (!OnStage(f, ct)) return null;
+        void Explain(string field, Roi area)
+        {
+            if (trace is not null)
+                UpgradeNumbers.Read(ocr, f, area, false, ct, out _, detail => trace($"关卡{field}：{detail}"));
+        }
+        if (!OnStage(f, ct))
+        {
+            trace?.Invoke("未确认选关页标题，未读取 AP 数字。");
+            return null;
+        }
         var balance = ReadBalance(f, ct);
         var cost = Cost(f, ct);
-        if (balance is null || cost is not > 0) return null;
+        if (balance is null || cost is not > 0)
+        {
+            if (balance is null) Explain("体力", BalanceArea);
+            if (cost is not > 0) Explain("单次消耗", CostArea);
+            return null;
+        }
         int remaining = int.MaxValue;
         if (hard || checkNormalLimit)
         {
             // 雷电 NT HARD 1 的余次靠右显示；两个位置都须读出完整的分子和分母。
-            var counter = ReadRemaining(f, new(1674, 631, 76, 42), ct) ??
-                ReadRemaining(f, new(1683, 632, 83, 39), ct);
+            var counter = ReadRemaining(f, RemainingArea, ct) ??
+                ReadRemaining(f, RemainingRightArea, ct);
             if (counter.HasValue) remaining = counter.Value;
-            else if (hard) return null;
+            else if (hard)
+            {
+                Explain("剩余次数", RemainingArea);
+                Explain("剩余次数（右侧）", RemainingRightArea);
+                return null;
+            }
         }
         return new(balance.Value.Ap, cost.Value, remaining, balance.Value.Capped);
     }
 
     internal (int Ap, bool Capped)? ReadBalance(ScreenImage f, CancellationToken ct)
+        => ParseBalance(Read(f, BalanceArea, false, ct));
+
+    internal static (int Ap, bool Capped)? ParseBalance(string? text)
     {
-        var capacity = Read(f, new(1711, 31, 126, 32), false, ct)?.Split('/');
+        var capacity = text?.Split('/', StringSplitOptions.TrimEntries);
         if (capacity is not { Length: 2 }) return null;
         var capped = capacity[0] == "999+";
         if (!Parse(capped ? "999" : capacity[0], out var ap) ||
@@ -50,7 +75,7 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
         UpgradeNumbers.TryReadPair(Read(frame, roi, false, ct), out int available, out int limit) && limit > 0
             ? available : null;
 
-    internal int? Cost(ScreenImage f, CancellationToken ct) => Number(f, new(1380, 687, 84, 48), false, ct);
+    internal int? Cost(ScreenImage f, CancellationToken ct) => Number(f, CostArea, false, ct);
     internal int? Selected(ScreenImage f, CancellationToken ct) => Number(f, new(918, 437, 110, 75), true, ct);
     internal int? ProjectedAp(ScreenImage f, CancellationToken ct)
     {

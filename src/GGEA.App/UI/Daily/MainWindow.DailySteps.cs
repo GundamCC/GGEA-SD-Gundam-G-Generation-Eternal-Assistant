@@ -262,6 +262,9 @@ public partial class MainWindow
                         ? L.Text("AP消耗任务链完成")
                         : L.Text("AP消耗任务链完成，但存在失败作品");
                     taskSucceeded = apResult.Success;
+                    if (!taskSucceeded && chain.InterruptionReason is { } reason &&
+                        await RecoverTaskAsync(task, reason, failedSubtasks) is { } recoveryStop)
+                        return recoveryStop;
                     break;
                 }
 

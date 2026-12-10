@@ -218,6 +218,37 @@ public sealed class StageSkipBudgetTests
     private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures/ApConsumption/sortie_" + name + ".png");
     private static ScreenImage Frame() => new() { Width = 1920, Height = 1080, Bgra = TestImageFactory.CreateBgra(1920, 1080, 0) };
 
+    [Theory]
+    [InlineData("23 / 164", 23)]
+    [InlineData("999+ / 164", 999)]
+    [InlineData("-23/164", null)]
+    [InlineData("2 3/164", null)]
+    [InlineData("23-164", null)]
+    public void ApBalanceAcceptsSeparatorPaddingOnly(string text, int? expected)
+    {
+        Assert.Equal(expected, StageSkipBudget.ParseBalance(text)?.Ap);
+    }
+
+    [Fact]
+    public async Task DailyApReadFailureAfterRejectedBatchCancelsSkip()
+    {
+        var dialog = Frame();
+        Paste(dialog, Fixture("dialog"), 561, 206);
+        var recovery = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,
+            "Fixtures/Sortie/ap-recovery-ldplayer.png")));
+        var adb = Replay(Frame(), dialog, recovery, dialog, Frame());
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        var layout = new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json"));
+        var skip = await CreateSkip(auto, log).SkipDailyHardAsync("replay", layout, default);
+        Assert.True(skip.DailyApBudgetUnreadable, skip.Message);
+        Assert.Contains(log.Entries, entry => entry.Message.Contains("未确认选关页标题"));
+        Assert.False(skip.Success);
+        var cancel = new SkipExecutionDialogRecognizer().Recognize(dialog, default)!.Cancel;
+        Assert.Equal((cancel.CenterX, cancel.CenterY), adb.Taps.Last());
+        Assert.Equal(4, adb.Taps.Count);
+    }
+
     private static FakeAdbService Replay(params ScreenImage[] sequence)
     {
         var frames = sequence.Select(f => ImageCodec.EncodePng(f.Bgra, f.Width, f.Height)).ToArray();
@@ -462,7 +493,9 @@ public sealed class StageSkipBudgetTests
         else if (wrongPreview)
         {
             Assert.False(batch.Success);
-            Assert.Equal(new[] { (1674, 710), (759, 477) }, adb.Taps);
+            Assert.True(batch.DailyApBudgetUnreadable);
+            var cancel = new SkipExecutionDialogRecognizer().Recognize(two, default)!.Cancel;
+            Assert.Equal(new[] { (1674, 710), (759, 477), (cancel.CenterX, cancel.CenterY) }, adb.Taps);
         }
         else
         {

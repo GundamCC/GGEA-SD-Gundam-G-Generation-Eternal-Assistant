@@ -210,8 +210,15 @@ public sealed class ApConsumptionService
                         continue;
                     }
 
-                    return Interrupt(
-                        L.Format($"{item.Work} HARD {target} 略过失败: {skipResult.Message}"));
+                    var reason = L.Format($"{item.Work} HARD {target} 略过失败: {skipResult.Message}");
+                    if (skipResult.DailyApBudgetUnreadable)
+                    {
+                        chain.MarkCurrentFailed(reason);
+                        chain.MarkInterrupted(reason);
+                        _log.Warn(reason);
+                        return ApConsumptionResult.CompletedWithFailures(reason);
+                    }
+                    return Interrupt(reason);
                 }
 
                 // SKIP RESULT 只证明结算页出现；还须确认已经回到同一 HARD 关卡，
