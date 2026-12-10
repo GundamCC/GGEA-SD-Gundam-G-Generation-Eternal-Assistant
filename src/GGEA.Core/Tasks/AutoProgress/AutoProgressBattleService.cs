@@ -122,7 +122,7 @@ public sealed class AutoProgressBattleService
             // 无确认模板的旧调用方保留原注入契约，产品入口始终同时提供观看与执行模板。
             if (watchEntry || directEntry && _executeTemplate is not null)
             {
-                var executeWait = wait with { Roi = ExecuteRoi, TimeoutMs = GameTiming.ShortRecognitionTimeoutMs };
+                var executeWait = wait with { Roi = ExecuteRoi, TimeoutMs = GameTiming.ReceiptWindow(GameTiming.ShortRecognitionTimeoutMs), AllowGlobalContinuation = false };
                 var entryName = watchEntry ? L.Text("观看") : L.Text("直接出击");
                 var execute = await _automation.WaitForImageAsync(serial, L.Format($"{entryName}后的执行按钮"), executeWait, ct,
                     matchTarget: (screen, token) => MatchEntryAsync(screen, _executeTemplate!, executeWait, token));
@@ -145,7 +145,6 @@ public sealed class AutoProgressBattleService
         session.CurrentTeam = null;
         if (initialFormation is not null)
             await _formation.InitializeBothTeamsAsync(serial, settings, session, report, ct);
-        var preparationRecoveries = 0;
         // 每个问题每支部队至多编制一次，最多四次修复及第五次出击，不会无限重试。
         for (var attempt = 0; attempt <= 4; attempt++)
         {
@@ -163,16 +162,14 @@ public sealed class AutoProgressBattleService
                 kind,
                 allowEmptySlots,
                 settings.TerrainAction == FormationIssueAction.ContinueSortie, false, ct);
-            if (ObservedResult(result) is { } observed) return observed;
-            if (result == SortieFlowResult.ProgressResumePreparation)
+            // 请求已提交。准备页的迟到帧只续接结果观察，不能再次点击出击。
+            for (var observation = 0; result == SortieFlowResult.ProgressResumePreparation && observation < 3; observation++)
             {
-                if (++preparationRecoveries > 3 || attempt == 4)
-                    return new(false, L.Text("准备页恢复后出击仍未生效，停止重复尝试，保留当前画面。"));
-                // 恢复可能改变当前显示的部队；保留已调整记录，但必须重新确认选择及最低单位条件。
-                session.CurrentTeam = null;
-                report(L.Text("卡顿恢复已确认出击准备页，重新检查本关部队后继续出击…"));
-                continue;
+                report(L.Text("出击已发送，等待游戏切换或返回结算。"));
+                result = await _executeSortie(kind, allowEmptySlots,
+                    settings.TerrainAction == FormationIssueAction.ContinueSortie, false, ct);
             }
+            if (ObservedResult(result) is { } observed) return observed;
             FormationIssue? issue = result switch
             {
                 SortieFlowResult.EmptySlotCancelled when settings.EmptySlotAction == FormationIssueAction.AutoForm => FormationIssue.EmptySlot,
@@ -207,7 +204,7 @@ public sealed class AutoProgressBattleService
                 : result == SortieFlowResult.ProgressWorkNavigationRequired
                     ? new(true, L.Text("已返回主界面或主要关卡，需要重入当前作品核对进度。"), NeedsWorkNavigation: true)
                     : result is SortieFlowResult.ProgressResumeStage or SortieFlowResult.ProgressResumeWork
-                        ? new(false, L.Text("卡顿恢复已确认导航页面，重新读取当前作品的真实进度。"),
-                            NeedsWorkNavigation: result == SortieFlowResult.ProgressResumeWork, ResumeRequested: true)
+                        ? new(false, L.Text("已回到导航页，本次出击的结果未确认。"),
+                            NeedsWorkNavigation: result == SortieFlowResult.ProgressResumeWork)
                         : null;
 }

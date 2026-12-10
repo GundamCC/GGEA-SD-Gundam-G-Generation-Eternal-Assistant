@@ -1,3 +1,4 @@
+using GGEA.App.Automation;
 using GGEA.App.Localization;
 using System.Collections.ObjectModel;
 using System.Windows;
@@ -145,7 +146,7 @@ public partial class MainWindow
             var result = await Task.Run(() => RunAutoProgressQueueAsync(serial, targets, settings, Report, ct), ct);
             if (result.Completed) result = result with { Message = L.Format($"自动推图完成：{result.CompletedWorks} 个目标，本次完成 {result.CompletedStages} 场战斗。") };
             AutoProgressView.AutoProgressStatusText.Text = result.Completed ? result.Message
-                : L.Format($"自动推图已停止：{result.Message} 已完成 {result.CompletedWorks} 个目标、{result.CompletedStages} 场战斗。");
+                : L.Format($"自动推图有未完成目标：{result.Message} 已完成 {result.CompletedWorks} 个目标、{result.CompletedStages} 场战斗。");
             // 队列持有者记录最终汇总，避免最后一条日志停留在单个目标的进度提示。
             if (result.Completed) _logger.Info(AutoProgressView.AutoProgressStatusText.Text);
             else _logger.Warn(AutoProgressView.AutoProgressStatusText.Text);
@@ -200,13 +201,10 @@ public partial class MainWindow
                     _stagePositions, _hardStages, work, token);
             },
             (node, token) => battle.RunAsync(serial, settings, node.Kind, report, token));
-        var result = new AutoProgressResult(true, 0, 0, "");
-        foreach (var target in targets)
+        async Task<AutoProgressResult> RunTargetAsync(AutoProgressTarget target)
         {
-            ct.ThrowIfCancellationRequested();
-            AutoProgressResult current;
             if (target.Activity is { } activity)
-                current = await RunEventProgressAsync(serial, activity, settings, report, ct);
+                return await RunEventProgressAsync(serial, activity, settings, report, ct);
             else if (target.HistoryWork is { } historyWork)
             {
                 var stageTemplates = progressTemplates with { SelectStageTitle = ConfigService.ResolvePath("resources/templates/stage/history_stage.png") };
@@ -215,11 +213,11 @@ public partial class MainWindow
                 if (target.AttackHistoryBoss) sortieFlow.ValidateAutoProgressFlow(bossTemplates);
                 var historyBattle = CreateBattle(stageTemplates, false, returnHistoryNodes.HasSelectedNode);
                 historyBattle.Validate(settings);
-                current = await RunHistoryProgressAsync(serial, historyWork, settings, historyBattle,
+                return await RunHistoryProgressAsync(serial, historyWork, settings, historyBattle,
                     confirmBoss => CreateBattle(bossTemplates, false, confirmBoss), report, ct, target.AttackHistoryBoss);
             }
             else if (target.MainWork is { } mainWork)
-                current = await runner.RunAsync(new[] { mainWork }, report, ct);
+                return await runner.RunAsync(new[] { mainWork }, report, ct);
             else
             {
                 if (!await EnsureMainScreenAsync(serial, ct))
@@ -229,16 +227,39 @@ public partial class MainWindow
                 var enemyReturnTitle = new SelectStageTitleRecognizer(progressTemplates.SelectStageTitle);
                 var enemyBattle = CreateBattle(progressTemplates, false, enemyReturnTitle.Recognize);
                 enemyBattle.Validate(settings);
-                current = await new FierceEnemyProgressService(automation, log, GetTextOcr(), GetRecognitionEvidence())
+                return await new FierceEnemyProgressService(automation, log, GetTextOcr(), GetRecognitionEvidence())
                     .RunAsync(serial, _mainLayout, target.Enemy!,
                         token => enemyBattle.RunAsync(serial, settings, WorkStageKind.Unknown, report, token,
                             preparationAlreadyOpened: true), report, ct);
             }
-            result = new(current.Completed, result.CompletedWorks + current.CompletedWorks,
-                result.CompletedStages + current.CompletedStages, current.Message);
-            if (!current.Completed) break;
         }
-        return result;
+
+        var failures = new List<string>();
+        int works = 0, stages = 0;
+        foreach (var target in targets)
+        {
+            ct.ThrowIfCancellationRequested();
+            AutoProgressResult current;
+            try { current = await RunTargetAsync(target); }
+            catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+            {
+                current = new(false, 0, 0, ex.Message);
+            }
+            works += current.CompletedWorks;
+            stages += current.CompletedStages;
+            if (current.Completed) continue;
+            var reason = $"{target.Work}：{current.Message}";
+            failures.Add(reason);
+            report(reason);
+            if (await automation.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } error)
+                throw new ConnectionErrorException(error);
+            if (!await EnsureMainScreenAsync(serial, ct) && !await ObserveHomeAsync(serial, ct))
+            {
+                failures.Add(L.Text("未确认返回主界面。"));
+                break;
+            }
+        }
+        return new(failures.Count == 0, works, stages, string.Join("；", failures));
     }
 
     /// <summary>切换目录不改变已有混合队列；主线、历史与强敌使用独立目标键。</summary>

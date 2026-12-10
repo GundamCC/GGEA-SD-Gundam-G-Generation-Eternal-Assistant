@@ -323,6 +323,10 @@ public partial class MainWindow
         }, ct);
     }
 
+    /// <summary>等待已发送的导航完成，期间只读取新帧。</summary>
+    private Task<bool> ObserveHomeAsync(string serial, CancellationToken ct) =>
+        _mainScreenNavigator!.WaitForMainScreenAsync(serial, _config.MainScreenWaitMs, ct: ct);
+
     /// <summary>
     /// 确保游戏处于主界面。
     /// 子任务间优先识别主界面按钮，未命中时只尝试左上角返回按钮；不处理公告。

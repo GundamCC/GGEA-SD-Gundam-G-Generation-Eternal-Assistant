@@ -19,6 +19,9 @@ public static class GameTiming
     /// <summary>原十五秒识别预算延长到二十秒，不无限延长卡顿等待。</summary>
     public const int RecognitionTimeoutMs = 20000;
 
+    /// <summary>已发出操作后为迟到的结果保留第二个观察窗口；该窗口只用于读取结果。</summary>
+    internal static int ReceiptWindow(int observationMs) => (int)Math.Clamp(2L * observationMs, 0, int.MaxValue);
+
     /// <summary>截短最后一次轮询间隔，醒来后仍读取最后一帧。截图和识别已耗尽预算时不再等待。</summary>
     internal static async ValueTask<bool> WaitForNextObservationAsync(long deadline, int intervalMs, CancellationToken ct)
     {

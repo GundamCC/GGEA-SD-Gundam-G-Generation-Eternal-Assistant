@@ -12,7 +12,7 @@ public sealed partial class StageSkipService
         string serial, UiLayout stageLayout, CancellationToken ct = default)
         => CompleteExecutedSkipCoreAsync(serial, stageLayout, null, ct);
 
-    /// <summary>每次略过独立持有补点预算；观察到离开原弹窗后永久撤销补点资格。</summary>
+    /// <summary>已提交的略过只观察结算；仅原弹窗持续未变时允许取消。</summary>
     private async Task<StageSkipResult> CompleteExecutedSkipCoreAsync(
         string serial, UiLayout stageLayout, SkipExecutionDialog? originalDialog, CancellationToken ct,
         Func<ScreenImage, CancellationToken, bool>? returned = null,
@@ -44,7 +44,6 @@ public sealed partial class StageSkipService
                 ? GameTiming.ConfirmationIntervalMs : GameTiming.RecognitionIntervalMs;
             var resultReady = false;
             var recoveringLateResult = false;
-            var executionRetried = false;
             var executionDialogDeparted = false;
             var deadline = _automation.ActiveTickCount + Math.Max(0, _options.SkipResultTimeoutMs);
             var nextProgressAt = _automation.ActiveTickCount + 15000;
@@ -167,23 +166,7 @@ public sealed partial class StageSkipService
                     var dialog = await Task.Run(() => _executionDialog!.Recognize(screen, ct), ct);
                     if (dialog is null || !await Task.Run(() => _executionDialog!.IsSameSelection(originalDialog, dialog, ct), ct))
                         executionDialogDeparted = true;
-                    else if (recoveringLateResult && !executionRetried)
-                    {
-                        var fresh = await ConfirmExecutionDialogAsync(serial, originalDialog, ct);
-                        if (fresh is null)
-                        {
-                            // 复核时已离开原弹窗，下一轮优先识别结果/AP；旧坐标失效。
-                            executionDialogDeparted = true;
-                            continue;
-                        }
-                        executionRetried = true;
-                        _log.Info("略过恢复已连续确认原执行弹窗、次数与 AP 未变，补点执行一次并重新等待结果。");
-                        await _automation.TapAsync(serial, fresh.Execute.CenterX, fresh.Execute.CenterY, ct);
-                        // 补点后的请求拥有一次完整结果等待，但不能再次补点或续开迟到恢复。
-                        deadline = _automation.ActiveTickCount + Math.Max(0, _options.SkipResultTimeoutMs);
-                        await DelayWithinBudgetAsync(deadline, Math.Min(resultPollMs, GameTiming.ConfirmationIntervalMs), ct);
-                        continue;
-                    }
+
                 }
 
                 if (_automation.ActiveTickCount >= nextProgressAt)
@@ -191,7 +174,7 @@ public sealed partial class StageSkipService
                     _log.Info("略过执行后尚未确认 SKIP RESULT 或 AP 弹窗，继续等待加载/奖励动画…");
                     nextProgressAt = _automation.ActiveTickCount + 15000;
                 }
-                await DelayWithinBudgetAsync(deadline, resultPollMs, ct);
+                await DelayWithinBudgetAsync(deadline, recoveringLateResult ? GameTiming.ConfirmationIntervalMs : resultPollMs, ct);
             }
 
             if (!resultReady)
@@ -208,9 +191,7 @@ public sealed partial class StageSkipService
                         _log.Warn("略过执行弹窗仍未退出，已复核原选择并点击取消，停止当前略过；不计为成功。");
                         await _automation.TapAsync(serial, unchanged.Cancel.CenterX, unchanged.Cancel.CenterY, ct);
                         await GameTiming.DelayIfPositiveAsync(_options.SkipDialogWaitMs, ct);
-                        return StageSkipResult.Fail(L.Text(executionRetried
-                            ? "略过执行补点一次后仍未生效，已发送取消并停止当前任务。"
-                            : "略过执行未生效，已发送取消并停止当前任务。"));
+                        return StageSkipResult.Fail(L.Text("未确认略过结果，已取消仍显示的原执行弹窗。"));
                     }
                 }
                 return StageSkipResult.Fail($"等待 SKIP RESULT 超时（正常段 {_options.SkipResultTimeoutMs}ms，迟到恢复 {Math.Max(0, _options.LateResultRecoveryTimeoutMs)}ms，已点击奖励继续 {acquisitionContinueCount}/6 次），未确认略过结果页");

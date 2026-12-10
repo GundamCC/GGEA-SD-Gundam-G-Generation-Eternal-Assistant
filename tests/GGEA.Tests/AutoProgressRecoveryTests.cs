@@ -279,16 +279,17 @@ public sealed partial class AutoProgressFlowTests
 
     /// <summary>刷本再次出击没有生效时两分钟后补点；旧结算不能算作新一轮，必须先确认新的 TAP TO NEXT。</summary>
     [Fact]
-    public async Task FarmRecovery_StaleResult_RetriesWithoutCountingUntilNewBattle()
+    public async Task FarmRecovery_StaleResult_WaitsWithoutCountingUntilNewBattle()
     {
         using var scene = new Scene();
         var clock = new ManualProgressTime();
         var resultPage = scene.Frame(("again", 1200, 920), ("select", 1600, 920));
-        scene.Steps(resultPage, scene.Frame(("tap", 818, 940)), resultPage);
+        var reward = scene.Frame(("tap", 818, 940));
+        scene.Adb.ScreenshotProvider = () => scene.Adb.ScreenshotCount > 2 && scene.Adb.Taps.Count == 0 ? reward : resultPage;
         scene.Adb.BeforeScreenshotAsync = (count, _) =>
         { if (count == 2) clock.Advance(120); return Task.CompletedTask; };
         Assert.Equal(SortieFlowResult.RoundCompleted, await scene.RunFarmNext(clock));
-        Assert.Equal(new[] { scene.Center("again", 1200, 920), scene.Center("tap", 818, 940),
+        Assert.Equal(new[] { scene.Center("tap", 818, 940),
             scene.Center("again", 1200, 920) }, scene.Adb.Taps);
         Assert.Contains(scene.Log.Entries, item => item.Message.Contains("不重复计数"));
     }
@@ -302,7 +303,7 @@ public sealed partial class AutoProgressFlowTests
         scene.Steps(scene.Frame(("again", 1200, 920), ("select", 1600, 920)));
         scene.Adb.BeforeScreenshotAsync = (_, _) => { clock.Advance(120); return Task.CompletedTask; };
         Assert.Equal(SortieFlowResult.Stalled, await scene.RunFarmNext(clock));
-        Assert.Equal(new[] { scene.Center("again", 1200, 920) }, scene.Adb.Taps);
+        Assert.Empty(scene.Adb.Taps);
         Assert.Equal(2, scene.Adb.ScreenshotCount);
     }
 

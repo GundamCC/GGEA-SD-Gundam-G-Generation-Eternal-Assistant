@@ -55,7 +55,7 @@ public sealed partial class SortieFlowService
         if (!recovery.Watchdog.TryInspect()) return new();
         _log.Info("自动刷本连续 2 分钟无阶段进展，重新检测当前画面以恢复运行；保持本轮与剩余次数。");
         var currentContinue = Match(screen, _continueTemplatePath, ContinueButtonRoi(screen), ContinueTemplateThreshold);
-        var resultPage = TryRecognizeResultPageBeforeContinue(screen, currentContinue, out var again, out _, recovery.ForAutoProgress);
+        var resultPage = TryRecognizeResultPageBeforeContinue(screen, currentContinue, out _, out _, recovery.ForAutoProgress);
         var terrain = MatchIfConfigured(screen, _terrainTemplatePath, TerrainHintRoi(screen), StageSortieTemplateThreshold);
         var empty = MatchEmptySlotDialog(screen);
         var download = MatchIfConfigured(screen, _sortieDownloadTemplatePath, DownloadHintRoi(screen), StageSortieTemplateThreshold);
@@ -108,10 +108,8 @@ public sealed partial class SortieFlowService
         }
         if (resultPage && stage == FarmRecoveryStage.NextBattle)
         {
-            // 此页属于已计数的上一轮。补点后仍必须等待新开场/战斗，绝不再处理同页结算或递减次数。
-            await _automation.TapAsync(serial, again!.CenterX, again.CenterY, ct);
-            _log.Info("恢复确认仍停在上一轮结算页，补点再次出击；等待新战斗证据，不重复计数。");
-            return new(Acted: true);
+            _log.Info("上一轮结算仍在显示，已发送再次出击，等待新战斗证据，不重复计数。");
+            return new();
         }
         if (page == SortiePage.Battle && auto!.State is AutoButtonState.Close or AutoButtonState.Enemy)
         {

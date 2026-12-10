@@ -8,6 +8,18 @@ public sealed class HistoryBossLocalProgressTests
 {
     /// <summary>第二关攻略前不读取任何高难度；前一关完成后不再回读。</summary>
     [Fact]
+    public async Task DelayedClearAfterSettlementDoesNotRepeatBattle()
+    {
+        int reads = 0, battles = 0;
+        var runner = new HistoryBossProgressRunner((order, _) => Task.FromResult(new HistoryBossNode(order,
+            order == 1 && ++reads < 4 ? FierceEnemyProgressState.Available : FierceEnemyProgressState.Passed)),
+            (_, _) => { battles++; return Task.FromResult(new AutoProgressBattleResult(true, "结算")); });
+        Assert.True((await runner.RunAsync("回放", _ => { }, default)).Completed);
+        Assert.Equal(1, battles);
+        Assert.Equal(4, reads);
+    }
+
+    [Fact]
     public async Task Runner_AttacksFirstIncompleteBeforeReadingHigherStages()
     {
         var calls = new List<string>(); var passed = new HashSet<int> { 1 };

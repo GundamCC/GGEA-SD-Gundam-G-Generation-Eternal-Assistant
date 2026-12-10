@@ -30,13 +30,18 @@ public sealed class DismantleService(AutomationService automation, int timeoutMs
         ValidateTemplates();
         var recognizer = new DismantlePageRecognizer(automation);
         await RequireAsync(serial, Upgrade + "title_dismantle.png", RecognitionRegion.PageTitle, ct);
-        var page = await recognizer.RecognizeAsync(await automation.ScreenshotAsync(serial, ct), ct);
+        var page = await ObserveFilterAsync();
+        Task<DismantlePageObservation?> ObserveFilterAsync() => StableObservation.FirstAsync(async () =>
+        {
+            var current = await recognizer.RecognizeAsync(await automation.ScreenshotAsync(serial, ct), ct);
+            return current?.FilterState is DismantleFilterState.On or DismantleFilterState.Off ? current : null;
+        }, timeoutMs, ct);
         if (page?.FilterState == DismantleFilterState.On)
         {
             if (await recognizer.OpenSortAndFindResetAsync(serial, ct, timeoutMs) is null ||
                 !await recognizer.ResetAndConfirmAsync(serial, ct, timeoutMs)) throw new InvalidOperationException(L.Text("解体筛选重置未完成。"));
             await RequireAsync(serial, Upgrade + "title_dismantle.png", RecognitionRegion.PageTitle, ct);
-            page = await recognizer.RecognizeAsync(await automation.ScreenshotAsync(serial, ct), ct);
+            page = await ObserveFilterAsync();
         }
         if (page?.FilterState != DismantleFilterState.Off) throw new InvalidOperationException(L.Text("未确认解体筛选为 OFF，停止解体。"));
 
@@ -135,7 +140,7 @@ public sealed class DismantleService(AutomationService automation, int timeoutMs
     /// <summary>结果 OK 只点击一次，必须确认离开确认解体弹窗。</summary>
     private async Task WaitResultAsync(string serial, CancellationToken ct)
     {
-        var deadline = Environment.TickCount64 + timeoutMs;
+        var deadline = Environment.TickCount64 + GameTiming.ReceiptWindow(timeoutMs);
         do
         {
             var png = await automation.ScreenshotAsync(serial, ct);

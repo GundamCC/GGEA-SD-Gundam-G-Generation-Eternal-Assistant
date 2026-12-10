@@ -67,31 +67,24 @@ public partial class StageSkipServiceTests
         Assert.DoesNotContain(log.Entries, x => x.Message.Contains("补点执行一次"));
     }
 
-    /// <summary>第一次执行丢失后按同一弹窗补点；成功才点结果 OK，仍未生效则取消并失败。</summary>
+    /// <summary>执行已发送而原弹窗滞留，等待迟到结果；持续无结果只取消原弹窗。</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task ExecutionRecovery_UnchangedDialog_RetriesOnceThenCompletesOrCancels(bool succeeds)
+    public async Task ExecutionRecovery_UnchangedDialog_WaitsWithoutResubmitting(bool succeeds)
     {
         var dialog = ExecutionDialogFrame();
         var resultFrame = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Sortie/skip-result-narrative-mumu5556.png"));
         var adb = new FakeAdbService(dialog);
-        adb.ScreenshotProvider = () => succeeds && adb.Taps.Count >= 3 ? resultFrame : dialog;
         var log = new TestLog();
-        var service = CreateService(adb, log, ExecutionRecoveryOptions());
-        var result = await service.SkipCurrentAsync("serial", CreateLayout());
+        adb.ScreenshotProvider = () => succeeds && log.Entries.Any(x => x.Message.Contains("开始迟到结果恢复")) ? resultFrame : dialog;
+        var result = await CreateService(adb, log, ExecutionRecoveryOptions()).SkipCurrentAsync("serial", CreateLayout());
         Assert.Equal(succeeds, result.Success);
-        Assert.Equal(4, adb.Taps.Count); // 略过、首次执行、一次补点、OK 或取消。
-        Assert.Equal(adb.Taps[1], adb.Taps[2]);
+        Assert.Equal(3, adb.Taps.Count);
         Assert.InRange(adb.Taps[1].Item1, 1100, 1200);
-        if (succeeds) Assert.Equal((1676, 988), adb.Taps[3]);
-        else
-        {
-            Assert.InRange(adb.Taps[3].Item1, 700, 800);
-            Assert.InRange(adb.Taps[3].Item2, 800, 900);
-        }
-        Assert.Single(log.Entries, x => x.Message.Contains("补点执行一次"));
-        if (!succeeds) Assert.Contains("补点一次后仍未生效", result.Message);
+        Assert.Single(adb.Taps, tap => tap == adb.Taps[1]);
+        if (succeeds) Assert.Equal((1676, 988), adb.Taps[2]);
+        else Assert.InRange(adb.Taps[2].Item1, 700, 800);
     }
 
     /// <summary>次数或 AP 变化后即使仍有执行按钮，也不能沿用原消费授权。</summary>

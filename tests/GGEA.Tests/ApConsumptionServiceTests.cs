@@ -120,6 +120,33 @@ public class ApConsumptionServiceTests
         Assert.Equal(5, titleRecognizer.CallCount);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnconfirmedSkipReceiptResumesOnlyFromHomeAndNeverResends(bool home)
+    {
+        var chain = new ApConsumptionTaskChain("serial", [
+            new() { WorkId = 7, Work = "F91", Hard3 = true },
+            new() { WorkId = 8, Work = "ZZ", Hard1 = true }]);
+        var steps = new List<string> { "首次领取" };
+        await DailyQueueRunner.RunAsync(async () =>
+        {
+            var result = await chain.RunDailyAsync(_ =>
+            {
+                steps.Add(chain.CurrentItem!.Work);
+                if (chain.CurrentIndex == 0) return Task.FromResult(ApConsumptionResult.Fail("结算后缺号"));
+                chain.MarkCurrentCompleted();
+                return Task.FromResult(ApConsumptionResult.CompletedWithFailures(chain.GetExecutionSummary()));
+            }, (_, _) => Task.FromResult(home), default);
+            if (result.IsInterrupted) return DailyQueueOutcome.Unsafe;
+            steps.Add("后续每日任务");
+            return DailyQueueOutcome.Completed;
+        }, () => { steps.Add("队尾领取"); return Task.CompletedTask; }, default);
+        Assert.Equal(home ? new[] { "首次领取", "F91", "ZZ", "后续每日任务", "队尾领取" } :
+            new[] { "首次领取", "F91" }, steps);
+        Assert.Equal(home ? 1 : 0, chain.FailureCount);
+    }
+
     [Fact]
     public async Task UnreadableDailyApEndsOnlyApChainAndAllowsFinalClaim()
     {

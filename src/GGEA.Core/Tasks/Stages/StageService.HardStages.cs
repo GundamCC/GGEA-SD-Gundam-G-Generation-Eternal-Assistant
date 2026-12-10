@@ -13,7 +13,7 @@ public sealed partial class StageService
     /// 普通用户通常已通关作品，游戏会自动落在最后一个 HARD；标题命中时可快速确认。
     /// 标题未命中时改为具体关卡识别并向调用方报告，不再擅自返回或点击其他节点。
     /// </summary>
-    private async Task<(bool Success, int? HardIndex, string Message)> ReadCurrentHardStageAsync(
+    internal async Task<(bool Success, int? HardIndex, string Message)> ReadCurrentHardStageAsync(
         string serial,
         UiLayout stageLayout,
         HardStageEntry work,
@@ -440,6 +440,8 @@ public sealed partial class StageService
         CancellationToken ct = default)
     {
         var confirmed = await ReadCurrentHardStageAsync(serial, stageLayout, work, ct);
+        if (!confirmed.Success)
+            confirmed = await ReadCurrentHardStageAsync(serial, stageLayout, work, ct);
         if (!confirmed.Success || confirmed.HardIndex != expectedHardIndex)
         {
             Context.Invalidate();

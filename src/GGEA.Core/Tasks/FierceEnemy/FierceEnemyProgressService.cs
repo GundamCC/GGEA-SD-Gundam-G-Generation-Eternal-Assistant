@@ -54,7 +54,7 @@ public sealed class FierceEnemyProgressService(AutomationService automation, IGg
                     x.State != FierceEnemyProgressState.Unknown) == true ? last : null;
             }, wanted is null ? GameTiming.ShortRecognitionTimeoutMs : GameTiming.MinimumRecognitionWindowMs, token);
             // 已确认的其他难度允许继续滚动；最后一帧身份不明时停止，不能沿用先前视口的按钮。
-            return last ?? throw new InvalidOperationException(L.Text("等待强敌难度页就绪超时，停止推进。"));
+            return last ?? [];
         }
 
         async Task<IReadOnlyList<FierceEnemyProgressObservation>> Read(CancellationToken token)
@@ -63,6 +63,7 @@ public sealed class FierceEnemyProgressService(AutomationService automation, IGg
             for (var page = 0; page < 5; page++)
             {
                 latest = await ReadViewportAsync(null, token);
+                if (latest.Count == 0) break;
                 foreach (var observation in latest.Where(x => x.State != FierceEnemyProgressState.Unknown))
                 {
                     if (!states.TryGetValue(observation.Difficulty, out var previous) || previous.State != observation.State)

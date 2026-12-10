@@ -114,9 +114,14 @@ public sealed class HistoryPipelineTests
             (_, _) => Task.CompletedTask);
         var observed = await reader.ReadCurrentWorkForProgressAsync("test", Work, default);
         Assert.True(observed.HasPassed);
+        var reads = 0;
+        var final = observed with { Kind = WorkStageKind.Hard, Number = 3, Position = new(WorkStageKind.Hard, 3, 10) };
         var runner = new AutoProgressRunner((_, _) => Task.FromResult(observed),
-            (_, _) => Task.FromResult(observed), (_, _) => throw new InvalidOperationException("不得重复出击"));
-        Assert.False((await runner.RunAsync([Work], _ => { }, default)).Completed);
+            (_, _) => Task.FromResult(++reads == 1 ? observed : final),
+            (_, _) => throw new InvalidOperationException("不得重复出击"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Assert.True((await runner.RunAsync([Work], _ => { }, timeout.Token)).Completed);
+        Assert.Equal(2, reads);
     }
 
     /// <summary>隔离识别输入，验证真实读取器与队列间的状态传递。</summary>

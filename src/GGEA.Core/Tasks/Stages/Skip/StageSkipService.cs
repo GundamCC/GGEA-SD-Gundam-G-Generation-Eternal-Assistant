@@ -86,12 +86,12 @@ public sealed partial class StageSkipService
 
     internal Task<StageSkipResult> SkipCurrentAsync(string serial, UiLayout stageLayout, CancellationToken ct,
         Func<CancellationToken, Task> configureQuantity, Func<CancellationToken, Task<bool>> checkAvailability,
-        Action<ScreenImage, CancellationToken>? beforeExecute)
+        Func<ScreenImage, CancellationToken, bool>? beforeExecute)
         => SkipCurrentCoreAsync(serial, stageLayout, ct, configureQuantity, checkAvailability, beforeExecute: beforeExecute);
 
     private async Task<StageSkipResult> SkipCurrentCoreAsync(string serial, UiLayout stageLayout, CancellationToken ct,
         Func<CancellationToken, Task>? configureQuantity = null, Func<CancellationToken, Task<bool>>? checkAvailability = null,
-        ScreenImage? dailyStage = null, Action<ScreenImage, CancellationToken>? beforeExecute = null)
+        ScreenImage? dailyStage = null, Func<ScreenImage, CancellationToken, bool>? beforeExecute = null)
     {
         // 先报告当前关卡的不可用状态；素材校验仍在所有消费动作之前完成。
         if (!(checkAvailability is null ? await IsSkipEnabledAsync(serial, stageLayout, dailyStage, ct) : await checkAvailability(ct)))
@@ -122,7 +122,7 @@ public sealed partial class StageSkipService
             {
                 var screen = await _automation.CaptureScreenAsync(serial, ct);
                 var observed = await Task.Run(() => _executionDialog.Recognize(screen, ct), ct);
-                if (observed is not null)
+                if (observed is not null && (beforeExecute?.Invoke(observed.Screen, ct) ?? true))
                 {
                     originalDialog = observed;
                     break;
@@ -146,7 +146,8 @@ public sealed partial class StageSkipService
                         true, ct, null, originalDialog, daily: true);
             }
         }
-        if (originalDialog is not null) beforeExecute?.Invoke(originalDialog.Screen, ct);
+        if (beforeExecute is not null && originalDialog is null)
+            return StageSkipResult.Fail(L.Text("未确认略过数量和执行弹窗。"));
         var executeX = originalDialog?.Execute.CenterX ?? execute.CenterX;
         var executeY = originalDialog?.Execute.CenterY ?? execute.CenterY;
         _log.Info($"点击执行: ({executeX},{executeY})");

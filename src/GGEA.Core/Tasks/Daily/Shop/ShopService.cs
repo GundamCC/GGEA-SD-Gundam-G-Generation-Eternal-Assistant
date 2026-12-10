@@ -55,6 +55,26 @@ public sealed class ShopService
         int waitTimeoutMs = GameTiming.RecognitionTimeoutMs,
         double threshold = 0.85,
         CancellationToken ct = default)
+        => await BuyWithOutcomeAsync(serial, mainLayout, shopLayout, freeBuyTemplatePath, freeTextTemplatePath,
+            confirmBuyTemplatePath, resultCloseTemplatePath, diamondIconTemplatePath, stepDelayMs, networkSettleDelayMs,
+            waitTimeoutMs, threshold, ct) == ShopOutcome.Completed;
+
+    internal enum ShopOutcome { Completed, ConfirmationUnresolved, ReceiptUnconfirmed }
+
+    internal async Task<ShopOutcome> BuyWithOutcomeAsync(
+        string serial,
+        UiLayout mainLayout,
+        UiLayout shopLayout,
+        string freeBuyTemplatePath,
+        string freeTextTemplatePath,
+        string confirmBuyTemplatePath,
+        string resultCloseTemplatePath,
+        string diamondIconTemplatePath,
+        int stepDelayMs = 2500,
+        int networkSettleDelayMs = 2500,
+        int waitTimeoutMs = GameTiming.RecognitionTimeoutMs,
+        double threshold = 0.85,
+        CancellationToken ct = default)
     {
         var navShop = mainLayout.Require("navShop", "主界面布局缺少 navShop 锚点");
         var premiumTab = shopLayout.Require("premiumTab", "商店布局缺少 premiumTab 锚点");
@@ -100,7 +120,7 @@ public sealed class ShopService
             // 免费礼包可能已经领取或当前没有上架；只要安全返回主界面，任务流程就算正常结束。
             _log.Info($"{detectionTimeoutMs} ms 内没有可购买的免费商品，安全略过并继续后续任务");
             await ReturnToMainAsync(serial, mainLayout, networkSettleDelayMs, ct);
-            return true;
+            return ShopOutcome.Completed;
         }
 
         await _automation.TapAsync(serial, authorizedBuy.CenterX, authorizedBuy.CenterY, ct);
@@ -139,7 +159,7 @@ public sealed class ShopService
                 if (frame == maxConfirmationFrames - 1)
                 {
                     SaveRejectedEvidence(png, evidence with { Safety = PurchaseSafety.Unknown, Reason = "取证已达上限，仅确认价格，尚未取得购买授权" });
-                    return false;
+                    return ShopOutcome.ConfirmationUnresolved;
                 }
                 priceVerified = true;
                 await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
@@ -147,11 +167,12 @@ public sealed class ShopService
             }
             if (!evidence.CanConfirm(Environment.TickCount64))
             {
-                if ((evidence.Expired || evidence.Safety == PurchaseSafety.SafeFree) &&
+                if ((evidence.Expired || evidence.Safety == PurchaseSafety.SafeFree || png is not null && evidence.Safety == PurchaseSafety.Unknown) &&
                     frame < maxConfirmationFrames - 1)
                 {
                     priceVerified = false;
-                    _log.Warn("商店最终确认截图证据过期，丢弃过期证据并重新截图；未执行购买");
+                    await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
+                    _log.Info("商店最终确认尚未就绪，重新读取价格与按钮。");
                     continue;
                 }
                 SaveRejectedEvidence(png, evidence with
@@ -160,7 +181,7 @@ public sealed class ShopService
                     Safety = evidence.Safety == PurchaseSafety.SafeFree ? PurchaseSafety.Unknown : evidence.Safety,
                 });
                 // 停在当前页面，不再盲点导航坐标；弹窗变化后导航位置也可能成为购买按钮。
-                return false;
+                return ShopOutcome.ConfirmationUnresolved;
             }
             var button = evidence.Button!;
             await _automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
@@ -171,10 +192,9 @@ public sealed class ShopService
 
         // 6. 等待结果弹窗并点击关闭
         if (!await _navigation.ClickWhenAppearsAsync(
-                serial, resultCloseTemplatePath, resultClose, "结果弹窗关闭按钮", waitTimeoutMs, threshold, ct))
+                serial, resultCloseTemplatePath, resultClose, "结果弹窗关闭按钮", GameTiming.ReceiptWindow(waitTimeoutMs), threshold, ct))
         {
-            await ReturnToMainAsync(serial, mainLayout, networkSettleDelayMs, ct);
-            return false;
+            return ShopOutcome.ReceiptUnconfirmed;
         }
 
         // 等待关闭结果弹窗后的页面加载完成，再返回主界面。
@@ -182,7 +202,27 @@ public sealed class ShopService
         await ReturnToMainAsync(serial, mainLayout, networkSettleDelayMs, ct);
 
         _log.Info("商店购物完成，已返回主界面");
-        return true;
+        return ShopOutcome.Completed;
+    }
+
+    /// <summary>在同一新帧确认购买标题与取消按钮，仅取消一次并等待弹窗消失。</summary>
+    internal async Task<bool> TryDismissPurchaseAsync(string serial, UiLayout layout, CancellationToken ct)
+    {
+        var title = layout.Require("confirmDialog", "商店布局缺少购买弹窗标题");
+        var titlePath = GGEA.App.Config.ConfigService.ResolvePath("resources/templates/shop/confirmDialog.png");
+        var cancelPath = GGEA.App.Config.ConfigService.ResolvePath("resources/templates/common/button_cancel.png");
+        var titleWait = new WaitOptions { Roi = title.Roi, Threshold = .95, AllowGlobalContinuation = false };
+        var cancelWait = titleWait with { Roi = new Roi(380, 900, 570, 180) };
+        var cancel = await StableObservation.FirstAsync(async () =>
+        {
+            var frame = await _automation.CaptureScreenAsync(serial, ct);
+            return await _automation.MatchImageAsync(frame, titlePath, titleWait, ct) is null ? null :
+                await _automation.MatchImageAsync(frame, cancelPath, cancelWait, ct);
+        }, GameTiming.MinimumRecognitionWindowMs, ct);
+        if (cancel is null) return false;
+        await _automation.TapAsync(serial, cancel.CenterX, cancel.CenterY, ct);
+        return await _automation.WaitImageDisappearAsync(serial, titlePath,
+            titleWait with { TimeoutMs = GameTiming.RecognitionTimeoutMs }, ct);
     }
 
     /// <summary>保留本次被拒绝的原始截图和原因；保存失败也绝不恢复点击。</summary>

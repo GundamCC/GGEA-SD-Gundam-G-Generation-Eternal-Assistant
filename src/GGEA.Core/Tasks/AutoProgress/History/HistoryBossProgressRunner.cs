@@ -1,3 +1,4 @@
+using GGEA.App.Automation;
 using GGEA.App.Localization;
 using GGEA.App.Vision;
 
@@ -18,7 +19,9 @@ public sealed class HistoryBossProgressRunner(
         for (var order = 1; order <= 6; order++)
         {
             ct.ThrowIfCancellationRequested();
-            var node = await read(order, ct);
+            var (node, _) = await PageObservation.ConfirmAsync(await read(order, ct), () => read(order, ct),
+                (found, _) => Task.FromResult(found.Order == order && found.State != FierceEnemyProgressState.Unknown),
+                GameTiming.ConfirmationIntervalMs, ct);
             ct.ThrowIfCancellationRequested();
             if (node.Order != order)
                 return new(false, 0, completed, L.Text("BOSS 当前观察位置与目标不符，停止推进。"));
@@ -30,7 +33,9 @@ public sealed class HistoryBossProgressRunner(
             ct.ThrowIfCancellationRequested();
             if (!result.Completed) return new(false, 0, completed, result.Message);
             completed++;
-            var after = await read(order, ct);
+            var (after, _) = await PageObservation.ConfirmAsync(await read(order, ct), () => read(order, ct),
+                (node, _) => Task.FromResult(node.Order == order && node.State == FierceEnemyProgressState.Passed),
+                GameTiming.ConfirmationIntervalMs, ct, GameTiming.RecognitionTimeoutMs);
             ct.ThrowIfCancellationRequested();
             if (after.Order != order || after.State != FierceEnemyProgressState.Passed)
                 return new(false, 0, completed, L.Text("BOSS 结算后原关卡未确认 CLEAR / COMPLETE，停止重复出击。"));

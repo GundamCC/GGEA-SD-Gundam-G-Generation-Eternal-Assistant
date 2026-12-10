@@ -104,6 +104,6 @@ public partial class MainWindow
                 .RunAsync(work.Work, (order, battleToken) => bossBattle!.RunAsync(serial, settings, WorkStageKind.Unknown,
                     report, battleToken, preparationAlreadyOpened: true,
                     initialFormation: order == 1 ? bossInitialFormation : null), report, token);
-        }, navigation.ReturnOverviewAsync).RunAsync(work.Work, report, ct, attackBoss);
+        }, navigation.ReturnOverviewAsync, navigation.ReadOverviewAsync).RunAsync(work.Work, report, ct, attackBoss);
     }
 }

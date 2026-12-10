@@ -119,13 +119,13 @@ public sealed class ScoutService
             // 招募演出中的属性图标会早于继续提示出现，须等到文字可见再点击。
             var next = await WaitAsync(async token =>
                 await automation.TapToNext.RecognizeAsync(await CaptureAsync(serial, token), token, allowRewardIcon: false),
-                L.Text("招募结果 TAP TO NEXT"), ct);
+                L.Text("招募结果 TAP TO NEXT"), ct, awaitingResult: true);
             ct.ThrowIfCancellationRequested();
             await automation.TapAsync(serial, next.CenterX, next.CenterY, ct);
             report(completed, L.Text("已点击 TAP TO NEXT，正在确认返回招募页面…"));
             await WaitAsync(async token =>
                 await MatchAsync(await CaptureAsync(serial, token), templates.Title, titleRegion, titleThreshold, token),
-                L.Text("返回招募页面"), ct);
+                L.Text("返回招募页面"), ct, awaitingResult: true);
             completed++;
             report(completed, L.Format($"已完成 {completed} 轮招募。"));
         }
@@ -133,10 +133,10 @@ public sealed class ScoutService
 
     /// <summary>每个识别阶段使用独立超时；截图、匹配和轮询等待均受同一取消令牌约束。</summary>
     private async Task<T> WaitAsync<T>(Func<CancellationToken, Task<T?>> observe,
-        string target, CancellationToken ct) where T : class
+        string target, CancellationToken ct, bool awaitingResult = false) where T : class
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(_recognitionTimeoutMs);
+        timeout.CancelAfter(awaitingResult ? GameTiming.ReceiptWindow(_recognitionTimeoutMs) : _recognitionTimeoutMs);
         try
         {
             while (true)

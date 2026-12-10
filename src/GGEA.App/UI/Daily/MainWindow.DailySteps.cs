@@ -38,7 +38,7 @@ public partial class MainWindow
             _logger!.Warn(L.Format($"{task.Name}未完成，尝试恢复主界面：{reason}"));
             if (await _automation!.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } error)
                 return StopDailyQueue(task, ReportConnectionError(L.Text("每日"), error), DailyQueueOutcome.Unsafe);
-            if (!await EnsureMainScreenAsync(serial, ct))
+            if (!await EnsureMainScreenAsync(serial, ct) && !await ObserveHomeAsync(serial, ct))
                 return await DiagnoseAndStopAsync(task, L.Format($"{reason}；{task.Name}结束后未能恢复主界面。"), DailyQueueOutcome.Unsafe);
             failures.Add(reason);
             _logger.Info(L.Format($"已恢复主界面，{task.Name}记为未完成，继续后续每日任务。"));
@@ -57,7 +57,7 @@ public partial class MainWindow
             var continueAtBase = atBaseAfterHarvest && task.Kind == DailyTaskKind.CharacterRequests;
             atBaseAfterHarvest = false;
             bool allowAnnouncement = allowInitialAnnouncement;
-            if (!continueAtBase && task.Kind != DailyTaskKind.LimitedEvent && !await EnsureMainScreenAsync(serial, ct, allowAnnouncement))
+            if (!continueAtBase && task.Kind != DailyTaskKind.LimitedEvent && !await EnsureMainScreenAsync(serial, ct, allowAnnouncement) && !await ObserveHomeAsync(serial, ct))
             {
                 AccountStatusText.Text = L.Text("未能确认主界面，任务中止");
                 return await DiagnoseAndStopAsync(task, AccountStatusText.Text, DailyQueueOutcome.Interrupted);
@@ -70,207 +70,199 @@ public partial class MainWindow
             var developmentResourcesInsufficient = false;
             allowInitialAnnouncement = false;
 
-            switch (task.Kind)
+            try
             {
-                case DailyTaskKind.HarvestBattleship:
+                switch (task.Kind)
                 {
-                    var harvestResult = await _personalBaseService!.HarvestBattleshipAsync(
-                        serial,
-                        _mainLayout,
-                        _personalBaseLayout,
-                        ConfigService.ResolvePath(_config.BattleshipTemplate),
-                        string.IsNullOrWhiteSpace(_config.BattleshipMask)
-                            ? null
-                            : ConfigService.ResolvePath(_config.BattleshipMask),
-                        ConfigService.ResolvePath(_config.RecycleAllTemplate),
-                        ConfigService.ResolvePath(_config.RecycleAllDisabledTemplate),
-                        ConfigService.ResolvePath(_config.HarvestOkTemplate),
-                        ct: ct);
-                    _logger!.Info(L.Format($"回收战舰: {harvestResult.Message}"));
-                    // 出航中暂不可回收属于安全略过；只有定位或状态确认失败才计为失败。
-                    taskSucceeded = harvestResult.Completed;
-                    atBaseAfterHarvest = harvestResult.Completed;
-                    break;
-                }
-
-                case DailyTaskKind.CharacterRequests:
-                    try
+                    case DailyTaskKind.HarvestBattleship:
                     {
-                        var result = await _personalBaseService!.RunCharacterRequestsAsync(serial, _mainLayout, GetTextOcr(), ct,
-                            new(_config.ProtectDeliveryLimitBreak, _config.ProtectDeliveryHighLevel), CreateDevelopRequest() with { ProtectLockedDevelopment = _config.ProtectLockedDevelopment },
-                            new SortieRequestService(_automation!, _stageService!, _stageSkipService!, _stageLayout, _hardStages,
-                                GetTextOcr(), _logger!) { CaptureApLimit = _config.CaptureApLimit }, continueAtBase,
-                            message =>
-                            {
-                                run.Summary.RecordNotice(message);
-                                Dispatcher.InvokeAsync(() => ShowWindowsNotification(message, L.Text("角色要求"), false));
-                            }, recoverMain: EnsureMainScreenAsync);
-                        _logger!.Info(L.Format($"本轮承接 {result.Accepted} 个角色要求，已完成 {result.Reported} 个委托。"));
-                        foreach (var notice in result.Notices) run.Summary.RecordNotice(notice);
-                        failedSubtasks.AddRange(result.FailedRoles);
-                        taskSucceeded = result.FailedRoles.Count == 0;
-                    }
-                    catch (InvalidOperationException ex)
-                    {
-                        if (await RecoverTaskAsync(task, ex.Message, failedSubtasks) is { } stop) return stop;
-                    }
-                    break;
-
-                case DailyTaskKind.ShopFreeGift:
-                {
-                    var shopOk = await _shopService!.BuyFreePremiumItemAsync(
-                        serial,
-                        _mainLayout,
-                        _shopLayout,
-                        ConfigService.ResolvePath(_config.ShopFreeBuyTemplate),
-                        ConfigService.ResolvePath(_config.ShopFreeTextTemplate),
-                        ConfigService.ResolvePath(_config.ShopConfirmBuyTemplate),
-                        ConfigService.ResolvePath(_config.ShopResultCloseTemplate),
-                        ConfigService.ResolvePath(_config.DiamondIconTemplate),
-                        ct: ct);
-                    if (!shopOk)
-                    {
-                        // 商店可能仍停在购买弹窗；禁止交给通用导航空等或继续其他任务。
-                        // 仅失败后做只读弹窗诊断；网络/日期更新都不能授权购买或导航。
-                        AccountStatusText.Text = L.Text("商店未完成，每日任务链已停止；请检查并手动关闭当前弹窗后重新开始");
-                        _logger!.Warn(AccountStatusText.Text);
-                        return await DiagnoseAndStopAsync(task, AccountStatusText.Text, DailyQueueOutcome.Unsafe);
-                    }
-                    _logger!.Info(L.Text("商店购物: 完成或已安全略过"));
-                    taskSucceeded = shopOk;
-                    break;
-                }
-
-                case DailyTaskKind.ClaimRewards:
-                {
-                    taskSucceeded = await ClaimDailyRewardsAsync(serial, rewardPlan, failedSubtasks, ct);
-                    break;
-                }
-
-                case DailyTaskKind.DevelopOnce:
-                {
-                    var developResult = await _developService!.ExecuteAsync(serial, CreateDevelopRequest(), ct);
-                    // 保持每日任务语义：无可用开发正常跳过，不能用于工厂的产出计数。
-                    var shortageReason = developResult.GetBlockedReason();
-                    developmentResourcesInsufficient = shortageReason is not null;
-                    if (developmentResourcesInsufficient)
-                    {
-                        if (!await RecoverDevelopmentResourcesAsync(serial, shortageReason!, message => AccountStatusText.Text = message, ct))
-                        {
-                            AccountStatusText.Text = L.Format($"{shortageReason}，取消或主界面恢复未完成，每日任务已停止。");
-                            _logger!.Error(AccountStatusText.Text);
-                            return await DiagnoseAndStopAsync(task, AccountStatusText.Text, DailyQueueOutcome.Unsafe);
-                        }
-                        failedSubtasks.Add(L.Format($"{shortageReason}，已停止本项并继续后续任务"));
-                        _logger!.Warn(L.Format($"{shortageReason}，停止开发&强化一次，继续后续每日任务"));
-                    }
-                    var developOk = developResult is DevelopResult.Completed or DevelopResult.Unavailable;
-                    _logger!.Info(L.Format($"开发&强化一次: {(developOk ? L.Text("完成") : L.Text("未完成"))}"));
-                    taskSucceeded = developOk;
-                    break;
-                }
-
-                case DailyTaskKind.UpgradeStages:
-                {
-                    AccountStatusText.Text = L.Text("执行：强化培育关卡…");
-                    var upgradeResult = await _upgradeStagesService!.ExecuteFromMainAsync(
-                        serial,
-                        _mainLayout,
-                        _stageLayout,
-                        _upgradeStagesLayout,
-                        ct: ct);
-                    if (!upgradeResult.Success)
-                    {
-                        AccountStatusText.Text = L.Format($"强化培育关卡失败：{upgradeResult.Message}");
-                        if (await RecoverTaskAsync(task, AccountStatusText.Text, failedSubtasks) is { } stop) return stop;
+                        var harvestResult = await _personalBaseService!.HarvestBattleshipAsync(
+                            serial,
+                            _mainLayout,
+                            _personalBaseLayout,
+                            ConfigService.ResolvePath(_config.BattleshipTemplate),
+                            string.IsNullOrWhiteSpace(_config.BattleshipMask)
+                                ? null
+                                : ConfigService.ResolvePath(_config.BattleshipMask),
+                            ConfigService.ResolvePath(_config.RecycleAllTemplate),
+                            ConfigService.ResolvePath(_config.RecycleAllDisabledTemplate),
+                            ConfigService.ResolvePath(_config.HarvestOkTemplate),
+                            ct: ct);
+                        _logger!.Info(L.Format($"回收战舰: {harvestResult.Message}"));
+                        // 出航中暂不可回收属于安全略过；只有定位或状态确认失败才计为失败。
+                        taskSucceeded = harvestResult.Completed;
+                        atBaseAfterHarvest = harvestResult.Completed;
                         break;
                     }
 
-                    _logger!.Info(L.Text("强化培育关卡完成"));
-                    taskSucceeded = true;
-                    break;
-                }
+                    case DailyTaskKind.CharacterRequests:
+                        {
+                            var result = await _personalBaseService!.RunCharacterRequestsAsync(serial, _mainLayout, GetTextOcr(), ct,
+                                new(_config.ProtectDeliveryLimitBreak, _config.ProtectDeliveryHighLevel), CreateDevelopRequest() with { ProtectLockedDevelopment = _config.ProtectLockedDevelopment },
+                                new SortieRequestService(_automation!, _stageService!, _stageSkipService!, _stageLayout, _hardStages,
+                                    GetTextOcr(), _logger!) { CaptureApLimit = _config.CaptureApLimit }, continueAtBase,
+                                message =>
+                                {
+                                    run.Summary.RecordNotice(message);
+                                    Dispatcher.InvokeAsync(() => ShowWindowsNotification(message, L.Text("角色要求"), false));
+                                }, recoverMain: EnsureMainScreenAsync);
+                            _logger!.Info(L.Format($"本轮承接 {result.Accepted} 个角色要求，已完成 {result.Reported} 个委托。"));
+                            foreach (var notice in result.Notices) run.Summary.RecordNotice(notice);
+                            failedSubtasks.AddRange(result.FailedRoles);
+                            taskSucceeded = result.FailedRoles.Count == 0;
+                        }
+                        break;
 
-                case DailyTaskKind.LimitedEvent:
-                    try
+                    case DailyTaskKind.ShopFreeGift:
                     {
-                        await RunLimitedDailyTaskAsync(serial, task.LimitedEventSelection!, ct, allowAnnouncement);
+                        var purchase = await _shopService!.BuyWithOutcomeAsync(
+                            serial,
+                            _mainLayout,
+                            _shopLayout,
+                            ConfigService.ResolvePath(_config.ShopFreeBuyTemplate),
+                            ConfigService.ResolvePath(_config.ShopFreeTextTemplate),
+                            ConfigService.ResolvePath(_config.ShopConfirmBuyTemplate),
+                            ConfigService.ResolvePath(_config.ShopResultCloseTemplate),
+                            ConfigService.ResolvePath(_config.DiamondIconTemplate),
+                            ct: ct);
+                        if (purchase == ShopService.ShopOutcome.ReceiptUnconfirmed)
+                        {
+                            if (await RecoverTaskAsync(task, L.Text("已提交购买，未确认结果。"), failedSubtasks) is { } stop) return stop;
+                            break;
+                        }
+                        if (purchase == ShopService.ShopOutcome.ConfirmationUnresolved)
+                        {
+                            // 购买窗口中只允许关闭已确认的弹窗；关闭后再交给主页导航。
+                            var reason = L.Text("商店未完成，等待确认已返回主界面。");
+                            if (!await ObserveHomeAsync(serial, ct) &&
+                                (!await _shopService.TryDismissPurchaseAsync(serial, _shopLayout, ct) ||
+                                 !await EnsureMainScreenAsync(serial, ct) && !await ObserveHomeAsync(serial, ct)))
+                                return await DiagnoseAndStopAsync(task, reason, DailyQueueOutcome.Unsafe);
+                            failedSubtasks.Add(reason);
+                            break;
+                        }
+                        _logger!.Info(L.Text("商店购物: 完成或已安全略过"));
                         taskSucceeded = true;
-                    }
-                    catch (InvalidOperationException ex)
-                    {
-                        if (await RecoverTaskAsync(task, ex.Message, failedSubtasks) is { } stop) return stop;
-                    }
-                    break;
-
-                case DailyTaskKind.FierceEnemySkip:
-                {
-                    var selection = task.FierceEnemySelection ?? throw new InvalidOperationException(L.Text("强敌任务缺少选择"));
-                    AccountStatusText.Text = L.Format($"强敌来袭略过：{selection.Unit.Name} / {selection.Difficulty}…");
-                    var result = await new FierceEnemySkipService(_automation!, _logger!, GetTextOcr(),
-                        confirm => CreateStageSkipService(false, confirm), GetRecognitionEvidence()).ExecuteAsync(serial, _mainLayout,
-                            _stageLayout, selection, ct);
-                    if (result.Success || result.IsUnavailable) _logger!.Info(result.Message);
-                    if (result.IsUnavailable)
-                    {
-                        AccountStatusText.Text = result.Message;
-                        taskSucceeded = result.Success;
-                        if (taskSucceeded) run.Summary.RecordNotice(result.Message);
-                        else failedSubtasks.Add(result.Message);
                         break;
                     }
-                    if (!result.Success)
+
+                    case DailyTaskKind.ClaimRewards:
                     {
-                        AccountStatusText.Text = result.Message;
-                        if (await RecoverTaskAsync(task, AccountStatusText.Text, failedSubtasks) is { } stop) return stop;
+                        taskSucceeded = await ClaimDailyRewardsAsync(serial, rewardPlan, failedSubtasks, ct);
                         break;
                     }
-                    taskSucceeded = true;
-                    break;
-                }
 
-                case DailyTaskKind.ConsumeAp:
-                {
-                    var chain = apTaskChain ?? throw new InvalidOperationException(L.Text("AP 消耗任务链未初始化"));
-                    ApConsumptionView.ApPlanStatusText.Text = L.Format($"开始执行 AP 消耗略过，共 {chain.Count} 个作品…");
-                    AccountStatusText.Text = L.Text("执行：消耗AP略过…");
-                    var apResult = await _apConsumptionService!.ExecuteAsync(
-                        serial,
-                        chain,
-                        _mainLayout,
-                        _stageLayout,
-                        _stagePositions,
-                        _hardStages,
-                        ct);
-                    ApConsumptionView.ApPlanStatusText.Text = apResult.Message;
-                    if (apResult.IsInterrupted)
+                    case DailyTaskKind.DevelopOnce:
                     {
-                        AccountStatusText.Text = L.Format($"AP消耗中断：{apResult.Message}");
-                        if (await _automation!.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } error)
+                        var developResult = await _developService!.ExecuteAsync(serial, CreateDevelopRequest(), ct);
+                        // 保持每日任务语义：无可用开发正常跳过，不能用于工厂的产出计数。
+                        var shortageReason = developResult.GetBlockedReason();
+                        developmentResourcesInsufficient = shortageReason is not null;
+                        if (developmentResourcesInsufficient)
                         {
-                            AccountStatusText.Text = ReportConnectionError(L.Text("每日"), error);
-                            return StopDailyQueue(task, AccountStatusText.Text, DailyQueueOutcome.Unsafe);
+                            if (!await RecoverDevelopmentResourcesAsync(serial, shortageReason!, message => AccountStatusText.Text = message, ct) && !await ObserveHomeAsync(serial, ct))
+                            {
+                                AccountStatusText.Text = L.Format($"{shortageReason}，取消或主界面恢复未完成，每日任务已停止。");
+                                _logger!.Error(AccountStatusText.Text);
+                                return await DiagnoseAndStopAsync(task, AccountStatusText.Text, DailyQueueOutcome.Unsafe);
+                            }
+                            failedSubtasks.Add(L.Format($"{shortageReason}，已停止本项并继续后续任务"));
+                            _logger!.Warn(L.Format($"{shortageReason}，停止开发&强化一次，继续后续每日任务"));
                         }
-                        if (!dailyPlan.Any(item => item.Kind == DailyTaskKind.ClaimMissionReward))
-                        {
-                            await EnsureMainScreenAsync(serial, ct);
-                        }
-                        return StopDailyQueue(task, AccountStatusText.Text, DailyQueueOutcome.Interrupted);
+                        var developOk = developResult is DevelopResult.Completed or DevelopResult.Unavailable;
+                        _logger!.Info(L.Format($"开发&强化一次: {(developOk ? L.Text("完成") : L.Text("未完成"))}"));
+                        taskSucceeded = developOk;
+                        break;
                     }
 
-                    AccountStatusText.Text = apResult.Success
-                        ? L.Text("AP消耗任务链完成")
-                        : L.Text("AP消耗任务链完成，但存在失败作品");
-                    taskSucceeded = apResult.Success;
-                    if (!taskSucceeded && chain.InterruptionReason is { } reason &&
-                        await RecoverTaskAsync(task, reason, failedSubtasks) is { } recoveryStop)
-                        return recoveryStop;
-                    break;
-                }
+                    case DailyTaskKind.UpgradeStages:
+                    {
+                        AccountStatusText.Text = L.Text("执行：强化培育关卡…");
+                        var upgradeResult = await _upgradeStagesService!.ExecuteFromMainAsync(
+                            serial,
+                            _mainLayout,
+                            _stageLayout,
+                            _upgradeStagesLayout,
+                            ct: ct);
+                        if (!upgradeResult.Success)
+                        {
+                            AccountStatusText.Text = L.Format($"强化培育关卡失败：{upgradeResult.Message}");
+                            if (await RecoverTaskAsync(task, AccountStatusText.Text, failedSubtasks) is { } stop) return stop;
+                            break;
+                        }
 
-                default:
-                    _logger?.Warn(L.Format($"未实现的每日任务类型: {task.Kind}"));
-                    break;
+                        _logger!.Info(L.Text("强化培育关卡完成"));
+                        taskSucceeded = true;
+                        break;
+                    }
+
+                    case DailyTaskKind.LimitedEvent:
+                        {
+                            await RunLimitedDailyTaskAsync(serial, task.LimitedEventSelection!, ct, allowAnnouncement);
+                            taskSucceeded = true;
+                        }
+                        break;
+
+                    case DailyTaskKind.FierceEnemySkip:
+                    {
+                        var selection = task.FierceEnemySelection ?? throw new InvalidOperationException(L.Text("强敌任务缺少选择"));
+                        AccountStatusText.Text = L.Format($"强敌来袭略过：{selection.Unit.Name} / {selection.Difficulty}…");
+                        var result = await new FierceEnemySkipService(_automation!, _logger!, GetTextOcr(),
+                            confirm => CreateStageSkipService(false, confirm), GetRecognitionEvidence()).ExecuteAsync(serial, _mainLayout,
+                                _stageLayout, selection, ct);
+                        if (result.Success || result.IsUnavailable) _logger!.Info(result.Message);
+                        if (result.IsUnavailable)
+                        {
+                            AccountStatusText.Text = result.Message;
+                            taskSucceeded = result.Success;
+                            if (taskSucceeded) run.Summary.RecordNotice(result.Message);
+                            else failedSubtasks.Add(result.Message);
+                            break;
+                        }
+                        if (!result.Success)
+                        {
+                            AccountStatusText.Text = result.Message;
+                            if (await RecoverTaskAsync(task, AccountStatusText.Text, failedSubtasks) is { } stop) return stop;
+                            break;
+                        }
+                        taskSucceeded = true;
+                        break;
+                    }
+
+                    case DailyTaskKind.ConsumeAp:
+                    {
+                        var chain = apTaskChain ?? throw new InvalidOperationException(L.Text("AP 消耗任务链未初始化"));
+                        ApConsumptionView.ApPlanStatusText.Text = L.Format($"开始执行 AP 消耗略过，共 {chain.Count} 个作品…");
+                        AccountStatusText.Text = L.Text("执行：消耗AP略过…");
+                        DailyQueueOutcome? recoveryStop = null;
+                        var apResult = await chain.RunDailyAsync(token => _apConsumptionService!.ExecuteAsync(serial,
+                            chain, _mainLayout, _stageLayout, _stagePositions, _hardStages, token), async (reason, _) =>
+                        {
+                            recoveryStop = await RecoverTaskAsync(task, reason, failedSubtasks);
+                            if (recoveryStop.HasValue) return false;
+                            _stageService!.Context.Invalidate();
+                            return true;
+                        }, ct);
+                        if (recoveryStop.HasValue) return recoveryStop.Value;
+                        ApConsumptionView.ApPlanStatusText.Text = apResult.Message;
+                        AccountStatusText.Text = apResult.Success
+                            ? L.Text("AP消耗任务链完成")
+                            : L.Text("AP消耗任务链完成，但存在失败作品");
+                        taskSucceeded = apResult.Success;
+                        if (!taskSucceeded && chain.InterruptionReason is { } reason &&
+                            await RecoverTaskAsync(task, reason, failedSubtasks) is { } budgetStop)
+                            return budgetStop;
+                        break;
+                    }
+
+                    default:
+                        _logger?.Warn(L.Format($"未实现的每日任务类型: {task.Kind}"));
+                        break;
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+            {
+                if (await RecoverTaskAsync(task, ex.Message, failedSubtasks) is { } stop) return stop;
             }
             if (!taskSucceeded && !developmentResourcesInsufficient && await _automation!.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } failure)
             {

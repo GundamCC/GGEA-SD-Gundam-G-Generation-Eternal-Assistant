@@ -93,7 +93,7 @@ public sealed class AutoFormationTests
             WorkStageKind.Normal, _ => { }, default);
         Assert.Equal(!persistent, result.Completed);
         Assert.Equal(persistent ? 4 : 2, calls);
-        Assert.Equal(calls, scene.Adb.Taps.Count(tap => tap == Scene.SortieButton));
+        Assert.Single(scene.Adb.Taps, tap => tap == Scene.SortieButton);
         Assert.DoesNotContain(Scene.AutoButton, scene.Adb.Taps);
     }
 

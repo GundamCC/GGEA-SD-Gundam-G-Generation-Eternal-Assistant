@@ -142,7 +142,11 @@ public sealed class ApConsumptionService
 
             if (_stageService.Context.CurrentHardIndex is not int currentHardIndex)
             {
-                return Interrupt(L.Format($"无法确定 {item.Work} 当前 HARD 关卡"));
+                var observed = await _stageService.ReadCurrentHardStageAsync(serial, stageLayout, work, ct);
+                if (!observed.Success || observed.HardIndex is not int confirmed)
+                    return Interrupt(L.Format($"无法确定 {item.Work} 当前 HARD 关卡"));
+                currentHardIndex = confirmed;
+                _stageService.Context.SetWorkStageList(serial, _stageService.Context.Mode, work.Id, confirmed);
             }
 
             var targets = item.SelectedHardStages

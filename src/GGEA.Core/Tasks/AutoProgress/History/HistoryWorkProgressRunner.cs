@@ -1,3 +1,4 @@
+using GGEA.App.Automation;
 using GGEA.App.Localization;
 using GGEA.App.Vision;
 
@@ -8,12 +9,22 @@ public sealed class HistoryWorkProgressRunner(
     Func<CancellationToken, Task<HistoryProgressObservation>> openOverview,
     Func<CancellationToken, Task<AutoProgressResult>> stages,
     Func<CancellationToken, Task<AutoProgressResult>> bosses,
-    Func<CancellationToken, Task<HistoryProgressObservation>> returnOverview)
+    Func<CancellationToken, Task<HistoryProgressObservation>> returnOverview,
+    Func<CancellationToken, Task<HistoryProgressObservation>>? readOverview = null)
 {
     /// <summary>每部分至多执行一轮；未达 100% 时说明并停止，不反复消耗 AP 补刷或跳过队列目标。</summary>
     public async Task<AutoProgressResult> RunAsync(string work, Action<string> report, CancellationToken ct, bool attackBoss = true)
     {
         var progress = await openOverview(ct);
+        async Task<HistoryProgressObservation> Confirm(HistoryProgressObservation first, Func<HistoryProgressObservation, bool> ready)
+        {
+            if (readOverview is null) return first;
+            var (current, _) = await PageObservation.ConfirmAsync(first, () => readOverview(ct),
+                (frame, _) => Task.FromResult(ready(frame)), GameTiming.ConfirmationIntervalMs, ct, GameTiming.RecognitionTimeoutMs);
+            return current;
+        }
+        progress = await Confirm(progress, p => p.Stage != HistoryCompletion.Unknown &&
+            (!attackBoss || p.Stage != HistoryCompletion.Complete || p.Boss != HistoryCompletion.Unknown));
         var completed = 0;
         ct.ThrowIfCancellationRequested();
         if (progress.Stage == HistoryCompletion.Incomplete)
@@ -23,7 +34,7 @@ public sealed class HistoryWorkProgressRunner(
             ct.ThrowIfCancellationRequested();
             completed += result.CompletedStages;
             if (!result.Completed) return new(false, 0, completed, result.Message);
-            progress = await returnOverview(ct);
+            progress = await Confirm(await returnOverview(ct), p => p.Stage == HistoryCompletion.Complete && (!attackBoss || p.Boss != HistoryCompletion.Unknown));
         }
         ct.ThrowIfCancellationRequested();
         if (progress.Stage != HistoryCompletion.Complete)
@@ -41,7 +52,7 @@ public sealed class HistoryWorkProgressRunner(
             ct.ThrowIfCancellationRequested();
             completed += result.CompletedStages;
             if (!result.Completed) return new(false, 0, completed, result.Message);
-            progress = await returnOverview(ct);
+            progress = await Confirm(await returnOverview(ct), p => p.Stage == HistoryCompletion.Complete && p.Boss == HistoryCompletion.Complete);
         }
         ct.ThrowIfCancellationRequested();
         if (progress.Stage != HistoryCompletion.Complete || progress.Boss != HistoryCompletion.Complete)

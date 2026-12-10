@@ -91,7 +91,7 @@ public partial class MainWindow
         var previousStatus = AccountStatusText.Text;
         AccountStatusText.Text = L.Text("收尾：领取每日使命奖励…");
         // 每次收尾重新验证主界面；失败时不进入使命页面、不执行领取点击。
-        var missionOk = await EnsureMainScreenAsync(serial, ct, false)
+        var missionOk = (await EnsureMainScreenAsync(serial, ct, false) || await ObserveHomeAsync(serial, ct))
             && await ClaimDailyMissionAsync(serial, ct);
         run.Record(finalTask, missionOk);
         var finalStatus = L.Format($"收尾领取每日使命奖励：{(missionOk ? L.Text("完成") : L.Text("未完成"))}");

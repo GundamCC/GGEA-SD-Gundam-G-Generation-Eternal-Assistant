@@ -193,7 +193,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
             if (await Match(frame, other, ct) is not null && await Match(frame, button, ct) is { } hit)
                 return new(button, hit);
             return null;
-        }, GameTiming.RecognitionTimeoutMs, ct);
+        }, GameTiming.ReceiptWindow(GameTiming.RecognitionTimeoutMs), ct);
         if (seen is null) throw new InvalidOperationException("未确认故事事件的期别或切换按钮。");
         if (seen.Target == wanted) return;
         await automation.TapAsync(serial, x, 801, ct);
@@ -443,7 +443,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
                 scrolls++;
             }
             return null;
-        }, GameTiming.RecognitionTimeoutMs, ct);
+        }, GameTiming.ReceiptWindow(GameTiming.RecognitionTimeoutMs), ct);
         if (result is null) return null;
         automation.Log.Info($"{Activity.Work} 每日使命进度 {result.Count}/{steps}。");
         return result.Count;
@@ -610,10 +610,12 @@ internal sealed class EventStagesService(AutomationService automation, string se
                     automation.Log.Info($"限时活动 HARD {stage}：执行前选中 {selected} 次略过。");
                 else
                     automation.Log.Warn($"限时活动 HARD {stage}：执行前未能读出选中的略过次数。");
+                return true;
             } : (frame, token) =>
             {
-                if (ReadQuantity(frame, token) != quantity) throw new InvalidOperationException(L.Text("未确认普通关略过次数，已停止执行。"));
+                if (ReadQuantity(frame, token) != quantity) return false;
                 automation.Log.Info(L.Format($"普通末关本批略过 {quantity} 次。"));
+                return true;
             });
 
     }

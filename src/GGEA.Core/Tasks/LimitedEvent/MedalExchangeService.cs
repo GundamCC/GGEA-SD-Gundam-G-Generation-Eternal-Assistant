@@ -172,7 +172,8 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
             var after = await ReadPool(ct);
             // 已提交的批次只复读奖池，直到到账数量与本批一致。
             int? gain = after.TryGainSince(pool, batch);
-            for (int retry = 0; gain is null && retry < 2; retry++)
+            var receiptDeadline = Environment.TickCount64 + GameTiming.ReceiptWindow(GameTiming.RecognitionTimeoutMs);
+            while (gain is null && await GameTiming.WaitForNextObservationAsync(receiptDeadline, GameTiming.ConfirmationIntervalMs, ct))
             {
                 after = await ReadPool(ct);
                 gain = after.TryGainSince(pool, batch);

@@ -1,3 +1,4 @@
+using GGEA.App.Automation;
 using GGEA.App.Localization;
 using GGEA.App.Vision;
 
@@ -28,7 +29,10 @@ public sealed class FierceEnemyProgressRunner(
         for (var visit = 0; visit <= 3; visit++)
         {
             ct.ThrowIfCancellationRequested();
-            var observations = await read(ct);
+            var (observations, _) = await PageObservation.ConfirmAsync(await read(ct), () => read(ct),
+                (rows, _) => Task.FromResult(rows.Any(x => x.Difficulty == FierceEnemyDifficulty.EXPERT && x.State == FierceEnemyProgressState.Passed) ||
+                    (last is null || rows.Any(x => x.Difficulty == last && x.State == FierceEnemyProgressState.Passed)) && Select(rows) is not null),
+                GameTiming.ConfirmationIntervalMs, ct, GameTiming.RecognitionTimeoutMs);
             ct.ThrowIfCancellationRequested();
             if (observations.Any(x => x.Difficulty == FierceEnemyDifficulty.EXPERT && x.State == FierceEnemyProgressState.Passed))
             {

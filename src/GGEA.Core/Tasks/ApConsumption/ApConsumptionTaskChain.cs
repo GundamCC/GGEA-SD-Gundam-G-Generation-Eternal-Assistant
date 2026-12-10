@@ -113,6 +113,23 @@ public sealed class ApConsumptionTaskChain
         return InterruptionReason is null ? summary : L.Format($"{summary}；已中断：{InterruptionReason}");
     }
 
+    /// <summary>作品中断后只有确认回到主页才跳过当前游标；待确认的略过不会在恢复时重新发送。</summary>
+    internal async Task<ApConsumptionResult> RunDailyAsync(Func<CancellationToken, Task<ApConsumptionResult>> execute,
+        Func<string, CancellationToken, Task<bool>> recoverHome, CancellationToken ct)
+    {
+        while (!IsCompleted)
+        {
+            ct.ThrowIfCancellationRequested();
+            var result = await execute(ct);
+            if (!result.IsInterrupted || !await recoverHome(result.Message, ct)) return result;
+            ct.ThrowIfCancellationRequested();
+            MarkCurrentFailed(result.Message);
+            ClearInterruption();
+        }
+        return FailureCount == 0 ? ApConsumptionResult.Ok(GetExecutionSummary()) :
+            ApConsumptionResult.CompletedWithFailures(GetExecutionSummary());
+    }
+
     /// <summary>复制运行需要的最小作品状态，隔离可变的 WPF 绑定对象。</summary>
     private static ApConsumptionWorkItem CloneItem(ApConsumptionWorkItem item)
     {

@@ -148,9 +148,12 @@ public sealed partial class MasterLeagueService
         if (!autoFormation) return await WaitForLeagueAndSelectOpponentAsync(serial, false, ct);
 
         // 标题与按钮使用同一帧，不能沿用旧标题授权点击另一页面上的相似按钮。
-        var button = await _automation.MatchImageAsync(screen, ConfigService.ResolvePath(FormationButtonTemplate),
-            new WaitOptions { Roi = new Roi(1060, 810, 400, 160), Threshold = .85,
-                AllowGlobalContinuation = false }, ct);
+        var buttonPath = ConfigService.ResolvePath(FormationButtonTemplate);
+        var buttonOptions = new WaitOptions { Roi = new Roi(1060, 810, 400, 160), Threshold = .85, AllowGlobalContinuation = false };
+        var button = await _automation.MatchImageAsync(screen, buttonPath, buttonOptions, ct) ??
+            await _automation.WaitForImageAsync(serial, "联盟编制入口", buttonOptions, ct,
+                matchTarget: async (frame, token) => await MatchTitleAsync(frame, token) is null ? null :
+                    await _automation.MatchImageAsync(frame, buttonPath, buttonOptions, token));
         if (button is null) return Fail("未识别到编制按钮，已停止，未点击编制。");
         ct.ThrowIfCancellationRequested();
         await _automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
@@ -165,8 +168,12 @@ public sealed partial class MasterLeagueService
     {
         ct.ThrowIfCancellationRequested();
         Validate(true);
-        var screen = await CaptureAsync(serial, ct);
-        if (await _automation.MatchImageAsync(screen, ConfigService.ResolvePath(FormationTitleTemplate), TitleOptions, ct) is null)
+        var screen = await StableObservation.FirstAsync(async () =>
+        {
+            var frame = await CaptureAsync(serial, ct);
+            return await _automation.MatchImageAsync(frame, ConfigService.ResolvePath(FormationTitleTemplate), TitleOptions, ct) is null ? null : frame;
+        }, GameTiming.RecognitionTimeoutMs, ct);
+        if (screen is null)
             return Fail("未识别到对战编制标题，已停止大师联盟流程。");
         _log.Info("已确认对战编制页，使用自动推图共用流程执行自动编制。");
         await _formation.ExecuteDialogAsync(serial, screen, ct);

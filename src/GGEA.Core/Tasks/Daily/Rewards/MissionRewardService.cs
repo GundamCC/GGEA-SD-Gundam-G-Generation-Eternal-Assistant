@@ -119,7 +119,8 @@ public sealed class MissionRewardService
 
         var okWait = new WaitOptions
         {
-            TimeoutMs = waitTimeoutMs,
+            TimeoutMs = GameTiming.ReceiptWindow(waitTimeoutMs),
+            AllowGlobalContinuation = false,
             PollIntervalMs = GameTiming.RecognitionIntervalMs,
             Threshold = Math.Min(threshold, RecognitionRegions.MaximumButtonThreshold),
             // 完整 OK 模板共享底部识别区域，点击使用实际匹配中心。

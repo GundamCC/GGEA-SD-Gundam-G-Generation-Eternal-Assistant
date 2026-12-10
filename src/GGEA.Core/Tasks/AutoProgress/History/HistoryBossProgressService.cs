@@ -49,6 +49,7 @@ internal sealed class HistoryBossLocator(
             return (cards, HistoryBossPosition.Find(cards, order), cards.Where(card => Rank(card.Difficulty) == target).ToArray());
         }
 
+        var observationDeadline = Environment.TickCount64 + GameTiming.ReceiptWindow(GameTiming.RecognitionTimeoutMs);
         for (var attempt = 0; attempt < 24; attempt++)
         {
             ct.ThrowIfCancellationRequested();
@@ -61,9 +62,12 @@ internal sealed class HistoryBossLocator(
                     (sample.Labels.Length != 1 || Math.Abs(540 - sample.Labels[0].Label.Y) >= 24));
             }, GameTiming.ConfirmationIntervalMs, ct);
             var (cards, found, targetLabels) = view;
-            if (found is { IsFullyVisible: true }) return found;
-            if (cards.Count == 0)
-                throw new InvalidOperationException(L.Text("未确认 BOSS 卡片位置，停止滚动。"));
+            if (found is { IsFullyVisible: true, State: not FierceEnemyProgressState.Unknown }) return found;
+            if (found is { IsFullyVisible: true } || cards.Count == 0)
+            {
+                if (Environment.TickCount64 >= observationDeadline) break;
+                continue;
+            }
             if (found is not null)
             {
                 // 两标签已确定关卡身份，但目标按钮或完成标记越界；以实际高度移回安全区，再从新帧识别。
@@ -77,7 +81,10 @@ internal sealed class HistoryBossLocator(
                 // 单标签不猜同难度上下关。放到列表中部，使上下相邻标签都能进入 OCR 区域，再确认难度对。
                 movement = 540 - targetLabels[0].Label.Y;
                 if (Math.Abs(movement) < 24)
-                    throw new InvalidOperationException(L.Text("目标 BOSS 难度标识已居中，但未识别到同难度另一关，停止定位，不猜测关卡。"));
+                {
+                    if (Environment.TickCount64 >= observationDeadline) break;
+                    continue;
+                }
                 report?.Invoke(L.Format($"BOSS {targetLabels[0].Difficulty} 仅一个标识，Y={targetLabels[0].Label.Y}，移至列表中部复核同难度两关。"));
             }
             else
