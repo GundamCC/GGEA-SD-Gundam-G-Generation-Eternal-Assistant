@@ -223,13 +223,13 @@ public sealed class StageNextNodeTests
     [Theory]
     [InlineData("unchanged")]
     [InlineData("wrong-selection")]
-    public async Task CurrentPage_UnconfirmedSelectionStopsAfterOneClick(string problem)
+    public async Task CurrentPage_UnconfirmedSelectionWaitsAfterOneClick(string problem)
     {
         using var scene = new Scene(problem);
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(scene.Read);
-        Assert.Contains("点击 NEXT 后确认仍为", error.Message);
+        var selected = await scene.Read();
+        Assert.Equal(problem == "unchanged" ? 19 : 20, selected.Number);
         Assert.Single(scene.Adb.Taps);
-        Assert.Equal(6, scene.SelectedCalls);
+        Assert.Equal(problem == "unchanged" ? 6 : 8, scene.SelectedCalls);
     }
 
     /// <summary>第二帧候选读取时取消，必须在点击前中止，不将第一帧候选当作已授权。</summary>
@@ -266,12 +266,12 @@ public sealed class StageNextNodeTests
 
     /// <summary>明确选着已通关节点才点 NEXT；点击后只是读不到编号，仍交给出击入口，不伪造目标编号。</summary>
     [Fact]
-    public async Task CurrentPage_NextClickedButNumberMissingReturnsUnknown()
+    public async Task CurrentPage_NextClickedWaitsForLateNumber()
     {
         using var scene = new Scene("missing-after-click");
-        Assert.Equal(StageNodeRecognition.Unidentified, await scene.Read());
+        Assert.Equal(20, (await scene.Read()).Number);
         Assert.Single(scene.Adb.Taps);
-        Assert.Null((await scene.Read()).Position);
+        Assert.Equal(8, scene.SelectedCalls);
     }
 
     /// <summary>真实截图只保留左侧 NEXT 和轨道区域，以原坐标补黑边满足生产截图规格。</summary>
@@ -386,6 +386,8 @@ public sealed class StageNextNodeTests
         public Task<StageNodeRecognition?> RecognizeSelectedAsync(string serial, HardStageEntry work, CancellationToken ct = default)
         {
             SelectedCalls++;
+            if (SelectedCalls >= 8 && _problem is "missing-after-click" or "wrong-selection")
+                return Task.FromResult<StageNodeRecognition?>(Node(WorkStageKind.Boss, 20, WorkStageNodeState.Incomplete));
             if ((_problem is "after-battle" or "intermittent") && Adb.Taps.Count > 0)
                 return Task.FromResult<StageNodeRecognition?>(Node(WorkStageKind.Hard, 2, WorkStageNodeState.Incomplete));
             if (_missingSelection || (_problem == "missing-after-click" && Adb.Taps.Count > 0))

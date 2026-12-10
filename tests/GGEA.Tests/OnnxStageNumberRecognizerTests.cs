@@ -10,6 +10,9 @@ public sealed class OnnxStageNumberRecognizerTests
     private static readonly string[] Characters = ["", "0", "1", "8", "O", "l", "9"];
 
     [Theory]
+    [InlineData(" 9 9 % ", 4)]
+    [InlineData(" LV 12 ", 3)]
+    [InlineData(" 999 + / 120 ", 4)]
     [InlineData(" 3/6 ", -1)]
     [InlineData(" 3/6 ", 1)]
     [InlineData(" 3/6 ", 2)]
@@ -19,7 +22,7 @@ public sealed class OnnxStageNumberRecognizerTests
     [InlineData(" 16 ", -1)]
     [InlineData(" 1 6 ", 2)]
     [InlineData(" ", -1)]
-    public void NumericLineScoresOnlyIgnoreOuterWhitespace(string line, int weakIndex)
+    public void NumericLineIgnoresWhitespaceAndChecksEveryContentCharacter(string line, int weakIndex)
     {
         string[] dictionary = ["", .. line.Distinct().Select(c => c.ToString())];
         var output = new DenseTensor<float>(new[] { 1, line.Length * 2, dictionary.Length });
@@ -30,7 +33,8 @@ public sealed class OnnxStageNumberRecognizerTests
             output[0, i * 2 + 1, 0] = 1;
         }
         var numeric = OcrTextDecoder.Decode(output, dictionary, trimPadding: true);
-        var expected = line.Trim();
+        var expected = string.Concat(line.Where(c => !char.IsWhiteSpace(c)));
+        if (weakIndex >= 0 && char.IsWhiteSpace(line[weakIndex])) weakIndex = -1;
         Assert.Equal(expected, numeric.Text);
         if (expected.Length == 0)
         {

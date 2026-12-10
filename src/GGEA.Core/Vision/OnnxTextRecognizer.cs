@@ -168,7 +168,7 @@ public static class OcrTextDecoder
         if (output.Dimensions.Length != 3 || output.Dimensions[0] != 1 || output.Dimensions[2] != characters.Count)
             throw new InvalidOperationException("离线 OCR 输出规格不符。");
         var text = ""; var scores = new List<float>(); var contentScores = new List<float>(); var previous = -1;
-        int firstContent = -1, endContent = 0;
+
         for (var time = 0; time < output.Dimensions[1]; time++)
         {
             var best = 0;
@@ -182,8 +182,6 @@ public static class OcrTextDecoder
                 // 标题允许省略词间空格，空格低分不能代替字母/数字低分；原始平均与最低分仍完整保留。
                 if (!string.IsNullOrWhiteSpace(characters[best]))
                 {
-                    if (firstContent < 0) firstContent = scores.Count - 1;
-                    endContent = scores.Count;
                     contentScores.Add(score);
                 }
             }
@@ -197,11 +195,11 @@ public static class OcrTextDecoder
             }
             previous = best;
         }
-        // 数值行在计算平均分和最低分前去掉两端的留白；内部空格和所有标点仍按各自的 CTC 分数计算。
-        if (trimPadding && (firstContent != 0 || endContent != scores.Count))
+        // 数字字段的空白属于排版；数字、正负号和分隔符仍各自参与置信度检查。
+        if (trimPadding)
         {
-            text = text.Trim();
-            scores = firstContent < 0 ? [] : scores.GetRange(firstContent, endContent - firstContent);
+            text = string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
+            scores = contentScores;
         }
         var mean = scores.Count == 0 ? 0 : scores.Average();
         var minimum = scores.Count == 0 ? 0 : scores.Min();

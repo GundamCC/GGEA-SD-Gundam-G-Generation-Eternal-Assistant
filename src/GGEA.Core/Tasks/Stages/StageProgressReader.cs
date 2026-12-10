@@ -17,11 +17,11 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
     public Task<StageNodeRecognition> ReadCurrentWorkForProgressAsync(string serial, HardStageEntry work, CancellationToken ct)
         => ReadProgressAsync(serial, work, ct, afterBattle: false);
 
-    internal Task<StageNodeRecognition> ReadAfterBattleAsync(string serial, HardStageEntry work, CancellationToken ct)
-        => ReadProgressAsync(serial, work, ct, afterBattle: true);
+    internal Task<StageNodeRecognition> ReadAfterBattleAsync(string serial, HardStageEntry work, CancellationToken ct, StageNodeRecognition? settled = null)
+        => ReadProgressAsync(serial, work, ct, afterBattle: true, settled);
 
     private async Task<StageNodeRecognition> ReadProgressAsync(string serial,
-        HardStageEntry work, CancellationToken ct, bool afterBattle)
+        HardStageEntry work, CancellationToken ct, bool afterBattle, StageNodeRecognition? settled = null)
     {
         // 本读取器不保存 AP 导航上下文；历史适配器在每张节点截图上额外复核作品身份。
         if (nodes is null) throw new InvalidOperationException("推图节点识别未配置。");
@@ -39,15 +39,13 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                 node = await nodes.RecognizeSelectedAsync(serial, work, ct);
                 if (node?.Position is not null && node.State is WorkStageNodeState.Incomplete
                     or WorkStageNodeState.Cleared or WorkStageNodeState.Completed) break;
-            } while (Environment.TickCount64 < until);
-            if (node?.Position is null || node.State == WorkStageNodeState.Unknown)
-                throw new InvalidOperationException("关卡战后未能确认解锁后的选中节点，已停止出击。");
+            } while (Environment.TickCount64 < until || node?.Position is null || node.State == WorkStageNodeState.Unknown);
             log.Info($"关卡战后复核：{node.Kind} {node.Number}，状态 {node.State}。");
         }
         if (node is not null && (node.Position is not null || node.HasPassed || node.State == WorkStageNodeState.Locked))
         {
             // 只有确证仍选着已通关节点才需要 NEXT；观察缺失不触发选关操作。
-            if (node.HasPassed &&
+            if ((node.HasPassed || settled?.Position is not null && settled.Position == node.Position) &&
                 !(IsFinalNode(node, work)))
                 return await SelectNextForProgressAsync(serial, work, node, ct, requireConfirmation: node.Position is null);
             return node;
@@ -114,23 +112,21 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                     log.Info($"{reason}，识别到 NEXT {next.Position.Kind} {next.Position.Number}，原页点击编号 ({next.CenterX},{next.CenterY})。");
                     await automation.TapAsync(serial, next.CenterX, next.CenterY, ct);
                     await GameTiming.DelayIfPositiveAsync(options.PageSettleMs, ct);
-                    StageNodeRecognition? lastSelected = null;
-                    for (var confirmation = 0; confirmation < 5; confirmation++)
+                    // 点击只发送一次。持续观察过渡帧，直到目标被选中，或明确留在旧关后重新定位 NEXT。
+                    for (var confirmation = 0; ; confirmation++)
                     {
+                        ct.ThrowIfCancellationRequested();
                         var selected = await ReadSelectedNodeAsync(serial, work, ct);
-                        lastSelected = selected;
-                        if (selected?.Position == next.Position && selected.State == WorkStageNodeState.Incomplete)
+                        if (selected?.Position == next.Position && (selected.State == WorkStageNodeState.Incomplete || selected.HasPassed))
                             return selected;
-                        await GameTiming.DelayIfPositiveAsync(options.TitlePollIntervalMs, ct);
+                        if (confirmation >= 4 && current.Position is not null && selected?.Position == current.Position)
+                            return current;
+                        if (selected?.Position is { } moved && current.Position is { } old &&
+                            moved.OverallIndex > old.OverallIndex && selected.State == WorkStageNodeState.Incomplete)
+                            return selected;
+                        if (confirmation == 4) log.Info("已点击 NEXT，等待新帧确认下一关。");
+                        await Task.Delay(Math.Max(GameTiming.ConfirmationIntervalMs, options.TitlePollIntervalMs), ct);
                     }
-                    if (nodes is StageNodeRecognizer failed)
-                        await failed.SaveLastFailureAsync(serial);
-                    if (lastSelected?.Position is not null)
-                        throw new InvalidOperationException("点击 NEXT 后确认仍为已完成、锁定或其他关卡，停止重复出击。");
-                    if (requireConfirmation)
-                        throw new InvalidOperationException("点击 NEXT 后未能复核新的关卡编号，停止重复出击。");
-                    log.Info("NEXT 点击后的编号暂未确认，继续检查游戏当前出击入口。");
-                    return StageNodeRecognition.Unidentified;
                 }
                 if (first is not null) log.Info("NEXT 目标或编号位置已变化，重新核对当前目标。");
             }

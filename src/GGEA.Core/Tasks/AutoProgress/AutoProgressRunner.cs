@@ -43,6 +43,7 @@ public sealed class AutoProgressRunner
             var workBattles = 0;
             var recoveries = 0;
             WorkStagePosition? waitingAfter = null;
+            bool waitingForSelection = false;
             // 只记录本作品最近一次成功结算的已知节点；未知编号或失败战斗不提供推进依据。
             WorkStagePosition? lastBattlePosition = null;
             for (var visit = 0; visit <= total + 3;)
@@ -76,16 +77,17 @@ public sealed class AutoProgressRunner
                     (position!.OverallIndex > previous.OverallIndex || position == previous && node.HasPassed) &&
                     creditedPositions.Add(previous))
                     completedStages++;
-                if (!known && lastBattlePosition?.OverallIndex == total && !node.HasPassed)
-                    return new(false, completedWorks, completedStages, L.Text("最终关卡结算后未能确认通关状态。"));
-
-                if (waitingAfter is not null && (!known || position!.OverallIndex <= waitingAfter.OverallIndex))
+                // 战后缺号和旧节点的滞留帧都只触发重读，不占战斗次数。
+                bool stillAtSettledStage = lastBattlePosition is not null && !node.HasPassed &&
+                    (!known || position == lastBattlePosition);
+                bool stillWaitingForNext = waitingForSelection && (!known && !node.HasPassed ||
+                    waitingAfter is not null && known && position!.OverallIndex <= waitingAfter.OverallIndex);
+                if (stillAtSettledStage || stillWaitingForNext)
                 {
-                    // 已确认留在通关节点。等待只重新读取当前页，不占用战斗预算，也不发起出击。
+                    needsWorkNavigation = false;
                     await Task.Delay(1000, ct);
                     continue;
                 }
-                waitingAfter = null;
                 if (node.HasPassed)
                 {
                     // 只有已通关证据才触发历史总览完成复核；单纯缺号继续跟随游戏推进，绝不据此停止。
@@ -104,16 +106,15 @@ public sealed class AutoProgressRunner
                             : L.Format($"作品 {work.Work} 已确认完成 {node.Kind} {node.Number}。"));
                         break;
                     }
-                    if (known)
-                    {
-                        waitingAfter = position;
-                        needsWorkNavigation = false;
-                        report($"当前 {node.Kind} {node.Number} 已通过，正在等待 NEXT，可手动选择下一关或中止。");
-                        continue;
-                    }
-                    return new(false, completedWorks, completedStages,
-                        L.Format($"当前选中 {node.Kind} {node.Number} 已完成，但未确认可点击的 NEXT 未完成关卡；已停止，不重复刷取。"));
+                    waitingForSelection = true;
+                    waitingAfter = position ?? waitingAfter;
+                    needsWorkNavigation = false;
+                    report($"当前 {node.Kind} {node.Number} 已通过，正在等待 NEXT，可手动选择下一关或中止。");
+                    await Task.Delay(1000, ct);
+                    continue;
                 }
+                waitingForSelection = false;
+                waitingAfter = null;
                 // 编号可能持续未知，仍以作品关卡总数限制实际战斗次数，不能无限消耗 AP 或把次数当作通关证据。
                 if (workBattles >= total)
                     return new(false, completedWorks, completedStages, L.Text("已达到当前作品的战斗次数上限，尚未确认作品完成，停止继续消耗 AP。"));

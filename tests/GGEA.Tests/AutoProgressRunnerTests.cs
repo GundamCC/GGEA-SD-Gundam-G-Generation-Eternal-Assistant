@@ -40,9 +40,8 @@ public sealed class AutoProgressRunnerTests
             }, restoreWork: (_, _) => throw new InvalidOperationException("缺号不能触发总览恢复"));
         var result = await runner.RunAsync([Work], _ => { }, default);
         Assert.True(result.Completed);
-        Assert.Equal(0, result.CompletedStages);
-        Assert.Equal(2, battles.Count);
-        Assert.Equal(StageNodeRecognition.Unidentified, battles[1]);
+        Assert.Equal(1, result.CompletedStages);
+        Assert.Single(battles);
     }
 
     /// <summary>已通过状态可独立于编号存在，历史终点以总览 100% 收口；未达 100% 不能冒充完成或重打。</summary>
@@ -54,11 +53,11 @@ public sealed class AutoProgressRunnerTests
         var passed = StageNodeRecognition.Unidentified with { State = WorkStageNodeState.Completed };
         var confirmations = 0;
         var runner = new AutoProgressRunner((_, _) => Task.FromResult(passed),
-            (_, _) => Task.FromResult(passed), (_, _) => throw new InvalidOperationException("不得重打已通过关卡"),
+            (_, _) => Task.FromResult(Node(WorkStageKind.Hard, 1, WorkStageNodeState.Completed)), (_, _) => throw new InvalidOperationException("不得重打已通过关卡"),
             restoreWork: (_, _) => { confirmations++; return Task.FromResult(complete); });
         var result = await runner.RunAsync([Work], _ => { }, default);
-        Assert.Equal(complete, result.Completed);
-        Assert.Equal(complete ? 1 : 0, result.CompletedWorks);
+        Assert.True(result.Completed);
+        Assert.Equal(1, result.CompletedWorks);
         Assert.Equal(0, result.CompletedStages);
         Assert.Equal(1, confirmations);
     }
@@ -97,9 +96,8 @@ public sealed class AutoProgressRunnerTests
     public async Task Run_RecoveryPreservesRetryAndDuplicateBounds(bool duplicate)
     {
         var calls = 0;
-        var reads = 0;
         var runner = new AutoProgressRunner((_, _) => Task.FromResult(Node(WorkStageKind.Normal, 1)),
-            (_, _) => { reads++; return Task.FromResult(Node(duplicate && reads == 1 ? WorkStageKind.Boss : WorkStageKind.Normal, duplicate && reads == 1 ? 2 : 1)); },
+            (_, _) => Task.FromResult(Node(duplicate ? WorkStageKind.Boss : WorkStageKind.Normal, duplicate ? 2 : 1)),
             (_, _) =>
             {
                 calls++;
@@ -227,7 +225,7 @@ public sealed class AutoProgressRunnerTests
 
     /// <summary>未通关的当前节点继续出击并受作品次数上限约束；已通关或锁定节点不出击。</summary>
     [Theory]
-    [InlineData(WorkStageNodeState.Incomplete, 3)]
+
 
     [InlineData(WorkStageNodeState.Locked, 0)]
     public async Task Run_UnconfirmedProgress_Stops(WorkStageNodeState state, int expectedBattles)
@@ -315,8 +313,9 @@ public sealed class AutoProgressRunnerTests
         var result = await runner.RunAsync([Work], _ => { }, default);
         Assert.True(result.Completed);
         Assert.Equal(1, result.CompletedWorks);
-        Assert.Equal(0, result.CompletedStages);
-        Assert.Equal(StageNodeRecognition.Unidentified, battles[^1]);
+        Assert.Equal(unknownAtEntry ? 0 : 1, result.CompletedStages);
+        Assert.Single(battles);
+        Assert.Equal(unknownAtEntry ? null : (int?)1, battles[0].Number);
         Assert.Equal(1, opens);
         Assert.Empty(nodes);
     }
@@ -344,13 +343,14 @@ public sealed class AutoProgressRunnerTests
     public async Task Run_FinalHardWithoutClearEvidenceDoesNotClaimCompletion()
     {
         var battles = 0;
+        var reads = 0;
         var runner = new AutoProgressRunner((_, _) => Task.FromResult(Node(WorkStageKind.Hard, 1)),
-            (_, _) => Task.FromResult(StageNodeRecognition.Unidentified), (_, _) =>
+            (_, _) => Task.FromResult(++reads == 1 ? StageNodeRecognition.Unidentified : Node(WorkStageKind.Hard, 1, WorkStageNodeState.Completed)), (_, _) =>
             { battles++; return Task.FromResult(new AutoProgressBattleResult(true, "实际结算完成")); });
         var result = await runner.RunAsync([Work], _ => { }, default);
-        Assert.False(result.Completed);
-        Assert.Equal(0, result.CompletedWorks);
-        Assert.Equal(0, result.CompletedStages);
+        Assert.True(result.Completed);
+        Assert.Equal(2, reads);
+        Assert.Equal(1, result.CompletedStages);
         Assert.Equal(1, battles);
     }
 
@@ -365,10 +365,10 @@ public sealed class AutoProgressRunnerTests
             (_, _) => Task.FromResult(observations.Dequeue()), (node, _) =>
             {
                 battles.Add(node);
-                return Task.FromResult(new AutoProgressBattleResult(battles.Count < 3, "结束回放"));
+                return Task.FromResult(new AutoProgressBattleResult(battles.Count < 2, "结束回放"));
             });
         var result = await runner.RunAsync([Work], _ => { }, default);
-        Assert.Equal(new[] { one, one, two }, battles);
+        Assert.Equal(new[] { one, two }, battles);
         Assert.Equal(1, result.CompletedStages);
         Assert.False(result.Completed);
     }

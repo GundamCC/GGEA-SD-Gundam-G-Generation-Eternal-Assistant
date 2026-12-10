@@ -12,15 +12,24 @@ internal sealed class StageProgressSession(string serial, StageProgressReader re
 {
     public Task<AutoProgressResult> RunAsync(IReadOnlyList<HardStageEntry> works, Action<string> report, CancellationToken ct)
     {
+        StageNodeRecognition? settled = null;
+        HardStageEntry? activeWork = null;
         var runner = new AutoProgressRunner(async (work, token) =>
         {
+            if (activeWork != work) settled = null;
+            activeWork = work;
             await openTrack(work, token);
             return await reader.ReadCurrentWorkForProgressAsync(serial, work, token);
         }, async (work, token) =>
         {
             if (waitForTrack is not null) await waitForTrack(token);
-            return await reader.ReadAfterBattleAsync(serial, work, token);
-        }, battle, restoreWork);
+            return await reader.ReadAfterBattleAsync(serial, work, token, settled);
+        }, async (node, token) =>
+        {
+            var result = await battle(node, token);
+            if (result.Completed) settled = node;
+            return result;
+        }, restoreWork);
         return runner.RunAsync(works, report, ct);
     }
 }
