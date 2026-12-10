@@ -64,11 +64,18 @@ internal sealed class ObtainMethodsNavigator(AutomationService automation)
                 GameTiming.RecognitionTimeoutMs, ct) ?? throw new InvalidOperationException(L.Text("未能确认主要获得方式页面。"));
             if (panel.Move is {} move)
             {
+                await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
+                var fresh = Read(await automation.CaptureScreenAsync(serial, ct), ct);
+                if (fresh?.Move != move || !SameRows(panel.Frame, fresh.Frame))
+                {
+                    if (pass >= 24) throw new InvalidOperationException(L.Text("未能确认主要获得方式页面。"));
+                    continue;
+                }
                 await automation.TapAsync(serial, move.CenterX, move.CenterY, ct);
                 return true;
             }
             stationary = previous is not null && SameRows(previous.Frame, panel.Frame) ? stationary + 1 : 0;
-            if (stationary >= 2 || pass == 24)
+            if (stationary >= 2 || pass >= 24)
             {
                 await automation.TapAsync(serial, panel.Close.CenterX, panel.Close.CenterY, ct);
                 return false;

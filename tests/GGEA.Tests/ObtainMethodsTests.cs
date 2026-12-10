@@ -9,6 +9,28 @@ namespace GGEA.Tests;
 public partial class CharacterRequestPageTests
 {
     [Fact]
+    public async Task RecoverSlotListClosesObtainMethodsOnlyOnce()
+    {
+        var screen = Empty();
+        PasteTemplate(screen, "title_obtain_methods.png", 830, 69);
+        Paste(screen, ConfigService.ResolvePath("resources/templates/common/close.png"), 779, 933);
+        var path = Environment.GetEnvironmentVariable("GGEA_TEST_OBTAIN_RECOVERY_FRAME");
+        var panel = string.IsNullOrEmpty(path) ? Encode(screen) : File.ReadAllBytes(path);
+        var detailPath = Environment.GetEnvironmentVariable("GGEA_TEST_OBTAIN_RECOVERY_DETAIL");
+        var listPath = Environment.GetEnvironmentVariable("GGEA_TEST_OBTAIN_RECOVERY_LIST");
+        var detail = string.IsNullOrEmpty(detailPath) ? null : File.ReadAllBytes(detailPath);
+        var list = string.IsNullOrEmpty(listPath) ? Encode(CreateList(true, false, true)) : File.ReadAllBytes(listPath);
+        var adb = new FakeAdbService(panel);
+        var delayed = 3;
+        adb.ScreenshotProvider = () => adb.Taps.Count == 0 || delayed-- > 0 ? panel : adb.Taps.Count == 1 && detail is not null ? detail : list;
+        using var auto = new AutomationService(adb, new TemplateMatcher(), new TestLog());
+        using var ocr = new OnnxTextRecognizer();
+        using var service = new CharacterRequestService(auto, new TestLog(), ocr);
+        Assert.True(await service.RecoverSlotListAsync("test", default));
+        Assert.Equal(detail is null ? [(960, 994)] : new[] { (960, 994), (122, 51) }, adb.Taps.ToArray());
+    }
+
+    [Fact]
     public async Task RoadmapReturn_WaitsForSlowPageAndRetriesOnlyBack()
     {
         var frame = Empty();

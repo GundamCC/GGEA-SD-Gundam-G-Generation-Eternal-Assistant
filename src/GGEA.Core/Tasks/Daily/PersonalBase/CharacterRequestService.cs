@@ -583,7 +583,8 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     internal async Task<bool> RecoverSlotListAsync(string serial, CancellationToken ct)
     {
         var inventory = ocr is null ? null : new DeliveryPage(ocr, protection ?? new(), 1);
-        bool canceled = false, returned = false;
+        var methods = new ObtainMethodsNavigator(automation);
+        bool methodsClosed = false, canceled = false, returned = false;
         bool unitBackSent = false, upgradeListBackSent = false;
         string? upgradePage = null;
         ScreenImage? frame;
@@ -593,7 +594,17 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         {
             frame = await automation.CaptureScreenAsync(serial, ct);
             await automation.GlobalScreens.CheckAbnormalScreenAsync(frame, ct);
-            if (inventory?.FindCancel(frame, ct) is { } cancel)
+            if (methods.Read(frame, ct) is { } panel)
+            {
+                page = "主要获得方式";
+                if (!methodsClosed)
+                {
+                    await TapAsync(serial, panel.Close, ct);
+                    methodsClosed = true;
+                    deadline = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
+                }
+            }
+            else if (inventory?.FindCancel(frame, ct) is { } cancel)
             {
                 page = "交付库存";
                 if (!canceled && !returned)
