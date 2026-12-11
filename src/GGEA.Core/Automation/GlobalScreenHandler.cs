@@ -108,9 +108,10 @@ public sealed class GlobalScreenHandler : IDisposable
     /// </summary>
     internal async Task<GlobalScreenResult> HandleContinuationAsync(string serial, byte[] png,
         CancellationToken ct, string? waitingMessage = null, bool allowSkip = true,
-        RecognitionRegion tapRegion = RecognitionRegion.BottomButtons, bool sortieOpening = false)
+        RecognitionRegion tapRegion = RecognitionRegion.BottomButtons, bool sortieOpening = false, bool allowRewardIcon = true,
+        Func<bool>? sessionActive = null)
     {
-        var match = await TapToNext.RecognizeAsync(png, ct, tapRegion, sortieOpening);
+        var match = await TapToNext.RecognizeAsync(png, ct, tapRegion, sortieOpening, allowRewardIcon);
         ct.ThrowIfCancellationRequested();
         // 登录奖励/继续目标优先于略过；一帧最多一个动作，不能把略过误报为继续目标完成。
         var skip = match is null && allowSkip ? await RecognizeSkipAsync(png, ct) : null;
@@ -121,6 +122,7 @@ public sealed class GlobalScreenHandler : IDisposable
         var x = match?.CenterX ?? skip!.CenterX;
         var y = match?.CenterY ?? skip!.CenterY;
         ct.ThrowIfCancellationRequested();
+        if (sessionActive?.Invoke() == false) return GlobalScreenResult.None;
         await _adb.TapAsync(serial, x, y, ct);
         _lastActionAt[serial] = _time.GetTimestamp();
         _log.Info($"全局检测到 {(match is not null ? "TAP TO NEXT" : "右上角略过")}，已发送点击，等待新截图确认: ({x},{y})");

@@ -8,6 +8,28 @@ namespace GGEA.Tests;
 public sealed class ExecutionStallMonitorTests
 {
     [Fact]
+    public async Task GlobalStallDismissesUnlockAndReturnsFreshFrame()
+    {
+        var clock = new ManualProgressTime();
+        var log = new TestLog();
+        var png = SortieTapToNextSamples.CreateFrame(y: 840);
+        var path = Environment.GetEnvironmentVariable("GGEA_TEST_STALL_UNLOCK_FRAME");
+        if (!string.IsNullOrEmpty(path)) png = System.IO.File.ReadAllBytes(path);
+        var adb = new FakeAdbService(png);
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        var fresh = Frame(10);
+        var monitor = new ExecutionStallMonitor((_, _) => Task.FromResult(false), log, clock,
+            globalScreens: automation.GlobalScreens, captureFresh: (_, _) => Task.FromResult(fresh));
+        monitor.BeginSession();
+        Assert.Same(png, await monitor.OnScreenshotAsync("mumu", png, default));
+        Assert.Empty(adb.Taps);
+        clock.Advance(120);
+        Assert.Same(fresh, await monitor.OnScreenshotAsync("mumu", png, default));
+        var tap = Assert.Single(adb.Taps);
+        Assert.InRange(tap.Y, 780, 900);
+    }
+
+    [Fact]
     public async Task FarmWait_SilentlyChecksHealthyFramesAndStopsOnActualError()
     {
         var clock = new ManualProgressTime();

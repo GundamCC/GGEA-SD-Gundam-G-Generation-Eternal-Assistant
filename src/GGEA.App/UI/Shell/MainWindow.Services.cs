@@ -58,9 +58,9 @@ public partial class MainWindow
         _adb = new AutomationDevice(new AdbService(_config.AdbPath, log, _config.CommandTimeoutMs, _config.ScreenshotTimeoutMs, _environmentDiagnostics, _config.EmulatorPath, _config.PreferMuMuNativeScreenshot, _config.GamePackage));
         _deviceCompatibility = new DeviceCompatibilityService(_adb.Transport);
         _connectionErrorDetector = CreateConnectionErrorDetector();
-        ConfigureExecutionMonitoring();
         _automation = new AutomationService(_adb, _matcher, log, connectionErrorDetector: _connectionErrorDetector,
                 skipTemplatePath: ConfigService.ResolvePath(_config.LoginRewardSkipTemplate), textOcr: GetTextOcr());
+        ConfigureExecutionMonitoring();
         _automation.CapacityWarning += ReportCapacityWarning;
         _emulatorAdapter = EmulatorAdapterFactory.Create(_config.EmulatorType, _adb, log, mumuPathResolver: () => EmulatorLocator.ResolveMuMuManager(_config.AdbPath, _config.EmulatorPath));
         _emulator = new EmulatorService(_emulatorAdapter);

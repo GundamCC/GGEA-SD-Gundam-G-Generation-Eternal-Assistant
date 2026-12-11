@@ -7,7 +7,8 @@ namespace GGEA.App.Automation;
 /// <summary>会话级异常看门狗：所有设备截图共用计时，不依赖具体流程主动调用或注册阶段。</summary>
 internal sealed class ExecutionStallMonitor(
     Func<ScreenImage, CancellationToken, Task<bool>> detectError, IGgeaLog log, TimeProvider? time = null,
-    Func<string, byte[], CancellationToken, Task<byte[]>>? handleTutorial = null)
+    Func<string, byte[], CancellationToken, Task<byte[]>>? handleTutorial = null,
+    GlobalScreenHandler? globalScreens = null, Func<string, CancellationToken, Task<byte[]>>? captureFresh = null)
     : IAdbExecutionObserver
 {
     internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(2);
@@ -85,7 +86,7 @@ internal sealed class ExecutionStallMonitor(
             if (checkNetwork)
             {
                 ct.ThrowIfCancellationRequested();
-                if (logCheck) log.Info($"全局异常检测：连续 {stalledSeconds:F0} 秒未观察到输入后的页面推进，检查网络、数据更新及日期更新弹窗。");
+                if (logCheck) log.Info($"全局异常检测：连续 {stalledSeconds:F0} 秒未观察到输入后的页面推进，检查网络、更新弹窗及 TAP TO NEXT。");
                 var found = await detectError(ImageCodec.DecodePng(png), ct);
                 ct.ThrowIfCancellationRequested();
                 lock (_sync)
@@ -94,7 +95,15 @@ internal sealed class ExecutionStallMonitor(
                     state.KnownError = found;
                     if (found) throw new ConnectionErrorException();
                 }
-                if (logCheck) log.Info("全局异常检测未发现已知错误，保留当前流程继续等待；未执行恢复点击。");
+                bool SessionActive() { lock (_sync) return _active && generation == _generation; }
+                if (globalScreens is not null && captureFresh is not null &&
+                    await globalScreens.HandleContinuationAsync(serial, png, ct, allowSkip: false,
+                        tapRegion: RecognitionRegion.ProgressTapToNext, allowRewardIcon: false, sessionActive: SessionActive) != GlobalScreenResult.None)
+                {
+                    // 使用设备的归一化取帧入口，避免重新进入持有检测锁的观察器。
+                    png = await captureFresh(serial, ct);
+                }
+                else if (logCheck) log.Info("全局异常检测未发现异常弹窗或继续提示，继续等待。");
             }
             return handleTutorial is null ? png : await handleTutorial(serial, png, ct);
         }
