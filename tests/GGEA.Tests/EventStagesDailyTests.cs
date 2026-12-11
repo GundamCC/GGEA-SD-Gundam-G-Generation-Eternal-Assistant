@@ -314,6 +314,22 @@ public class EventStagesDailyTests
     }
 
     [Fact]
+    public async Task StoryEntryAfterContinuationReturnsToListAndResumesSelectedEvent()
+    {
+        var list = File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/limited-event-list.png"));
+        var story = File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/limited-daily-story_return.png"));
+        var unlock = SortieTapToNextSamples.CreateFrame(y: 840);
+        var device = new FakeAdbService(list);
+        device.ScreenshotProvider = () => device.Taps.Count switch { 2 => unlock, >= 5 => story, _ => list };
+        using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
+        var service = new EventStagesService(automation, "test", ListFixtureActivity);
+        await service.NavigateAsync(EventStagesService.Destination.Story,
+            _ => throw new InvalidOperationException("已在事件列表，无需重新进入关卡菜单"), default);
+        Assert.Equal(5, device.Taps.Count);
+        Assert.InRange(device.Taps[2].Y, 780, 900);
+    }
+
+    [Fact]
     public async Task EventListUsesSharedEntryAndVerifiesSelectedPoster()
     {
         var list = File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/limited-event-list.png"));

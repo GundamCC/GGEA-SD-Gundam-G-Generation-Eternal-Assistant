@@ -96,6 +96,23 @@ internal sealed class EventStagesService(AutomationService automation, string se
     /// <summary>先在已知路径上接续；只有不在活动路径时才交给通用主界面导航。</summary>
     internal async Task NavigateAsync(Destination destination, Func<CancellationToken, Task> openMenuFromElsewhere, CancellationToken ct, bool verifyActivity = false)
     {
+        try
+        {
+            await NavigateFromCurrentPageAsync(destination, openMenuFromElsewhere, ct, verifyActivity);
+        }
+        catch (EntryContinuationTimeoutException)
+        {
+            ct.ThrowIfCancellationRequested();
+            automation.Log.Info("活动入场继续提示已处理，重新核对当前页面并恢复所选活动。");
+            await NavigateFromCurrentPageAsync(destination, openMenuFromElsewhere, ct, verifyActivity: true);
+        }
+    }
+
+    private sealed class EntryContinuationTimeoutException(string message) : InvalidOperationException(message);
+
+    private async Task NavigateFromCurrentPageAsync(Destination destination, Func<CancellationToken, Task> openMenuFromElsewhere,
+        CancellationToken ct, bool verifyActivity)
+    {
         var boss = E("boss", Header, .90);
         var supply = E("medal_supply_title", Header, .90);
         var receipt = E("medal_reset_complete_title", new(817,175,310,115), .90);
@@ -209,12 +226,14 @@ internal sealed class EventStagesService(AutomationService automation, string se
         var capacity = new DownloadCapacityWatch(automation, automation.Log);
         var downloading = false;
         var downloadDialogCleared = false;
+        bool continued = false;
+        ScreenImage? last = null;
         int pollInterval;
         do
         {
             pollInterval = GameTiming.ConfirmationIntervalMs;
             var png = await automation.ScreenshotAsync(serial, ct);
-            var screen = ImageCodec.DecodePng(png);
+            var screen = last = ImageCodec.DecodePng(png);
             // 下载窗口可透出后台的关卡标题，先处理弹窗，再识别目标页。
             if (title == Stage && downloadDialog is not null)
             {
@@ -255,11 +274,16 @@ internal sealed class EventStagesService(AutomationService automation, string se
             if (await automation.GlobalScreens.HandleContinuationAsync(serial, png, ct,
                 allowSkip: false, tapRegion: RecognitionRegion.ProgressTapToNext) == GlobalScreenResult.ActionSent)
             {
+                continued = true;
                 if (!downloading) deadline = Math.Min(limit, Environment.TickCount64 + GameTiming.RecognitionTimeoutMs);
             }
         } while (await GameTiming.WaitForNextObservationAsync(deadline, pollInterval, ct));
         if (downloading) throw new InvalidOperationException(L.Text("事件关卡下载后等待关卡列表超过十分钟，已停止。"));
-        throw new InvalidOperationException($"活动入场：等待 {title.Key} 超时，未确认已进入目标页。");
+        var reason = $"活动入场：等待 {title.Key} 超时，未确认已进入目标页。";
+        await automation.RecognitionEvidence.SaveContextAsync("limited-event-entry-timeout", serial, last,
+            new { target = title.Key, continued });
+        if (continued && title == Story) throw new EntryContinuationTimeoutException(reason);
+        throw new InvalidOperationException(reason);
     }
 
     internal Task ReturnFromBossAsync(CancellationToken ct) => ReturnToStoryAsync(E("boss", Header, .90), ct);
