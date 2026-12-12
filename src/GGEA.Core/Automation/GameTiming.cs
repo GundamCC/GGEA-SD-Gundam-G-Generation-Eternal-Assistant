@@ -23,10 +23,11 @@ public static class GameTiming
     internal static int ReceiptWindow(int observationMs) => (int)Math.Clamp(2L * observationMs, 0, int.MaxValue);
 
     /// <summary>截短最后一次轮询间隔，醒来后仍读取最后一帧。截图和识别已耗尽预算时不再等待。</summary>
-    internal static async ValueTask<bool> WaitForNextObservationAsync(long deadline, int intervalMs, CancellationToken ct)
+    internal static async ValueTask<bool> WaitForNextObservationAsync(long deadline, int intervalMs, CancellationToken ct,
+        long? currentTick = null)
     {
         ct.ThrowIfCancellationRequested();
-        var remaining = deadline - Environment.TickCount64;
+        var remaining = deadline - (currentTick ?? Environment.TickCount64);
         if (remaining <= 0) return false;
         await Task.Delay((int)Math.Min(remaining, Math.Max(1, intervalMs)), ct);
         return true;

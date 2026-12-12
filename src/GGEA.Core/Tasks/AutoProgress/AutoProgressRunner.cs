@@ -38,6 +38,7 @@ public sealed class AutoProgressRunner
             if (work.NormalCount < 1 || (work.HardCount < 0 || work.HardCount == 0 && work.InferFinalBoss) || work.SideStories < 0)
                 return new(false, completedWorks, completedStages, L.Format($"作品 {work.Work} 的关卡数量无效。"));
             var creditedPositions = new HashSet<WorkStagePosition>();
+            var retriedPositions = new HashSet<WorkStagePosition>();
             var finished = false;
             var needsWorkNavigation = true;
             var workBattles = 0;
@@ -77,9 +78,11 @@ public sealed class AutoProgressRunner
                     (position!.OverallIndex > previous.OverallIndex || position == previous && node.HasPassed) &&
                     creditedPositions.Add(previous))
                     completedStages++;
-                // 战后缺号和旧节点的滞留帧都只触发重读，不占战斗次数。
+                // 同关只有明确的 NEXT 和未通过状态才允许再打一次。出击次数上限仍适用。
+                bool retrySelected = known && position == lastBattlePosition &&
+                    node.State == WorkStageNodeState.Incomplete && node.SelectedByNext && !waitingForSelection;
                 bool stillAtSettledStage = lastBattlePosition is not null && !node.HasPassed &&
-                    (!known || position == lastBattlePosition);
+                    (!known || position == lastBattlePosition && !retrySelected);
                 bool stillWaitingForNext = waitingForSelection && (!known && !node.HasPassed ||
                     waitingAfter is not null && known && position!.OverallIndex <= waitingAfter.OverallIndex);
                 if (stillAtSettledStage || stillWaitingForNext)
@@ -115,6 +118,8 @@ public sealed class AutoProgressRunner
                 }
                 waitingForSelection = false;
                 waitingAfter = null;
+                if (retrySelected && !retriedPositions.Add(position!))
+                    return new(false, completedWorks, completedStages, L.Format($"已重新出击，NEXT 仍指向未通关的 {node.Kind} {node.Number}，停止继续消耗 AP。"));
                 // 编号可能持续未知，仍以作品关卡总数限制实际战斗次数，不能无限消耗 AP 或把次数当作通关证据。
                 if (workBattles >= total)
                     return new(false, completedWorks, completedStages, L.Text("已达到当前作品的战斗次数上限，尚未确认作品完成，停止继续消耗 AP。"));

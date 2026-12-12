@@ -19,7 +19,8 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
         f.Width == 1920 && f.Height == 1080 && _title.Recognize(f, ct);
 
     private static readonly Roi BalanceArea = new(1711, 31, 126, 32), CostArea = new(1380, 687, 84, 48),
-        RemainingArea = new(1674, 631, 76, 42), RemainingRightArea = new(1683, 632, 83, 39);
+        RemainingArea = new(1674, 631, 76, 42), RemainingRightArea = new(1683, 632, 83, 39),
+        RemainingFarRightArea = new(1686, 632, 84, 39);
 
     internal Stage? ReadStage(ScreenImage f, bool hard, CancellationToken ct, bool checkNormalLimit = false, Action<string>? trace = null)
     {
@@ -44,14 +45,15 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
         int remaining = int.MaxValue;
         if (hard || checkNormalLimit)
         {
-            // 雷电 NT HARD 1 的余次靠右显示；两个位置都须读出完整的分子和分母。
+            // NT HARD 2 的 1/4 比 HARD 1 更靠右。每个候选都独立读取完整分数，禁止拼接残缺字形。
             var counter = ReadRemaining(f, RemainingArea, ct) ??
-                ReadRemaining(f, RemainingRightArea, ct);
+                ReadRemaining(f, RemainingRightArea, ct) ?? ReadRemaining(f, RemainingFarRightArea, ct);
             if (counter.HasValue) remaining = counter.Value;
             else if (hard)
             {
                 Explain("剩余次数", RemainingArea);
                 Explain("剩余次数（右侧）", RemainingRightArea);
+                Explain("剩余次数（最右侧）", RemainingFarRightArea);
                 return null;
             }
         }

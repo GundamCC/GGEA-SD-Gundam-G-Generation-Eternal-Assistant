@@ -334,6 +334,9 @@ public sealed partial class AutomationService : IDisposable
     public Task TapAsync(string serial, int x, int y, CancellationToken ct = default)
         => _adb.TapAsync(serial, x, y, ct);
 
+    internal Task<bool> TryTapBeforeAsync(string serial, int x, int y, long expiresAt, CancellationToken ct)
+        => _adb.TryTapBeforeAsync(serial, x, y, expiresAt, ct);
+
     /// <summary>截取并校验一帧 PNG；购买最终授权等要求连续可靠观察的场景可明确禁止重试。</summary>
     public async Task<byte[]> ScreenshotAsync(string serial, CancellationToken ct = default, bool retryOnFailure = true)
     {
@@ -346,6 +349,16 @@ public sealed partial class AutomationService : IDisposable
     {
         var (_, screen) = await _capture.CaptureAsync(serial, ct, retryOnFailure);
         return screen;
+    }
+
+    /// <summary>出击流程自行决定何时推进开场提示，设备层仍检查网络和数据更新。</summary>
+    internal async Task<ScreenImage> CaptureSortieScreenAsync(string serial, CancellationToken ct)
+    {
+        var scope = GlobalScreens.TaskHandlesContinuation;
+        var previous = scope.Value;
+        scope.Value = true;
+        try { return await CaptureScreenAsync(serial, ct); }
+        finally { scope.Value = previous; }
     }
 
     /// <summary>画布拖动使用连续触点，列表翻页继续使用滑动。</summary>

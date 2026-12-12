@@ -20,6 +20,15 @@ public interface IAdbService
     /// <summary>在指定设备上点击坐标。</summary>
     Task TapAsync(string serial, int x, int y, CancellationToken ct = default);
 
+    /// <summary>只在证据有效期内下发。返回 false 表示未发出输入，发送结果不明时仍抛出异常。</summary>
+    async Task<bool> TryTapBeforeAsync(string serial, int x, int y, long expiresAt, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (Environment.TickCount64 > expiresAt) return false;
+        await TapAsync(serial, x, y, ct);
+        return true;
+    }
+
     /// <summary>以 1920×1080 基准像素为单位精确拖动画布，移动结束后在终点停留再抬起。</summary>
     Task DragAsync(string serial, int x1, int y1, int x2, int y2, int durationMs, CancellationToken ct = default);
 

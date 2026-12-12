@@ -27,25 +27,34 @@ public class UpgradeStagesServiceTests
         Assert.Equal(new[] { (1000, 950) }, adb.Taps);
     }
 
+    private static UpgradeStagesService CreateIndividualReplay(FakeAdbService adb, byte[] dialog, bool fromHome)
+    {
+        var page = CreateBlankPng();
+        var receipt = TestImageFactory.StageFrame("resources/templates/stage/skip/skip_result.png", 820, 30);
+        adb.ScreenshotProvider = () => fromHome && adb.Taps.Count < 2 ? TestImageFactory.CreateStageMenuPng() :
+            adb.Taps.LastOrDefault() switch
+            {
+                (1674, 710) => dialog,
+                (>= 1140 and <= 1160, >= 840) => receipt,
+                _ => page
+            };
+        var log = new TestLog();
+        var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        var skipService = new StageSkipService(auto, log, new StageSkipOptions
+        {
+            SkipResultTemplatePath = Path.Combine(AppContext.BaseDirectory, "resources/common/templates/stage/skip/skip_result.png"),
+            PostSkipPageTemplatePath = Path.Combine(AppContext.BaseDirectory, "resources/common/templates/stage/upgrade_stage.png"),
+            SkipDialogWaitMs = 0, SettleAfterOkMs = 0, SkipResultTimeoutMs = 1000, LateResultRecoveryTimeoutMs = 0
+        });
+        return new UpgradeStagesService(auto, skipService, log);
+    }
+
     [Fact]
     public async Task ExecuteDailyAsync_SkipEnabled_SkipsAndReturnsForEachType()
     {
         var adb = new FakeAdbService(CreateBlankPng());
-        var log = new TestLog();
-        var skipService = new StageSkipService(
-            new AutomationService(adb, new TemplateMatcher(), log),
-            log,
-            new StageSkipOptions
-            {
-                SkipDialogWaitMs = 0,
-                SettleAfterOkMs = 0,
-                SkipResultTimeoutMs = 0,
-            });
-        var service = new UpgradeStagesService(
-            new AutomationService(adb, new TemplateMatcher(), log),
-            skipService,
-            log);
-
+        var dialog = TestImageFactory.StageFrame("Fixtures/ApConsumption/sortie_dialog.png", 561, 206);
+        var service = CreateIndividualReplay(adb, dialog, false);
         var result = await service.ExecuteDailyAsync("serial", CreateLayout(), networkSettleDelayMs: 10);
 
         Assert.True(result.Success, result.Message);
@@ -62,22 +71,8 @@ public class UpgradeStagesServiceTests
     public async Task ExecuteFromMainAsync_NavigatesThenRunsAllTypes()
     {
         var adb = new FakeAdbService(TestImageFactory.CreateStageMenuPng());
-        adb.ScreenshotProvider = () => adb.Taps.Count < 2
-            ? TestImageFactory.CreateStageMenuPng() : CreateBlankPng();
-        var log = new TestLog();
-        var skipService = new StageSkipService(
-            new AutomationService(adb, new TemplateMatcher(), log),
-            log,
-            new StageSkipOptions
-            {
-                SkipDialogWaitMs = 0,
-                SettleAfterOkMs = 0,
-                SkipResultTimeoutMs = 0,
-            });
-        var service = new UpgradeStagesService(
-            new AutomationService(adb, new TemplateMatcher(), log),
-            skipService,
-            log);
+        var dialog = TestImageFactory.StageFrame("Fixtures/Upgrade/execute.png", 0, 880);
+        var service = CreateIndividualReplay(adb, dialog, true);
 
         var result = await service.ExecuteFromMainAsync(
             "serial",

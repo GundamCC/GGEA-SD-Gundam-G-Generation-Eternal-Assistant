@@ -13,12 +13,12 @@ internal sealed class ObtainMethodsNavigator(AutomationService automation)
     private readonly TemplateImages _move = new(Root + "source_move.png");
     private readonly TemplateImages _close = new("resources/templates/common/close.png");
     private readonly TemplateMatcher _matcher = new();
-    internal sealed record Panel(Roi Close, Roi? Move, ScreenImage Frame);
+    internal sealed record Panel(Roi Close, Roi? Move, int? DevelopmentY, ScreenImage Frame);
 
-    internal Panel? Read(ScreenImage frame, CancellationToken ct)
+    internal Panel? Read(ScreenImage frame, CancellationToken ct, bool entered = false)
     {
         if (frame.Width != 1920 || frame.Height != 1080 ||
-            _title.Match(_matcher, frame, .90, new(780, 48, 364, 90), ct) is null) return null;
+            !entered && _title.Match(_matcher, frame, .90, new(780, 48, 364, 90), ct) is null) return null;
         var close = _close.Match(_matcher, frame, .90, new(700, 910, 520, 164), ct);
         if (close is null) return null;
         var heading = _develop.Match(_matcher, frame, .90, new(752, 156, 144, 748), ct);
@@ -31,7 +31,7 @@ internal sealed class ObtainMethodsNavigator(AutomationService automation)
             if (height >= _move.Primary.Height)
                 move = _move.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(1504, top, 304, height), ct)?.Region;
         }
-        return new(close.Region, move, frame);
+        return new(close.Region, move, heading?.Region.Y, frame);
     }
 
     // 用列表左半部判断是否停止滚动，避开蓝色按钮的扫光和窗口外动画。
@@ -54,23 +54,29 @@ internal sealed class ObtainMethodsNavigator(AutomationService automation)
         int stationary = 0;
         for (int pass = 0; ; pass++)
         {
+            Panel? afterDrag = null;
             var panel = await StableObservation.FirstAsync(async () =>
             {
-                var current = Read(await automation.CaptureScreenAsync(serial, ct), ct);
-                if (current is null || current.Move.HasValue || previous is null) return current;
+                var current = Read(await automation.CaptureScreenAsync(serial, ct), ct, entered: previous is not null);
+                if (previous is null) return current;
+                var last = afterDrag;
+                afterDrag = current;
+                if (current is null) return null;
+                // 仅拖动后核对开发行位移，避免滚动时点到相邻来源。扫光不影响已经定位的行内按钮。
+                if (current.DevelopmentY is int y)
+                {
+                    if (last?.DevelopmentY != y) return null;
+                    if (current.Move.HasValue) return current;
+                    if (last.Move.HasValue) return current with { Move = last.Move };
+                }
+                else if (last is null || !SameRows(last.Frame, current.Frame)) return null;
+                // 拖动指令可能先返回旧画面。等列表发生变化或到达静止观察上限，再判断边界。
                 return Environment.TickCount64 - draggedAt >= GameTiming.AnimationSettleMs ||
                     !SameRows(previous.Frame, current.Frame) ? current : null;
             },
                 GameTiming.RecognitionTimeoutMs, ct) ?? throw new InvalidOperationException(L.Text("未能确认主要获得方式页面。"));
             if (panel.Move is {} move)
             {
-                await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
-                var fresh = Read(await automation.CaptureScreenAsync(serial, ct), ct);
-                if (fresh?.Move != move || !SameRows(panel.Frame, fresh.Frame))
-                {
-                    if (pass >= 24) throw new InvalidOperationException(L.Text("未能确认主要获得方式页面。"));
-                    continue;
-                }
                 await automation.TapAsync(serial, move.CenterX, move.CenterY, ct);
                 return true;
             }

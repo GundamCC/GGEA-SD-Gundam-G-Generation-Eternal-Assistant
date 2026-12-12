@@ -55,7 +55,7 @@ public sealed partial class SortieFlowService
                 sawEnemy = enemy;
                 extraFrames++;
                 await Task.Delay(Math.Clamp(intervalMs, 1, GGEA.App.Automation.GameTiming.ConfirmationIntervalMs), ct);
-                screen = await _automation.CaptureScreenAsync(serial, ct);
+                screen = await _automation.CaptureSortieScreenAsync(serial, ct);
                 continue;
             }
             if (auto is null || auto.State == AutoButtonState.Unknown)
@@ -83,7 +83,7 @@ public sealed partial class SortieFlowService
             acted = true;
             _log.Info($"确认 AUTO 为 {auto.State}，切换一次，等待新截图复查全部自动。");
             await Task.Delay(Math.Max(1, intervalMs), ct);
-            screen = await _automation.CaptureScreenAsync(serial, ct);
+            screen = await _automation.CaptureSortieScreenAsync(serial, ct);
         }
     }
 

@@ -96,7 +96,11 @@ internal sealed class ExecutionStallMonitor(
                     if (found) throw new ConnectionErrorException();
                 }
                 bool SessionActive() { lock (_sync) return _active && generation == _generation; }
-                if (globalScreens is not null && captureFresh is not null &&
+                if (globalScreens?.TaskHandlesContinuation.Value == true)
+                {
+                    if (logCheck) log.Info("未发现异常弹窗，本帧继续提示交由出击流程判断。");
+                }
+                else if (globalScreens is not null && captureFresh is not null &&
                     await globalScreens.HandleContinuationAsync(serial, png, ct, allowSkip: false,
                         tapRegion: RecognitionRegion.ProgressTapToNext, allowRewardIcon: false, sessionActive: SessionActive) != GlobalScreenResult.None)
                 {

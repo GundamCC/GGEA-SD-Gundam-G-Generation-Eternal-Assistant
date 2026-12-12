@@ -219,6 +219,7 @@ public partial class MainWindow
                 // 当前恢复证据对应标准 HARD 的 AP/次数布局，强敌和强化培育保留各自确认策略。
                 EventQuantityLayout = eventQuantityLayout,
                 RecoverUnchangedExecutionDialog = !forUpgradeStages && (postSkipConfirmation is null || eventQuantityLayout),
+                IsMainScreen = !forUpgradeStages && postSkipConfirmation is null ? CreateMainScreenDetector().IsMainScreen : null,
                 PostSkipTimeoutMs = GameTiming.ShortRecognitionTimeoutMs,
                 PostSkipConfirmation = postSkipConfirmation,
                 ContinueUnitAcquisition = postSkipConfirmation is not null,

@@ -79,6 +79,20 @@ public sealed class MuMuInputTests
         Assert.Equal(6, calls.Count);
     }
 
+    [Fact]
+    public async Task ExpiredEvidenceDoesNotSendInputAfterDisplayCheck()
+    {
+        var calls = 0;
+        var service = new MuMuInputService(Package, (args, _) =>
+        {
+            calls++;
+            Assert.Contains("dumpsys", args);
+            return Task.FromResult(Activities(10));
+        });
+        Assert.False(await service.ExecuteAsync("test", ["tap", "1200", "990"], default, 10, Environment.TickCount64 - 1));
+        Assert.Equal(1, calls);
+    }
+
     /// <summary>查询失败、游戏关闭或查询后取消时不得发送后续点击。</summary>
     [Theory]
     [InlineData("error")]

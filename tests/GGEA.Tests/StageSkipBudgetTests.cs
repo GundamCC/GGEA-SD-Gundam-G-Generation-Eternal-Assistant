@@ -257,16 +257,60 @@ public sealed class StageSkipBudgetTests
         return adb;
     }
 
-    private static StageSkipService CreateSkip(AutomationService auto, TestLog log) => new(auto, log, new()
+    private static StageSkipService CreateSkip(AutomationService auto, TestLog log, MainScreenDetector? home = null) => new(auto, log, new()
     {
         SkipResultTemplatePath = Resource("stage/skip/skip_result.png"),
         SkipCountLimitTemplatePath = Resource("stage/skip/count_limit.png"),
         ApRecoveryPromptTemplatePath = Resource("stage/skip/ap_recovery_title.png"),
         ApRecoveryCloseTemplatePath = Resource("common/close.png"),
         RecoverUnchangedExecutionDialog = true,
+        IsMainScreen = home is null ? null : home.IsMainScreen,
         ApRecoverySettleMs = 0, SkipDialogWaitMs = 0, SettleAfterOkMs = 0,
         SkipResultTimeoutMs = 2500, PostSkipTimeoutMs = 2500
     });
+
+    [Fact]
+    public async Task DailyHard_HomeWithoutResultCannotConfirmOrResend()
+    {
+        var dialog = Frame();
+        Paste(dialog, Fixture("dialog"), 561, 206);
+        var home = Frame();
+        Paste(home, Resource("home/home_screen_button_activated.png"), 20, 978);
+        var adb = Replay(Frame(), dialog, home);
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        var skip = new StageSkipService(auto, log, new()
+        {
+            SkipResultTemplatePath = Resource("stage/skip/skip_result.png"),
+            SkipCountLimitTemplatePath = Resource("stage/skip/count_limit.png"),
+            IsMainScreen = new MainScreenDetector(adb, new TemplateMatcher(), log).IsMainScreen,
+            SkipDialogWaitMs = 0, SkipResultTimeoutMs = 350, LateResultRecoveryTimeoutMs = 0
+        });
+        var layout = new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json"));
+        var batch = await skip.SkipDailyHardAsync("replay", layout, default);
+        Assert.False(batch.Success);
+        Assert.False(batch.SettledAtHome);
+        Assert.False(batch.AwaitingStageConfirmation);
+        Assert.Equal(2, adb.Taps.Count);
+    }
+
+    [Fact]
+    public async Task PresetShortage_CancelsOnlyVisibleDialogAtActualPosition()
+    {
+        var dialog = Frame();
+        Paste(dialog, Path.Combine(AppContext.BaseDirectory, "Fixtures/Upgrade/execute.png"), 0, 880);
+        var recovery = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,
+            "Fixtures/Sortie/ap-recovery-ldplayer.png")));
+        var adb = Replay(Frame(), dialog, recovery, dialog, Frame());
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        var layout = new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json"));
+        var batch = await CreateSkip(auto, log).SkipPresetAsync("replay", layout, default);
+        Assert.True(batch.IsApInsufficient, batch.Message);
+        Assert.Equal(4, adb.Taps.Count);
+        Assert.InRange(adb.Taps[3].Y, 980, 1010);
+        Assert.InRange(adb.Taps[3].X, 760, 780);
+    }
 
     [Fact]
     public async Task DailyHard_UsesGameSelectionWithUnreadableStageNumbers()
@@ -432,11 +476,12 @@ public sealed class StageSkipBudgetTests
 
     // 预览已显示不足时在原窗口减次；无法提前判明时关闭回复提示，在其下方继续。
     [Theory]
-    [InlineData(23, false, false)]
-    [InlineData(9, false, false)]
-    [InlineData(20, true, false)]
-    [InlineData(20, false, true)]
-    public async Task DailyHard_ConfirmsAffordableQuantityBeforeExecution(int ap, bool wrongPreview, bool recoveryFallback)
+    [InlineData(23, false, false, false)]
+    [InlineData(9, false, false, false)]
+    [InlineData(20, true, false, false)]
+    [InlineData(20, false, true, false)]
+    [InlineData(23, false, false, true)]
+    public async Task DailyHard_ConfirmsAffordableQuantityBeforeExecution(int ap, bool wrongPreview, bool recoveryFallback, bool returnedHome)
     {
         var stage = Frame();
         Paste(stage, Fixture("landed"), 0, 0);
@@ -469,12 +514,17 @@ public sealed class StageSkipBudgetTests
         Paste(returned, Fixture("landed"), 0, 0);
         Paste(returned, Fixture("remaining_one"), 1674, 631);
         Draw(returned, new(1711, 31, 126, 32), $"{balance}/164", true);
+        if (returnedHome)
+        {
+            returned = Frame();
+            Paste(returned, Resource("home/home_screen_button_activated.png"), 20, 978);
+        }
         var recovery = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Sortie/ap-recovery-ldplayer.png")));
         var adb = recoveryFallback ? Replay(stage, original, recovery, original, two, result, returned)
             : Replay(stage, original, two, result, returned);
         var log = new TestLog();
         using var auto = new AutomationService(adb, new TemplateMatcher(), log);
-        var skip = CreateSkip(auto, log);
+        var skip = CreateSkip(auto, log, new MainScreenDetector(adb, new TemplateMatcher(), log));
         var layout = new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json"));
         if (ap == 20)
         {
@@ -501,7 +551,9 @@ public sealed class StageSkipBudgetTests
         {
             Assert.True(batch.Success, batch.Message);
             Assert.Equal(2, batch.ExecutedCount);
-            Assert.Equal(balance, batch.RemainingAp);
+            Assert.Equal(returnedHome, batch.SettledAtHome);
+            if (returnedHome) Assert.Null(batch.RemainingAp);
+            else Assert.Equal(balance, batch.RemainingAp);
             Assert.True(batch.IsApInsufficient);
             Assert.Equal(recoveryFallback ? 6 : 4, adb.Taps.Count);
             Assert.Equal((759, 477), adb.Taps[recoveryFallback ? 3 : 1]);

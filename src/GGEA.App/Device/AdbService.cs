@@ -273,18 +273,23 @@ public sealed class AdbService : IAdbService
     }
 
     /// <summary>将识别帧的设备像素点击绑定到原显示屏；独立屏重查身份后按固定编号投递。</summary>
-    internal async Task FrameInputAsync(string serial, int display, ulong? physical, IReadOnlyList<string> input, CancellationToken ct)
+    internal async Task<bool> FrameInputAsync(string serial, int display, ulong? physical, IReadOnlyList<string> input,
+        CancellationToken ct, long expiresAt = long.MaxValue)
     {
         var current = await _mumuInput.TryResolveDisplayAsync(serial, ct);
         if ((current ?? 0) != display || (display > 0 &&
             await _mumuInput.ReadPhysicalDisplayAsync(serial, display, ct) != physical))
             throw new AdbException("游戏显示屏已变化，请重新确认主页");
         ct.ThrowIfCancellationRequested();
+        if (Environment.TickCount64 > expiresAt) return false;
         if (display > 0)
-            await _mumuInput.ExecuteAsync(serial, input, ct, display);
+        {
+            if (!await _mumuInput.ExecuteAsync(serial, input, ct, display, expiresAt)) return false;
+        }
         else
             await DeviceTextAsync(["-s", serial, "shell", "input", .. input], _commandTimeoutMs, ct);
         ExecutionObserver?.OnInputCompleted(serial);
+        return true;
     }
 
     internal Task DragFrameAsync(string serial, int display, ulong? physical, int x1, int y1, int x2, int y2,

@@ -39,15 +39,17 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                 node = await nodes.RecognizeSelectedAsync(serial, work, ct);
                 if (node?.Position is not null && node.State is WorkStageNodeState.Incomplete
                     or WorkStageNodeState.Cleared or WorkStageNodeState.Completed) break;
-            } while (Environment.TickCount64 < until || node?.Position is null || node.State == WorkStageNodeState.Unknown);
-            log.Info($"关卡战后复核：{node.Kind} {node.Number}，状态 {node.State}。");
+            } while (Environment.TickCount64 < until);
+            log.Info($"关卡战后复核：{node?.Kind} {node?.Number}，状态 {node?.State ?? WorkStageNodeState.Unknown}。");
         }
         if (node is not null && (node.Position is not null || node.HasPassed || node.State == WorkStageNodeState.Locked))
         {
-            // 只有确证仍选着已通关节点才需要 NEXT；观察缺失不触发选关操作。
-            if ((node.HasPassed || settled?.Position is not null && settled.Position == node.Position) &&
-                !(IsFinalNode(node, work)))
-                return await SelectNextForProgressAsync(serial, work, node, ct, requireConfirmation: node.Position is null);
+            // 结算后仍在原关可能是过渡帧，也可能游戏明确要求重打。只接受本轮的 NEXT 证据。
+            var sameUncleared = node.State == WorkStageNodeState.Incomplete &&
+                settled?.Position is not null && settled.Position == node.Position;
+            if (sameUncleared || node.HasPassed && !IsFinalNode(node, work))
+                return await SelectNextForProgressAsync(serial, work, node, ct,
+                    requireConfirmation: sameUncleared || node.Position is null);
             return node;
         }
         // 游戏负责自动选中下一关。观察失败不能触发 NEXT 重选，更不能阻止后续识别实际出击按钮。
@@ -104,9 +106,12 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                     ct.ThrowIfCancellationRequested();
                     if (next.Position == current.Position)
                     {
-                        log.Info($"NEXT 仍指向当前选中的 {current.Kind} {current.Number}，未出现新的关卡目标。");
-                        await GameTiming.DelayIfPositiveAsync(options.TitlePollIntervalMs, ct);
-                        continue;
+                        if (current.State != WorkStageNodeState.Incomplete) return current;
+                        // NEXT 自带未通关台座证据。再读取当前选择，避免解锁动画期间游戏已经自动切关。
+                        var fresh = await ReadSelectedNodeAsync(serial, work, ct);
+                        if (fresh?.Position == current.Position && fresh.State == WorkStageNodeState.Incomplete)
+                            return fresh with { SelectedByNext = true };
+                        return fresh ?? StageNodeRecognition.Unidentified;
                     }
                     var reason = requireConfirmation ? $"结算后仍选中 {current.Kind} {current.Number}" : $"当前 {current.Kind} {current.Number} 已通过";
                     log.Info($"{reason}，识别到 NEXT {next.Position.Kind} {next.Position.Number}，原页点击编号 ({next.CenterX},{next.CenterY})。");

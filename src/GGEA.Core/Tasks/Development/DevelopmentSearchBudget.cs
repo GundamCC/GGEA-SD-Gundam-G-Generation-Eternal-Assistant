@@ -1,3 +1,5 @@
+using GGEA.App.Automation;
+using GGEA.App.Device;
 using GGEA.App.Localization;
 
 namespace GGEA.App.Tasks;
@@ -24,7 +26,9 @@ internal static class DevelopmentSearchBudget
             return result;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && expired.IsCancellationRequested) { throw Timeout(); }
-        catch (Exception ex) when (ex is not (IOException or UnauthorizedAccessException or OperationCanceledException or TimeoutException)
+        // 设备或连接异常恰好出现在截止点时，也不能降级为允许退出页面、继续下一栏的查找超时。
+        catch (Exception ex) when (ex is not (IOException or UnauthorizedAccessException or OperationCanceledException or TimeoutException
+            or AdbException or ScreenshotCaptureException or ConnectionErrorException)
             && !ct.IsCancellationRequested && clock.GetElapsedTime(start) >= Limit) { throw Timeout(); }
     }
 

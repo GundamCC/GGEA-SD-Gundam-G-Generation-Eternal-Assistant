@@ -1,5 +1,6 @@
 using GGEA.App.Automation;
 using GGEA.App.Config;
+using GGEA.App.Localization;
 using GGEA.App.UI;
 using GGEA.App.Vision;
 
@@ -30,15 +31,30 @@ public sealed partial class StageService
                 "缺少可靠的当前作品关卡上下文，不能安全返回主要关卡画布");
         }
 
-        await ReturnWorkToCanvasAsync(
+        return await ReturnWorkToCanvasAsync(
             serial,
             stageLayout,
             work,
             Context.Mode,
             workId,
             preservedViewOffsetX: null,
-            ct);
-        return StageNavigationResult.Ok("已返回主要关卡画布");
+            ct) ? StageNavigationResult.Ok("已返回主要关卡画布") : CanvasNotConfirmed();
+    }
+
+    private static StageNavigationResult CanvasNotConfirmed() =>
+        StageNavigationResult.Fail(StageNavigationFailure.InvalidContext, L.Text("返回后未确认主要关卡画布，已撤销作品定位。"));
+
+    /// <summary>普通关未通关才允许安全跳过。标题与轨道同时缺失时，不能把未知页面当成关卡页点击返回。</summary>
+    private async Task<StageNavigationResult> HandleMissingHardAsync(string serial, UiLayout layout,
+        StageWorkPosition work, StageMapMode mode, HardStageObservation observation, CancellationToken ct)
+    {
+        Context.Invalidate();
+        if (observation.Node is not { Number: > 0, Kind: not WorkStageKind.Unknown, State: not WorkStageNodeState.Unknown } node)
+            return StageNavigationResult.Fail(StageNavigationFailure.TitleNotRecognized, observation.Message);
+        if (!await ReturnWorkToCanvasAsync(serial, layout, work, mode, work.Id, null, ct))
+            return CanvasNotConfirmed();
+        return StageNavigationResult.Fail(node is { Kind: WorkStageKind.Normal, State: WorkStageNodeState.Incomplete }
+            ? StageNavigationFailure.NormalStageIncomplete : StageNavigationFailure.TitleNotRecognized, observation.Message);
     }
 
     /// <summary>执行规划好的标准横向滑动。</summary>
@@ -179,7 +195,7 @@ public sealed partial class StageService
     /// 已确认位于作品详情或关卡页时返回主要关卡画布。普通关卡页会让作品居中，
     /// 未解锁详情页则维持进入详情前的镜头；调用方必须传入对应的真实状态。
     /// </summary>
-    private async Task ReturnWorkToCanvasAsync(
+    private async Task<bool> ReturnWorkToCanvasAsync(
         string serial,
         UiLayout stageLayout,
         StageWorkPosition work,
@@ -188,9 +204,41 @@ public sealed partial class StageService
         double? preservedViewOffsetX,
         CancellationToken ct)
     {
+        Context.Invalidate();
         var stageBack = stageLayout.Require("stageBack", "关卡布局缺少 stageBack 锚点");
         await _automation.TapAsync(serial, stageBack.CenterX, stageBack.CenterY, ct);
         await GameTiming.DelayIfPositiveAsync(_options.PageSettleMs, ct);
+
+        // 作品详情和挑战地图也会显示“主要关卡”，排除同帧的选择按钮及 STORY 入口后才恢复画布定位。
+        var matcher = new TemplateMatcher();
+        var title = new TemplateImages("resources/templates/stage/main_stage.png");
+        var story = new TemplateImages("resources/templates/stage/challenge_story.png");
+        var enabled = new TemplateImages(string.IsNullOrWhiteSpace(_options.WorkSelectTemplatePath)
+            ? "resources/templates/stage/select.png" : _options.WorkSelectTemplatePath);
+        var disabled = new TemplateImages(string.IsNullOrWhiteSpace(_options.WorkSelectClosedTemplatePath)
+            ? "resources/templates/stage/select_disabled.png" : _options.WorkSelectClosedTemplatePath);
+        bool IsCanvas(ScreenImage frame)
+        {
+            bool Match(TemplateImages images, Roi area, bool closed = false) =>
+                images.Match(template => WorkLogoVision.MatchControlTemplate(matcher, frame, template,
+                    area, _options.WorkSelectThreshold, closed, ct), ct) is not null;
+            return Match(title, WorkLogoVision.MainStageTitleRoi) && !Match(enabled, WorkSelectSearchRoi) &&
+                !Match(disabled, WorkSelectSearchRoi, closed: true) && !Match(story, new Roi(0, 830, 360, 140));
+        }
+
+        // 用设备执行时钟计时，暂停期间不消耗返回画布的观察预算。
+        var deadline = _automation.ActiveTickCount + Math.Max(0, _options.WorkSelectWaitTimeoutMs);
+        while (true)
+        {
+            var frame = await _automation.CaptureScreenAsync(serial, ct);
+            if (await Task.Run(() => IsCanvas(frame), ct)) break;
+            if (!await GameTiming.WaitForNextObservationAsync(deadline,
+                Math.Min(_options.WorkSelectPollIntervalMs, GameTiming.ConfirmationIntervalMs), ct, _automation.ActiveTickCount))
+            {
+                _log.Warn("返回主要关卡画布超时，未能确认主要关卡标题或仍有详情、挑战地图控件。");
+                return false;
+            }
+        }
 
         var viewOffset = preservedViewOffsetX ?? Math.Max(0, work.CanvasX - _options.ScreenCenterX);
         if (preservedViewOffsetX is not null)
@@ -199,6 +247,7 @@ public sealed partial class StageService
         }
 
         Context.SetWorkCanvas(serial, mode, workId, viewOffset);
+        return true;
     }
 
     /// <summary>保留短动画设置；较长滑动等待改为观察画布，后续流程仍须核对页面与目标。</summary>

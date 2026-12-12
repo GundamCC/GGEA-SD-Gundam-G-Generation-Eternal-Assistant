@@ -8,6 +8,34 @@ namespace GGEA.Tests;
 
 public partial class StageSkipServiceTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PresetSkip_WaitsForCompleteDialogWithoutBlindExecution(bool appears)
+    {
+        // 第一帧只出现执行，第二帧若有完整弹窗只出现一次，随后立即转到结果。
+        var adb = new FakeAdbService(TestImageFactory.StageFrame("resources/templates/dialog/execute.png", 970, 790));
+        if (appears)
+            adb.EnqueueScreenshots(TestImageFactory.StageFrame("Fixtures/ApConsumption/sortie_dialog.png", 561, 206),
+                TestImageFactory.StageFrame("resources/templates/stage/skip/skip_result.png", 820, 30));
+        var service = CreateService(adb, new TestLog(), new StageSkipOptions
+        {
+            SkipResultTemplatePath = ConfigService.ResolvePath("resources/templates/stage/skip/skip_result.png"),
+            ExecutionDialogTimeoutMs = appears ? 3000 : 200, SettleAfterOkMs = 0, SkipResultTimeoutMs = 1000,
+            LateResultRecoveryTimeoutMs = 0
+        });
+        var result = await service.SkipPresetAsync("serial", CreateLayout(), default);
+        Assert.Equal(appears, result.Success);
+        Assert.Equal((1674, 710), adb.Taps[0]);
+        Assert.Equal(appears ? 3 : 1, adb.Taps.Count);
+        if (appears)
+        {
+            Assert.InRange(adb.Taps[1].X, 1140, 1160);
+            Assert.InRange(adb.Taps[1].Y, 840, 860);
+            Assert.Equal((1676, 988), adb.Taps[2]);
+        }
+    }
+
     [Fact]
     public async Task TransientNetworkDialogDuringSettlement_StopsBeforeRecovery()
     {

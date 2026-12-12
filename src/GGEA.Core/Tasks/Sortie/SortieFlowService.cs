@@ -156,7 +156,7 @@ public sealed partial class SortieFlowService
 
             // 同一帧先检查失败/AP 不足，再识别地形、空位、下载与 TAP TO NEXT。
             // 下载按钮仅在下载提示命中后匹配，避免其它页面的相似按钮触发下载流程。
-            var screen = ImageCodec.DecodePng(await _automation.ScreenshotAsync(serial, ct));
+            var screen = await _automation.CaptureSortieScreenAsync(serial, ct);
             if (await HandleTerminalStateAsync(serial, screen, ct) is { } initialTerminal) return initialTerminal;
             if (await HandleEventAttemptAsync(serial, screen, attemptDialog, ct))
             {
@@ -364,7 +364,7 @@ public sealed partial class SortieFlowService
         while (Environment.TickCount64 < deadline)
         {
             ct.ThrowIfCancellationRequested();
-            var screen = ImageCodec.DecodePng(await _automation.ScreenshotAsync(serial, ct));
+            var screen = await _automation.CaptureSortieScreenAsync(serial, ct);
             if (await HandleTerminalStateAsync(serial, screen, ct) is { } terminal) return terminal;
             tapToNext = await MatchTapToNextAsync(screen, ct, recovery.ForAutoProgress);
             if (tapToNext is not null) { recovery.Watchdog.Observe(SortiePage.TapToNext); break; }

@@ -143,6 +143,37 @@ public sealed class LimitedEventBossTests
     }
 
     [Fact]
+    public async Task DroppedRareCardTapRetriesOnlyNavigationAndExecutesOneTicketOnce()
+    {
+        var rare = Frame((Assets + "boss.png", 219, 8), ("Fixtures/Navigation/event-card.png", 975, 120));
+        var ready = Frame((Assets + "ticket_dialog.png", 740, 312),
+            ("resources/templates/dialog/cancel.png", 588, 790),
+            ("resources/templates/dialog/execute.png", 966, 787),
+            ("resources/templates/develop/button/set_max_button_disabled.png", 1257, 431));
+        var result = Frame(("resources/templates/stage/skip/skip_result.png", 820, 30),
+            ("resources/templates/dialog/button_ok.png", 1491, 927));
+        var insufficient = Frame(("Fixtures/Navigation/event-dialog.png", 423, 165));
+        var device = new FakeAdbService(rare);
+        var previews = 0;
+        device.ScreenshotProvider = () => device.Taps.Count switch
+        {
+            2 => ready,
+            3 when ++previews > 2 => result,
+            5 => insufficient,
+            _ => rare
+        };
+        var log = new TestLog();
+        using var automation = new AutomationService(device, new TemplateMatcher(), log);
+        using var ocr = new OnnxTextRecognizer();
+        Assert.True(await new LimitedEventBossService(automation, ocr, log, "test").RunAsync(FierceEnemyDifficulty.NORMAL, default));
+        Assert.Equal(6, device.Taps.Count);
+        Assert.Equal(device.Taps[0], device.Taps[1]);
+        Assert.InRange(device.Taps[2].X, 1100, 1190);
+        Assert.Equal((1674, 989), device.Taps[3]);
+        Assert.InRange(device.Taps[5].X, 710, 825);
+    }
+
+    [Fact]
     public async Task BossReturnRetriesDroppedBackOnce()
     {
         var boss = Frame((Assets + "boss.png", 219, 8), ("resources/templates/stage/history_back.png", 20, 8));

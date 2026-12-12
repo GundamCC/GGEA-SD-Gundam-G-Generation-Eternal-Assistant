@@ -16,7 +16,8 @@ public sealed partial class StageSkipService
     private async Task<StageSkipResult> CompleteExecutedSkipCoreAsync(
         string serial, UiLayout stageLayout, SkipExecutionDialog? originalDialog, CancellationToken ct,
         Func<ScreenImage, CancellationToken, bool>? returned = null,
-        Func<ScreenImage, CancellationToken, int?>? readCaptures = null, bool keepDialogOnShortage = false)
+        Func<ScreenImage, CancellationToken, int?>? readCaptures = null, bool keepDialogOnShortage = false,
+        bool daily = false)
     {
         int? capturedUnits = null;
         var skipCancel = stageLayout.Require("skipDialogCancel", "关卡布局缺少 skipDialogCancel 锚点");
@@ -203,7 +204,12 @@ public sealed partial class StageSkipService
         await _automation.TapAsync(serial, resultOk.CenterX, resultOk.CenterY, ct);
         await GameTiming.DelayIfPositiveAsync(_options.SettleAfterOkMs, ct);
 
-        if (!await ConfirmPostSkipAsync(serial, stageLayout, acquisitionContinueCount, ct, returned, readCaptures is not null))
+        // 仅本批见到 SKIP RESULT 且已点 OK 后，首页才说明结算后离开了关卡。
+        var page = await ObservePostSkipAsync(serial, stageLayout, acquisitionContinueCount, ct, returned,
+            readCaptures is not null, daily && resultTitle is not null);
+        if (page == PostSkipPage.Home)
+            return StageSkipResult.Ok(L.Text("略过已结算，已返回主界面")) with { SettledAtHome = true };
+        if (page == PostSkipPage.Unknown)
             return StageSkipResult.Fail(string.IsNullOrWhiteSpace(_options.PostSkipPageTemplatePath)
                 ? L.Text("略过已结算，结果 OK 后未确认目标关卡")
                 : "未确认返回强化培育关卡，已停止后续操作") with { AwaitingStageConfirmation = true };

@@ -70,7 +70,7 @@ public class StageServiceTests
     [Fact]
     public async Task SwitchWorkAsync_CenteredCurrentWork_UsesRelativeDistanceWithoutReset()
     {
-        var adb = new FakeAdbService(CreateStageMenuPng());
+        var adb = new FakeAdbService(TestImageFactory.StageFrame());
         var log = new TestLog();
         var recognizer = new FakeStageWorkRecognizer();
         var service = CreateService(adb, recognizer, log);
@@ -86,7 +86,7 @@ public class StageServiceTests
         Assert.True(result.Success, result.Message);
         Assert.Equal(2, adb.Swipes.Count);
         Assert.All(adb.Swipes, swipe => Assert.True(swipe.X1 > swipe.X2));
-        Assert.Equal(1, adb.ScreenshotCount); // 新增关卡入口的全局遮罩检查，作品定位仍无需截图复位。
+        Assert.Equal(2, adb.ScreenshotCount); // 返回画布与进入关卡各确认一次，作品定位仍无需截图复位。
         Assert.Equal(0, recognizer.FindCallCount);
         Assert.Equal(1, adb.Taps.Count(tap => tap == (130, 50)));
         Assert.Contains((1160, 500), adb.Taps);
@@ -94,9 +94,9 @@ public class StageServiceTests
         Assert.Equal(StagePageState.WorkStageList, service.Context.PageState);
     }
 
-    /// <summary>进入作品后未识别到 HARD STAGE 标题时，应返回并退出当前作品。</summary>
+    /// <summary>标题与轨道都无法识别时不得按关卡页点击返回，更不能凭等待时间宣告已回到画布。</summary>
     [Fact]
-    public async Task EnterWorkPageAsync_TitleNotRecognized_ExitsWork()
+    public async Task EnterWorkPageAsync_TitleNotRecognized_InvalidatesUnknownPage()
     {
         var adb = new FakeAdbService(CreateStageMenuPng());
         var log = new TestLog();
@@ -120,8 +120,49 @@ public class StageServiceTests
         Assert.False(result.Success);
         Assert.Equal(StageNavigationFailure.TitleNotRecognized, result.Failure);
         Assert.True(titleRecognizer.CallCount >= 1);
-        Assert.Contains((130, 50), adb.Taps);
-        Assert.Equal(StagePageState.MainStageCanvas, service.Context.PageState);
+        Assert.DoesNotContain((130, 50), adb.Taps);
+        Assert.Equal(StagePageState.Unknown, service.Context.PageState);
+        Assert.False(service.Context.IsReliable);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReturnFromWork_RequiresFreshCanvasBeforeContinuing(bool arrives)
+    {
+        var adb = new FakeAdbService(CreateStageMenuPng());
+        // 保持 100 ms 总预算，第一帧过渡、第二帧到期，超时后不允许继续取帧。
+        adb.ReadActiveTick = () => 50L * adb.ScreenshotCount;
+        if (arrives) adb.EnqueueScreenshots(TestImageFactory.StageFrame());
+        var service = CreateService(adb, new FakeStageWorkRecognizer(), new TestLog());
+        service.Context.SetWorkStageList("serial", StageMapMode.Main, 1, 1);
+        var result = await service.ReturnCurrentWorkToCanvasAsync("serial", CreateStageLayout(),
+            CreatePositions((1, 1000, 400)), 1);
+        Assert.Equal(arrives, result.Success);
+        Assert.Equal(arrives, service.Context.IsReliable);
+        Assert.Equal(2, adb.ScreenshotCount);
+        Assert.Equal(new[] { (130, 50) }, adb.Taps);
+    }
+
+    [Theory]
+    [InlineData("select_disabled", 1520, 826)]
+    [InlineData("select", 1520, 826)]
+    [InlineData("challenge_story", 80, 850)]
+    public async Task ReturnFromWork_RejectsDetailOrChallengeWithSharedTitle(string control, int x, int y)
+    {
+        var frame = ImageCodec.DecodePng(TestImageFactory.StageFrame());
+        var marker = ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath($"resources/templates/stage/{control}.png")));
+        for (var row = 0; row < marker.Height; row++)
+            Buffer.BlockCopy(marker.Bgra, row * marker.Width * 4, frame.Bgra,
+                ((y + row) * frame.Width + x) * 4, marker.Width * 4);
+        var adb = new FakeAdbService(ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height));
+        var service = CreateService(adb, new FakeStageWorkRecognizer(), new TestLog());
+        service.Context.SetWorkStageList("serial", StageMapMode.Main, 1, 1);
+        var result = await service.ReturnCurrentWorkToCanvasAsync("serial", CreateStageLayout(),
+            CreatePositions((1, 1000, 400)), 1);
+        Assert.False(result.Success);
+        Assert.False(service.Context.IsReliable);
+        Assert.Equal(new[] { (130, 50) }, adb.Taps);
     }
 
     /// <summary>进入作品后识别到 HARD STAGE 标题时，应记录当前 HARD 编号。</summary>
@@ -235,6 +276,9 @@ public class StageServiceTests
     public async Task EnterWorkPageAsync_TitleMissing_IncompleteNodeStopsInsteadOfTreatingItAsHard()
     {
         var adb = new FakeAdbService(CreateStageMenuPng());
+        var canvas = TestImageFactory.StageFrame();
+        var menu = CreateStageMenuPng();
+        adb.ScreenshotProvider = () => adb.Taps.Contains((130, 50)) ? canvas : menu;
         var workRecognizer = new FakeStageWorkRecognizer();
         workRecognizer.EnqueueFindResults(
             null,
@@ -326,7 +370,7 @@ public class StageServiceTests
         TestImageFactory.PasteBlock(screen, 1920, 30, 20, 1650, 880, 180);
         var closedPng = ImageCodec.EncodePng(screen, 1920, 1080);
         var adb = new FakeAdbService(CreateStageMenuPng());
-        adb.EnqueueScreenshots(TestImageFactory.CreateStageMenuPng(), closedPng, closedPng);
+        adb.EnqueueScreenshots(TestImageFactory.CreateStageMenuPng(), closedPng, closedPng, TestImageFactory.StageFrame());
         var recognizer = new FakeStageWorkRecognizer();
         recognizer.EnqueueFindResults(null, null, new StageWorkMatch("mobile_suit_gundam", 0.92, 734, 445, true));
         var service = CreateService(
@@ -613,7 +657,7 @@ public class StageServiceTests
     [Fact]
     public async Task SwitchWorkAsync_TargetToLeft_UsesReverseRelativeMovement()
     {
-        var adb = new FakeAdbService(CreateStageMenuPng());
+        var adb = new FakeAdbService(TestImageFactory.StageFrame());
         var log = new TestLog();
         var service = CreateService(adb, new FakeStageWorkRecognizer(), log);
         service.Context.SetWorkStageList("serial", StageMapMode.Main, workId: 2);
@@ -664,7 +708,7 @@ public class StageServiceTests
     [Fact]
     public async Task SwitchWorkAsync_RightEdgeWork_RepositionsBeforeTapping()
     {
-        var adb = new FakeAdbService(CreateStageMenuPng());
+        var adb = new FakeAdbService(TestImageFactory.StageFrame());
         var service = CreateService(
             adb,
             new FakeStageWorkRecognizer(),

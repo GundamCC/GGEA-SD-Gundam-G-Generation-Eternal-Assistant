@@ -89,9 +89,13 @@ public sealed partial class StageSkipService
         Func<ScreenImage, CancellationToken, bool>? beforeExecute)
         => SkipCurrentCoreAsync(serial, stageLayout, ct, configureQuantity, checkAvailability, beforeExecute: beforeExecute);
 
+    /// <summary>强敌及逐项强化使用游戏预选值。确认弹窗与超时取消是两个独立权限。</summary>
+    internal Task<StageSkipResult> SkipPresetAsync(string serial, UiLayout stageLayout, CancellationToken ct)
+        => SkipCurrentCoreAsync(serial, stageLayout, ct, verifyPreset: true);
+
     private async Task<StageSkipResult> SkipCurrentCoreAsync(string serial, UiLayout stageLayout, CancellationToken ct,
         Func<CancellationToken, Task>? configureQuantity = null, Func<CancellationToken, Task<bool>>? checkAvailability = null,
-        ScreenImage? dailyStage = null, Func<ScreenImage, CancellationToken, bool>? beforeExecute = null)
+        ScreenImage? dailyStage = null, Func<ScreenImage, CancellationToken, bool>? beforeExecute = null, bool verifyPreset = false)
     {
         // 先报告当前关卡的不可用状态；素材校验仍在所有消费动作之前完成。
         if (!(checkAvailability is null ? await IsSkipEnabledAsync(serial, stageLayout, dailyStage, ct) : await checkAvailability(ct)))
@@ -100,8 +104,8 @@ public sealed partial class StageSkipService
         }
 
         // 没有结果识别素材时，长睡眠不能替代成功证据；在消费动作之前拒绝旧兼容路径。
-        if (_options.SkipResultTimeoutMs > 5000 && string.IsNullOrWhiteSpace(_options.SkipResultTemplatePath) &&
-            !DetectApRecovery)
+        if (string.IsNullOrWhiteSpace(_options.SkipResultTemplatePath) &&
+            (verifyPreset || dailyStage is not null || _options.SkipResultTimeoutMs > 5000 && !DetectApRecovery))
             return StageSkipResult.Fail("未配置略过结果识别素材，不能用固定等待确认执行结果。");
 
         var stageSkip = stageLayout.Require("stageSkip", "关卡布局缺少 stageSkip 锚点");
@@ -109,19 +113,26 @@ public sealed partial class StageSkipService
 
         _log.Info($"点击略过: ({stageSkip.CenterX},{stageSkip.CenterY})");
         await _automation.TapAsync(serial, stageSkip.CenterX, stageSkip.CenterY, ct);
-        await GameTiming.DelayIfPositiveAsync(_options.SkipDialogWaitMs, ct);
+        if (!verifyPreset) await GameTiming.DelayIfPositiveAsync(_options.SkipDialogWaitMs, ct);
 
         if (configureQuantity is not null) await configureQuantity(ct);
 
         // 原确认页是本次消费的身份依据；同帧识别执行和取消控件，不能仅凭固定等待盲点。
         SkipExecutionDialog? originalDialog = null;
-        if (_executionDialog is not null)
+        var reader = _executionDialog ?? (verifyPreset || dailyStage is not null ? new SkipExecutionDialogRecognizer() : null);
+        // 旧关卡在中间行，完整高度的弹窗在底部；执行和取消必须属于同一行，不跨布局拼接。
+        var bottomReader = verifyPreset ? new SkipExecutionDialogRecognizer(eventLayout: true) : null;
+        async Task<SkipExecutionDialog?> ObserveDialogAsync()
         {
-            var dialogDeadline = _automation.ActiveTickCount + GameTiming.ShortRecognitionTimeoutMs;
+            var screen = await _automation.CaptureScreenAsync(serial, ct);
+            return await Task.Run(() => reader?.Recognize(screen, ct) ?? bottomReader?.Recognize(screen, ct), ct);
+        }
+        if (reader is not null)
+        {
+            var dialogDeadline = _automation.ActiveTickCount + _options.ExecutionDialogTimeoutMs;
             while (_automation.ActiveTickCount < dialogDeadline)
             {
-                var screen = await _automation.CaptureScreenAsync(serial, ct);
-                var observed = await Task.Run(() => _executionDialog.Recognize(screen, ct), ct);
+                var observed = await ObserveDialogAsync();
                 if (observed is not null && (beforeExecute?.Invoke(observed.Screen, ct) ?? true))
                 {
                     originalDialog = observed;
@@ -130,7 +141,9 @@ public sealed partial class StageSkipService
                 await DelayWithinBudgetAsync(dialogDeadline, GameTiming.ConfirmationIntervalMs, ct);
             }
             if (originalDialog is null)
-                return StageSkipResult.Fail(L.Text("未确认略过执行弹窗及 AP/次数，未发送执行，请检查当前画面。"));
+                return StageSkipResult.Fail(verifyPreset
+                    ? L.Text("未确认略过弹窗的执行和取消按钮，未发送执行。")
+                    : L.Text("未确认略过执行弹窗及 AP/次数，未发送执行，请检查当前画面。"));
         }
         if (dailyStage is not null && originalDialog is not null)
         {
@@ -153,8 +166,16 @@ public sealed partial class StageSkipService
         _log.Info($"点击执行: ({executeX},{executeY})");
         await _automation.TapAsync(serial, executeX, executeY, ct);
 
-        var result = await CompleteExecutedSkipCoreAsync(serial, stageLayout, originalDialog, ct,
-            keepDialogOnShortage: dailyStage is not null);
+        var result = await CompleteExecutedSkipCoreAsync(serial, stageLayout, _executionDialog is null || verifyPreset ? null : originalDialog, ct,
+            keepDialogOnShortage: dailyStage is not null || verifyPreset, daily: dailyStage is not null);
+        if (result.IsApInsufficient && verifyPreset)
+        {
+            // 回复 AP 关闭后可能已经退出略过。只在新帧中找取消，不能沿用标准关卡的固定位置。
+            var pending = await StableObservation.FirstAsync(ObserveDialogAsync, _options.ExecutionDialogTimeoutMs, ct);
+            if (pending is not null)
+                await _automation.TapAsync(serial, pending.Cancel.CenterX, pending.Cancel.CenterY, ct);
+            return result;
+        }
         if (!result.IsApInsufficient || dailyStage is null) return result;
 
         // 预览不可读时，游戏的回复 AP 弹窗仍可作为不足证据。其下方就是原略过窗口。

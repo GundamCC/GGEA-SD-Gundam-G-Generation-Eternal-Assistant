@@ -188,34 +188,46 @@ internal sealed class EventStagesService(AutomationService automation, string se
     // 标题下方的期别表示选中状态。两个按钮始终可见，不能用按钮文字判断当前期别。
     private static Target PhaseLabel(string phase) => E($"phase_{phase}_label", new(292, 602, 104, 59), .90);
 
-    // 锁标与入口必须属于目标期别；切换后的新帧由调用方重新判定。
-    internal async Task<bool> ConfirmEntryPhaseAsync(ScreenImage frame, CancellationToken ct)
+    // 将确认期别的原帧交给入口核对锁标。切换有独立预算，不能消耗外层窗口后再要求一次轮询。
+    internal async Task<ScreenImage> ConfirmEntryPhaseAsync(ScreenImage frame, CancellationToken ct)
     {
-        if (activity?.Phase is not { } phase || await Match(frame, PhaseLabel(phase), ct) is not null) return true;
-        await SelectPhaseAsync(phase, ct);
-        return false;
+        if (activity?.Phase is not { } phase) return frame;
+        return await SelectPhaseAsync(phase, ct, frame);
     }
 
-    internal async Task SelectPhaseAsync(string phase, CancellationToken ct)
+    internal async Task<ScreenImage> SelectPhaseAsync(string phase, CancellationToken ct, ScreenImage? initial = null)
     {
         var wanted = PhaseLabel(phase);
         var otherPhase = phase == "first" ? "second" : "first";
         var other = PhaseLabel(otherPhase);
         int x = phase == "first" ? 207 : 498;
         var button = E($"phase_{phase}_button", new(x - 53, 844, 106, 60), .90);
-        var seen = await StableObservation.FirstAsync<Seen>(async () =>
+        bool switched = false;
+        ScreenImage? last = null;
+        var deadline = Environment.TickCount64 + GameTiming.ReceiptWindow(GameTiming.RecognitionTimeoutMs);
+        do
         {
-            var frame = await automation.CaptureScreenAsync(serial, ct);
-            if (await Match(frame, wanted, ct) is { } active) return new(wanted, active);
-            if (await Match(frame, other, ct) is not null && await Match(frame, button, ct) is { } hit)
-                return new(button, hit);
-            return null;
-        }, GameTiming.ReceiptWindow(GameTiming.RecognitionTimeoutMs), ct);
-        if (seen is null) throw new InvalidOperationException("未确认故事事件的期别或切换按钮。");
-        if (seen.Target == wanted) return;
-        await automation.TapAsync(serial, x, 801, ct);
-        await Require(null, ct, wanted);
-        automation.Log.Info($"已切换并确认故事事件期别：{(phase == "first" ? "前半" : "后半")}。");
+            var png = initial is null ? await automation.ScreenshotAsync(serial, ct)
+                : ImageCodec.EncodePng(initial.Bgra, initial.Width, initial.Height);
+            var frame = last = initial ?? ImageCodec.DecodePng(png);
+            initial = null;
+            // 提示可叠在期别标签前，点击或冷却时都不得沿用被遮挡的入口。
+            if (await automation.GlobalScreens.HandleContinuationAsync(serial, png, ct, allowSkip: false,
+                tapRegion: RecognitionRegion.ProgressTapToNext) != GlobalScreenResult.None) continue;
+            if (await Match(frame, wanted, ct) is not null)
+            {
+                if (switched) automation.Log.Info($"已切换并确认故事事件期别：{(phase == "first" ? "前半" : "后半")}。");
+                return frame;
+            }
+            if (!switched && await Match(frame, other, ct) is not null && await Match(frame, button, ct) is not null)
+            {
+                await automation.TapAsync(serial, x, 801, ct);
+                switched = true;
+                deadline = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
+            }
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct));
+        await automation.RecognitionEvidence.SaveContextAsync("limited-event-phase", serial, last, new { phase, switched });
+        throw new InvalidOperationException("未确认故事事件的期别或切换按钮。");
     }
 
     // 首次进入可能连续发放机体。奖励动作只推进演出，确认标题才算完成导航。
@@ -226,6 +238,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
         var capacity = new DownloadCapacityWatch(automation, automation.Log);
         var downloading = false;
         var downloadDialogCleared = false;
+        TemplateMatchResult? seenDownload = null;
         bool continued = false;
         ScreenImage? last = null;
         int pollInterval;
@@ -239,19 +252,22 @@ internal sealed class EventStagesService(AutomationService automation, string se
             {
                 await capacity.CheckAsync(serial, screen, ct);
                 var buttons = downloadDialog.RecognizeForNavigation(screen);
+                // 两个按钮流光可能交替出现。已确认过下载弹窗后，右侧按钮漏识别不能放行背景标题。
+                seenDownload ??= buttons.Download;
+                var cancel = buttons.Cancel;
+                if (seenDownload is not null && buttons.Download is null &&
+                    downloadDialog.Recognize(screen).Cancel is { } left && left.X + left.Width <= seenDownload.X)
+                    cancel = left;
+                if (seenDownload is not null && !allowDownload)
+                {
+                    if (cancel is null) continue;
+                    await automation.TapAsync(serial, cancel.CenterX, cancel.CenterY, ct);
+                    throw new InvalidOperationException(L.Text("未允许下载游戏数据，已停止进入事件关卡。"));
+                }
                 if (buttons.Download is { } button)
                 {
                     downloadDialogCleared = false;
-                    if (!allowDownload)
-                    {
-                        // 取消按钮可能晚于下载按钮出现，在原入场时限内继续等新帧。
-                        if (buttons.Cancel is { } cancel)
-                        {
-                            await automation.TapAsync(serial, cancel.CenterX, cancel.CenterY, ct);
-                            throw new InvalidOperationException(L.Text("未允许下载游戏数据，已停止进入事件关卡。"));
-                        }
-                    }
-                    else if (!downloading)
+                    if (!downloading)
                     {
                         await automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
                         downloading = true;
@@ -266,22 +282,23 @@ internal sealed class EventStagesService(AutomationService automation, string se
                 {
                     // 标题在下载弹窗后方已可见，须用新帧复核弹窗确实消失，淡出期间不重复点下载。
                     var wasClear = downloadDialogCleared;
-                    downloadDialogCleared = buttons.Cancel is null;
+                    downloadDialogCleared = cancel is null;
                     if (!wasClear || !downloadDialogCleared) continue;
                 }
             }
-            if (await Match(screen, title, ct) is not null) return;
-            if (await automation.GlobalScreens.HandleContinuationAsync(serial, png, ct,
-                allowSkip: false, tapRegion: RecognitionRegion.ProgressTapToNext) == GlobalScreenResult.ActionSent)
+            var continuation = await automation.GlobalScreens.HandleContinuationAsync(serial, png, ct,
+                allowSkip: false, tapRegion: RecognitionRegion.ProgressTapToNext);
+            if (continuation == GlobalScreenResult.ActionSent)
             {
                 continued = true;
                 if (!downloading) deadline = Math.Min(limit, Environment.TickCount64 + GameTiming.RecognitionTimeoutMs);
             }
+            if (continuation == GlobalScreenResult.None && await Match(screen, title, ct) is not null) return;
         } while (await GameTiming.WaitForNextObservationAsync(deadline, pollInterval, ct));
-        if (downloading) throw new InvalidOperationException(L.Text("事件关卡下载后等待关卡列表超过十分钟，已停止。"));
         var reason = $"活动入场：等待 {title.Key} 超时，未确认已进入目标页。";
         await automation.RecognitionEvidence.SaveContextAsync("limited-event-entry-timeout", serial, last,
-            new { target = title.Key, continued });
+            new { target = title.Key, continued, downloading, waitingCancel = !allowDownload && seenDownload is not null });
+        if (downloading) throw new InvalidOperationException(L.Text("事件关卡下载后等待关卡列表超过十分钟，已停止。"));
         if (continued && title == Story) throw new EntryContinuationTimeoutException(reason);
         throw new InvalidOperationException(reason);
     }
@@ -430,9 +447,13 @@ internal sealed class EventStagesService(AutomationService automation, string se
     }
 
     private readonly Dictionary<string, ScreenImage> rewardIcons = new();
+    private sealed record RewardRow(double Score, int BarY, bool InView, int? Count);
 
     // 红、紫两期的奖励形状和数量相同，保留彩色纹理；领取状态和任务排序不参与定位。
     internal int? ReadRewardProgress(ScreenImage frame, string rewards, int steps, CancellationToken ct)
+        => InspectRewardRow(frame, rewards, steps, ct).Count;
+
+    private RewardRow InspectRewardRow(ScreenImage frame, string rewards, int steps, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         string name = $"{rewards}_reward_{(steps == 1 ? 25 : 300)}";
@@ -446,30 +467,60 @@ internal sealed class EventStagesService(AutomationService automation, string se
         Cv2.MatchTemplate(column, pattern, scores, TemplateMatchModes.CCoeffNormed);
         scores.MinMaxLoc(out _, out double score, out _, out var point);
         int barY = area.Y + point.Y + 112;
-        if (score < .97 || barY + 2 >= area.Bottom) return null;
-        return ReadStepBar(frame, area.X + point.X + 314, barY, steps);
+        bool inView = score >= .97 && barY + 2 < area.Bottom;
+        return new(score, barY, inView, inView ? ReadStepBar(frame, area.X + point.X + 314, barY, steps) : null);
     }
 
     internal async Task<int?> ReadMissionProgressAsync(CancellationToken ct, int steps = 10)
     {
         int scrolls = 0;
+        var activity = Activity;
+        ScreenImage? last = null;
+        RewardRow? row = null;
+        int? partial = null;
+        bool daily = false;
+        var allowScrollAt = Environment.TickCount64 + 3 * GameTiming.ConfirmationIntervalMs;
         var result = await StableObservation.FirstAsync<MissionProgress>(async () =>
         {
-            var frame = await automation.CaptureScreenAsync(serial, ct);
-            if (Activity.DailyRewardSet is not { } rewards)
+            var frame = last = await automation.CaptureScreenAsync(serial, ct);
+            if (activity.DailyRewardSet is not { } rewards)
                 return await ReadDailyTenCountAsync(frame, ct) is int legacy ? new(legacy) : null;
-            if (await Match(frame, Daily, ct) is null) return null;
-            if (ReadRewardProgress(frame, rewards, steps, ct) is int count) return new(count);
-            // 列表排序可能把目标行裁在上、下边缘。只在已确认的每日页签内翻看两端。
-            if (scrolls < 2)
+            // 页签扫光不能遮掉刚出现的奖励行。已经确认每日页后，只有切到累计页才撤销进度证据。
+            if (!daily) daily = await Match(frame, Daily, ct) is not null;
+            else if (await Match(frame, Total, ct) is not null)
+            {
+                daily = false;
+                partial = null;
+            }
+            row = daily ? InspectRewardRow(frame, rewards, steps, ct) : null;
+            if (row is null) return null;
+            if (row.Count is int count)
+            {
+                // 未满的十次进度决定补刷消耗。复读该期同一奖励行的数字，避免刚结算时旧进度授权多刷。
+                if (steps != 10 || count == steps || partial == count) return new(count);
+                partial = count;
+                return null;
+            }
+            // 图标已在可见区域而进度条尚未绘制时留在原处。滚动后先等列表重绘，不能用旧帧反向滑回。
+            if (!row.InView && scrolls < 2 && Environment.TickCount64 >= allowScrollAt &&
+                await Match(frame, Daily, ct) is not null)
             {
                 await automation.SwipeAsync(serial, 1240, scrolls == 0 ? 775 : 355, 1240, scrolls == 0 ? 355 : 775, 500, ct);
                 scrolls++;
+                allowScrollAt = Environment.TickCount64 + GameTiming.MinimumRecognitionWindowMs;
+                partial = null;
             }
             return null;
         }, GameTiming.ReceiptWindow(GameTiming.RecognitionTimeoutMs), ct);
-        if (result is null) return null;
-        automation.Log.Info($"{Activity.Work} 每日使命进度 {result.Count}/{steps}。");
+        if (result is null)
+        {
+            if (last is not null)
+                await automation.RecognitionEvidence.SaveContextAsync($"limited-daily-row-{steps}", serial, last,
+                    new { activity.Id, activity.Phase, activity.DailyRewardSet, steps, daily, scrolls, row, partial });
+            automation.Log.Warn($"{activity.Work} 每日使命 {steps} 次奖励行未确认，已滚动 {scrolls} 次，最后匹配度 {row?.Score:P1}。");
+            return null;
+        }
+        automation.Log.Info($"{activity.Work} 每日使命进度 {result.Count}/{steps}。");
         return result.Count;
     }
 

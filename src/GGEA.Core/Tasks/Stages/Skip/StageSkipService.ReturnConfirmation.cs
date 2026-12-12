@@ -8,10 +8,13 @@ namespace GGEA.App.Tasks;
 public sealed partial class StageSkipService
 {
     /// <summary>结果 OK 后按任务确认关卡页：强化培育检查专用标题，AP 任务处理升级并确认次数上限。</summary>
-    public Task<bool> ConfirmPostSkipAsync(string serial, UiLayout stageLayout, CancellationToken ct = default)
-        => ConfirmPostSkipAsync(serial, stageLayout, 0, ct);
+    public async Task<bool> ConfirmPostSkipAsync(string serial, UiLayout stageLayout, CancellationToken ct = default)
+        => await ObservePostSkipAsync(serial, stageLayout, 0, ct) == PostSkipPage.Stage;
 
-    private async Task<bool> ConfirmPostSkipAsync(string serial, UiLayout stageLayout, int acquisitionContinueCount, CancellationToken ct, Func<ScreenImage, CancellationToken, bool>? returned = null, bool captureRewards = false)
+    private enum PostSkipPage { Unknown, Stage, Home }
+
+    private async Task<PostSkipPage> ObservePostSkipAsync(string serial, UiLayout stageLayout, int acquisitionContinueCount, CancellationToken ct,
+        Func<ScreenImage, CancellationToken, bool>? returned = null, bool captureRewards = false, bool daily = false)
     {
         // 结果加载和返回确认分别计时；生产入口保留原 10 秒返回预算，旧调用方的短预算仍兼容。
         var timeoutMs = _options.PostSkipTimeoutMs ?? Math.Min(20000, _options.SkipResultTimeoutMs);
@@ -27,20 +30,20 @@ public sealed partial class StageSkipService
                 if (match is not null)
                 {
                     _log.Info("略过结果 OK 后已确认返回强化培育关卡");
-                    return true;
+                    return PostSkipPage.Stage;
                 }
                 await DelayWithinBudgetAsync(deadline, GameTiming.RecognitionIntervalMs, ct);
             }
             _log.Warn("略过结果 OK 后未识别到强化培育关卡标题");
-            return false;
+            return PostSkipPage.Unknown;
         }
         returned ??= _options.PostSkipConfirmation;
-        if (string.IsNullOrWhiteSpace(_options.SkipCountLimitTemplatePath) && returned is null) return true;
+        if (string.IsNullOrWhiteSpace(_options.SkipCountLimitTemplatePath) && returned is null) return PostSkipPage.Stage;
         var countLimit = returned is null ? stageLayout.Require("skipCountLimit", "关卡布局缺少 skipCountLimit 锚点") : null;
         var detectRank = !string.IsNullOrWhiteSpace(_options.PlayerRankUpTemplatePath) &&
             !string.IsNullOrWhiteSpace(_options.PlayerRankUpNextTemplatePath);
         var continueUnits = _options.ContinueUnitAcquisition || captureRewards;
-        if (detectRank || continueUnits)
+        if (detectRank || continueUnits || daily && _options.IsMainScreen is not null)
         {
             var count = returned is null ? LoadPostSkipTemplate(_options.SkipCountLimitTemplatePath) : null;
             var matcher = new TemplateMatcher();
@@ -66,6 +69,9 @@ public sealed partial class StageSkipService
                     _log.Warn("略过结果 OK 后返回确认超时，开始一次恢复检查，重新识别升级提示和目标关卡。");
                 }
                 var screen = lastFrame = await _automation.CaptureScreenAsync(serial, ct);
+                if (daily && _options.IsMainScreen is { } home &&
+                    await Task.Run(() => home(screen, ct), ct))
+                    return PostSkipPage.Home;
                 // 机体展示结束可能再次弹出结算。每次展示后或首次超时恢复时凭同帧标题和按钮确认一次。
                 if ((rewardAdvanced || (recovering && !retriedResultOk)) && !string.IsNullOrWhiteSpace(_options.SkipResultTemplatePath)
                     && stageLayout.Find("skipResultTitle") is { } resultTitle && stageLayout.Find("skipResultOk") is { } resultOk
@@ -102,7 +108,7 @@ public sealed partial class StageSkipService
                         return (RankUp: false, Next: (TemplateMatchResult?)null, Complete: complete);
                     if (countMatch is { Confidence: >= 0.93 } && !checkRank)
                         return (RankUp: false, Next: (TemplateMatchResult?)null, Complete: true);
-                    if (!checkRank)
+                    if (!checkRank && !(daily && returned is not null && complete))
                         return (RankUp: false, Next: (TemplateMatchResult?)null, Complete: false);
                     var title = LoadPostSkipTemplate(_options.PlayerRankUpTemplatePath);
                     var rankUp = MatchRankText(screen, title, new Roi(620, 190, 720, 145), ct) is not null;
@@ -113,7 +119,7 @@ public sealed partial class StageSkipService
                         Complete: !rankUp && complete);
                 }, ct);
                 ct.ThrowIfCancellationRequested();
-                if (state.Complete) return true;
+                if (state.Complete) return PostSkipPage.Stage;
                 if (checkRank)
                     nextRankCheck = _automation.ActiveTickCount + Math.Max(0, _options.PlayerRankUpPollIntervalMs);
                 if (state.RankUp && !rankUpSeen)
@@ -155,7 +161,7 @@ public sealed partial class StageSkipService
                 await _evidence.SaveContextAsync("post-skip-return-timeout", serial, lastFrame,
                     new { rankUpSeen, acquisitionContinueCount, expected = returned is null ? "skipCountLimit" : "stage" });
             _log.Warn("结果 OK 后未能确认返回关卡页（升级提示或网络等待超时）");
-            return false;
+            return PostSkipPage.Unknown;
         }
 
         if (returned is not null)
@@ -164,10 +170,10 @@ public sealed partial class StageSkipService
             while (_automation.ActiveTickCount < deadline)
             {
                 var screen = await _automation.CaptureScreenAsync(serial, ct);
-                if (await Task.Run(() => returned(screen, ct), ct)) return true;
+                if (await Task.Run(() => returned(screen, ct), ct)) return PostSkipPage.Stage;
                 await DelayWithinBudgetAsync(deadline, GameTiming.RecognitionIntervalMs, ct);
             }
-            return false;
+            return PostSkipPage.Unknown;
         }
 
         // 未启用升级素材的旧调用保留原有等待行为。
@@ -186,11 +192,11 @@ public sealed partial class StageSkipService
                 ct);
             if (countMatch is null)
             {
-                return false;
+                return PostSkipPage.Unknown;
             }
         }
 
-        return true;
+        return PostSkipPage.Stage;
     }
 
     /// <summary>升级页使用完整固定字形；局部灰度相关允许蓝色背景亮度和文字比例变化。</summary>

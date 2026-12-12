@@ -139,7 +139,13 @@ public sealed partial class StageSkipService
             return limited;
         }
         var result = await CompleteExecutedSkipCoreAsync(serial, layout, _executionDialog is null || capture is not null ? null : current, ct, Returned,
-            capture is null ? null : (frame, token) => capture.ReadRewards(frame, count, _automation.GlobalScreens.TextOcr, token));
-        return result.Success || result.AwaitingStageConfirmation ? result with { ExecutedCount = count, RemainingAp = remainingAp, IsApInsufficient = daily && remainingAp < before.Cost } : result;
+            capture is null ? null : (frame, token) => capture.ReadRewards(frame, count, _automation.GlobalScreens.TextOcr, token), daily: daily);
+        if (!result.Success && !result.AwaitingStageConfirmation) return result;
+        // 优先用结算后的实测余额（可能升级回体）。已结算却离开关卡时，仅用已复核过的扣减预览停止末批，
+        // 不把预览记成实测余额，也不据此继续消费。
+        var stopAtPreview = (result.SettledAtHome || result.AwaitingStageConfirmation) &&
+            remainingAp is null && ap - (long)count * before.Cost < before.Cost;
+        return result with { ExecutedCount = count, RemainingAp = remainingAp,
+            IsApInsufficient = daily && (remainingAp < before.Cost || stopAtPreview) };
     }
 }

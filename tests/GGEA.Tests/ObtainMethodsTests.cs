@@ -8,6 +8,58 @@ namespace GGEA.Tests;
 
 public partial class CharacterRequestPageTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ObtainMethods_UsesSingleMoveFrameAndIgnoresMovingRows(bool drag)
+    {
+        byte[] Panel(int? y, bool move, bool title = false)
+        {
+            var screen = Empty();
+            if (title) PasteTemplate(screen, "title_obtain_methods.png", 830, 69);
+            Paste(screen, ConfigService.ResolvePath("resources/templates/common/close.png"), 779, 934);
+            if (y is int top)
+            {
+                PasteTemplate(screen, "source_develop.png", 772, top);
+                if (move) PasteTemplate(screen, "source_move.png", 1534, top + 15);
+            }
+            return Encode(screen);
+        }
+
+        // 滚动期间的按钮先后经过两处，停下时只有一帧亮起。无需再次命中按钮或窗口标题。
+        var adb = new FakeAdbService(drag ? Panel(null, false, true) : Panel(480, true, true));
+        if (drag) adb.EnqueueScreenshots(Panel(695, true), Panel(570, true), Panel(480, true));
+        adb.EnqueueScreenshots(Panel(480, false));
+        using var auto = new AutomationService(adb, new TemplateMatcher(), new TestLog());
+        Assert.True(await new ObtainMethodsNavigator(auto).OpenDevelopmentAsync("test", default));
+        Assert.Equal(drag ? 1 : 0, adb.Swipes.Count);
+        Assert.Equal(drag ? 5 : 1, adb.ScreenshotCount);
+        Assert.InRange(Assert.Single(adb.Taps).Y, 526, 545);
+    }
+
+    [Fact]
+    public async Task ObtainMethods_NoMoveNeverTapsAnotherCardAndHonorsCancellation()
+    {
+        var screen = Empty();
+        PasteTemplate(screen, "title_obtain_methods.png", 830, 69);
+        Paste(screen, ConfigService.ResolvePath("resources/templates/common/close.png"), 779, 934);
+        PasteTemplate(screen, "source_develop.png", 772, 480);
+        PasteTemplate(screen, "source_move.png", 1534, 214);
+        using var stop = new CancellationTokenSource();
+        var adb = new FakeAdbService(Encode(screen))
+        {
+            BeforeScreenshotAsync = (number, _) =>
+            {
+                if (number == 4) stop.Cancel();
+                return Task.CompletedTask;
+            }
+        };
+        using var auto = new AutomationService(adb, new TemplateMatcher(), new TestLog());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new ObtainMethodsNavigator(auto).OpenDevelopmentAsync("test", stop.Token));
+        Assert.Empty(adb.Taps);
+    }
+
     [Fact]
     public async Task RecoverSlotListClosesObtainMethodsOnlyOnce()
     {

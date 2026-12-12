@@ -98,7 +98,7 @@ public sealed class ShopService
             freeTextTemplatePath, freeBuyTemplatePath);
         bool previouslyFree = false;
         TemplateMatchResult? authorizedBuy = null;
-        // 免费商品检测使用完整等待预算，容纳慢加载；结果弹窗沿用同一上限，最终授权只重取完整校验通过但过期的帧。
+        // 商品列表等待加载。进入购买确认后改用独立的取证上限，价格和商品不符时立即停止。
         var detectionTimeoutMs = Math.Max(0, waitTimeoutMs);
         var deadline = Environment.TickCount64 + detectionTimeoutMs;
         while (Environment.TickCount64 < deadline)
@@ -127,7 +127,7 @@ public sealed class ShopService
         _log.Info($"已确认钻石价格为免费，点击购买: ({authorizedBuy.CenterX},{authorizedBuy.CenterY})");
         await Task.Delay(networkSettleDelayMs, ct);
 
-        // 最终授权独立于前置商品免费识别；仅过期允许有限重取。
+        // 免费价格与最终授权分开核对。商品、价格有变化或存在风险时立即否决，后续免费帧不能覆盖。
         var finalRecognizer = new ShopConfirmationRecognizer(_diamondChecker);
         bool priceVerified = false;
         const int maxConfirmationFrames = 6;
@@ -167,10 +167,10 @@ public sealed class ShopService
             }
             if (!evidence.CanConfirm(Environment.TickCount64))
             {
-                if ((evidence.Expired || evidence.Safety == PurchaseSafety.SafeFree || png is not null && evidence.Safety == PurchaseSafety.Unknown) &&
+                if ((evidence.Expired || evidence.Safety == PurchaseSafety.SafeFree || evidence.WaitingForButton) &&
                     frame < maxConfirmationFrames - 1)
                 {
-                    priceVerified = false;
+                    priceVerified = evidence.WaitingForButton && Environment.TickCount64 - captureStarted <= PurchaseEvidence.LifetimeMs;
                     await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
                     _log.Info("商店最终确认尚未就绪，重新读取价格与按钮。");
                     continue;
@@ -184,18 +184,35 @@ public sealed class ShopService
                 return ShopOutcome.ConfirmationUnresolved;
             }
             var button = evidence.Button!;
-            await _automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
+            if (!await _automation.TryTapBeforeAsync(serial, button.CenterX, button.CenterY,
+                evidence.CaptureStarted + PurchaseEvidence.LifetimeMs, ct))
+            {
+                SaveRejectedEvidence(png, new(PurchaseSafety.Unknown, "输入前免费证据已过期，未发送购买", null, captureStarted));
+                return ShopOutcome.ConfirmationUnresolved;
+            }
             _log.Info($"已按 SafeFree 证据点击确认购买: ({button.CenterX},{button.CenterY})");
             break;
         }
         await Task.Delay(networkSettleDelayMs, ct);
 
-        // 6. 等待结果弹窗并点击关闭
-        if (!await _navigation.ClickWhenAppearsAsync(
-                serial, resultCloseTemplatePath, resultClose, "结果弹窗关闭按钮", GameTiming.ReceiptWindow(waitTimeoutMs), threshold, ct))
+        // 旧确认框上的「取消」与结果「关闭」外框很相似，必须先排除旧框，再匹配关闭字形。
+        var close = new DialogCloseRecognizer();
+        var dialog = shopLayout.Require("confirmDialog", "商店布局缺少购买弹窗标题");
+        var titlePath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(confirmBuyTemplatePath))!, dialog.Template!);
+        var titleOptions = new WaitOptions { Roi = dialog.Roi, Threshold = .95, AllowGlobalContinuation = false };
+        var receipt = await StableObservation.FirstAsync(async () =>
         {
+            var screen = await _automation.CaptureScreenAsync(serial, ct);
+            if (await _automation.MatchImageAsync(screen, titlePath, titleOptions, ct) is not null) return null;
+            return close.Match(screen, resultCloseTemplatePath, resultClose, Math.Max(.90, threshold), ct);
+        }, GameTiming.ReceiptWindow(waitTimeoutMs), ct);
+        if (receipt is null)
+        {
+            _log.Warn("已提交购买，未确认结果弹窗，不再发送购买。");
             return ShopOutcome.ReceiptUnconfirmed;
         }
+        await _automation.TapAsync(serial, receipt.CenterX, receipt.CenterY, ct);
+        _log.Info($"已点击结果弹窗关闭按钮: ({receipt.CenterX},{receipt.CenterY})");
 
         // 等待关闭结果弹窗后的页面加载完成，再返回主界面。
         await Task.Delay(networkSettleDelayMs, ct);

@@ -64,7 +64,7 @@ public sealed class FierceEnemySkipService(AutomationService automation, IGgeaLo
                     log.Info($"强敌略过：{selection.Unit.Name} / {selection.Difficulty}，已确认关卡、难度及略过按钮。");
                     return await createSkip((frame, token) => IsDetail(frame, unit, token) &&
                         new FierceEnemyAssaultSkipCountRecognizer(ocr).Recognize(frame, token).Remaining is not null)
-                        .SkipCurrentAsync(serial, layout, ct);
+                        .SkipPresetAsync(serial, layout, ct);
                 }
             }
             if (attempt == 0)

@@ -51,7 +51,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
         {
             if (await Find(frame, Event + "boss", Title, ct) is { } boss) return new("boss", boss);
             if (await Find(frame, Event + "story", Title, ct, .90) is not { } story) return null;
-            if (EntryPhase is not null && !await EntryPhase.ConfirmEntryPhaseAsync(frame, ct)) return null;
+            if (EntryPhase is not null) frame = lastFrame = await EntryPhase.ConfirmEntryPhaseAsync(frame, ct);
             var locked = await Find(frame, LimitedEntryLock.EntryTemplate, LimitedEntryLock.Boss, ct, .90);
             return locked is null ? new("story", story) : new("locked", locked);
         }
@@ -88,23 +88,20 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
             log.Info(rare ? L.Text("略过稀有 BOSS 一次。") : $"BOSS / {difficulty}");
             await Tap(button, ct);
             step = L.Text("识别略过券弹窗与可用操作");
-            var choice = await WaitForObservation(frame => DialogAction(frame, rare, ct), ct) ?? await CancelUnconfirmedDialog(ct);
+            var choice = await WaitForTicketAsync(difficulty, rare, maximumSent: false, ct);
+            if (choice.Kind == "max")
+            {
+                await Tap(choice.Button, ct);
+                step = L.Text("设置最大次数后确认执行按钮");
+                choice = await WaitForTicketAsync(difficulty, rare, maximumSent: true, ct);
+            }
+            // 执行只在此处发送。进入结算后，任何列表残帧都不再授权补点。
             await Tap(choice.Button, ct);
             if (choice.Kind == "cancel")
             {
                 step = L.Text("券不足取消后返回 BOSS 列表");
                 await WaitBoss(ct);
                 return true;
-            }
-            if (choice.Kind == "max")
-            {
-                step = L.Text("设置最大次数后确认执行按钮");
-                var execute = await WaitForObservation(async frame =>
-                {
-                    var next = await DialogAction(frame, rare, ct);
-                    return next?.Kind == "execute" ? next : null;
-                }, ct) ?? await CancelUnconfirmedDialog(ct);
-                await Tap(execute.Button, ct);
             }
             step = L.Text("执行后确认结算、稀有登场或返回列表");
             await ReturnAfterSkip(ct);
@@ -147,6 +144,19 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
             ? new("result", ok) : new("pending", title);
     }
 
+    private async Task<Observation?> FindCardAsync(ScreenImage frame, FierceEnemyDifficulty difficulty, CancellationToken ct)
+    {
+        var rare = await FindRare(frame, ct);
+        Roi? label = rare is null
+            ? await Task.Run(() => labels.Find(frame, difficulty, ct), ct)
+            : new Roi(1040, rare.Y + 55, 100, 30);
+        if (label is not { } found || FierceEnemyDifficultyRecognizer.GetSkipRegion(found) is not { } region) return null;
+        if (rare is null && await Find(frame, LimitedEntryLock.Template,
+            new Roi(1270, found.Y + 55, 330, 175), ct, .90) is { } locked) return new("locked", locked);
+        var button = await Find(frame, "stage/event/button_skip", new Roi(region.X - 25, region.Y - 16, region.Width + 50, region.Height + 32), ct, .88);
+        return button is null ? null : new Observation(rare is null ? "regular" : "rare", button);
+    }
+
     /// <summary>先检查当前屏的稀有标记和目标难度，仅在没有可用目标时浏览其他卡片。</summary>
     private async Task<Observation> Locate(FierceEnemyDifficulty difficulty, ScreenImage entryFrame, CancellationToken ct)
     {
@@ -158,16 +168,7 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
             // 没有操作目标时仍须用本帧标题授权滚动。
             async Task<Observation?> ScrollIfOnList() =>
                 allowScroll && await Find(frame, Event + "boss", Title, ct) is { } title ? new("scroll", title) : null;
-            var rare = await FindRare(frame, ct);
-            Roi? label = rare is null
-                ? await Task.Run(() => labels.Find(frame, difficulty, ct), ct)
-                : new Roi(1040, rare.Y + 55, 100, 30);
-            if (label is not { } found || FierceEnemyDifficultyRecognizer.GetSkipRegion(found) is not { } region) return await ScrollIfOnList();
-            // 锁可能出现在整张卡片中央，或仅覆盖略过按钮。只检查本难度卡片内这两个位置。
-            if (rare is null && await Find(frame, LimitedEntryLock.Template,
-                new Roi(1270, found.Y + 55, 330, 175), ct, .90) is { } locked) return new("locked", locked);
-            var button = await Find(frame, "stage/event/button_skip", new Roi(region.X - 25, region.Y - 16, region.Width + 50, region.Height + 32), ct, .88);
-            return button is null ? await ScrollIfOnList() : new Observation(rare is null ? "regular" : "rare", button);
+            return await FindCardAsync(frame, difficulty, ct) ?? await ScrollIfOnList();
         }
         // 先从当前可见卡片选择；每次未命中才滚动一次，再用新帧重新识别。
         int[] movements = [420, 420, -245, -245, -245, -245, -245];
@@ -202,11 +203,36 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
         throw Unknown();
     }
 
-    private async Task<Observation> CancelUnconfirmedDialog(CancellationToken ct)
+    // 首次等待耗尽后再看新帧。只有从未见过券弹窗且原卡仍可操作，才能补点一次打开弹窗。
+    private async Task<Observation> WaitForTicketAsync(FierceEnemyDifficulty difficulty, bool rare, bool maximumSent, CancellationToken ct)
     {
+        bool dialogSeen = maximumSent, retried = false, visible = false;
+        var start = Environment.TickCount64;
+        var deadline = start + GameTiming.ReceiptWindow(GameTiming.ShortRecognitionTimeoutMs);
+        ScreenImage frame;
+        do
+        {
+            frame = await Capture(ct);
+            visible = await Find(frame, Event + "ticket_dialog", new(725, 287, 480, 92), ct, .92) is not null;
+            if (visible)
+            {
+                dialogSeen = true;
+                if (await DialogAction(frame, rare, ct) is { } action && (!maximumSent || action.Kind != "max"))
+                    return action;
+            }
+            else if (!dialogSeen && !retried && Environment.TickCount64 - start >= GameTiming.ShortRecognitionTimeoutMs &&
+                await ReadSkipResult(frame, ct) is null && await Find(frame, Event + "boss", Title, ct) is not null &&
+                await FindCardAsync(frame, difficulty, ct) is { } card && card.Kind == (rare ? "rare" : "regular"))
+            {
+                retried = true;
+                await Tap(card.Button, ct);
+                deadline = Environment.TickCount64 + GameTiming.ShortRecognitionTimeoutMs;
+                log.Info("限时活动 BOSS：仍在原卡片，已重新打开一次略过券弹窗。");
+            }
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct));
+
         var failure = Unknown();
-        var frame = await Capture(ct);
-        if (await Find(frame, Event + "ticket_dialog", new(725, 287, 480, 92), ct, .92) is not null &&
+        if (visible &&
             await Find(frame, "dialog/cancel", Cancel, ct) is { } cancel)
         {
             if (evidence is not null)
@@ -220,7 +246,6 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
 
     private async Task<Observation?> DialogAction(ScreenImage frame, bool rare, CancellationToken ct)
     {
-        if (await Find(frame, Event + "ticket_dialog", new(725, 287, 480, 92), ct, .92) is null) return null;
         if (DiamondSafetyChecker.CountRedPixels(frame.Bgra, frame.Width, RemainingTickets) >= DiamondSafetyChecker.DefaultRedPixelThreshold &&
             await Find(frame, Event + "insufficient_execute", Execute, ct) is not null)
         {

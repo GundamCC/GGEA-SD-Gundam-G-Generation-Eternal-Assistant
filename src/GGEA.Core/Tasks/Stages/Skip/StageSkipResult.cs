@@ -9,6 +9,7 @@ public sealed record StageSkipResult(
 {
     internal bool DailyApBudgetUnreadable { get; init; }
     internal bool AwaitingStageConfirmation { get; init; }
+    internal bool SettledAtHome { get; init; }
     internal int? CapturedUnits { get; init; }
     public int ExecutedCount { get; init; }
     public int? RemainingAp { get; init; }

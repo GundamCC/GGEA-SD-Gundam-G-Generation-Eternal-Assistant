@@ -80,7 +80,7 @@ public sealed partial class SortieFlowService
 
     private async Task<ScreenImage> CaptureProgressScreenAsync(string serial, CancellationToken ct)
     {
-        var screen = await _automation.CaptureScreenAsync(serial, ct);
+        var screen = await _automation.CaptureSortieScreenAsync(serial, ct);
         if (screen.Width != 1920 || screen.Height != 1080)
             throw new InvalidOperationException("自动推图仅支持 1920×1080 横屏，已停止。");
         return screen;

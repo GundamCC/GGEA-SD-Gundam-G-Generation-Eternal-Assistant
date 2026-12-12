@@ -21,6 +21,9 @@ public sealed record StageNodeRecognition(
     /// <summary>CLEAR 与 COMPLETE 都表示通关；略过仍由业务流程复核实际按钮、次数和 AP。</summary>
     public bool HasPassed => State is WorkStageNodeState.Completed or WorkStageNodeState.Cleared;
 
+    /// <summary>战后 NEXT 明确指向本关，且新帧仍选中该未通关节点。单独的旧选中框不能授权再次出击。</summary>
+    internal bool SelectedByNext { get; init; }
+
     /// <summary>只表明编号观察缺失，不伪造节点、坐标、未通关状态或作品进度。</summary>
     public static StageNodeRecognition Unidentified { get; } = new(0, 0, WorkStageKind.Unknown,
         null, WorkStageNodeState.Unknown, null, "当前关卡编号未识别，沿用游戏当前选择。");

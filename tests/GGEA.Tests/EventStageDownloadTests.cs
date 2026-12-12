@@ -12,7 +12,8 @@ public sealed class EventStageDownloadTests
     [InlineData(true, 0)]
     [InlineData(false, 0)]
     [InlineData(false, 3)]
-    public async Task DownloadDialogWinsOverVisibleStageTitle(bool allow, int framesWithoutCancel)
+    [InlineData(false, 1, true)]
+    public async Task DownloadDialogWinsOverVisibleStageTitle(bool allow, int framesWithoutCancel, bool alternating = false)
     {
         byte[] Frame(string name) => File.ReadAllBytes(ConfigService.ResolvePath($"Fixtures/Navigation/{name}.png"));
         var story = Frame("limited-daily-story_return");
@@ -31,6 +32,12 @@ public sealed class EventStageDownloadTests
         var downloadOnly = ImageCodec.EncodePng(overlay.Bgra, overlay.Width, overlay.Height);
         var cancel = Paste("cancel", 560);
         var modal = ImageCodec.EncodePng(overlay.Bgra, overlay.Width, overlay.Height);
+        if (alternating)
+        {
+            var cancelOnly = ImageCodec.DecodePng(stages);
+            DismantleEntryTests.Paste(cancelOnly.Bgra, "resources/templates/dialog/cancel.png", 560, 800);
+            modal = ImageCodec.EncodePng(cancelOnly.Bgra, cancelOnly.Width, cancelOnly.Height);
+        }
         var adb = new FakeAdbService(story);
         int afterDownload = 0;
         int dialogFrames = 0;

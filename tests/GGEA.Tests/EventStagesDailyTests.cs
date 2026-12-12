@@ -25,14 +25,16 @@ public class EventStagesDailyTests
         Assert.Equal(ten, await service.ReadDailyTenCountAsync(frame, default));
     }
 
-    [Fact]
-    public async Task DailyRewardScrollRevealsSecondHalfTicket()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public async Task DailyRewardScrollRevealsSecondHalfTicket(int staleFrames)
     {
         byte[] Frame(string view) => File.ReadAllBytes(ConfigService.ResolvePath($"Fixtures/Navigation/daily-reward-{view}.png"));
         var top = Frame("top");
         var bottom = Frame("bottom");
         var device = new FakeAdbService(top);
-        device.ScreenshotProvider = () => device.Swipes.Count == 0 ? top : bottom;
+        device.ScreenshotProvider = () => device.Swipes.Count == 0 || staleFrames-- > 0 ? top : bottom;
         using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
         var activity = LimitedEventDefinition.Load().Single(e => e.Phase == "second");
         Assert.Equal(10, await new EventStagesService(automation, "test", activity).ReadMissionProgressAsync(default));
@@ -42,6 +44,41 @@ public class EventStagesDailyTests
 
     // 历史回放中的海报和左栏都属于 G-Unit，独立于用户本期的活动目录。
     private static readonly LimitedEventDefinition ListFixtureActivity = new(1, "G-Unit", 7, 0, 3, 1, "logo_l_series_2170");
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PartialRewardIsRecheckedBeforeAuthorizingMoreAp(bool tabFades)
+    {
+        var old = File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/daily-reward-top.png"));
+        var current = ImageCodec.DecodePng(old);
+        TestImageFactory.PasteColoredBlock(current.Bgra, 1920, 230, 9, 1048, 525, 117, 177, 252);
+        if (tabFades) TestImageFactory.PasteColoredBlock(current.Bgra, 1920, 165, 75, 896, 94, 0, 0, 0);
+        var updated = ImageCodec.EncodePng(current.Bgra, current.Width, current.Height);
+        int reads = 0;
+        var device = new FakeAdbService(updated) { ScreenshotProvider = () => ++reads == 1 ? old : updated };
+        using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
+        var activity = LimitedEventDefinition.Load().Single(e => e.Phase == "first");
+        Assert.Equal(10, await new EventStagesService(automation, "test", activity).ReadMissionProgressAsync(default));
+        Assert.Equal(2, reads);
+        Assert.Empty(device.Swipes);
+        Assert.Empty(device.Taps);
+    }
+
+    [Fact]
+    public async Task PhaseLabelBehindContinuationCannotAuthorizeEntry()
+    {
+        var story = File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/story-phase-first.png"));
+        var covered = ImageCodec.DecodePng(story);
+        var overlay = ImageCodec.DecodePng(SortieTapToNextSamples.CreateFrame(y: 840));
+        Buffer.BlockCopy(overlay.Bgra, 780 * 1920 * 4, covered.Bgra, 780 * 1920 * 4, 300 * 1920 * 4);
+        var device = new FakeAdbService(story);
+        using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
+        var activity = LimitedEventDefinition.Load().Single(e => e.Phase == "first");
+        var confirmed = await new EventStagesService(automation, "test", activity).ConfirmEntryPhaseAsync(covered, default);
+        Assert.NotSame(covered, confirmed);
+        Assert.InRange(Assert.Single(device.Taps).Y, 780, 900);
+    }
 
     [Theory]
     [InlineData("first", "second", 498)]

@@ -118,21 +118,15 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                         log.Info(L.Format($"开始核对第 {slot + 1} 栏角色要求。"));
                         await ProcessSlotAsync(slot);
                     }
-                    catch (InvalidOperationException) when (!IsCurrent())
+                    catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
                     {
-                        // 旧委托可能已经被新的详情或列表替换；只从实际确认的角色页恢复。
-                        break;
-                    }
-                    catch (InvalidOperationException ex)
-                    {
+                        // 机体查找的独立预算到期只影响本栏。取消、设备和连接异常仍交给上层。
+                        ct.ThrowIfCancellationRequested();
+                        if (!IsCurrent()) break;
                         var reason = L.Format($"第 {slot + 1} 栏未完成：{ex.Message}");
                         log.Warn(reason);
                         // 只撤回可识别的页面，不重放可能已经生效的承接、开发或交付。
-                        if (!await RecoverSlotListAsync(serial, ct))
-                        {
-                            if (ReopenRequestList is null || !await ReopenRequestList(serial, ct)) throw;
-                            await WaitForListAsync(serial, ct);
-                        }
+                        if (!await RestoreListAsync()) throw;
                         if (failures.Count == previousFailures) failures.Add(reason);
                         log.Info(L.Text("已恢复角色要求列表，继续检查后续栏位。"));
                     }
@@ -142,9 +136,18 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     await WaitForListAsync(serial, ct);
                     if (IsCurrent()) return new CharacterRequestResult(accepted, reported, failures) { Notices = notices };
                 }
-                await ReturnToRequestListAsync(serial, ct);
+                // 跨刷新时也可能停在库存、开发详情或路线图上。先撤回旧操作再开始新一期。
+                if (!await RestoreListAsync()) throw Unknown();
                 period = ReadRefreshPeriod();
                 log.Info(L.Format($"三栏委托已刷新，从第一栏重新检查。此前已完成 {reported} 项。"));
+            }
+
+            async Task<bool> RestoreListAsync()
+            {
+                if (await RecoverSlotListAsync(serial, ct)) return true;
+                if (ReopenRequestList is null || !await ReopenRequestList(serial, ct)) return false;
+                await WaitForListAsync(serial, ct);
+                return true;
             }
 
             async Task CollectAsync(int slot, bool delivering = false)
@@ -405,6 +408,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         var screen = await WaitOfferAsync(serial, ct);
         if (screen.Request is not { } original)
             return (screen, _catalog!.FailureReason ?? L.Text("强化委托未能与表格核对"));
+        bool restocked = false;
         while (screen.Detail.Action == Control.Challenge && screen.Request!.Progress < original.Offer.Amount)
         {
             if (!isCurrent()) throw Unknown();
@@ -416,19 +420,24 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             if (result == UpgradeOutcome.Applied) break;
             if (result == UpgradeOutcome.NoMaterials) return (screen, L.Format($"{original.Name}：可用强化材料不足"));
             if (screen.Detail.Action != Control.Challenge || screen.Request != original) throw Unknown();
+            // 补开发没有增加强化进度。列表尚未更新或等级误读时，原委托不能再次授权消费。
+            if (restocked) return (screen, L.Format($"{original.Name}：补开发后首台仍为满级，本轮不再补开发"));
             if (RestockFromList is null || DevelopmentRequestIndex.ForStrength(original) is not { } target)
                 return (screen, L.Format($"{original.Name}：首台已满级，无法继续强化"));
 
             // 从原栏位进入开发；回到列表后重新识别同一委托，才允许再次点击挑战。
             await TapAsync(serial, screen.Detail.Back, ct);
             await RequireActiveSlotAsync(serial, slot, ct);
+            if (!isCurrent()) throw Unknown();
             log.Info(L.Format($"升序首台已满级，准备补开发作品 {target.Route.SeriesId} 的基准机体 {target.UnitId}。"));
             var made = await RestockFromList(serial, target, isCurrent, ct);
             await RequireActiveSlotAsync(serial, slot, ct);
+            if (!isCurrent()) throw Unknown();
             await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
             screen = await SameOfferAsync();
             if (screen.Detail.Action != Control.Challenge || screen.Request != original) throw Unknown();
             if (!made) return (screen, L.Format($"{original.Name}：未能补开发系列基准机体"));
+            restocked = true;
         }
         if (screen.Detail.Action != Control.Report || screen.Request!.Progress != original.Offer.Amount) throw Unknown();
         return (screen, null);
@@ -584,8 +593,10 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     {
         var inventory = ocr is null ? null : new DeliveryPage(ocr, protection ?? new(), 1);
         var methods = new ObtainMethodsNavigator(automation);
+        var develop = development is null ? null : new RequestDevelopmentExit(automation, log, development);
         bool methodsClosed = false, canceled = false, returned = false;
         bool unitBackSent = false, upgradeListBackSent = false;
+        bool unlockDismissed = false;
         string? upgradePage = null;
         ScreenImage? frame;
         string page;
@@ -594,14 +605,23 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         {
             frame = await automation.CaptureScreenAsync(serial, ct);
             await automation.GlobalScreens.CheckAbnormalScreenAsync(frame, ct);
-            if (methods.Read(frame, ct) is { } panel)
+            Roi? exit = null;
+            if (_unlockTitle.Match(_matcher, frame, .90, new(820, 50, 280, 90), ct) is not null)
+            {
+                page = "新角色解放";
+                if (!unlockDismissed && _ok.Match(_matcher, frame, .87, DialogOkArea, ct) is { } ok)
+                {
+                    exit = ok.Region;
+                    unlockDismissed = true;
+                }
+            }
+            else if (methods.Read(frame, ct) is { } panel)
             {
                 page = "主要获得方式";
                 if (!methodsClosed)
                 {
-                    await TapAsync(serial, panel.Close, ct);
+                    exit = panel.Close;
                     methodsClosed = true;
-                    deadline = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
                 }
             }
             else if (inventory?.FindCancel(frame, ct) is { } cancel)
@@ -609,7 +629,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 page = "交付库存";
                 if (!canceled && !returned)
                 {
-                    await TapAsync(serial, cancel, ct);
+                    exit = cancel;
                     canceled = true;
                 }
             }
@@ -619,9 +639,16 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 page = "角色要求详情";
                 if (!returned)
                 {
-                    await TapAsync(serial, detail.Back, ct);
+                    exit = detail.Back;
                     returned = true;
                 }
+            }
+            else if (develop is not null && !returned && !canceled && await develop.ReadAsync(frame, ct) is { } layer)
+            {
+                // 从作品列表进入的补开发会退回作品列表，由宿主核对主页后重新进入基地。
+                if (layer.SeriesList) return false;
+                page = layer.Page;
+                exit = layer.Button;
             }
             else if (_upgrade is not null && !returned && !canceled && !upgradeListBackSent)
             {
@@ -634,18 +661,23 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 page = upgradePage ?? "未识别页面";
                 if (upgradePage is not null && _upgrade.MatchBack(frame, ct) is { } back)
                 {
-                    await TapAsync(serial, back.Region, ct);
+                    exit = back.Region;
                     if (upgradePage == "单位资料") unitBackSent = true;
                     else upgradeListBackSent = true;
                     upgradePage = null;
                 }
             }
             else page = "未识别页面";
-            await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
-        } while (Environment.TickCount64 < deadline);
+            if (exit is { } button)
+            {
+                await TapAsync(serial, button, ct);
+                // 每层仅可退出一次，慢设备上的后续页面各自保留完整等待时间。
+                deadline = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
+            }
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct));
         log.Warn(L.Format($"恢复角色要求列表超时，最后画面：{L.Text(page)}；已取消库存：{canceled}，已点击详情返回：{returned}。"));
         await automation.RecognitionEvidence.SaveContextAsync("character-request-recovery", serial, frame,
-            new { step = "恢复角色要求列表", page, canceled, returned, unitBackSent, upgradeListBackSent });
+            new { step = "恢复角色要求列表", page, methodsClosed, canceled, returned, unitBackSent, upgradeListBackSent, unlockDismissed });
         return false;
     }
 

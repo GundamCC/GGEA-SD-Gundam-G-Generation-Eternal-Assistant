@@ -123,21 +123,33 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
             throw new InvalidOperationException(L.Text("当前游戏语言缺少故事事件识别素材。"));
         ocr.Validate();
         var locked = new Target(LimitedEntryLock.EntryTemplate, LimitedEntryLock.Supply);
-        var entry = await StableObservation.FirstAsync<Target>(async () =>
+        async Task<Target> ReadEntryAsync(bool requireStory) => await StableObservation.FirstAsync<Target>(async () =>
         {
             var frame = await Capture(ct);
-            if (await IsResetReceipt(frame, ct)) return Complete;
-            if (await Match(frame, Supply, ct) is not null) return Supply;
+            if (await IsResetReceipt(frame, ct)) return requireStory ? null : Complete;
+            if (await Match(frame, Supply, ct) is not null) return requireStory ? null : Supply;
             if (await Match(frame, Story, ct) is null) return null;
-            if (EntryPhase is not null && !await EntryPhase.ConfirmEntryPhaseAsync(frame, ct)) return null;
+            if (EntryPhase is not null) frame = lastFrame = await EntryPhase.ConfirmEntryPhaseAsync(frame, ct);
             return await Match(frame, locked, ct) is null ? Story : locked;
         }, GameTiming.RecognitionTimeoutMs, ct) ?? throw Failure("确认启动页面（故事事件、补给或重置完成）");
-        if (entry == locked) return false;
+        var entry = await ReadEntryAsync(requireStory: false);
         if (entry == Complete)
         {
-            var underlying = await CloseResetReceipt(ct);
+            var underlying = await CloseResetReceipt(ct, lastFrame);
             if (underlying == Results) await Click(Results, ResultClose, ct);
+            if (EntryPhase is not null)
+            {
+                // 完成回执属于上次任务。先核对原池重置结果，再重新定位用户本次选择的作品、期别和锁标。
+                await OpenStatus(Supply, ct);
+                if (!(await ReadPool(ct)).IsNew) throw Failure("复核重置后新池，两类已获得数应为零");
+                await Click(Status, ModalClose, ct);
+                if (await WaitParent(ct) != Supply) throw Failure("重置完成后确认补给页");
+                await EntryPhase.NavigateAsync(EventStagesService.Destination.Story,
+                    _ => throw Failure("重置完成后复核所选活动"), ct, verifyActivity: true);
+                entry = await ReadEntryAsync(requireStory: true);
+            }
         }
+        if (entry == locked) return false;
         if (entry == Story) await automation.TapAsync(serial, 1656, 720, ct);
         await Click(Supply, OpenSettings, ct);
         await Configure(ct);
@@ -348,12 +360,13 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
     private async Task<bool> IsResetReceipt(ScreenImage frame, CancellationToken ct) =>
         await Match(frame, Complete, ct) is not null && await Match(frame, ResetMessage, ct) is not null;
 
-    private async Task<Target> CloseResetReceipt(CancellationToken ct)
+    private async Task<Target> CloseResetReceipt(CancellationToken ct, ScreenImage? initial = null)
     {
         // 完成提示的蓝色按钮会发光。先核对标题和正文，再用同一通用 OK 素材的字形与蓝色亮态复核。
         var ok = await StableObservation.FirstAsync(async () =>
         {
-            var frame = await Capture(ct);
+            var frame = initial ?? await Capture(ct);
+            initial = null;
             if (!await IsResetReceipt(frame, ct)) return null;
             return await Match(frame, Ok, ct) ?? buttons.MatchBlueLabel(frame,
                 ConfigService.ResolvePath($"resources/templates/{Ok.Key}.png"), Ok.Area, .90, ct);
@@ -371,7 +384,7 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
         return await StableObservation.FirstAsync<Target>(async () =>
         {
             var frame = await Capture(ct);
-            if (await Match(frame, Status, ct) is not null) return null;
+            if (await IsResetReceipt(frame, ct) || await Match(frame, Status, ct) is not null) return null;
             if (await Match(frame, Supply, ct) is not null) return Supply;
             return await Match(frame, Results, ct) is not null ? Results : null;
         }, 20000, ct) ?? throw Failure("关闭弹窗后确认补给页或结果页");

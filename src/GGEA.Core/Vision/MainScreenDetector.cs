@@ -134,6 +134,10 @@ public sealed class MainScreenDetector
     public async Task<bool> IsMainScreenAsync(string serial, CancellationToken ct = default) =>
         (await DetectButtonAsync(serial, ct)).State == MainScreenButtonState.Activated;
 
+    /// <summary>在业务已有的截图上核对主界面，避免额外取帧漏掉升级或结算提示。</summary>
+    internal bool IsMainScreen(ScreenImage screen, CancellationToken ct) =>
+        Accepted(Evaluate(screen, _options.ActivatedTemplatePath, _options.ButtonRoi, ct)) is not null;
+
     /// <summary>沿用原匹配算法和 ROI，保留阈值过滤前的候选，以解释未命中而不重复匹配。</summary>
     private RecognitionCandidate Evaluate(ScreenImage screen, string templatePath, Roi roi, CancellationToken ct)
     {

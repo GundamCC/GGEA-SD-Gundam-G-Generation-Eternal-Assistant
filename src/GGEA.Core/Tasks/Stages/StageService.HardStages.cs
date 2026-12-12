@@ -8,12 +8,14 @@ namespace GGEA.App.Tasks;
 
 public sealed partial class StageService
 {
+    internal readonly record struct HardStageObservation(bool Success, int? HardIndex, string Message, StageNodeRecognition? Node = null);
+
     /// <summary>
     /// 进入作品关卡页后优先识别当前 HARD STAGE 标题。
     /// 普通用户通常已通关作品，游戏会自动落在最后一个 HARD；标题命中时可快速确认。
     /// 标题未命中时改为具体关卡识别并向调用方报告，不再擅自返回或点击其他节点。
     /// </summary>
-    internal async Task<(bool Success, int? HardIndex, string Message)> ReadCurrentHardStageAsync(
+    internal async Task<HardStageObservation> ReadCurrentHardStageAsync(
         string serial,
         UiLayout stageLayout,
         HardStageEntry work,
@@ -22,7 +24,7 @@ public sealed partial class StageService
         await ClearStageContinuationsAsync(serial, ct);
         if (_titleRecognizer is null)
         {
-            return (true, null, "未启用标题识别");
+            return new(true, null, "未启用标题识别");
         }
 
         var title = stageLayout.Require("stageTitle", "关卡布局缺少 stageTitle 锚点");
@@ -45,7 +47,7 @@ public sealed partial class StageService
 
         if (match is not null && match.HardIndex is >= 1 && match.HardIndex <= work.HardCount)
         {
-            return (true, match.HardIndex, $"识别到 HARD STAGE {match.HardIndex}");
+            return new(true, match.HardIndex, $"识别到 HARD STAGE {match.HardIndex}");
         }
 
         if (_progressReader is not null)
@@ -62,21 +64,21 @@ public sealed partial class StageService
                 } && hardIndex is >= 1 and <= 5 && hardIndex <= work.HardCount)
             {
                 _log.Info($"标题识别失败，已由左侧关卡轨道确认 HARD {hardIndex}: {node.Message}");
-                return (true, hardIndex, $"左侧关卡轨道识别确认 HARD {hardIndex}");
+                return new(true, hardIndex, $"左侧关卡轨道识别确认 HARD {hardIndex}", node);
             }
 
             Context.Invalidate();
             return node is null
-                ? (false, null, "未识别到 HARD STAGE 标题，且无法确认当前具体关卡；已停止自动操作")
-                : (false, null, $"未识别到 HARD STAGE 标题；{node.Message}。已停止自动操作，请确认通关进度");
+                ? new(false, null, "未识别到 HARD STAGE 标题，且无法确认当前具体关卡；已停止自动操作")
+                : new(false, null, $"未识别到 HARD STAGE 标题；{node.Message}。已停止自动操作，请确认通关进度", node);
         }
 
         if (match is null)
         {
-            return (false, null, "未识别到 HARD STAGE 标题，无法确认当前具体关卡");
+            return new(false, null, "未识别到 HARD STAGE 标题，无法确认当前具体关卡");
         }
 
-        return (false, null, $"识别到无效 HARD STAGE {match.HardIndex}，作品仅配置 HARD 1~{work.HardCount}");
+        return new(false, null, $"识别到无效 HARD STAGE {match.HardIndex}，作品仅配置 HARD 1~{work.HardCount}");
     }
 
     /// <summary>关卡识别授权关闭完整底部继续文字；复用会话冷却和安全规则，未知帧、略过按钮均不点击。</summary>
@@ -240,12 +242,9 @@ public sealed partial class StageService
                 }
             }
 
-            // 保留仍位于作品关卡页的可靠上下文，调用方可点击左上角返回主要关卡画布。
-            var actualHardIndex = confirmed.Success && confirmed.HardIndex is int confirmedHardIndex
-                ? confirmedHardIndex
-                : currentHardIndex;
-            if (_endAligned && !confirmed.Success) Context.Invalidate();
-            else Context.SetWorkStageList(serial, Context.Mode, workId, actualHardIndex);
+            // 未能辨认落点时，点击前的编号不能继续授权按关卡页坐标返回。
+            if (!confirmed.Success) Context.Invalidate();
+            else Context.SetWorkStageList(serial, Context.Mode, workId, confirmed.HardIndex);
             return StageNavigationResult.Fail(
                 StageNavigationFailure.TitleNotRecognized,
                 confirmed.Success

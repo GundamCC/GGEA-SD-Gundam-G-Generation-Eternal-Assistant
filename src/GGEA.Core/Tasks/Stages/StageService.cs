@@ -206,15 +206,14 @@ public sealed partial class StageService
         {
             if (openResult.Failure == StageNavigationFailure.WorkStageLocked)
             {
-                await ReturnWorkToCanvasAsync(
+                return await ReturnWorkToCanvasAsync(
                     serial,
                     stageLayout,
                     target,
                     mode,
                     workId,
                     movement.CanvasMovement,
-                    ct);
-                return openResult;
+                    ct) ? openResult : CanvasNotConfirmed();
             }
 
             Context.Invalidate();
@@ -224,10 +223,7 @@ public sealed partial class StageService
         var titleResult = await ReadCurrentHardStageAsync(serial, stageLayout, targetWork, ct);
         if (!titleResult.Success)
         {
-            await ReturnWorkToCanvasAsync(serial, stageLayout, target, mode, workId, null, ct);
-            return StageNavigationResult.Fail(
-                StageNavigationFailure.TitleNotRecognized,
-                titleResult.Message);
+            return await HandleMissingHardAsync(serial, stageLayout, target, mode, titleResult, ct);
         }
 
         Context.SetWorkStageList(serial, mode, workId, titleResult.HardIndex);
@@ -288,25 +284,17 @@ public sealed partial class StageService
                 $"当前或目标作品地图数据不完整: {currentWorkId} -> {targetWorkId}");
         }
 
-        var stageBack = stageLayout.Require("stageBack", "关卡布局缺少 stageBack 锚点");
         var workSelect = stageLayout.Require("workSelect", "关卡布局缺少 workSelect 锚点");
 
         // 正常完成关卡时需要先返回画布；遇到未解锁作品时，调用方已通过
         // ReturnWorkToCanvasAsync 回到画布，避免对画布重复点击“返回”。
-        if (Context.PageState == StagePageState.WorkStageList)
-        {
-            await _automation.TapAsync(serial, stageBack.CenterX, stageBack.CenterY, ct);
-            await GameTiming.DelayIfPositiveAsync(_options.PageSettleMs, ct);
-        }
+        if (Context.PageState == StagePageState.WorkStageList &&
+            !await ReturnWorkToCanvasAsync(serial, stageLayout, current, Context.Mode, currentWorkId, null, ct))
+            return CanvasNotConfirmed();
 
         // 从普通关卡页退出会将作品居中；未解锁详情页退出则保留点击该作品前的镜头。
         // 已保存的画布偏移优先级更高，不能无条件覆盖成“当前作品居中”。
-        var centeredOffset = Math.Max(0, current.CanvasX - _options.ScreenCenterX);
-        var currentViewOffset = Context.PageState == StagePageState.MainStageCanvas &&
-                                Context.ViewOffsetX is double preservedViewOffset
-            ? preservedViewOffset
-            : centeredOffset;
-        Context.SetWorkCanvas(serial, Context.Mode, currentWorkId, currentViewOffset);
+        var currentViewOffset = Context.ViewOffsetX ?? Math.Max(0, current.CanvasX - _options.ScreenCenterX);
         var movement = StageMovementPlanner.PlanFromViewport(currentViewOffset, target.CanvasX, _options);
         await ExecuteMovementAsync(serial, movement, ct);
         await WaitForWorkTapAfterMovementAsync(serial, movement, ct);
@@ -327,15 +315,14 @@ public sealed partial class StageService
         {
             if (openResult.Failure == StageNavigationFailure.WorkStageLocked)
             {
-                await ReturnWorkToCanvasAsync(
+                return await ReturnWorkToCanvasAsync(
                     serial,
                     stageLayout,
                     target,
                     Context.Mode,
                     targetWorkId,
                     finalViewOffset,
-                    ct);
-                return openResult;
+                    ct) ? openResult : CanvasNotConfirmed();
             }
 
             Context.Invalidate();
@@ -345,17 +332,7 @@ public sealed partial class StageService
         var titleResult = await ReadCurrentHardStageAsync(serial, stageLayout, targetWork, ct);
         if (!titleResult.Success)
         {
-            await ReturnWorkToCanvasAsync(
-                serial,
-                stageLayout,
-                target,
-                Context.Mode,
-                targetWorkId,
-                null,
-                ct);
-            return StageNavigationResult.Fail(
-                StageNavigationFailure.TitleNotRecognized,
-                titleResult.Message);
+            return await HandleMissingHardAsync(serial, stageLayout, target, Context.Mode, titleResult, ct);
         }
 
         Context.SetWorkStageList(serial, Context.Mode, targetWorkId, titleResult.HardIndex);
@@ -376,8 +353,8 @@ public sealed partial class StageService
             Context.Invalidate();
             if (result.Result.Failure == StageNavigationFailure.WorkStageLocked)
             {
-                await ReturnWorkToCanvasAsync(serial, stageLayout, positions.Find(work.Id)!, mode,
-                    work.Id, result.ViewOffsetX, ct);
+                if (!await ReturnWorkToCanvasAsync(serial, stageLayout, positions.Find(work.Id)!, mode,
+                    work.Id, result.ViewOffsetX, ct)) return CanvasNotConfirmed();
                 // 未测量过画布偏移时不能将猜测位置标成可靠，避免队列误用。
                 if (result.ViewOffsetX is null) Context.Invalidate();
             }
@@ -386,8 +363,7 @@ public sealed partial class StageService
         var title = await ReadCurrentHardStageAsync(serial, stageLayout, work, ct);
         if (!title.Success)
         {
-            await ReturnWorkToCanvasAsync(serial, stageLayout, positions.Find(work.Id)!, mode, work.Id, null, ct);
-            return StageNavigationResult.Fail(StageNavigationFailure.TitleNotRecognized, title.Message);
+            return await HandleMissingHardAsync(serial, stageLayout, positions.Find(work.Id)!, mode, title, ct);
         }
         Context.SetWorkStageList(serial, mode, work.Id, title.HardIndex);
         return StageNavigationResult.Ok($"已确认进入作品 {work.Work}，HARD {title.HardIndex}");

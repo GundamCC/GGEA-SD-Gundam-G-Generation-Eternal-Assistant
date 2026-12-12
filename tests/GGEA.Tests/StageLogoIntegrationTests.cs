@@ -38,6 +38,7 @@ public sealed class StageLogoIntegrationTests
     public async Task LockedWorks_AdvanceQueueWithoutRetrying(double? offset)
     {
         var adb = new FakeAdbService(TestImageFactory.CreateStageMenuPng());
+        adb.EnqueueScreenshots(TestImageFactory.StageFrame());
         var log = new TestLog();
         var automation = new AutomationService(adb, new TemplateMatcher(), log);
         var navigator = new Navigator
@@ -93,6 +94,7 @@ public sealed class StageLogoIntegrationTests
     public async Task LockedWork_PreservesOnlyMeasuredOffset(double? offset, bool reliable)
     {
         var log = new TestLog(); var adb = new FakeAdbService(TestImageFactory.CreateStageMenuPng());
+        adb.EnqueueScreenshots(TestImageFactory.StageFrame());
         var navigator = new Navigator { Response = new(StageNavigationResult.Fail(StageNavigationFailure.WorkStageLocked, "locked"), offset) };
         var service = new StageService(new AutomationService(adb, new TemplateMatcher(), log),
             new FakeStageWorkRecognizer(), log, Options(), logoNavigator: navigator);

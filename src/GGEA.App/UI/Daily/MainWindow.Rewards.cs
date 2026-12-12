@@ -37,10 +37,14 @@ public partial class MainWindow
         List<string> failedSubtasks, CancellationToken ct)
     {
         RewardView.RewardPlanStatusText.Text = L.Format($"开始领取 {rewardPlan.Count} 项奖励…");
-        var taskSucceeded = rewardPlan.Count > 0;
-        foreach (var reward in rewardPlan)
+        var taskSucceeded = await RewardTaskPlanner.ExecuteAsync(rewardPlan, ClaimAsync,
+            async () => await EnsureMainScreenAsync(serial, ct, false) || await ObserveHomeAsync(serial, ct),
+            failedSubtasks, ct);
+        RewardView.RewardPlanStatusText.Text = L.Text("领取奖励流程结束。");
+        return taskSucceeded;
+
+        async Task<bool> ClaimAsync(RewardTaskItem reward)
         {
-            ct.ThrowIfCancellationRequested();
             AccountStatusText.Text = L.Format($"执行：{reward.Name}…");
             switch (reward.Kind)
             {
@@ -56,30 +60,21 @@ public partial class MainWindow
                         ConfigService.ResolvePath(_config.GiftCloseTemplate),
                         ct: ct);
                     _logger!.Info(L.Format($"领取邮件奖励: {(giftOk ? L.Text("完成") : L.Text("未完成"))}"));
-                    taskSucceeded &= giftOk;
-                    if (!giftOk) failedSubtasks.Add(reward.Name);
-                    break;
+                    return giftOk;
                 }
 
                 case RewardTaskKind.MissionReward:
                 {
                     var missionOk = await ClaimDailyMissionAsync(serial, ct);
                     _logger!.Info(L.Format($"领取每日使命奖励: {(missionOk ? L.Text("完成") : L.Text("未完成"))}"));
-                    taskSucceeded &= missionOk;
-                    if (!missionOk) failedSubtasks.Add(reward.Name);
-                    break;
+                    return missionOk;
                 }
 
                 default:
                     _logger?.Warn(L.Format($"未实现的奖励类型: {reward.Kind}"));
-                    taskSucceeded = false;
-                    failedSubtasks.Add(reward.Name);
-                    break;
+                    return false;
             }
         }
-
-        RewardView.RewardPlanStatusText.Text = L.Text("领取奖励流程结束。");
-        return taskSucceeded;
     }
 
     private async Task FinalizeDailyRewardsAsync(string serial, IReadOnlyList<DailyTaskItem> dailyPlan, DailyRun run, CancellationToken ct)

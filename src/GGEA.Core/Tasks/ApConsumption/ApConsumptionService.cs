@@ -85,7 +85,7 @@ public sealed class ApConsumptionService
         }
 
         // 每次调用都由主界面开始；即使游标位于计划中间，恢复的首部作品也必须走完整入口导航。
-        var firstWorkInThisRun = true;
+        var enterFromHome = true;
         while (chain.CurrentItem is { } item)
         {
             ct.ThrowIfCancellationRequested();
@@ -93,7 +93,7 @@ public sealed class ApConsumptionService
             var hardNames = string.Join(", ", item.SelectedHardStages.Select(stage => $"Hard{stage}"));
             _log.Info($"AP消耗 {index + 1}/{chain.Count}: {item.Work}（{hardNames}）");
 
-            var stageResult = firstWorkInThisRun
+            var stageResult = enterFromHome
                 ? await _stageService.EnterWorkPageAsync(
                     serial,
                     mainLayout,
@@ -109,7 +109,7 @@ public sealed class ApConsumptionService
                     works,
                     item.WorkId,
                     ct);
-            firstWorkInThisRun = false;
+            enterFromHome = false;
             if (!stageResult.Success)
             {
                 // 未解锁是已确认的业务状态，不是识别失败。Logo 导航可能直接从详情页
@@ -121,13 +121,20 @@ public sealed class ApConsumptionService
                     continue;
                 }
 
-                // 无法确认 HARD 仍要求可靠画布；不得将未知页面当作未解锁。
-                if (stageResult.Failure == StageNavigationFailure.TitleNotRecognized &&
+                if (stageResult.Failure is StageNavigationFailure.NormalStageIncomplete or StageNavigationFailure.TitleNotRecognized &&
                     _stageService.Context.PageState == StagePageState.MainStageCanvas &&
                     _stageService.Context.IsReliable)
                 {
-                    _log.Warn($"{item.Work} 当前关卡无法确认，跳过并继续下一个作品");
-                    chain.MarkCurrentCompleted();
+                    if (stageResult.Failure == StageNavigationFailure.NormalStageIncomplete)
+                    {
+                        _log.Info($"{item.Work} 普通关尚未通关，跳过并继续下一个作品");
+                        chain.MarkCurrentCompleted();
+                    }
+                    else
+                    {
+                        _log.Warn($"{item.Work} 当前关卡无法确认，记录失败并继续下一个作品");
+                        chain.MarkCurrentFailed(stageResult.Message);
+                    }
                     continue;
                 }
 
@@ -167,6 +174,17 @@ public sealed class ApConsumptionService
             foreach (var target in targets)
             {
                 ct.ThrowIfCancellationRequested();
+                // 结算后意外回主页时只接续剩余目标，不能从作品开头重跑已提交的批次。
+                if (enterFromHome)
+                {
+                    var reopened = await _stageService.EnterWorkPageAsync(serial, mainLayout, stageLayout,
+                        positions, works, item.WorkId, ct: ct);
+                    if (!reopened.Success)
+                        return Interrupt(L.Format($"进入 {item.Work} 失败: {reopened.Message}"));
+                    if (_stageService.Context.CurrentHardIndex is not int current || current < target)
+                        return Interrupt(L.Format($"无法确定 {item.Work} 当前 HARD 关卡"));
+                    enterFromHome = false;
+                }
                 _log.Info($"{item.Work}: 选中 HARD {target}");
 
                 var selectResult = await _stageService.SelectHardStageAsync(
@@ -225,18 +243,17 @@ public sealed class ApConsumptionService
                     return Interrupt(reason);
                 }
 
-                // SKIP RESULT 只证明结算页出现；还须确认已经回到同一 HARD 关卡，
-                // 才能抵御网络延迟或页面动画造成的“已完成”假象。
-                var confirmResult = await _stageService.ConfirmCurrentHardStageAsync(
-                    serial,
-                    stageLayout,
-                    work,
-                    target,
-                    ct);
-                if (!confirmResult.Success)
+                if (skipResult.SettledAtHome)
                 {
-                    return Interrupt(
-                        L.Format($"{item.Work} HARD {target} 略过后状态确认失败: {confirmResult.Message}"));
+                    _stageService.Context.Invalidate();
+                    enterFromHome = true;
+                    _log.Info($"{item.Work} HARD {target} 已结算并返回主界面，后续目标从主页进入。");
+                }
+                else
+                {
+                    var confirmResult = await _stageService.ConfirmCurrentHardStageAsync(serial, stageLayout, work, target, ct);
+                    if (!confirmResult.Success)
+                        return Interrupt(L.Format($"{item.Work} HARD {target} 略过后状态确认失败: {confirmResult.Message}"));
                 }
 
                 _log.Info($"{item.Work} HARD {target} 略过成功");

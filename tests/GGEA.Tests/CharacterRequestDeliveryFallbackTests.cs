@@ -8,6 +8,134 @@ namespace GGEA.Tests;
 
 public partial class CharacterRequestPageTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RequestDevelopment_TimeoutContinuesOrRefreshRestartsFromFirstSlot(bool refresh)
+    {
+        var request = WorkerRequest();
+        var list = Encode(CreateList(false, true, true));
+        var back = ConfigService.ResolvePath("resources/templates/common/back.png");
+        var frame = Empty();
+        PasteTemplate(frame, "title_character_requests.png", 216, 17);
+        PasteTemplate(frame, "button_next_character.png", 1869, 502);
+        Paste(frame, back, 40, 14);
+        var next = ImageCodec.DecodePng(Encode(frame));
+        PasteTemplate(frame, "title_deliver_unit.png", 1403, 246);
+        PasteTemplate(frame, "button_obtain.png", 1554, 839);
+        Paste(frame, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/delivery_number1.png"), 1538, 243);
+        Paste(frame, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/delivery_scirocco_portrait.png"), 544, 467);
+        var obtain = Encode(frame);
+
+        // 后续栏位用同一款手动委托，只有返回按钮，不会产生第二次交付或补开发。
+        PasteTemplate(next, "label_special_request.png", 1423, 172);
+        PasteTemplate(next, "title_special_request.png", 1472, 247);
+        PasteManualFive(next);
+        var manual = Encode(next);
+        var cancel = ConfigService.ResolvePath("resources/templates/develop/delivery/cancel.png");
+        var preview = Empty();
+        Paste(preview, ConfigService.ResolvePath("resources/templates/develop/delivery/preview.png"), 879, 65);
+        Paste(preview, cancel, 718, 960);
+        var detail = Empty();
+        Paste(detail, ConfigService.ResolvePath("resources/templates/develop/delivery/unit_detail.png"), 108, 32);
+        Paste(detail, cancel, 718, 960);
+        Paste(detail, request.DevelopAllTemplatePath, 1598, 935);
+        var frames = new List<byte[]> { list, obtain, Encode(preview), Encode(detail), WorkerMap(request), obtain, list };
+        for (int slot = refresh ? 0 : 1; slot < 3; slot++) frames.AddRange([manual, list]);
+        var adb = new FakeAdbService(list);
+        var old = -1;
+        adb.ScreenshotProvider = () =>
+        {
+            var count = adb.Taps.Count;
+            // 各层取消后先回传一次旧帧，防止重复点击同一个取消按钮。
+            if (count is >= 3 and <= 6 && old != count) { old = count; return frames[count - 1]; }
+            return frames[count];
+        };
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        long period = 1;
+        int calls = 0;
+        using var service = new CharacterRequestService(automation, log, ocr, development: request)
+        {
+            ReadRefreshPeriod = () => period,
+            RestockFromMethods = (_, _, _, _) =>
+            {
+                calls++;
+                if (refresh) { period++; throw new InvalidOperationException("委托已刷新。"); }
+                throw new TimeoutException("机体查找算法超时");
+            }
+        };
+        var result = await service.RunFromListAsync("test");
+        Assert.Equal(1, calls);
+        if (refresh) Assert.Empty(result.FailedRoles);
+        else Assert.Contains("机体查找算法超时", Assert.Single(result.FailedRoles));
+        Assert.Equal(refresh ? new[] { 427, 427, 962, 1497 } : new[] { 427, 962, 1497 },
+            adb.Taps.Where(t => t.Y == 410).Select(t => t.X));
+        Assert.Equal(frames.Count - 1, adb.Taps.Count);
+        Assert.All(adb.Taps.Skip(2).Take(2), tap => Assert.InRange(tap.X, 665, 890));
+        Assert.All(adb.Taps.Skip(4).Take(2), tap => Assert.InRange(tap.X, 0, 225));
+    }
+
+    [Fact]
+    public async Task StrengthRestock_StillAtCapCannotSpendTwice()
+    {
+        var cards = CreateList(true, false, true);
+        for (int y = 604; y < 678; y++) Array.Clear(cards.Bgra, (y * 1920 + 726) * 4, 166 * 4);
+        var list = Encode(cards);
+        var back = ConfigService.ResolvePath("resources/templates/common/back.png");
+        var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures");
+        var detail = Empty();
+        PasteTemplate(detail, "title_character_requests.png", 216, 17);
+        PasteTemplate(detail, "button_next_character.png", 1869, 502);
+        PasteTemplate(detail, "title_strengthen_troops.png", 1403, 246);
+        PasteTemplate(detail, "button_challenge.png", 1584, 837);
+        Paste(detail, back, 40, 14);
+        Paste(detail, Path.Combine(fixtures, "Base/ld_fa_request_portrait.png"), 446, 328);
+        Paste(detail, Path.Combine(fixtures, "Base/development_number6.png"), 1536, 243);
+        // 用资金委托原生的「0/5000」保留前三个字形，构造同字号的「0/5」进度。
+        var progress = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(fixtures, "Base/funding_progress.png")));
+        for (int y = 0; y < 32; y++)
+        {
+            var offset = ((410 + y) * 1920 + 1703) * 4;
+            Buffer.BlockCopy(progress.Bgra, ((6 + y) * progress.Width + 2) * 4, detail.Bgra, offset, 48 * 4);
+            Buffer.BlockCopy(progress.Bgra, ((6 + y) * progress.Width + 95) * 4, detail.Bgra, offset + 48 * 4, 13 * 4);
+        }
+        using var ocr = new OnnxTextRecognizer();
+        var original = new CharacterRequestCatalog(ocr).Read(detail, new(1403, 246, 133, 34), default);
+        Assert.NotNull(original);
+        Assert.NotNull(DevelopmentRequestIndex.ForStrength(original));
+        var challenge = Encode(detail);
+        var filtered = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(fixtures, "Upgrade/filtered_ld1080_lv1.png")));
+        Paste(filtered, back, 40, 14);
+        var units = Encode(filtered);
+        var capped = Empty();
+        Paste(capped, ConfigService.ResolvePath("resources/templates/upgrade/title_unit_info.png"), 217, 18);
+        Paste(capped, back, 40, 14);
+        var levels = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(fixtures, "Upgrade/unit_levels.png")));
+        for (int y = 0; y < 66; y++)
+            Buffer.BlockCopy(levels.Bgra, y * 180 * 4, capped.Bgra, ((306 + y) * 1920 + 1328) * 4, 180 * 4);
+        var frames = new[] { list, challenge, units, Encode(capped), units, challenge };
+        var adb = new FakeAdbService(list);
+        adb.ScreenshotProvider = () => frames[adb.Taps.Count % frames.Length];
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        int calls = 0;
+        using var service = new CharacterRequestService(automation, log, ocr)
+        {
+            RestockFromList = (_, _, _, _) =>
+            {
+                Assert.Equal(1, ++calls);
+                return Task.FromResult(true);
+            }
+        };
+        var result = await service.RunFromListAsync("test");
+        Assert.Equal(1, calls);
+        Assert.Equal(12, adb.Taps.Count);
+        Assert.Contains("补开发后首台仍为满级", Assert.Single(result.FailedRoles));
+        Assert.Equal(0, result.Reported);
+    }
+
     [Fact]
     public void SpecialDelivery_SourceProgressDoesNotExcludeBanagherOrHisDevelopmentRoute()
     {
@@ -44,13 +172,7 @@ public partial class CharacterRequestPageTests
         PasteTemplate(frame, "title_special_request.png", 1472, 247);
         if (action is not null) PasteTemplate(frame, action, x, y);
         Paste(frame, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
-        using (var mat = OpenCvSharp.Mat.FromPixelData(frame.Height, frame.Width, OpenCvSharp.MatType.CV_8UC4, frame.Bgra))
-        {
-            using var digit = mat[new OpenCvSharp.Rect(1605, 245, 27, 38)];
-            digit.SetTo(OpenCvSharp.Scalar.White);
-            OpenCvSharp.Cv2.PutText(digit, "5", new(2, 30), OpenCvSharp.HersheyFonts.HersheySimplex,
-                1.0, OpenCvSharp.Scalar.Black, 2, OpenCvSharp.LineTypes.AntiAlias);
-        }
+        PasteManualFive(frame);
         var detail = Encode(frame);
         var adb = new FakeAdbService(list);
         adb.ScreenshotProvider = () => Math.Max(0, adb.Taps.Count - (missedEntry ? 1 : 0)) % 2 == 0 ? list : detail;
@@ -70,6 +192,15 @@ public partial class CharacterRequestPageTests
         var expected = new List<(int, int)> { (427, 410), (122, 51), (962, 410), (122, 51) };
         if (missedEntry) expected.Insert(0, (427, 410));
         Assert.Equal(expected, adb.Taps);
+    }
+
+    private static void PasteManualFive(ScreenImage frame)
+    {
+        using var mat = OpenCvSharp.Mat.FromPixelData(frame.Height, frame.Width, OpenCvSharp.MatType.CV_8UC4, frame.Bgra);
+        using var digit = mat[new OpenCvSharp.Rect(1605, 245, 27, 38)];
+        digit.SetTo(OpenCvSharp.Scalar.White);
+        OpenCvSharp.Cv2.PutText(digit, "5", new(2, 30), OpenCvSharp.HersheyFonts.HersheySimplex,
+            1.0, OpenCvSharp.Scalar.Black, 2, OpenCvSharp.LineTypes.AntiAlias);
     }
 
     [Theory]

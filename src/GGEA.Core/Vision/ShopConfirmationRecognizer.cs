@@ -13,8 +13,11 @@ public sealed record PurchaseEvidence(PurchaseSafety Safety, string Reason,
     // 包含截图、解码与安全识别，允许模拟器短时卡顿；超过五秒仍须丢弃并重新取证。
     public const int LifetimeMs = 5000;
 
-    /// <summary>仅完整免费校验通过后的超时可重新取证；不能重试风险或未知画面来绕过否决。</summary>
+    /// <summary>仅完整免费校验通过后的超时可重新取证，不能重试风险或未知价格来绕过否决。</summary>
     public bool Expired { get; init; }
+
+    /// <summary>本帧已核对商品与价格，只有按钮尚未就绪；不授予任何点击权限。</summary>
+    internal bool WaitingForButton { get; init; }
 
     /// <summary>单调时钟避免系统时间调整延长购买授权。</summary>
     public bool CanConfirm(long now) => Safety == PurchaseSafety.SafeFree && Button is not null &&
@@ -82,7 +85,7 @@ public sealed class ShopConfirmationRecognizer
                     ? candidate : null;
             });
             if (match is null)
-                return Unknown("最终购买按钮未可靠识别");
+                return Unknown("最终购买按钮未可靠识别") with { WaitingForButton = true };
             var evidence = new PurchaseEvidence(PurchaseSafety.SafeFree,
                 "同帧确认购买弹窗、免费培育包、钻石0个、所需0及购买按钮均匹配", match, captureStarted);
             return evidence.CanConfirm(Environment.TickCount64) ? evidence :

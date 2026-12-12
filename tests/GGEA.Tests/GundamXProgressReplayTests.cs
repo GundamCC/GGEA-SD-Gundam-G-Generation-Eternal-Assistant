@@ -62,7 +62,8 @@ public sealed partial class AutoProgressFlowTests
                 Assert.Equal(WorkStageNodeState.Incomplete, node.State);
                 return scene.RunWatchBattle(true, node.Kind);
             });
-        var result = await session.RunAsync([work], _ => { }, default);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        var result = await session.RunAsync([work], _ => { }, timeout.Token);
         Assert.Equal((1, 2, 2, 1), (opens, entries, sorties, returns));
         Assert.Equal(0, result.CompletedStages);
         Assert.Equal(0, result.CompletedWorks);

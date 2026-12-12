@@ -55,14 +55,20 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService
 
     internal void BindPreview(Target target) => _targets[target.Serial] = target;
 
-    public async Task TapAsync(string serial, int x, int y, CancellationToken ct = default)
+    public Task TapAsync(string serial, int x, int y, CancellationToken ct = default)
+        => TryTapBeforeAsync(serial, x, y, long.MaxValue, ct);
+
+    public async Task<bool> TryTapBeforeAsync(string serial, int x, int y, long expiresAt, CancellationToken ct)
     {
         using var operation = await PauseGate.EnterAsync(ct);
+        // 暂停不延长消费授权。重新检查分辨率、显示屏之后还要在命令下发前检查一次。
+        if (Environment.TickCount64 > expiresAt) return false;
         var (target, _) = await CaptureAsync(serial, ct);
         var point = target.Resolution.ToDevice(x, y);
-        await transport.FrameInputAsync(serial, target.Display, target.Physical,
-            ["tap", Number(point.X), Number(point.Y)], ct);
+        if (!await transport.FrameInputAsync(serial, target.Display, target.Physical,
+            ["tap", Number(point.X), Number(point.Y)], ct, expiresAt)) return false;
         ExecutionObserver?.OnInputCompleted(serial);
+        return true;
     }
 
     public async Task SwipeAsync(string serial, int x1, int y1, int x2, int y2, int durationMs, CancellationToken ct = default)

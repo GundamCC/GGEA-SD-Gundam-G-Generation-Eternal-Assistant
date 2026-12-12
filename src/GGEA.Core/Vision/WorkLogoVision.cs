@@ -160,8 +160,15 @@ public sealed class WorkLogoVision : IWorkLogoVision
         if (!File.Exists(path)) return null;
         if (!_buttons.TryGetValue(path, out var template))
             _buttons[path] = template = ImageCodec.DecodePng(File.ReadAllBytes(path));
-        var candidate = _matcher.Match(screen.Bgra, screen.Width, screen.Height, template.Bgra,
-            template.Width, template.Height, _options.WorkSelectThreshold, roi);
+        return MatchControlTemplate(_matcher, screen, template, roi, _options.WorkSelectThreshold, closed);
+    }
+
+    /// <summary>返回画布和作品定位共用同一套控件证据，避免将深色背景误认为暗态选择。</summary>
+    internal static TemplateMatchResult? MatchControlTemplate(TemplateMatcher matcher, ScreenImage screen,
+        ScreenImage template, Roi roi, double threshold, bool closed, CancellationToken ct = default)
+    {
+        var candidate = matcher.Match(screen.Bgra, screen.Width, screen.Height, template.Bgra,
+            template.Width, template.Height, threshold, roi, ct: ct);
         if (candidate is null) return null;
         if (!closed)
             return TemplateMatcher.MatchesFixedTexture(screen, template, candidate.Region, .80) ? candidate : null;
@@ -187,9 +194,9 @@ public sealed class WorkLogoVision : IWorkLogoVision
         Cv2.MatchTemplate(patch, texture, result, TemplateMatchModes.CCoeffNormed);
         Cv2.MinMaxLoc(result, out _, out var correlation, out _, out var location);
         if (!double.IsFinite(correlation) || correlation < 0.80) return null;
-        return _matcher.Match(screen.Bgra, screen.Width, screen.Height, template.Bgra,
-            template.Width, template.Height, _options.WorkSelectThreshold,
-            new Roi(left + location.X, top + location.Y, template.Width, template.Height));
+        return matcher.Match(screen.Bgra, screen.Width, screen.Height, template.Bgra,
+            template.Width, template.Height, threshold,
+            new Roi(left + location.X, top + location.Y, template.Width, template.Height), ct: ct);
     }
 
     /// <summary>画布先半分辨率搜索，再原尺寸局部复核；详情标题区域直接原尺寸搜索。</summary>

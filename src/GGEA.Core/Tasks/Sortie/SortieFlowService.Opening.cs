@@ -37,7 +37,7 @@ public sealed partial class SortieFlowService
         while (Environment.TickCount64 < deadline)
         {
             ct.ThrowIfCancellationRequested();
-            var screen = ImageCodec.DecodePng(await _automation.ScreenshotAsync(serial, ct));
+            var screen = await _automation.CaptureSortieScreenAsync(serial, ct);
             if (await HandleTerminalStateAsync(serial, screen, ct) is { } terminal) return terminal;
 
             await capacity.CheckAsync(serial, screen, ct);
@@ -134,7 +134,7 @@ public sealed partial class SortieFlowService
         // 进入按钮配置阶段后等待界面稳定（默认 2 秒），再开始识别右上角战斗图标。
         await Task.Delay(Math.Max(1, battleIconDelayMs), ct);
 
-        var screen = ImageCodec.DecodePng(await _automation.ScreenshotAsync(serial, ct));
+        var screen = await _automation.CaptureSortieScreenAsync(serial, ct);
         if (await HandleTerminalStateAsync(serial, screen, ct) is { } terminal) return (screen, terminal);
         if (stopAtSettlement && IsSettlementPage(screen)) return (screen, null);
 
@@ -146,7 +146,7 @@ public sealed partial class SortieFlowService
         if (!configuredAuto.Acted) await Task.Delay(Math.Max(1, iconClickIntervalMs), ct);
         // 2. 二倍速：关闭状态点击开启。
         var speedScreen = configuredAuto.Acted ? configuredAuto.Screen
-            : ImageCodec.DecodePng(await _automation.ScreenshotAsync(serial, ct));
+            : await _automation.CaptureSortieScreenAsync(serial, ct);
         if (await HandleTerminalStateAsync(serial, speedScreen, ct) is { } speedTerminal) return (speedScreen, speedTerminal);
         if (stopAtSettlement && IsSettlementPage(speedScreen)) return (speedScreen, null);
         var speed = RecognizeSpeed(speedScreen, ct);

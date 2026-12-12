@@ -37,6 +37,10 @@ public sealed class FakeAdbService : IAdbService
     /// <summary>测试期间请求设备截图的次数。</summary>
     public int ScreenshotCount { get; private set; }
 
+    /// <summary>回放可按取帧进度推进设备时钟，隔离首次加载识别模型时的机器耗时。</summary>
+    public Func<long>? ReadActiveTick { get; set; }
+    public long ActiveTickCount => ReadActiveTick?.Invoke() ?? Environment.TickCount64;
+
     /// <summary>按已经发送的手势生成画面，测试不依赖实现内部的截图次数。</summary>
     public Func<byte[]>? ScreenshotProvider { get; set; }
 
@@ -272,6 +276,16 @@ public static class TestImageFactory
     {
         var pixels = CreateBgra(1920, 1080, 20);
         PasteStageMenuTitle(pixels, 1920, titleX, titleY);
+        return ImageCodec.EncodePng(pixels, 1920, 1080);
+    }
+
+    /// <summary>只贴入当前步骤需要的关卡素材，避免旧页或其他入口同时提供证据。</summary>
+    internal static byte[] StageFrame(string asset = "resources/templates/stage/main_stage.png", int x = 220, int y = 16)
+    {
+        var pixels = CreateBgra(1920, 1080, 20);
+        var image = ImageCodec.DecodePng(System.IO.File.ReadAllBytes(GGEA.App.Config.ConfigService.ResolvePath(asset)));
+        for (var row = 0; row < image.Height; row++)
+            Buffer.BlockCopy(image.Bgra, row * image.Width * 4, pixels, ((y + row) * 1920 + x) * 4, image.Width * 4);
         return ImageCodec.EncodePng(pixels, 1920, 1080);
     }
 

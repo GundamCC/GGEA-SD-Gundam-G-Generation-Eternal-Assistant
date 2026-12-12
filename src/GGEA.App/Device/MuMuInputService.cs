@@ -62,17 +62,20 @@ internal sealed class MuMuInputService
     }
 
     /// <summary>仅在唯一确认游戏正在目标显示屏运行后发送输入，失败绝不回退默认显示屏。</summary>
-    internal async Task ExecuteAsync(string serial, IReadOnlyList<string> input, CancellationToken ct, int? expectedDisplay = null)
+    internal async Task<bool> ExecuteAsync(string serial, IReadOnlyList<string> input, CancellationToken ct,
+        int? expectedDisplay = null, long expiresAt = long.MaxValue)
     {
         var display = await ResolveDisplayAsync(serial, ct);
         if (expectedDisplay.HasValue && expectedDisplay != display) throw new AdbException("游戏显示屏已变化，请重新确认主页");
         ct.ThrowIfCancellationRequested();
+        if (Environment.TickCount64 > expiresAt) return false;
         // 常规动作由 AdbService 统一记录，显示屏路由不重复刷屏；失败仍通过异常交由调用方处理。
         var result = await _run(["-s", serial, "shell", "input", "-d",
             display.ToString(CultureInfo.InvariantCulture), .. input], ct);
         // 部分 Android input 会以零退出码报告参数错误，不能将不支持 -d 的版本视为成功。
         if (Regex.IsMatch(result, @"(?im)^\s*(Error:|Usage:|Unknown command|Invalid arguments)"))
             throw new AdbException("MuMu 未能执行指定显示屏输入，请确认模拟器支持 input -d；未回退默认显示屏");
+        return true;
     }
 
     /// <summary>只读每个 Display 段内的已恢复 Activity，忽略历史任务和全局焦点，防止选中桌面或同名前缀应用。</summary>

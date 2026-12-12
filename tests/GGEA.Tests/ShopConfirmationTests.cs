@@ -194,6 +194,38 @@ public sealed class ShopConfirmationTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StalePurchaseDialogNeverCountsAsReceipt(bool receiptArrives)
+    {
+        var list = TestImageFactory.CreateBgra(1920, 1080, 20);
+        Paste(list, ImageCodec.DecodePng(File.ReadAllBytes(Resource("free.png"))), 417, 681);
+        Paste(list, ImageCodec.DecodePng(File.ReadAllBytes(Resource("button_premium_free_buy.png"))), 455, 730);
+        var price = ImageCodec.EncodePng(list, 1920, 1080);
+        var closePath = Path.Combine(AppContext.BaseDirectory, "resources/common/templates/common/close.png");
+        var receipt = TestImageFactory.CreateBgra(1920, 1080, 20);
+        Paste(receipt, ImageCodec.DecodePng(File.ReadAllBytes(closePath)), 778, 930);
+        var free = Frame("free");
+        var adb = new FakeAdbService(price);
+        adb.EnqueueScreenshots(price, free, free, free);
+        if (receiptArrives) adb.EnqueueScreenshots(ImageCodec.EncodePng(receipt, 1920, 1080));
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        var shop = new ShopService(auto, new DiamondSafetyChecker(adb, new TemplateMatcher(), log), log);
+        var main = new UiLayout { Anchors = new()
+        {
+            new() { Name = "navShop", X = 34, Y = 772, Width = 160, Height = 120 },
+            new() { Name = "navHome", X = 74, Y = 900, Width = 220, Height = 155 }
+        }};
+        var result = await shop.BuyWithOutcomeAsync("test", main, Layout(), Resource("button_premium_free_buy.png"),
+            Resource("free.png"), Resource("button_confirm_buy.png"), closePath, DiamondPath, 0, 0, 2000);
+        Assert.Equal(receiptArrives ? ShopService.ShopOutcome.Completed : ShopService.ShopOutcome.ReceiptUnconfirmed, result);
+        Assert.Single(adb.Taps, tap => tap == (1149, 995));
+        Assert.Equal(receiptArrives ? 6 : 4, adb.Taps.Count);
+        if (receiptArrives) Assert.Equal((959, 991), adb.Taps[4]);
+    }
+
     /// <summary>缺少模板、布局越界、截图损坏和过期证据都不能授权。</summary>
     [Theory]
     [InlineData("missing_template")]

@@ -373,6 +373,25 @@ public sealed class AutoProgressRunnerTests
         Assert.False(result.Completed);
     }
 
+    [Fact]
+    public async Task ConfirmedSameNextAllowsOneRetryWithoutCountingClear()
+    {
+        var node = Node(WorkStageKind.Normal, 1);
+        var battles = 0;
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(node),
+            (_, _) => Task.FromResult(node with { SelectedByNext = true }), (_, _) =>
+            {
+                battles++;
+                return Task.FromResult(new AutoProgressBattleResult(true, "结算"));
+            });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var result = await runner.RunAsync([Work], _ => { }, timeout.Token);
+        Assert.False(result.Completed);
+        Assert.Equal(2, battles);
+        Assert.Equal(0, result.CompletedStages);
+        Assert.Contains("NEXT", result.Message);
+    }
+
     /// <summary>生成与作品配置一致的节点位置，模拟识别器的可信返回值。</summary>
     private static StageNodeRecognition Node(WorkStageKind kind, int number, WorkStageNodeState state = WorkStageNodeState.Incomplete)
     {

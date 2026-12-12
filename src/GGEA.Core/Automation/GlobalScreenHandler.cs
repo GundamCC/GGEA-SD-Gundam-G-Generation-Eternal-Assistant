@@ -24,6 +24,9 @@ public enum GlobalScreenResult
 /// </summary>
 public sealed class GlobalScreenHandler : IDisposable
 {
+    // 只随本次取帧的异步调用链传递，另一个设备或并行任务仍可处理全局继续提示。
+    internal AsyncLocal<bool> TaskHandlesContinuation { get; } = new();
+
     /// <summary>OCR 平均分阈值；所有 TAP TO NEXT 场景使用同一完整文字约束。</summary>
     public const double TapToNextThreshold = OnnxTapToNextRecognizer.AverageThreshold;
     private readonly OnnxTextRecognizer? _ownedOcr;

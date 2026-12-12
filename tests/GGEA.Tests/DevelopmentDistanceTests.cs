@@ -351,6 +351,23 @@ public class DevelopmentDistanceTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task SearchDeadlinePreservesDeviceAndConnectionFailures()
+    {
+        var clock = new TestClock();
+        Exception[] failures = [new ConnectionErrorException(), new GGEA.App.Device.AdbException("test"),
+            new ScreenshotCaptureException("test", new IOException())];
+        foreach (var failure in failures)
+        {
+            var observed = await Record.ExceptionAsync(() => DevelopmentSearchBudget.RunAsync<bool>(_ =>
+            {
+                clock.Milliseconds += 60_001;
+                throw failure;
+            }, default, clock));
+            Assert.Same(failure, observed);
+        }
+    }
+
+    [Fact]
     public async Task ExpirationStopsAnActiveObservationAndUserCancellationStaysDistinct()
     {
         static async Task<bool> Wait(CancellationToken token)

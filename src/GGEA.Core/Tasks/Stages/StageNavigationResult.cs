@@ -14,6 +14,8 @@ public enum StageNavigationFailure
     InvalidContext,
     /// <summary>从主界面进入关卡菜单后未确认标题，必须停止整段导航。</summary>
     StageMenuNotRecognized,
+    /// <summary>已识别到未通关的普通节点，与标题或编号无法辨认分开处理。</summary>
+    NormalStageIncomplete,
 }
 
 /// <summary>关卡导航结果，避免用一个无条件 true 掩盖失败阶段。</summary>

@@ -148,6 +148,55 @@ public class ApConsumptionServiceTests
     }
 
     [Fact]
+    public async Task MissingTitleAndNode_RecordsFailureWithoutAssumingCanvas()
+    {
+        var adb = new FakeAdbService(CreateStageMenuPng());
+        var work = new FakeStageWorkRecognizer();
+        work.EnqueueFindResults(new StageWorkMatch("mobile_suit_gundam", .92, 734, 445, true));
+        var log = new TestLog();
+        var stages = CreateStageService(adb, work, new FakeStageTitleRecognizer(), log,
+            CreateNavigationOptions(titleNodeFallbackWaitMs: 0), new FakeStageNodeRecognizer());
+        var chain = new ApConsumptionTaskChain("serial", [new() { WorkId = 7, Work = "F91", HardCount = 3, Hard1 = true }]);
+        var service = new ApConsumptionService(stages, (_, _, _) => throw new InvalidOperationException("未知页面不应消费"), log);
+        var result = await chain.RunDailyAsync(ct => service.ExecuteAsync("serial", chain, CreateMainLayout(),
+            CreateStageLayout(), CreatePositions((7, 1000, 400)), CreateWorks((7, "F91", 5, 3, "f91.png")), ct),
+            (_, _) => Task.FromResult(true), default);
+        Assert.False(result.Success);
+        Assert.Equal(1, chain.FailureCount);
+        Assert.Equal(0, chain.SuccessCount);
+        Assert.DoesNotContain((130, 50), adb.Taps);
+        Assert.False(stages.Context.IsReliable);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SettledAtHome_OnlyRemainingTargetsCanRun(bool exhausted)
+    {
+        var adb = new FakeAdbService(CreateStageMenuPng());
+        var log = new TestLog();
+        var work = new FakeStageWorkRecognizer();
+        var anchor = new StageWorkMatch("mobile_suit_gundam", .92, 734, 445, true);
+        work.EnqueueFindResults(anchor, anchor);
+        var titles = new FakeStageTitleRecognizer();
+        titles.EnqueueResults(CreateTitle(3), CreateTitle(3), CreateTitle(3), CreateTitle(1), CreateTitle(1));
+        var stages = CreateStageService(adb, work, titles, log);
+        var sent = new List<int>();
+        var service = new ApConsumptionService(stages, (_, _, _) =>
+        {
+            sent.Add(stages.Context.CurrentHardIndex!.Value);
+            return Task.FromResult(StageSkipResult.Ok("已结算") with { SettledAtHome = sent.Count == 1,
+                IsApInsufficient = exhausted });
+        }, log);
+        var result = await service.ExecuteAsync("serial",
+            new[] { new ApConsumptionWorkItem { WorkId = 7, Work = "F91", HardCount = 3, Hard3 = true, Hard1 = true } },
+            CreateMainLayout(), CreateStageLayout(), CreatePositions((7, 1000, 400)), CreateWorks((7, "F91", 5, 3, "f91.png")));
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(exhausted ? new[] { 3 } : new[] { 3, 1 }, sent);
+        Assert.Equal(exhausted ? 1 : 2, adb.Taps.Count(tap => tap == (1000, 950)));
+    }
+
+    [Fact]
     public async Task UnreadableDailyApEndsOnlyApChainAndAllowsFinalClaim()
     {
         var adb = new FakeAdbService(CreateStageMenuPng());
@@ -264,6 +313,9 @@ public class ApConsumptionServiceTests
     public async Task ExecuteAsync_StageSelectionFails_ReturnsCanvasAndContinuesNextWork()
     {
         var adb = new FakeAdbService(CreateStageMenuPng());
+        var menu = CreateStageMenuPng();
+        var canvas = TestImageFactory.StageFrame();
+        adb.ScreenshotProvider = () => adb.Taps.Contains((130, 50)) ? canvas : menu;
         var log = new TestLog();
         var workRecognizer = new FakeStageWorkRecognizer();
         workRecognizer.EnqueueFindResults(
@@ -421,7 +473,7 @@ public class ApConsumptionServiceTests
         var enabledPng = ImageCodec.EncodePng(enabledScreen, 1920, 1080);
         // 每次作品点击前后均提供不同画面，验证详情页切换后才接受按钮状态。
         // 第二部作品先检查暗态模板、再检查可用模板，均使用可用按钮画面。
-        adb.EnqueueScreenshots(blankPng, closedPng, closedPng, blankPng, enabledPng, enabledPng, enabledPng);
+        adb.EnqueueScreenshots(blankPng, closedPng, closedPng, TestImageFactory.StageFrame(), blankPng, enabledPng, enabledPng, enabledPng);
 
         var log = new TestLog();
         var workRecognizer = new FakeStageWorkRecognizer();
@@ -466,6 +518,9 @@ public class ApConsumptionServiceTests
     public async Task ExecuteAsync_UnconfirmedNormalStage_ReturnsCanvasAndContinuesNextWork()
     {
         var adb = new FakeAdbService(CreateStageMenuPng());
+        var menu = CreateStageMenuPng();
+        var canvas = TestImageFactory.StageFrame();
+        adb.ScreenshotProvider = () => adb.Taps.Contains((130, 50)) ? canvas : menu;
         var log = new TestLog();
         var nodeRecognizer = new FakeStageNodeRecognizer();
         nodeRecognizer.EnqueueResults(
@@ -509,7 +564,7 @@ public class ApConsumptionServiceTests
 
         Assert.True(result.Success, result.Message);
         Assert.Contains((130, 50), adb.Taps);
-        Assert.Contains(log.Entries, entry => entry.Message.Contains("当前关卡无法确认"));
+        Assert.Contains(log.Entries, entry => entry.Message.Contains("普通关尚未通关"));
     }
 
     /// <summary>只有 1 个 HARD 关卡时，应直接略过，不点击五槽位。</summary>

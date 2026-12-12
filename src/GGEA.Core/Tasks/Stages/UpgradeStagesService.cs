@@ -141,7 +141,7 @@ public sealed class UpgradeStagesService
                 continue;
             }
 
-            var skip = await _skipService.SkipCurrentAsync(serial, upgradeLayout, ct);
+            var skip = await _skipService.SkipPresetAsync(serial, upgradeLayout, ct);
             if (!skip.Success)
             {
                 return UpgradeStagesResult.Fail($"{typeName} 略过失败: {skip.Message}");

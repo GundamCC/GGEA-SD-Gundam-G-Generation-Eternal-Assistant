@@ -26,16 +26,21 @@ public sealed class UpgradePostSkipTests
     [Fact]
     public async Task SkipCurrent_AfterOkConfirmsUpgradePageWithoutRankDetection()
     {
-        var adb = new FakeAdbService(Screen("skip/skip_result.png", 820, 30));
-        adb.EnqueueScreenshots(Screen("upgrade_stage.png", 220, 20));
+        var adb = new FakeAdbService(Screen("upgrade_stage.png", 220, 20));
+        adb.EnqueueScreenshots(TestImageFactory.StageFrame("Fixtures/Upgrade/execute.png", 0, 880),
+            Screen("skip/skip_result.png", 820, 30), Screen("upgrade_stage.png", 220, 20));
         var layout = new UiLayout { Anchors = [
             new() { Name = "stageSkip", X = 1674, Y = 710 },
             new() { Name = "skipDialogCancel", X = 770, Y = 850 },
             new() { Name = "skipDialogExecute", X = 1150, Y = 850 },
             new() { Name = "skipResultOk", X = 1676, Y = 988 },
             new() { Name = "skipResultTitle", X = 820, Y = 30, Width = 330, Height = 80 }] };
-        Assert.True((await Service(adb).SkipCurrentAsync("serial", layout)).Success);
-        Assert.Equal(new[] { (1674, 710), (1150, 850), (1676, 988) }, adb.Taps);
+        Assert.True((await Service(adb).SkipPresetAsync("serial", layout, default)).Success);
+        Assert.Equal(3, adb.Taps.Count);
+        Assert.Equal((1674, 710), adb.Taps[0]);
+        Assert.InRange(adb.Taps[1].X, 1140, 1160);
+        Assert.InRange(adb.Taps[1].Y, 980, 1010);
+        Assert.Equal((1676, 988), adb.Taps[2]);
     }
 
     /// <summary>无升级流程也必须响应取消，不继续确认或点击。</summary>

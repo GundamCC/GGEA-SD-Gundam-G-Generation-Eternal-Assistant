@@ -8,6 +8,31 @@ namespace GGEA.Tests;
 public sealed class ExecutionStallMonitorTests
 {
     [Fact]
+    public async Task SortieRetainsOpeningPromptButStillChecksNetworkAndReleasesCaptureScope()
+    {
+        var clock = new ManualProgressTime();
+        var log = new TestLog();
+        var png = SortieTapToNextSamples.CreateFrame(y: 840);
+        var adb = new FakeAdbService(png);
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        var checks = 0;
+        var monitor = new ExecutionStallMonitor((_, _) => Task.FromResult(++checks == 3), log, clock,
+            globalScreens: automation.GlobalScreens, captureFresh: (_, _) => Task.FromResult(png));
+        adb.BeforeScreenshotAsync = (_, ct) => monitor.OnScreenshotAsync("mumu", png, ct);
+        monitor.BeginSession();
+        clock.Advance(120);
+        await automation.CaptureSortieScreenAsync("mumu", default);
+        Assert.Equal(1, checks);
+        Assert.Empty(adb.Taps);
+        clock.Advance(120);
+        await automation.CaptureScreenAsync("mumu");
+        Assert.Single(adb.Taps);
+        clock.Advance(120);
+        await Assert.ThrowsAsync<ConnectionErrorException>(() => automation.CaptureSortieScreenAsync("mumu", default));
+        Assert.Single(adb.Taps);
+    }
+
+    [Fact]
     public async Task GlobalStallDismissesUnlockAndReturnsFreshFrame()
     {
         var clock = new ManualProgressTime();

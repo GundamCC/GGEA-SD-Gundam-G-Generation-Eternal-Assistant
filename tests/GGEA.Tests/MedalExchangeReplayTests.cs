@@ -341,6 +341,41 @@ public sealed class MedalExchangeReplayTests
     }
 
     [Fact]
+    public async Task InterruptedResetRechecksSelectedPhaseBeforeOpeningNewExchange()
+    {
+        var reset = Encode(Scene("reset-live"));
+        var supply = Scene("supply");
+        Paste(supply, Load("resources/templates/stage/history_back"), 20, 8);
+        var supplyPng = Encode(supply);
+        var status = PoolFrame("pool-next-key", "pool-next-general", false);
+        var second = Encode(Load("Fixtures/Navigation/missing-link-second-navigation"));
+        var first = Encode(Load("Fixtures/Navigation/missing-link-first-navigation"));
+        var device = new FakeAdbService(reset);
+        using var stop = new CancellationTokenSource();
+        device.ScreenshotProvider = () => device.Taps.Count switch
+        {
+            0 => reset, 1 or 3 => supplyPng, 2 => status, 4 => second, _ => first
+        };
+        device.TapFailure = (x, y) =>
+        {
+            if ((x, y) == (1656, 720)) stop.Cancel();
+            return null;
+        };
+        var log = new TestLog();
+        using var automation = new AutomationService(device, new TemplateMatcher(), log);
+        using var ocr = new OnnxTextRecognizer();
+        var activity = LimitedEventDefinition.Load().Single(e => e.Phase == "first");
+        var service = new MedalExchangeService(automation, ocr, log, "test")
+            { EntryPhase = new EventStagesService(automation, "test", activity) };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.RunAsync(stop.Token));
+        Assert.Equal(6, device.Taps.Count);
+        Assert.InRange(device.Taps[1].X, 1100, 1427);
+        Assert.InRange(device.Taps[3].X, 0, 225);
+        Assert.Equal((207, 801), device.Taps[4]);
+        Assert.Equal((1656, 720), device.Taps[5]);
+    }
+
+    [Fact]
     public async Task FundedPoolWaitsThroughDisabledFrameAndUsesFirstAffordableQuote()
     {
         var bright = Load(Fixtures + "mumu-funded-supply");
