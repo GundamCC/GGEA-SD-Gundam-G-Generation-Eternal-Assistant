@@ -330,7 +330,8 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>刷新模板文件下拉列表。</summary>
+    /// <summary>只有开发版显示截图页。发布版无需为下拉框遍历模板或核对旧版图片摘要。</summary>
+    [System.Diagnostics.Conditional("DEBUG")]
     private void RefreshTemplateList()
     {
         var directory = ConfigService.ResolvePath(_config.TemplateDirectory);

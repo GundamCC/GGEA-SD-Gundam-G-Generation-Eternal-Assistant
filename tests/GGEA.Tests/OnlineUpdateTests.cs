@@ -116,6 +116,7 @@ public sealed partial class OnlineUpdateTests
     public void Package_RejectsUnsafePaths(string relative)
     {
         using var temp = new TempDirectory();
+        Assert.Throws<InvalidDataException>(() => UpdateFiles.ValidateManagedPath(relative));
         var archive = Path.Combine(temp.Path, "bad.zip");
         using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
         using (var writer = new StreamWriter(zip.CreateEntry("GGEA-v1.1.10.0-win-x64/" + relative).Open())) writer.Write("bad");

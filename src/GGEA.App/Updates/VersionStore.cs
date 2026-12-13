@@ -48,12 +48,22 @@ internal static class VersionStore
             !File.Exists(UpdateFiles.SafePath(dir, "GGEA.exe"))) return false;
         if (!verifyProgram) return true;
         var info = UpdateManifest.Read(dir);
-        return info.Files.Where(f => f.Key.Equals("GGEA.deps.json", StringComparison.OrdinalIgnoreCase) ||
+        var programFiles = info.Files.Where(f => f.Key.Equals("GGEA.deps.json", StringComparison.OrdinalIgnoreCase) ||
             f.Key.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ||
-            f.Key.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)).All(f =>
+            f.Key.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
+        // 更新后每次启动都核对完整程序摘要。限制并发读盘数量，任一文件不可读仍回退到上一版本。
+        return programFiles.AsParallel().WithDegreeOfParallelism(Math.Min(Environment.ProcessorCount, 4)).All(f =>
         {
-            var file = UpdateFiles.SafePath(dir, f.Key);
-            return File.Exists(file) && UpdateFiles.Hash(file).Equals(f.Value, StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                var file = UpdateFiles.SafePath(dir, f.Key);
+                return File.Exists(file) && UpdateFiles.Hash(file).Equals(f.Value, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                // 在工作线程内处理预期的文件错误，避免聚合异常阻断版本回退。
+                return false;
+            }
         });
     }
 

@@ -10,7 +10,7 @@ namespace GGEA.App.Localization;
 /// </summary>
 public static class L
 {
-    private static readonly IReadOnlyDictionary<string, string> Japanese = LoadJapanese();
+    private static readonly Lazy<IReadOnlyDictionary<string, string>> Japanese = new(LoadJapanese);
     public static string Language { get; private set; } = "zh-CN";
 
     /// <summary>仅在启动创建窗口之前应用，避免正在执行的任务及已创建列表混用语言。</summary>
@@ -21,7 +21,7 @@ public static class L
 
     /// <summary>显式语言入口便于测试，不修改进程或线程区域设置。</summary>
     public static string Translate(string source, string language)
-        => language == "ja" && Japanese.TryGetValue(source, out var value) ? value : source;
+        => language == "ja" && Japanese.Value.TryGetValue(source, out var value) ? value : source;
 
     /// <summary>保留参数类型及格式说明符；系统错误、文件路径和用户输入不送往翻译服务。</summary>
     public static string Format(FormattableString message)

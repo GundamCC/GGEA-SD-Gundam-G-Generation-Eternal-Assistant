@@ -33,6 +33,21 @@ public sealed partial class OnlineUpdateTests
     }
 
     [Fact]
+    public void VersionSelection_UnreadableLibraryFallsBackAndIsCheckedAgainOnRetry()
+    {
+        using var temp = new TempDirectory();
+        CreatePackage(temp.Path, "1.4.26.0", "old");
+        var first = VersionStore.Publish(temp.Path, Stage(temp.Path, "1.4.26.1"), "1.4.26.1", _ => { }, default);
+        var second = VersionStore.Publish(temp.Path, Stage(temp.Path, "1.4.26.2", "GGEA.dll"), "1.4.26.2", _ => { }, default);
+        var library = Path.Combine(second, "GGEA.dll");
+        using (File.Open(library, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.Equal(first, VersionStore.SelectedDirectory(temp.Path, verifyProgram: true));
+        Assert.Equal(second, VersionStore.SelectedDirectory(temp.Path, verifyProgram: true));
+        File.WriteAllText(library, "bad");
+        Assert.Equal(first, VersionStore.SelectedDirectory(temp.Path, verifyProgram: true));
+    }
+
+    [Fact]
     public async Task VersionSelection_ConcurrentPublicationAndAbandonedStagingCanBeRetried()
     {
         using var temp = new TempDirectory();

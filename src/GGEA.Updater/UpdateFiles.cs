@@ -13,6 +13,7 @@ public static class UpdateFiles
     public const string JournalName = ".ggea-update/pending.json";
     public const string RunnerName = ".ggea-update/runner/GGEA.Updater.exe";
     public static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
+    private static readonly char[] InvalidFileNameChars = Path.GetInvalidFileNameChars();
 
     /// <summary>仅接受四段产品版本，不将预发布标记或字符串字典序当作正式版本。</summary>
     public static Version ParseVersion(string value)
@@ -22,18 +23,26 @@ public static class UpdateFiles
         return version;
     }
 
-    /// <summary>所有相对路径均采用清单中的正斜线；拒绝设备名、ADS、尾空格和目录穿越。</summary>
-    public static string SafePath(string root, string relative)
+    /// <summary>清单解析只检查名称并返回首段，避免逐条探测与安装无关的临时目录。</summary>
+    private static string ValidateRelativePath(string relative)
     {
         if (string.IsNullOrWhiteSpace(relative) || relative.Contains('\\'))
             throw new InvalidDataException("更新路径无效。");
-        foreach (var part in relative.Split('/'))
+        var parts = relative.Split('/');
+        foreach (var part in parts)
         {
             if (part.Length == 0 || part is "." or ".." || part.EndsWith('.') || part.EndsWith(' ') ||
-                part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                part.IndexOfAny(InvalidFileNameChars) >= 0 ||
                 Regex.IsMatch(part, @"^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])(?:\.|$)", RegexOptions.IgnoreCase))
                 throw new InvalidDataException("更新路径包含不允许的名称。");
         }
+        return parts[0];
+    }
+
+    /// <summary>访问文件前在实际根目录下重新检查路径和祖先链接，不能复用清单解析时的结果。</summary>
+    public static string SafePath(string root, string relative)
+    {
+        ValidateRelativePath(relative);
         var path = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
         RejectLinks(path);
         return path;
@@ -59,8 +68,7 @@ public static class UpdateFiles
     /// <summary>维护目录、日志和开发标记不能由下载包声明为程序文件。</summary>
     public static void ValidateManagedPath(string relative)
     {
-        _ = SafePath(Path.GetTempPath(), relative);
-        var first = relative.Split('/')[0];
+        var first = ValidateRelativePath(relative);
         if (first.StartsWith('.') || first.Equals("logs", StringComparison.OrdinalIgnoreCase) ||
             first.Equals("plugins", StringComparison.OrdinalIgnoreCase) ||
             first.Equals("local-build-info.json", StringComparison.OrdinalIgnoreCase) ||
