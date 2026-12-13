@@ -466,8 +466,12 @@ internal sealed class EventStagesService(AutomationService automation, string se
         using var scores = new Mat();
         Cv2.MatchTemplate(column, pattern, scores, TemplateMatchModes.CCoeffNormed);
         scores.MinMaxLoc(out _, out double score, out _, out var point);
+        const double threshold = .97;
         int barY = area.Y + point.Y + 112;
-        bool inView = score >= .97 && barY + 2 < area.Bottom;
+        // 720p 放大后勋章和票券边缘会变软。只在原候选位置复核彩色纹理，避免把另一期同数量的奖励当成本期。
+        using var candidate = new Mat(column, new Rect(point.X, point.Y, icon.Width, icon.Height));
+        bool inView = barY + 2 < area.Bottom &&
+            (score >= threshold || TemplateMatcher.MatchesFixedTexture(candidate, pattern, threshold));
         return new(score, barY, inView, inView ? ReadStepBar(frame, area.X + point.X + 314, barY, steps) : null);
     }
 

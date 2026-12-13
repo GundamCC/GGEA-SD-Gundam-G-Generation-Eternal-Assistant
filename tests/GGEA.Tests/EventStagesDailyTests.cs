@@ -25,6 +25,28 @@ public class EventStagesDailyTests
         Assert.Equal(ten, await service.ReadDailyTenCountAsync(frame, default));
     }
 
+    [Fact]
+    public async Task DailyRewardsAt720pReadOnlyTheSelectedPhaseWithoutScrolling()
+    {
+        byte[] Frame(string view) => ResolutionReplay.Png(
+            File.ReadAllBytes(ConfigService.ResolvePath($"Fixtures/Navigation/daily-reward-{view}.png")), 1280, 720);
+        var top = Frame("top");
+        var bottom = Frame("bottom");
+        var device = new FakeAdbService(top);
+        using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
+        var activity = LimitedEventDefinition.Load().Single(e => e.Phase == "second");
+        var service = new EventStagesService(automation, "test", activity);
+        // 顶部只有前半的券，不能据此判定后半为零。滚到底部后，后半两行都已完成。
+        Assert.Null(await service.ReadDailyTenCountAsync(ImageCodec.DecodePng(top), default));
+        var frames = new Queue<byte[]>([bottom, bottom]);
+        device.ScreenshotProvider = frames.Dequeue;
+        Assert.Equal(1, await service.ReadMissionProgressAsync(default, 1));
+        Assert.Equal(10, await service.ReadMissionProgressAsync(default));
+        Assert.Empty(frames);
+        Assert.Empty(device.Swipes);
+        Assert.Empty(device.Taps);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(3)]

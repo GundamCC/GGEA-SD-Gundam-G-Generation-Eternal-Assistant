@@ -223,7 +223,8 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
                     readings["批量按钮"] = "置灰";
                     count = 0;
                 }
-                else if (remaining == 1 && observed == expectedBalance && expectedBalance >= MedalCost &&
+                // 奖池只剩一份或余额只够一份时，游戏都可能将右侧「交换2次」置灰。
+                else if (observed == expectedBalance && Math.Min(remaining, expectedBalance / MedalCost) == 1 &&
                     await Match(frame, DarkBulk, ct) is not null)
                 {
                     readings["批量按钮"] = "置灰";
