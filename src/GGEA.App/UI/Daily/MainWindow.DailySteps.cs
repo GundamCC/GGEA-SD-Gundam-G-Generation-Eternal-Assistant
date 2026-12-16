@@ -46,16 +46,16 @@ public partial class MainWindow
         }
 
         var allowInitialAnnouncement = true;
-        var atBaseAfterHarvest = false;
+        var baseRoute = new DailyBaseRoute(dailyPlan);
         foreach (var task in dailyPlan.Where(task => task.Kind != DailyTaskKind.ClaimMissionReward))
         {
             await _adb!.PauseGate.WaitForRunningAsync(ct);
             run.Begin(task);
             ct.ThrowIfCancellationRequested();
 
-            // 基地交接只对紧随正常回收流程的角色要求有效。
-            var continueAtBase = atBaseAfterHarvest && task.Kind == DailyTaskKind.CharacterRequests;
-            atBaseAfterHarvest = false;
+            // 只有紧邻且上一项实际确认了所在页面时，才跳过返回主页。
+            var entry = baseRoute.Begin(task.Kind);
+            var continueAtBase = entry is BaseEntry.Cruise or BaseEntry.Requests;
             bool allowAnnouncement = allowInitialAnnouncement;
             if (!continueAtBase && task.Kind != DailyTaskKind.LimitedEvent && !await EnsureMainScreenAsync(serial, ct, allowAnnouncement) && !await ObserveHomeAsync(serial, ct))
             {
@@ -87,11 +87,12 @@ public partial class MainWindow
                             ConfigService.ResolvePath(_config.RecycleAllTemplate),
                             ConfigService.ResolvePath(_config.RecycleAllDisabledTemplate),
                             ConfigService.ResolvePath(_config.HarvestOkTemplate),
-                            ct: ct);
+                            ct: ct, fromRequests: entry == BaseEntry.Requests,
+                            preferWest: entry == BaseEntry.HomeAfterRequests);
                         _logger!.Info(L.Format($"回收战舰: {harvestResult.Message}"));
                         // 出航中暂不可回收属于安全略过；只有定位或状态确认失败才计为失败。
                         taskSucceeded = harvestResult.Completed;
-                        atBaseAfterHarvest = harvestResult.Completed;
+                        if (harvestResult.Completed) baseRoute.AtCruise();
                         break;
                     }
 
@@ -100,12 +101,18 @@ public partial class MainWindow
                             var result = await _personalBaseService!.RunCharacterRequestsAsync(serial, _mainLayout, GetTextOcr(), ct,
                                 new(_config.ProtectDeliveryLimitBreak, _config.ProtectDeliveryHighLevel), CreateDevelopRequest() with { ProtectLockedDevelopment = _config.ProtectLockedDevelopment },
                                 new SortieRequestService(_automation!, _stageService!, _stageSkipService!, _stageLayout, _hardStages,
-                                    GetTextOcr(), _logger!) { CaptureApLimit = _config.CaptureApLimit }, continueAtBase,
+                                    GetTextOcr(), _logger!) { CaptureApLimit = _config.CaptureApLimit }, entry == BaseEntry.Cruise,
                                 message =>
                                 {
                                     run.Summary.RecordNotice(message);
                                     Dispatcher.InvokeAsync(() => ShowWindowsNotification(message, L.Text("角色要求"), false));
-                                }, recoverMain: EnsureMainScreenAsync);
+                                }, recoverMain: EnsureMainScreenAsync,
+                                openViaMission: entry == BaseEntry.Mission
+                                    ? (device, token) => new MissionEntryService(_adb!, _automation!)
+                                        .OpenCharacterRequestsAsync(device, _config, _mainLayout, _missionLayout, token)
+                                    : null);
+                            // 正常返回前服务已核对列表，个别栏位失败不改变当前页面。
+                            baseRoute.AtRequestList();
                             _logger!.Info(L.Format($"本轮承接 {result.Accepted} 个角色要求，已完成 {result.Reported} 个委托。"));
                             foreach (var notice in result.Notices) run.Summary.RecordNotice(notice);
                             failedSubtasks.AddRange(result.FailedRoles);

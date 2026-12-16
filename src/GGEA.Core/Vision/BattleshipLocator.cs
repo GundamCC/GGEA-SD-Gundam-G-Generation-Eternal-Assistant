@@ -52,13 +52,14 @@ public sealed class BattleshipLocator
         int maxDrags = 16,
         int dragDurationMs = 700,
         double threshold = 0.85,
-        CancellationToken ct = default)
-        => FindButtonWithPanAsync(serial, "战舰区域", templatePath, maskPath, maxDrags, dragDurationMs, threshold, ct);
+        CancellationToken ct = default, bool preferWest = false, ScreenImage? initial = null)
+        => FindButtonWithPanAsync(serial, "战舰区域", templatePath, maskPath, maxDrags, dragDurationMs, threshold, ct,
+            preferWest ? 1000 : 0, initial);
 
     /// <summary>从个人基地当前视野查找角色要求文字按钮；未适配的游戏语言直接返回。</summary>
     public Task<TemplateMatchResult?> FindCharacterRequestsWithPanAsync(
         string serial, int maxDrags = 16, int dragDurationMs = 700,
-        double threshold = 0.85, CancellationToken ct = default, bool fromHarvest = false)
+        double threshold = 0.85, CancellationToken ct = default, bool fromHarvest = false, ScreenImage? initial = null)
     {
         ct.ThrowIfCancellationRequested();
         const string template = "resources/templates/base/character_requests/character_requests.png";
@@ -68,19 +69,21 @@ public sealed class BattleshipLocator
             return Task.FromResult<TemplateMatchResult?>(null);
         }
         return FindButtonWithPanAsync(serial, "角色要求", template, null,
-            maxDrags, dragDurationMs, threshold, ct, fromHarvest);
+            maxDrags, dragDurationMs, threshold, ct, fromHarvest ? -1000 : 0, initial);
     }
 
     private async Task<TemplateMatchResult?> FindButtonWithPanAsync(
         string serial, string buttonName, string templatePath, string? maskPath,
-        int maxDrags, int dragDurationMs, double threshold, CancellationToken ct, bool fromHarvest = false)
+        int maxDrags, int dragDurationMs, double threshold, CancellationToken ct, int firstDragX, ScreenImage? initial)
     {
         using var matcher = new ProgressTemplateMatcher();
         ScreenImage? lastFrame = null;
         int observations = 0;
         async Task<TemplateMatchResult?> Observe()
         {
-            var frame = ImageCodec.DecodePng(await _adb.ScreenshotAsync(serial, ct));
+            // 地图标题确认帧可能也是入口唯一可见的一帧。拖动或再次观察都必须取新图。
+            var frame = initial ?? ImageCodec.DecodePng(await _adb.ScreenshotAsync(serial, ct));
+            initial = null;
             observations++;
             lastFrame = frame;
             return matcher.Match(frame, templatePath, new(0, 0, frame.Width, frame.Height), threshold, ct, maskPath);
@@ -107,8 +110,10 @@ public sealed class BattleshipLocator
                 break;
             }
 
-            // 角色要求在舰坞右侧。手指向左拖动画布，视野才会向右移动。
-            var (dx, dy) = fromHarvest && attempt == 0 ? (-1000, 0) : directions[direction % directions.Length];
+            // 角色在舰坞右侧。角色回舰坞时手指右拖，后续扩大搜索也要镜像水平方向。
+            var (dx, dy) = directions[direction % directions.Length];
+            if (firstDragX > 0) dx = -dx;
+            if (attempt == 0 && firstDragX != 0) dx = firstDragX;
             if (++legProgress == legLength)
             {
                 legProgress = 0;

@@ -2,6 +2,38 @@ using GGEA.App.Localization;
 
 namespace GGEA.App.Tasks;
 
+internal enum BaseEntry { Home, Mission, Cruise, Requests, HomeAfterRequests }
+
+/// <summary>只在当前每日计划中传递已确认的基地位置。隔着其他任务时必须先回主页。</summary>
+internal sealed class DailyBaseRoute(IReadOnlyList<DailyTaskItem> plan)
+{
+    private readonly bool _hasHarvest = plan.Any(item => item.Kind == DailyTaskKind.HarvestBattleship);
+    private DailyTaskKind? _atBase;
+    private bool _visitedRequests;
+
+    internal BaseEntry Begin(DailyTaskKind next)
+    {
+        var previous = _atBase;
+        _atBase = null;
+        return next switch
+        {
+            DailyTaskKind.CharacterRequests when !_hasHarvest => BaseEntry.Mission,
+            DailyTaskKind.CharacterRequests when previous == DailyTaskKind.HarvestBattleship => BaseEntry.Cruise,
+            DailyTaskKind.HarvestBattleship when previous == DailyTaskKind.CharacterRequests => BaseEntry.Requests,
+            DailyTaskKind.HarvestBattleship when _visitedRequests => BaseEntry.HomeAfterRequests,
+            _ => BaseEntry.Home
+        };
+    }
+
+    internal void AtCruise() => _atBase = DailyTaskKind.HarvestBattleship;
+
+    internal void AtRequestList()
+    {
+        _atBase = DailyTaskKind.CharacterRequests;
+        _visitedRequests = true;
+    }
+}
+
 /// <summary>每日任务执行计划生成器：过滤未勾选任务并严格保留拖拽后的顺序。</summary>
 public static class DailyTaskPlanner
 {

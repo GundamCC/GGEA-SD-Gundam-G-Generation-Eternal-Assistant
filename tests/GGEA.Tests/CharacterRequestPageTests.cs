@@ -631,7 +631,7 @@ public partial class CharacterRequestPageTests(Xunit.Abstractions.ITestOutputHel
     private static ScreenImage Empty() => new()
         { Width = 1920, Height = 1080, Bgra = TestImageFactory.CreateBgra(1920, 1080, 30) };
 
-    private static ScreenImage CreateList(bool locked, bool thirdRank, bool hasTitle)
+    internal static ScreenImage CreateList(bool locked, bool thirdRank, bool hasTitle)
     {
         var screen = Empty();
         Paste(screen, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/list_card_edges.png"), 183, 677);

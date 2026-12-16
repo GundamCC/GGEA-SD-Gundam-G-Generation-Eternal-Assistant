@@ -1,5 +1,6 @@
 using System.IO;
 using GGEA.App.Automation;
+using GGEA.App.Config;
 using GGEA.App.Tasks;
 using GGEA.App.UI;
 using GGEA.App.Vision;
@@ -33,14 +34,33 @@ public class PersonalBaseServiceTests
     public void RecycleTemplates_FitShippedSearchRegion()
     {
         var root = AppContext.BaseDirectory;
-        var layout = System.Text.Json.JsonSerializer.Deserialize<UiLayout>(
-            File.ReadAllText(Path.Combine(root, "resources/common/ui_layout/personal_base.json")))!;
-        var roi = layout.Find("claimAll")!.Roi;
+        var roi = ShippedBaseLayout().Find("claimAll")!.Roi;
         foreach (var name in new[] { "button_recycle_all.png", "button_recycle_all_disabled.png" })
         {
             var image = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(root, "resources/zh-CN/templates/base/battleship_cruise", name)));
             Assert.True(image.Width <= roi.Width && image.Height <= roi.Height);
         }
+    }
+
+    private static UiLayout ShippedBaseLayout() => System.Text.Json.JsonSerializer.Deserialize<UiLayout>(
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "resources/common/ui_layout/personal_base.json")))!;
+
+    private static string BaseFixture(string name) =>
+        Path.Combine(AppContext.BaseDirectory, "Fixtures/Base", name + ".png");
+
+    private static byte[] BaseFrame(params (string Path, int X, int Y)[] parts) =>
+        BaseFrame(TestImageFactory.CreateBgra(1920, 1080, 20), parts);
+
+    private static byte[] BaseFrame(byte[] pixels, params (string Path, int X, int Y)[] parts)
+    {
+        foreach (var (path, x, y) in parts)
+        {
+            var image = ImageCodec.DecodePng(File.ReadAllBytes(path));
+            for (var row = 0; row < image.Height; row++)
+                Buffer.BlockCopy(image.Bgra, row * image.Width * 4, pixels,
+                    ((y + row) * 1920 + x) * 4, image.Width * 4);
+        }
+        return ImageCodec.EncodePng(pixels, 1920, 1080);
     }
 
     [Theory]
@@ -52,26 +72,11 @@ public class PersonalBaseServiceTests
     [InlineData(false, true, 1920)]
     public async Task RequestsAfterHarvest_ConfirmsMapBeforeOneEastwardPan(bool inCruise, bool alreadyVisible, int deviceWidth)
     {
-        byte[] Frame(string header, bool visible = false)
-        {
-            const int width = 1920, height = 1080;
-            var pixels = TestImageFactory.CreateBgra(width, height, 20);
-            void Paste(string file, int x, int y)
-            {
-                var path = Path.Combine(AppContext.BaseDirectory, "Fixtures/Base", file + ".png");
-                var image = ImageCodec.DecodePng(File.ReadAllBytes(path));
-                for (var row = 0; row < image.Height; row++)
-                    Buffer.BlockCopy(image.Bgra, row * image.Width * 4, pixels,
-                        ((y + row) * width + x) * 4, image.Width * 4);
-            }
-            Paste(header, 0, 0);
-            if (visible) Paste("character_requests_and_training", 800, 200);
-            return TestImageFactory.ThroughResolution(ImageCodec.EncodePng(pixels, width, height), deviceWidth);
-        }
-
-        var cruise = Frame("cruise_header");
-        var map = Frame("base_header");
-        var target = Frame("base_header", true);
+        var header = (BaseFixture("base_header"), 0, 0);
+        var cruise = TestImageFactory.ThroughResolution(BaseFrame((BaseFixture("cruise_header"), 0, 0)), deviceWidth);
+        var map = TestImageFactory.ThroughResolution(BaseFrame(header), deviceWidth);
+        var target = TestImageFactory.ThroughResolution(
+            BaseFrame(header, (BaseFixture("character_requests_and_training"), 800, 200)), deviceWidth);
         var adb = new FakeAdbService(cruise);
         int postDragFrames = 0;
         adb.ScreenshotProvider = () =>
@@ -91,6 +96,122 @@ public class PersonalBaseServiceTests
         else Assert.Equal((1460, 540, 460, 540, 700), Assert.Single(adb.Swipes));
         Assert.InRange(adb.Taps[^1].X, 986, 996);
         Assert.InRange(adb.Taps[^1].Y, 231, 241);
+    }
+
+    // 返回后先保留一帧原列表。战舰仅在地图首帧或拖动结束后出现一次，后者不再显示地图标题。
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task HarvestAfterRequests_UsesFirstVisibleShipAndReturnsOnce(bool alreadyVisible, bool viaHome)
+    {
+        var config = new AppConfig();
+        var cards = CharacterRequestPageTests.CreateList(locked: true, thirdRank: false, hasTitle: true);
+        var list = BaseFrame(cards.Bgra, (ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14));
+        var header = (BaseFixture("base_header"), 0, 0);
+        var ship = (ConfigService.ResolvePath(config.BattleshipTemplate), 410, 300);
+        var map = BaseFrame(header);
+        var target = alreadyVisible ? BaseFrame(header, ship) : BaseFrame(ship);
+        var sailing = BaseFrame((ConfigService.ResolvePath(config.RecycleAllDisabledTemplate), 1500, 810));
+        var adb = new FakeAdbService(list);
+        int returnedFrames = 0, postDragFrames = 0;
+        bool shown = false;
+        adb.ScreenshotProvider = () =>
+        {
+            if (adb.Taps.Count >= 2) return sailing;
+            if (adb.Taps.Count == 0 || returnedFrames++ == 0) return list;
+            if (returnedFrames == 2) Assert.Empty(adb.Swipes);
+            if (!alreadyVisible && (adb.Swipes.Count == 0 || postDragFrames++ == 0)) return map;
+            Assert.False(shown, "战舰首次出现后应使用当帧坐标点击。");
+            shown = true;
+            return target;
+        };
+
+        var result = await HarvestFromRequestsAsync(adb, config, default, viaHome);
+
+        Assert.Equal(BattleshipHarvestStatus.NotReady, result.Status);
+        Assert.True(shown);
+        Assert.Equal(2, adb.Taps.Count);
+        if (viaHome) Assert.Equal((184, 977), adb.Taps[0]);
+        else
+        {
+            Assert.InRange(adb.Taps[0].X, 60, 170);
+            Assert.InRange(adb.Taps[0].Y, 14, 89);
+        }
+        Assert.Equal((495, 323), adb.Taps[1]);
+        if (alreadyVisible) Assert.Empty(adb.Swipes);
+        else Assert.Equal((460, 540, 1460, 540, 700), Assert.Single(adb.Swipes));
+    }
+
+    // 详情与列表共享标题和返回箭头，没有角色卡证据时不能执行列表返回。
+    [Fact]
+    public async Task HarvestAfterRequests_TitleAndBackWithoutList_CancelsWithoutInput()
+    {
+        var detail = BaseFrame(
+            (ConfigService.ResolvePath("resources/templates/base/character_requests/title_character_requests.png"), 216, 17),
+            (ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14));
+        using var stop = new CancellationTokenSource();
+        var adb = new FakeAdbService(detail);
+        adb.BeforeScreenshotAsync = (count, token) =>
+        {
+            if (count == 3) stop.Cancel();
+            token.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => HarvestFromRequestsAsync(adb, new AppConfig(), stop.Token));
+        Assert.True(stop.IsCancellationRequested);
+        Assert.Empty(adb.Taps);
+        Assert.Empty(adb.Swipes);
+    }
+
+    private static async Task<BattleshipHarvestResult> HarvestFromRequestsAsync(
+        FakeAdbService adb, AppConfig config, CancellationToken ct, bool viaHome = false)
+    {
+        var matcher = new TemplateMatcher();
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, matcher, log);
+        var service = new PersonalBaseService(automation, new BattleshipLocator(adb, matcher, log), log);
+        return await service.HarvestBattleshipAsync("serial", CreateMainLayout(), ShippedBaseLayout(),
+            ConfigService.ResolvePath(config.BattleshipTemplate), null,
+            ConfigService.ResolvePath(config.RecycleAllTemplate), ConfigService.ResolvePath(config.RecycleAllDisabledTemplate),
+            ConfigService.ResolvePath(config.HarvestOkTemplate), stepDelayMs: 0, networkSettleDelayMs: 0,
+            waitTimeoutMs: 3000, ct: ct, pollIntervalMs: 50, fromRequests: !viaHome, preferWest: viaHome);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task RequestsViaMission_EntersExistingListOrRecoversFromHomeOnce(bool missionReady, bool reachedList)
+    {
+        var cards = CharacterRequestPageTests.CreateList(locked: false, thirdRank: false, hasTitle: true);
+        for (var y = 604; y < 677; y++) Array.Clear(cards.Bgra, y * 1920 * 4, 1920 * 4);
+        var done = ImageCodec.EncodePng(cards.Bgra, 1920, 1080);
+        var entry = BaseFrame((BaseFixture("character_requests_and_training"), 800, 200));
+        var adb = new FakeAdbService(done);
+        adb.ScreenshotProvider = () => reachedList || adb.Taps.Count == 2 ? done : entry;
+        var matcher = new TemplateMatcher();
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, matcher, log);
+        var service = new PersonalBaseService(automation, new BattleshipLocator(adb, matcher, log), log);
+        int mission = 0, recoveries = 0;
+        var result = await service.RunCharacterRequestsAsync("serial", CreateMainLayout(), null,
+            recoverMain: (_, _) =>
+            {
+                Assert.Empty(adb.Taps);
+                Assert.Equal(1, ++recoveries);
+                return Task.FromResult(true);
+            }, openViaMission: (_, _) =>
+            {
+                Assert.Equal(1, ++mission);
+                return Task.FromResult(missionReady);
+            });
+        Assert.Empty(result.FailedRoles);
+        Assert.Equal(1, mission);
+        Assert.Equal(reachedList ? 0 : 1, recoveries);
+        Assert.Equal(reachedList ? 0 : 2, adb.Taps.Count);
+        Assert.Empty(adb.Swipes);
     }
 
     private static UiLayout CreateMainLayout() => new()
@@ -288,9 +409,10 @@ public class PersonalBaseServiceTests
 
     /// <summary>奖励覆盖灰色按钮时先关闭奖励；消失后重新判断，禁止把背景当成出航中。</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task HarvestBattleshipAsync_RewardOverlay_PrecedesDisabledState(bool staysOpen)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task HarvestBattleshipAsync_RewardOverlay_PrecedesDisabledState(bool staysOpen, bool slowCapture)
     {
         using var temp = new TempDirectory();
         var (ship, mask) = CreateBattleshipFiles(temp);
@@ -307,6 +429,10 @@ public class PersonalBaseServiceTests
         // OK 与灰色回收按钮同时存在，必须优先处理前景弹窗。
         TestImageFactory.PasteBlock(reward, 1920, 160, 70, 870, 945, 180);
         var adb = new FakeAdbService(ImageCodec.EncodePng(baseScreen, 1920, 1080));
+        // 第一张巡航截图本身就比灰色状态的等待窗口慢，不能在这一帧提前判定出航。
+        if (slowCapture)
+            adb.BeforeScreenshotAsync = (count, token) => count == 2
+                ? Task.Delay(GameTiming.ConfirmationIntervalMs + 50, token) : Task.CompletedTask;
         adb.EnqueueScreenshots(ImageCodec.EncodePng(baseScreen, 1920, 1080), ImageCodec.EncodePng(baseScreen, 1920, 1080),
             ImageCodec.EncodePng(reward, 1920, 1080));
         if (!staysOpen) adb.EnqueueScreenshots(ImageCodec.EncodePng(baseScreen, 1920, 1080));
@@ -315,7 +441,7 @@ public class PersonalBaseServiceTests
             new BattleshipLocator(adb, new TemplateMatcher(), log), log);
         var result = await service.HarvestBattleshipAsync("serial", CreateMainLayout(), CreateBaseLayout(),
             ship, mask, enabledPath, disabledPath, okPath, stepDelayMs: 0, networkSettleDelayMs: 0,
-            waitTimeoutMs: 2200, threshold: 0.9, pollIntervalMs: 10);
+            waitTimeoutMs: slowCapture ? 4400 : 2200, threshold: 0.9, pollIntervalMs: 10);
         Assert.Equal(staysOpen ? BattleshipHarvestStatus.Timeout : BattleshipHarvestStatus.NotReady, result.Status);
         Assert.Equal(new[] { (184, 977), (450, 350), (950, 980) }, adb.Taps);
         if (staysOpen) Assert.DoesNotContain(log.Entries, e => e.Message.Contains("战舰出航中"));

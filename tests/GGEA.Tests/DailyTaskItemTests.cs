@@ -5,6 +5,39 @@ namespace GGEA.Tests;
 /// <summary>每日任务勾选与拖拽顺序测试。</summary>
 public class DailyTaskItemTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BaseRoute_UsesMissionWithoutAScheduledHarvest(bool unsupported)
+    {
+        var plan = DailyTaskPlanner.BuildDailyPlan([
+            new() { Kind = DailyTaskKind.ClaimRewards, IsChecked = true },
+            new() { Kind = DailyTaskKind.HarvestBattleship, IsChecked = unsupported, IsSupported = !unsupported },
+            new() { Kind = DailyTaskKind.CharacterRequests, IsChecked = true }
+        ], missionRewardChecked: true);
+        var route = new DailyBaseRoute(plan);
+        Assert.Equal(BaseEntry.Home, route.Begin(plan[0].Kind));
+        Assert.Equal(BaseEntry.Mission, route.Begin(plan[1].Kind));
+        Assert.Equal(DailyTaskKind.ClaimMissionReward, plan[2].Kind);
+    }
+
+    [Fact]
+    public void BaseRoute_HandsOffOnlyTheLastConfirmedPage()
+    {
+        const DailyTaskKind ship = DailyTaskKind.HarvestBattleship, requests = DailyTaskKind.CharacterRequests;
+        var route = new DailyBaseRoute([new() { Kind = requests }, new() { Kind = ship }]);
+        Assert.Equal(BaseEntry.Home, route.Begin(requests));
+        route.AtRequestList();
+        Assert.Equal(BaseEntry.Requests, route.Begin(ship));
+        // 回收未正常结束，不得假定仍在巡航页。
+        Assert.Equal(BaseEntry.Home, route.Begin(requests));
+        route.AtCruise();
+        Assert.Equal(BaseEntry.Cruise, route.Begin(requests));
+        route.AtRequestList();
+        Assert.Equal(BaseEntry.Home, route.Begin(DailyTaskKind.ShopFreeGift));
+        Assert.Equal(BaseEntry.HomeAfterRequests, route.Begin(ship));
+    }
+
     /// <summary>执行计划过滤未勾选任务，同时严格保持拖拽列表的先后顺序。</summary>
     [Fact]
     public void BuildExecutionPlan_FiltersUncheckedAndPreservesDragOrder()

@@ -83,6 +83,9 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         (await RunFromListAsync(serial, ct)).Accepted;
 
     public Task<CharacterRequestResult> RunFromListAsync(string serial, CancellationToken ct = default) =>
+        RunFromListAsync(serial, ct, null);
+
+    internal Task<CharacterRequestResult> RunFromListAsync(string serial, CancellationToken ct, Func<CancellationToken, Task<bool>>? retryEntry) =>
         Task.Run(async () =>
         {
             var accepted = 0;
@@ -98,7 +101,9 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
 
             while (true)
             {
-                var state = await WaitForListAsync(serial, ct);
+                // 仅首次导航可回退到基地。承接、交付或刷新后均不能重放开场操作。
+                var state = await WaitForListAsync(serial, ct, retryEntry);
+                retryEntry = null;
                 var limit = state.Count;
                 log.Info(L.Format($"角色要求列表已确认，本刷新期有 {limit} 个可用栏位。"));
                 for (var slot = 0; slot < limit && IsCurrent(); slot++)
@@ -906,8 +911,14 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
 
     private Task TapAsync(string serial, Roi button, CancellationToken ct) =>
         automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
-    private async Task<CharacterRequestPage.ListState> WaitForListAsync(string serial, CancellationToken ct) =>
-        await WaitThroughUnlockAsync(serial, frame => _page.ReadList(frame, ct), ct) ?? throw Unknown();
+    private async Task<CharacterRequestPage.ListState> WaitForListAsync(string serial, CancellationToken ct,
+        Func<CancellationToken, Task<bool>>? retryEntry = null)
+    {
+        Task<CharacterRequestPage.ListState?> Wait() => WaitThroughUnlockAsync(serial, frame => _page.ReadList(frame, ct), ct);
+        var list = await Wait();
+        if (list is null && retryEntry is not null && await retryEntry(ct)) list = await Wait();
+        return list ?? throw Unknown();
+    }
 
     // 首次进入列表或返回时，解放提示可能覆盖角色卡。在同帧核对弹窗标题与 OK，关闭后用新截图恢复原来的等待。
     private async Task<T?> WaitThroughUnlockAsync<T>(string serial, Func<ScreenImage, T?> observe, CancellationToken ct,
