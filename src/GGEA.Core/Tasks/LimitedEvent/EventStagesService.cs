@@ -540,6 +540,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
         return (once.Value, ten.Value);
     }
 
+    internal bool HasSelectedActivity => activity is not null;
     private LimitedEventDefinition Activity => activity ?? LimitedEventDefinition.Load().First();
 
     internal static UiLayout CreateTrackLayout(UiLayout layout)

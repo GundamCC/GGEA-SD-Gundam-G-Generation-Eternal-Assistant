@@ -394,10 +394,7 @@ public partial class CharacterRequestPageTests(Xunit.Abstractions.ITestOutputHel
         Assert.Equal(expireAtOldDelivery ? new[] { 427, 962, 1497, 427, 962, 1497 } : new[] { 427, 962, 427, 962, 1497 }, adb.Taps.Where(t => t.Y == 410).Select(t => t.X));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task CompletedCaptureReportsFromOriginalSlotWithoutSpendingAp(bool showsReward)
+    private static (byte[] Initial, byte[] Detail, byte[] Reward, byte[] Done) CaptureReportFrames()
     {
         var list = CreateList(true, false, true);
         void MarkCompleted(int slot)
@@ -416,13 +413,11 @@ public partial class CharacterRequestPageTests(Xunit.Abstractions.ITestOutputHel
         var ok = ConfigService.ResolvePath("resources/templates/dialog/button_ok.png");
         var image = ImageCodec.DecodePng(File.ReadAllBytes(ok));
         Paste(reward, ok, 960 - image.Width / 2, 995 - image.Height / 2);
-        var frames = new[] { initial, Encode(detail), Encode(reward), done };
-        var adb = new FakeAdbService(initial);
-        // 慢转场时游戏先画出已完成的列表，随后才覆盖领取结果。
-        var previewFrames = 0;
-        adb.ScreenshotProvider = () => adb.Taps.Count == 2 && (!showsReward || previewFrames++ < 3)
-            ? done : frames[Math.Min(adb.Taps.Count, frames.Length - 1)];
-        var log = new TestLog();
+        return (initial, Encode(detail), Encode(reward), done);
+    }
+
+    private static async Task<CharacterRequestResult> RunCaptureReportAsync(FakeAdbService adb, TestLog log, CancellationToken ct = default)
+    {
         using var ocr = new OnnxTextRecognizer();
         using var automation = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
         var layout = new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json"));
@@ -431,7 +426,22 @@ public partial class CharacterRequestPageTests(Xunit.Abstractions.ITestOutputHel
             Sortie = new(automation, new StageService(automation, new FakeStageWorkRecognizer(), log),
                 new StageSkipService(automation, log), layout, [], ocr, log)
         };
-        var result = await service.RunFromListAsync("replay");
+        return await service.RunFromListAsync("replay", ct);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CompletedCaptureReportsFromOriginalSlotWithoutSpendingAp(bool showsReward)
+    {
+        var (initial, detail, reward, done) = CaptureReportFrames();
+        var frames = new[] { initial, detail, reward, done };
+        var adb = new FakeAdbService(initial);
+        // 慢转场时游戏先画出已完成的列表，随后才覆盖领取结果。
+        var previewFrames = 0;
+        adb.ScreenshotProvider = () => adb.Taps.Count == 2 && (!showsReward || previewFrames++ < 3)
+            ? done : frames[Math.Min(adb.Taps.Count, frames.Length - 1)];
+        var result = await RunCaptureReportAsync(adb, new TestLog());
         Assert.Equal(1, result.Reported);
         Assert.Empty(result.FailedRoles);
         Assert.Equal(showsReward ? 3 : 2, adb.Taps.Count);
@@ -439,6 +449,70 @@ public partial class CharacterRequestPageTests(Xunit.Abstractions.ITestOutputHel
         Assert.InRange(adb.Taps[1].X, 1600, 1640);
         Assert.InRange(adb.Taps[1].Y, 840, 875);
         if (showsReward) Assert.Equal((960, 995), adb.Taps[2]);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ClaimedRewardHandlesLateWeeklyOrDetailAfterOldList(bool weekly, bool alreadyCleared)
+    {
+        var (initial, detail, reward, done) = CaptureReportFrames();
+        var overlay = Empty();
+        PasteTemplate(overlay, "title_weekly_reward.png", 821, 349);
+        var pending = Encode(overlay);
+        Paste(overlay, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/weekly_continue_mumu.png"), 806, 916);
+        var prompt = Encode(overlay);
+        // 领奖后短暂看到旧列表或已清空列表，随后周奖励只亮一帧，或回到仍有报告按钮的详情。
+        var afterClaim = new Queue<byte[]>();
+        afterClaim.Enqueue(alreadyCleared ? done : initial);
+        if (!alreadyCleared) afterClaim.Enqueue(Encode(Empty()));
+        if (weekly) afterClaim.Enqueue(pending);
+        afterClaim.Enqueue(weekly ? prompt : detail);
+        var adb = new FakeAdbService(initial);
+        var afterReturn = 0;
+        adb.ScreenshotProvider = () => adb.Taps.Count switch
+        {
+            0 => initial,
+            1 => detail,
+            2 => reward,
+            3 => afterClaim.Count > 0 ? afterClaim.Dequeue() : pending,
+            _ => ++afterReturn == 1 ? (weekly ? pending : detail) : done
+        };
+        var result = await RunCaptureReportAsync(adb, new TestLog());
+        Assert.Equal(1, result.Reported);
+        Assert.Empty(result.FailedRoles);
+        Assert.Equal(4, adb.Taps.Count);
+        Assert.Equal((960, 995), adb.Taps[2]);
+        if (weekly)
+        {
+            Assert.InRange(adb.Taps[3].X, 940, 980);
+            Assert.InRange(adb.Taps[3].Y, 935, 975);
+        }
+        else
+        {
+            Assert.InRange(adb.Taps[3].X, 1, 219);
+            Assert.InRange(adb.Taps[3].Y, 1, 129);
+        }
+    }
+
+    [Fact]
+    public async Task ClaimedRewardWithoutClearedSlotNeverReportsOrSubmitsAgain()
+    {
+        var (initial, detail, reward, _) = CaptureReportFrames();
+        var adb = new FakeAdbService(initial);
+        var log = new TestLog();
+        using var stop = new CancellationTokenSource();
+        var afterClaim = 0;
+        adb.ScreenshotProvider = () =>
+        {
+            if (adb.Taps.Count >= 3 && ++afterClaim == 4) stop.Cancel();
+            return adb.Taps.Count switch { 1 => detail, 2 => reward, _ => initial };
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RunCaptureReportAsync(adb, log, stop.Token));
+        Assert.Equal(3, adb.Taps.Count);
+        Assert.Equal((960, 995), adb.Taps[2]);
+        Assert.DoesNotContain(log.Entries, entry => entry.Message.Contains("已领取委托奖励"));
     }
 
     [Theory]

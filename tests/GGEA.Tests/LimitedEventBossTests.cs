@@ -173,6 +173,136 @@ public sealed class LimitedEventBossTests
         Assert.InRange(device.Taps[5].X, 710, 825);
     }
 
+    private static byte[] League() => Frame((MasterLeagueService.TitleTemplate, 218, 20),
+        ("resources/templates/stage/history_back.png", 80, 27));
+
+    private static byte[] ReadyTicket() => Frame((Assets + "ticket_dialog.png", 740, 312),
+        ("resources/templates/dialog/execute.png", 966, 787),
+        ("resources/templates/develop/button/set_max_button_disabled.png", 1257, 431));
+
+    // 实际路径：普通结算 → 稀有警报 → 列表 → 打开券窗却进入大师联盟。另一路在警报后直接回到关卡菜单。
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    public async Task RareNoticeBlocksBackgroundAndRecoversSelectedEventOnlyOnce(bool throughLeague, bool repeat, bool cardReturns)
+    {
+        byte[] Fixture(string name) => File.ReadAllBytes(ConfigService.ResolvePath($"Fixtures/Navigation/{name}.png"));
+        var regular = Frame((Assets + "boss.png", 219, 8), ("Fixtures/Navigation/event-regular-card.png", 975, 135));
+        var result = Frame(("resources/templates/stage/skip/skip_result.png", 820, 30),
+            ("resources/templates/dialog/button_ok.png", 1491, 927));
+        var rare = Frame((Assets + "boss.png", 219, 8), ("Fixtures/Navigation/event-card.png", 975, 120));
+        var covered = ImageCodec.DecodePng(rare);
+        DismantleEntryTests.Paste(covered.Bgra, Assets + "rare_warning_title.png", 790, 49);
+        var waiting = ImageCodec.EncodePng(covered.Bgra, 1920, 1080);
+        var prompt = ImageCodec.DecodePng(throughLeague ? waiting : rare);
+        TapToNextOcrSamples.Paste(prompt.Bgra, 1920, 300, 60, 810, 943);
+        var next = ImageCodec.EncodePng(prompt.Bgra, 1920, 1080);
+        TapToNextOcrSamples.Paste(covered.Bgra, 1920, 300, 60, 810, 943);
+        var replay = ImageCodec.EncodePng(covered.Bgra, 1920, 1080);
+        var league = League();
+        var menu = TestImageFactory.CreateStageMenuPng();
+        var list = Fixture("shared-entry-unselected");
+        var selected = Fixture("shared-entry-selected");
+        var story = Fixture("shared-entry-story");
+        var moved = Frame(("Fixtures/Navigation/event-card.png", 975, 225));
+        var insufficient = Frame(("Fixtures/Navigation/event-dialog.png", 423, 165));
+        var ready = ReadyTicket();
+        var device = new FakeAdbService(regular);
+        var warning = new Queue<byte[]>([waiting, next]);
+        var afterNext = new Queue<byte[]>([waiting, throughLeague ? rare : menu]);
+        var afterBack = new Queue<byte[]>([league, menu]);
+        var reentered = new Queue<byte[]>([regular, moved]);
+        // 重新进入时先看到常驻卡，再出现只有一帧、标题已淡出的稀有卡。
+        int menuTap = throughLeague ? 6 : 4;
+        int rareTap = menuTap + (throughLeague ? 4 : 5);
+        device.ScreenshotProvider = () => device.Taps.Count switch
+        {
+            0 => regular,
+            1 => ready,
+            2 => result,
+            3 => warning.Dequeue(),
+            4 => afterNext.Dequeue(),
+            5 when throughLeague => league,
+            6 when throughLeague => afterBack.Dequeue(),
+            var n when n == menuTap + 1 => list,
+            var n when n == menuTap + 2 => selected,
+            var n when n == menuTap + 3 => story,
+            var n when !throughLeague && n == menuTap + 4 => replay,
+            var n when n == rareTap => cardReturns ? reentered.Dequeue() : regular,
+            var n when n == rareTap + 1 => repeat ? league : insufficient,
+            _ => rare
+        };
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(device, new TemplateMatcher(), log, textOcr: ocr);
+        var activity = LimitedEventDefinition.Load().Single(item => item.Phase == "second");
+        var service = new LimitedEventBossService(automation, ocr, log, "test")
+            { EntryPhase = new EventStagesService(automation, "test", activity) };
+        if (!cardReturns)
+        {
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => service.RunAsync(FierceEnemyDifficulty.EXPERT, default));
+            Assert.Contains("核对稀有 BOSS", failure.Message);
+            Assert.Equal(rareTap, device.Taps.Count);
+            Assert.Empty(device.Swipes);
+            return;
+        }
+        if (repeat)
+        {
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => service.RunAsync(FierceEnemyDifficulty.EXPERT, default));
+            Assert.Contains("再次离开", failure.Message);
+        }
+        else
+        {
+            Assert.True(await service.RunAsync(FierceEnemyDifficulty.EXPERT, default));
+            Assert.InRange(device.Taps[^1].X, 710, 825);
+        }
+        Assert.Equal(rareTap + (repeat ? 1 : 2), device.Taps.Count);
+        Assert.Single(device.Taps, p => p.X is >= 1100 and <= 1190 && p.Y is >= 780 and <= 920);
+        Assert.Equal((1674, 989), device.Taps[2]);
+        Assert.InRange(device.Taps[3].X, 950, 970);
+        Assert.InRange(device.Taps[3].Y, 963, 983);
+        if (throughLeague)
+        {
+            Assert.InRange(device.Taps[4].Y, 400, 460);
+            Assert.Equal((122, 48), device.Taps[5]);
+        }
+        Assert.Equal((1165, 400), device.Taps[menuTap]);
+        Assert.Equal((1650, 314), device.Taps[menuTap + 3]);
+        if (!throughLeague) Assert.Equal(device.Taps[3], device.Taps[menuTap + 4]);
+        Assert.InRange(device.Taps[rareTap].Y, 505, 565);
+        Assert.Empty(device.Swipes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LeagueCannotRestartOnceTicketSeenOrExecutionSent(bool submitted)
+    {
+        var rare = Frame((Assets + "boss.png", 219, 8), ("Fixtures/Navigation/event-card.png", 975, 120));
+        var ticket = submitted ? ReadyTicket() : Frame((Assets + "ticket_dialog.png", 740, 312));
+        var league = League();
+        var device = new FakeAdbService(rare);
+        using var stop = new CancellationTokenSource();
+        int reads = 0;
+        device.ScreenshotProvider = () =>
+        {
+            if (device.Taps.Count == 0) return rare;
+            if (++reads == 1) return ticket;
+            if (reads >= 4) stop.Cancel();
+            return league;
+        };
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(device, new TemplateMatcher(), log, textOcr: ocr);
+        var service = new LimitedEventBossService(automation, ocr, log, "test")
+            { EntryPhase = new EventStagesService(automation, "test", LimitedEventDefinition.Load().First()) };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.RunAsync(FierceEnemyDifficulty.EXPERT, stop.Token));
+        Assert.Equal(submitted ? 2 : 1, device.Taps.Count);
+        Assert.Empty(device.Swipes);
+    }
+
     [Fact]
     public async Task BossReturnRetriesDroppedBackOnce()
     {

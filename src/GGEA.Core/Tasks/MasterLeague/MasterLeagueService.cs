@@ -32,7 +32,7 @@ public sealed partial class MasterLeagueService
     { Roi = new Roi(940, 910, 410, 160), Threshold = .85, AllowGlobalContinuation = false };
     private static readonly WaitOptions OpponentOptions = new()
     { Roi = new Roi(1445, 810, 400, 160), Threshold = .85, AllowGlobalContinuation = false };
-    private static readonly WaitOptions TitleOptions = new()
+    internal static readonly WaitOptions TitleOptions = new()
     {
         Roi = new Roi(200, 0, 320, 100), Threshold = .85, AllowGlobalContinuation = false,
     };

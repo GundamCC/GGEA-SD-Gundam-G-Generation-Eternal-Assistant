@@ -57,7 +57,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     private readonly TemplateImages _back = new("resources/templates/common/back.png");
 
     private enum Control { None, Accept, Challenge, Report, Deliver, Obtain }
-    private enum ArrivalKind { List, Advance, Detail, Reward, WeeklyReward }
+    private enum ArrivalKind { List, Advance, Detail, Reward, WeeklyReward, ReturnFromDetail, ReportConfirmed }
     internal enum RequestKind { Unknown, DeferredSpecial, ManualSpecialFive, Funding, Strength, UnitDelivery, Development, Sortie, Capture }
     internal readonly record struct Title(RequestKind Kind, Roi Region, DeliveryOffer? SpecialDelivery = null, string? SkipReason = null);
     private sealed record DeliveryReturn(Detail? Detail, Roi? Cancel);
@@ -694,13 +694,17 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     private async Task<bool> FinishReportAsync(string serial, int slot, Func<bool> isCurrent, CancellationToken ct, bool delivering = false)
     {
         var arrival = await FollowDialogueAsync(serial, reporting: true, ct, delivering, isCurrent, slot);
-        // 跨点后新卡可能已经可承接，旧委托只凭已看到的结算计数。
-        if (!isCurrent()) return arrival.Settled;
+        // 当期领奖已在处理奖励时核对原栏。跨点后新卡可能已经可承接，只凭旧委托的结算计数。
+        if (arrival.Settled || !isCurrent()) return arrival.Settled;
+        // 整个等待窗口没看到领取结果，保留第二次独立的原栏核对。
         var list = await WaitThroughUnlockAsync(serial, frame =>
-            _page.ReadList(frame, ct) is { } state && (!isCurrent() || slot < state.Count && (state.ActiveMask & (1 << slot)) == 0)
+            _page.ReadList(frame, ct) is { } state && (!isCurrent() || SlotCleared(state, slot))
                 ? state : null, ct) ?? throw Unknown();
-        return (slot < list.Count && (list.ActiveMask & (1 << slot)) == 0 && isCurrent()) || arrival.Settled;
+        return SlotCleared(list, slot) && isCurrent();
     }
+
+    private static bool SlotCleared(CharacterRequestPage.ListState list, int slot) =>
+        slot < list.Count && (list.ActiveMask & (1 << slot)) == 0;
 
     private TemplateMatchResult? MatchClaimTitle(ScreenImage frame, CancellationToken ct) =>
         MatchRewardTitle(_reward, frame, new(823, 29, 275, 122), ct);
@@ -720,6 +724,9 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         var deadline = Environment.TickCount64 + 2 * GameTiming.RecognitionTimeoutMs;
         var closedReward = false;
         var closedWeekly = false;
+        var waitingForSlot = false;
+        var slotConfirmed = false;
+        var detailReturned = false;
         while (Environment.TickCount64 < deadline)
         {
             var budget = (int)Math.Min(GameTiming.RecognitionTimeoutMs, deadline - Environment.TickCount64);
@@ -743,29 +750,52 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                             : new Arrival(ArrivalKind.WeeklyReward, Button: next!.Region);
                     }
                     // 完成横幅可能遮在角色页标题之上，先推进结算再等待返回。
-                    if ((delivering ? _deliveryComplete : _complete).Match(_matcher, frame, .90, new(765, 287, 390, 168), ct) is not null)
+                    if (!waitingForSlot && (delivering ? _deliveryComplete : _complete).Match(_matcher, frame, .90, new(765, 287, 390, 168), ct) is not null)
                         return new Arrival(ArrivalKind.Advance, Settled: true);
                 }
                 if (_page.HasTitle(frame, ct))
                 {
-                    if (_page.ReadList(frame, ct) is not null)
+                    if (_page.ReadList(frame, ct) is { } list)
                     {
-                        // 报告后，已清空栏位的列表可能先于领取结果出现。继续观察，避免把迟到的弹窗归给下一栏。
-                        if (reporting && !closedReward && isCurrent?.Invoke() != false) return null;
+                        if (reporting && isCurrent?.Invoke() == true)
+                        {
+                            // 列表既可能先于领奖出现，也可能在 OK 后先显示旧 RANK，再弹出周奖励。
+                            // 留在当前结算阶段，直至同一期原栏已清空，避免漏掉只出现一帧的继续提示。
+                            if (!closedReward) return null;
+                            waitingForSlot = true;
+                            if (reportedSlot is not int index || !SlotCleared(list, index))
+                            {
+                                slotConfirmed = false;
+                                return null;
+                            }
+                            // 已清空的列表也可能先于周奖励出现，保留原栏状态，再检查是否有领奖遮罩。
+                            if (!closedWeekly && !slotConfirmed)
+                            {
+                                slotConfirmed = true;
+                                return null;
+                            }
+                        }
                         return new Arrival(ArrivalKind.List);
                     }
                     var detail = ReadDetail(frame, ct);
                     if (detail is null) return null;
                     if (isCurrent?.Invoke() == false || (!reporting && detail.Action != Control.Accept))
                         return new Arrival(ArrivalKind.Detail, detail);
+                    // 领奖后若落回详情，只能返回一次。旧详情不能授权再次报告或交付。
+                    if (closedReward && !detailReturned)
+                        return new Arrival(ArrivalKind.ReturnFromDetail, Button: detail.Back);
                     return null;
                 }
+                // 完成依据是已核实的原栏，标题短暂消失无需重验。打开下一栏前会独立确认列表。
+                if (slotConfirmed) return new Arrival(ArrivalKind.ReportConfirmed, Settled: true);
+                if (waitingForSlot || detailReturned) return null;
                 // 已进入台词或预告阶段；领奖转场时中央可能已出现可点击的道具。
                 return new Arrival(ArrivalKind.Advance);
             }, ct, budget);
             if (state is null) continue;
             settled |= state.Settled || state.Kind is ArrivalKind.Reward or ArrivalKind.WeeklyReward;
-            if (state.Kind is ArrivalKind.List or ArrivalKind.Detail) return state with { Settled = settled };
+            if (state.Kind is ArrivalKind.List or ArrivalKind.Detail or ArrivalKind.ReportConfirmed)
+                return state with { Settled = settled };
             if (state.Kind == ArrivalKind.Reward)
             {
                 await TapAsync(serial, state.Button, ct);
@@ -778,22 +808,26 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 log.Info(L.Text("已确认周奖励并点击 TAP TO NEXT。"));
                 closedWeekly = true;
             }
+            else if (state.Kind == ArrivalKind.ReturnFromDetail)
+            {
+                await TapAsync(serial, state.Button, ct);
+                detailReturned = true;
+            }
             else
             {
                 // 1920×1080 下周奖励道具占据中央，卡底约为 y=625。
                 await automation.TapAsync(serial, 960, 675, ct);
             }
         }
-        // 已等待完整领奖窗口。仅复核本期刚报告的原栏位，随后 FinishReportAsync 还会重新截图确认。
+        // 已等待完整领奖窗口。仅复核本期刚报告的原栏位，未看到领取结果时再由 FinishReportAsync 复核一次。
         if (reporting && reportedSlot is int slot && isCurrent?.Invoke() == true)
         {
             var frame = await automation.CaptureScreenAsync(serial, ct);
             await automation.GlobalScreens.CheckAbnormalScreenAsync(frame, ct);
             if (MatchClaimTitle(frame, ct) is null &&
                 MatchRewardTitle(_weeklyReward, frame, new(801, 329, 314, 103), ct) is null &&
-                _page.ReadList(frame, ct) is { } list && slot < list.Count &&
-                (list.ActiveMask & (1 << slot)) == 0 && isCurrent())
-                return new Arrival(ArrivalKind.List);
+                _page.ReadList(frame, ct) is { } list && SlotCleared(list, slot) && isCurrent())
+                return new Arrival(ArrivalKind.List, Settled: closedReward);
         }
         throw Unknown();
     }
