@@ -27,9 +27,13 @@ public sealed class SkipExecutionDialogRecognizer(bool eventLayout = false)
         if (screen.Width != 1920 || screen.Height != 1080) return null;
         var execute = _buttons.Match(screen, _execute, eventLayout ? new(945, 910, 445, 170) : ExecuteRegion, .90, ct);
         if (execute is null || !StageEntryButtonRecognizer.HasEnabledBlueFill(screen, execute)) return null;
-        var cancel = _buttons.Match(screen, _cancel, eventLayout ? new(555, 910, 435, 170) : CancelRegion, .90, ct);
+        var cancel = FindCancel(screen, ct);
         return cancel is null ? null : new(screen, execute, cancel);
     }
+
+    // 已确认略过窗口但本批次数不可达时，只需定位取消，执行按钮的亮度不影响退出。
+    internal TemplateMatchResult? FindCancel(ScreenImage screen, CancellationToken ct) =>
+        _buttons.Match(screen, _cancel, eventLayout ? new(555, 910, 435, 170) : CancelRegion, .90, ct);
 
     /// <summary>固定字形区域逐像素比较，AP 或次数的一处变化就拒绝，不能被大片相同底色稀释。</summary>
     public bool IsSameSelection(SkipExecutionDialog original, SkipExecutionDialog current, CancellationToken ct)

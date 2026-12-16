@@ -607,13 +607,106 @@ public class EventStagesDailyTests
         Assert.InRange(device.Taps[2].X, 1660, 1690);
     }
 
+    // 回放同一略过弹窗中的实录次数行。可指定本地雷电原帧复核上限，仓库不保存用户截图。
+    private static byte[] NormalDialog(int count, bool capped = false, bool hideTitle = false)
+    {
+        if (capped && Environment.GetEnvironmentVariable("GGEA_TEST_EVENT_NORMAL_LIMIT") is { Length: > 0 } path)
+        {
+            var raw = File.ReadAllBytes(path);
+            return GameResolution.ReadPng(raw).Normalize(raw);
+        }
+        var frame = ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/limited-daily-normal_skip.png")));
+        var row = ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/event-skip-quantities.png")));
+        for (int y = 0; y < 155; y++)
+            Buffer.BlockCopy(row.Bgra, ((count - 1) * 155 + y) * 880 * 4, frame.Bgra, ((310 + y) * 1920 + 520) * 4, 880 * 4);
+        if (hideTitle) TestImageFactory.PasteBlock(frame.Bgra, 1920, 420, 110, 750, 135, 0);
+        if (capped)
+        {
+            foreach (var (name, x) in new[] { ("increment_button", 1157), ("set_max_button", 1285) })
+            {
+                var icon = ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath($"resources/templates/develop/button/{name}_disabled.png")));
+                for (int y = 0; y < icon.Height; y++)
+                    Buffer.BlockCopy(icon.Bgra, y * icon.Width * 4, frame.Bgra,
+                        ((387 - icon.Height / 2 + y) * frame.Width + x - icon.Width / 2) * 4, icon.Width * 4);
+            }
+        }
+        return ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height);
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task NormalQuantityComparesTheLimitWithTheRequestedBatch(int requested)
+    {
+        var first = NormalDialog(1);
+        var second = NormalDialog(2, hideTitle: true);
+        var limit = NormalDialog(3, capped: true);
+        var stage = File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/limited-daily-hard3done.png"));
+        // 加号仅在实际显示 2 的这一帧可用。点击后先保留旧次数，取消后也有一帧旧窗口。
+        var device = new FakeAdbService(first);
+        device.EnqueueScreenshots(first, second, limit, limit, stage);
+        using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
+        var service = new EventStagesService(automation, "test");
+        if (requested == 3)
+        {
+            await service.ConfigureNormalQuantityAsync(requested, default);
+            Assert.Equal(4, device.ScreenshotCount);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.ConfigureNormalQuantityAsync(requested, default));
+            Assert.Contains("当前最多可选 3 次", error.Message);
+            Assert.Equal(6, device.ScreenshotCount);
+            Assert.InRange(device.Taps.Last().X, 755, 785);
+            Assert.InRange(device.Taps.Last().Y, 982, 1006);
+        }
+        Assert.Equal(requested == 3 ? 2 : 3, device.Taps.Count);
+        Assert.All(device.Taps.Take(2), tap =>
+        {
+            Assert.InRange(tap.X, 1144, 1170);
+            Assert.InRange(tap.Y, 374, 400);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NormalQuantityDoesNotGuessFromMissingPlus(bool confirmed)
+    {
+        var frame = ImageCodec.DecodePng(NormalDialog(1, hideTitle: !confirmed));
+        var device = new FakeAdbService(NormalDialog(1, hideTitle: true));
+        TestImageFactory.PasteBlock(frame.Bgra, 1920, 160, 175, 1070, 310, 0);
+        device.EnqueueScreenshots(ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height));
+        if (confirmed) device.EnqueueScreenshots(File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/limited-daily-hard3done.png")));
+        device.ReadActiveTick = () => (long)device.ScreenshotCount * GameTiming.RecognitionTimeoutMs / 2;
+        var log = new TestLog();
+        using var automation = new AutomationService(device, new TemplateMatcher(), log);
+        var directory = Directory.CreateTempSubdirectory("ggea-event-count-");
+        try
+        {
+            var service = new EventStagesService(automation, "test") { EntryEvidence = new RecognitionEvidence(directory.FullName, log) };
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.ConfigureNormalQuantityAsync(4, default));
+            Assert.Contains("未确认普通关略过次数", error.Message);
+            if (confirmed) Assert.InRange(Assert.Single(device.Taps).X, 755, 785);
+            else Assert.Empty(device.Taps);
+            Assert.Equal(confirmed ? 3 : 2, device.ScreenshotCount);
+            using var zip = ZipFile.OpenRead(Assert.Single(directory.GetFiles("*.zip")).FullName);
+            using var stream = zip.GetEntry("frame.png")!.Open();
+            using var image = new MemoryStream();
+            stream.CopyTo(image);
+            Assert.True(frame.Bgra.AsSpan().SequenceEqual(ImageCodec.DecodePng(image.ToArray()).Bgra));
+        }
+        finally { directory.Delete(true); }
+    }
+
     [Theory]
     [InlineData(0, 6)]
     [InlineData(0, 6, true)]
+    [InlineData(0, 6, false, true)]
     [InlineData(3, 9)]
     [InlineData(0, 10)]
     [InlineData(9, 10)]
-    public async Task FullDailyReplayChecksMissionAfterAllHardStages(int initialCount, int finalCount, bool combined = false)
+    public async Task FullDailyReplayChecksMissionAfterAllHardStages(int initialCount, int finalCount, bool combined = false, bool capped = false)
     {
         var steps = new List<(string Frame, int X, int Y)>();
         void Mission(string count) { steps.Add(("story_return",1246,880)); steps.Add((count,122,48)); }
@@ -645,23 +738,20 @@ public class EventStagesDailyTests
             Enter();
             steps.Add(("hard1done",405,458));
             steps.Add(("normal_done",1674,710));
-            for (int n = 1; n < 10 - finalCount; n++) steps.Add(($"normalQ{n}",1157,387));
-            steps.Add(($"normalQ{10 - finalCount}",1148,994));
-            steps.Add(("result1",1676,988));
-            steps.Add(("hard3done",122,48));
-            Mission(finalCount == 9 || combined ? "progress10" : "progress6");
+            for (int n = 1; n < (capped ? 3 : 10 - finalCount); n++) steps.Add(($"normalQ{n}",1157,387));
+            if (capped) steps.Add(("normalLimit",771,994));
+            else
+            {
+                steps.Add(($"normalQ{10 - finalCount}",1148,994));
+                steps.Add(("result1",1676,988));
+                steps.Add(("hard3done",122,48));
+                Mission(finalCount == 9 || combined ? "progress10" : "progress6");
+            }
         }
         byte[] Frame(string key)
         {
-            if (key.StartsWith("normalQ"))
-            {
-                int n = int.Parse(key[7..]);
-                var frame = ImageCodec.DecodePng(Frame("normal_skip"));
-                var row = ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/event-skip-quantities.png")));
-                for (int y = 0; y < 155; y++)
-                    Buffer.BlockCopy(row.Bgra, ((n - 1) * 155 + y) * 880 * 4, frame.Bgra, ((310 + y) * 1920 + 520) * 4, 880 * 4);
-                return ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height);
-            }
+            if (key.StartsWith("normalQ")) return NormalDialog(int.Parse(key[7..]));
+            if (key == "normalLimit") return NormalDialog(3, capped: true);
             if (key == "hardSkipOne")
             {
                 // 沿用 HARD 的确认弹窗，仅把次数区域换成普通关实录中的“1”。
@@ -703,6 +793,7 @@ public class EventStagesDailyTests
             if (index < steps.Count && steps[index].X == 405 && device.Swipes.LastOrDefault() == (180,540,420,540,650))
                 return revealed;
             if (index < steps.Count && steps[index].Frame == "normal_done") return selected;
+            if (capped && index == steps.Count) return frames["hard3done"];
             return frames[index == steps.Count ? "story_return" : steps[index].Frame];
         };
         device.TapFailure = (x,y) =>
@@ -727,12 +818,21 @@ public class EventStagesDailyTests
             PostSkipConfirmation=new SelectStageTitleRecognizer(EventStagesService.PathFor("stage_title")).Recognize,
             EventQuantityLayout=true, RecoverUnchangedExecutionDialog=true, SkipDialogWaitMs=0, SettleAfterOkMs=0
         });
-        var message = await new EventStagesService(automation,"test",activity).DailyAsync(settlement,
+        Task<string> RunDaily() => new EventStagesService(automation,"test",activity).DailyAsync(settlement,
             new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json")), navigation, default, finalCount == 6 && !combined, combined ? _ =>
             {
                 Assert.Equal(afterHardIndex, index);
                 return Task.CompletedTask;
             } : null);
+        if (capped)
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(RunDaily);
+            Assert.Contains("需略过 4 次，当前最多可选 3 次，本批未执行", error.Message);
+            Assert.Equal(steps.Count, index);
+            Assert.DoesNotContain(log.Entries, entry => entry.Message.Contains("普通末关本批略过"));
+            return;
+        }
+        var message = await RunDaily();
         var messages = log.Entries.Select(entry => entry.Message).ToList();
         if (finalCount < 10) Assert.Contains(messages, text => text.Contains("次数上限已切换为可用略过"));
         foreach (int hard in Enumerable.Range(1, activity.HardCount))

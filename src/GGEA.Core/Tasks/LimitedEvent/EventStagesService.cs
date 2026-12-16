@@ -330,10 +330,10 @@ internal sealed class EventStagesService(AutomationService automation, string se
 
     internal Task ReturnFromBossAsync(CancellationToken ct) => ReturnToStoryAsync(E("boss", Header, .90), ct);
 
-    private async Task ConfigureQuantity(bool maximum, CancellationToken ct)
+    private async Task ConfigureHardQuantityAsync(CancellationToken ct)
     {
-        var arrow = maximum ? "develop/button/set_max_button" : "develop/button/set_min_button";
-        var area = maximum ? new Roi(1190, 310, 230, 175) : new Roi(533, 310, 210, 165);
+        const string arrow = "develop/button/set_max_button";
+        var area = new Roi(1190, 310, 230, 175);
         var ready = new Target(arrow + "_disabled", area, RecognitionRegions.MaximumButtonThreshold);
         var selection = await Require(ApDialog, ct, ready, new Target(arrow, area, .90));
         if (selection.Target != ready)
@@ -341,7 +341,6 @@ internal sealed class EventStagesService(AutomationService automation, string se
             await Tap(selection, ct);
             await Require(ApDialog, ct, ready);
         }
-        if (!maximum) await Require(ApDialog, ct, E("event_skip_one", new(922, 329, 101, 115), .98));
     }
 
     private int? ReadQuantity(ScreenImage frame, CancellationToken ct)
@@ -350,23 +349,82 @@ internal sealed class EventStagesService(AutomationService automation, string se
         return int.TryParse(text, out int count) && count > 0 ? count : null;
     }
 
-    // 游戏可能记住上一次的预选。回到 1 后逐次增加，只在实际显示新数值后继续。
+    // 只授权整批补齐。游戏可能记住上次预选，先调到 1，每次加一后都以新帧中的次数决定下一步。
     internal async Task ConfigureNormalQuantityAsync(int quantity, CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(quantity, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(quantity, 10);
-        await ConfigureQuantity(false, ct);
+        var minimum = new Target("develop/button/set_min_button", new(533, 310, 210, 165), RecognitionRegions.MaximumButtonThreshold);
+        var atMinimum = minimum with { Key = minimum.Key + "_disabled" };
+        var one = E("event_skip_one", new(922, 329, 101, 115), .98);
         var plus = new Target("develop/button/increment_button", new(1070, 310, 160, 175), RecognitionRegions.MaximumButtonThreshold);
-        for (int next = 2; next <= quantity; next++)
+        var atLimit = plus with { Key = plus.Key + "_disabled" };
+        bool entered = false, resetSent = false, minimumConfirmed = false;
+        int expected = 1;
+        var deadline = automation.ActiveTickCount + GameTiming.RecognitionTimeoutMs;
+        ScreenImage frame;
+        do
         {
-            await Click(ApDialog, plus, ct);
-            var frame = await StableObservation.FirstAsync(async () =>
+            frame = await automation.CaptureScreenAsync(serial, ct);
+            if (!entered) entered = await Match(frame, ApDialog, ct) is not null;
+            if (!entered) continue;
+            if (!minimumConfirmed)
             {
-                var current = await automation.CaptureScreenAsync(serial, ct);
-                return await Match(current, ApDialog, ct) is not null && ReadQuantity(current, ct) == next ? current : null;
-            }, GameTiming.RecognitionTimeoutMs, ct);
-            if (frame is null) throw new InvalidOperationException(L.Text("未确认普通关略过次数，已停止执行。"));
-        }
+                minimumConfirmed = await Match(frame, atMinimum, ct) is not null;
+                if (!minimumConfirmed)
+                {
+                    if (!resetSent && await Match(frame, minimum, ct) is { } reset)
+                    {
+                        await automation.TapAsync(serial, reset.CenterX, reset.CenterY, ct);
+                        resetSent = true;
+                        deadline = automation.ActiveTickCount + GameTiming.RecognitionTimeoutMs;
+                    }
+                    continue;
+                }
+            }
+            if (expected == 1 ? await Match(frame, one, ct) is null : ReadQuantity(frame, ct) != expected) continue;
+            // 恰好选到目标时加号也会变灰，仍由执行前的数量复核决定是否提交。
+            if (expected == quantity) return;
+            if (await Match(frame, atLimit, ct) is not null)
+            {
+                var reason = L.Format($"普通末关需略过 {quantity} 次，当前最多可选 {expected} 次，本批未执行。");
+                await CancelNormalSkipAsync(frame, reason, ct);
+                throw new InvalidOperationException(reason);
+            }
+            if (await Match(frame, plus, ct) is not { } increment) continue;
+            await automation.TapAsync(serial, increment.CenterX, increment.CenterY, ct);
+            expected++;
+            deadline = automation.ActiveTickCount + GameTiming.RecognitionTimeoutMs;
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct, automation.ActiveTickCount));
+
+        await (EntryEvidence ?? automation.RecognitionEvidence).SaveContextAsync("limited-normal-quantity", serial, frame,
+            new { quantity, expected, entered, resetSent, minimumConfirmed, selected = entered ? ReadQuantity(frame, ct) : null });
+        var message = L.Text("未确认普通关略过次数，已停止执行。");
+        if (entered && await Match(frame, ApDialog, ct) is not null) await CancelNormalSkipAsync(frame, message, ct);
+        throw new InvalidOperationException(message);
+    }
+
+    // 只处理执行前的活动略过窗口。取消后等待关卡重新出现，不能把尚未关闭的弹窗交给主页导航。
+    private async Task CancelNormalSkipAsync(ScreenImage frame, string reason, CancellationToken ct)
+    {
+        var dialog = new SkipExecutionDialogRecognizer(eventLayout: true);
+        var deadline = automation.ActiveTickCount + GameTiming.RecognitionTimeoutMs;
+        bool cancelSent = false, dialogConfirmed = true;
+        do
+        {
+            if (!cancelSent && dialogConfirmed && dialog.FindCancel(frame, ct) is { } cancel)
+            {
+                await automation.TapAsync(serial, cancel.CenterX, cancel.CenterY, ct);
+                cancelSent = true;
+                deadline = automation.ActiveTickCount + GameTiming.RecognitionTimeoutMs;
+            }
+            if (!await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct, automation.ActiveTickCount)) break;
+            frame = await automation.CaptureScreenAsync(serial, ct);
+            if (await Match(frame, Stage, ct) is not null) return;
+            if (!cancelSent) dialogConfirmed = await Match(frame, ApDialog, ct) is not null;
+        } while (true);
+        await (EntryEvidence ?? automation.RecognitionEvidence).SaveContextAsync("limited-normal-cancel", serial, frame, new { reason, cancelSent });
+        throw new InvalidOperationException(L.Format($"{reason}未确认已返回事件关卡页。"));
     }
 
     // 从已确认的关卡或 BOSS 列表返回；仅当新帧仍在原页时补点一次。
@@ -731,7 +789,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
         }
 
         Task<StageSkipResult> SkipSelected(int? hard = null, int quantity = 1) => settlement.SkipCurrentAsync(serial, eventLayout, ct,
-            token => hard.HasValue ? ConfigureQuantity(true, token) : ConfigureNormalQuantityAsync(quantity, token),
+            token => hard.HasValue ? ConfigureHardQuantityAsync(token) : ConfigureNormalQuantityAsync(quantity, token),
             async token => (await Require(Stage, token, Limit, Skip)).Target == Skip,
             hard is int stage ? (frame, token) =>
             {
