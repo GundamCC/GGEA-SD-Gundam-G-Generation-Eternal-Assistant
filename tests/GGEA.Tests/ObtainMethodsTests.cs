@@ -8,6 +8,87 @@ namespace GGEA.Tests;
 
 public partial class CharacterRequestPageTests
 {
+    // 与实际导航相同，目标确认后才可再次进入详情。用假设备拦在批量预览之前，不执行开发。
+    [Fact]
+    public async Task DeliveryLanding_DirectDetailClosesOnceAndRechecksUnitBeforeBulk()
+    {
+        var dir = Environment.GetEnvironmentVariable("GGEA_TEST_DELIVERY_LANDING_DIR");
+        var request = WorkerRequest();
+        var panel = Empty();
+        PasteTemplate(panel, "title_obtain_methods.png", 830, 69);
+        Paste(panel, ConfigService.ResolvePath("resources/templates/common/close.png"), 779, 934);
+        PasteTemplate(panel, "source_develop.png", 772, 480);
+        PasteTemplate(panel, "source_move.png", 1534, 495);
+        var detail = Empty();
+        Paste(detail, ConfigService.ResolvePath("resources/templates/develop/delivery/unit_detail.png"), 108, 32);
+        Paste(detail, ConfigService.ResolvePath("resources/templates/develop/delivery/cancel.png"), 718, 960);
+        Paste(detail, request.DevelopAllTemplatePath, 1598, 935);
+        byte[] Normalize(string path)
+        {
+            var native = File.ReadAllBytes(path);
+            return GameResolution.ReadPng(native).Normalize(native);
+        }
+        var offer = new DeliveryOffer("1150000600", "梅萨F01型", 1) { RoleId = "1150000500", Number = 6 };
+        var methods = Encode(panel);
+        var dialog = Encode(detail);
+        var map = Normalize(Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/ld-messer-landing.png"));
+        if (!string.IsNullOrEmpty(dir))
+        {
+            offer = new("1210002300", "比尔哥", 1) { RoleId = "1210001602", Number = 3 };
+            methods = Normalize(Path.Combine(dir, "methodsScroll2.png"));
+            dialog = Normalize(Path.Combine(dir, "directDetail.png"));
+            map = Normalize(Path.Combine(dir, "afterCancel.png"));
+        }
+        // 点取消后还有一帧旧详情，真正的路线图只出现一帧。
+        var adb = new FakeAdbService(methods);
+        adb.EnqueueScreenshots(dialog, dialog, map, dialog);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        adb.TapFailure = (_, _) => adb.Taps.Count == 4 ? new OperationCanceledException(stop.Token) : null;
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        using var ocr = new OnnxTextRecognizer();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new DeliveryDevelopmentService(auto, log, ocr).FromMethodsAsync("replay", offer, new(), request, stop.Token));
+        Assert.Equal(4, adb.Taps.Count);
+        Assert.Equal(5, adb.ScreenshotCount);
+        Assert.InRange(adb.Taps[0].X, 1540, 1808);
+        Assert.InRange(adb.Taps[1].X, 710, 850);
+        Assert.InRange(adb.Taps[1].Y, 930, 1040);
+        Assert.InRange(adb.Taps[2].X, 980, 1170);
+        Assert.InRange(adb.Taps[2].Y, 350, 540);
+        Assert.InRange(adb.Taps[3].X, 1598, 1880);
+        Assert.InRange(adb.Taps[3].Y, 920, 1050);
+        Assert.Empty(adb.Swipes);
+        Assert.Contains(log.Entries, e => e.Message.Contains($"已在路线图落点识别交付机体 {offer.UnitId}"));
+    }
+
+    [Fact]
+    public async Task DeliveryLanding_PreviewAndUnrelatedCancelDoNotAuthorizeInput()
+    {
+        var frame = Empty();
+        Paste(frame, ConfigService.ResolvePath("resources/templates/develop/delivery/cancel.png"), 718, 960);
+        var adb = new FakeAdbService(Encode(frame));
+        Paste(frame, ConfigService.ResolvePath("resources/templates/develop/delivery/preview.png"), 879, 65);
+        Paste(frame, ConfigService.ResolvePath("resources/templates/develop/delivery/unit_detail.png"), 108, 32);
+        adb.EnqueueScreenshots(Encode(frame));
+        using var stop = new CancellationTokenSource();
+        adb.BeforeScreenshotAsync = (number, ct) =>
+        {
+            if (number == 3) stop.Cancel();
+            ct.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        };
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        using var ocr = new OnnxTextRecognizer();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new DeliveryDevelopmentService(auto, log, ocr).ObserveLandingAsync("replay", new(WorkerRequest().DevelopTitleTemplatePath),
+                DevelopmentRequestIndex.DeliveryTemplate("1210002300"), .86, .85, stop.Token));
+        Assert.Equal(3, adb.ScreenshotCount);
+        Assert.Empty(adb.Taps);
+        Assert.Empty(adb.Swipes);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

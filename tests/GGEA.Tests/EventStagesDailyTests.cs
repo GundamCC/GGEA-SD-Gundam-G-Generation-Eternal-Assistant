@@ -6,6 +6,7 @@ using GGEA.App.Config;
 using GGEA.App.Tasks;
 using GGEA.App.UI;
 using GGEA.App.Vision;
+using OpenCvSharp;
 
 namespace GGEA.Tests;
 
@@ -208,7 +209,7 @@ public class EventStagesDailyTests
         var directory = Directory.CreateTempSubdirectory("ggea-phase-");
         try
         {
-            var service = new EventStagesService(automation, "test") { PhaseEvidence = new RecognitionEvidence(directory.FullName, log) };
+            var service = new EventStagesService(automation, "test") { EntryEvidence = new RecognitionEvidence(directory.FullName, log) };
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.SelectPhaseAsync("second", default));
             Assert.Equal(Enumerable.Repeat((498, 801), attempts), device.Taps);
             Assert.Contains($"已发送切换 {attempts} 次", error.Message);
@@ -220,6 +221,108 @@ public class EventStagesDailyTests
             Assert.Equal(attempts > 0, context.GetProperty("switched").GetBoolean());
             Assert.Equal(attempts, context.GetProperty("attempts").GetInt32());
             Assert.Equal(attempts == 0 ? "查找期别和切换按钮" : "等待切换结果", context.GetProperty("step").GetString());
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StoryMissionUses720pEntryAndChecksSecondHalfProgress(bool titleFades)
+    {
+        var directory = Environment.GetEnvironmentVariable("GGEA_TEST_EVENT_MISSION_DIR");
+        var live = !string.IsNullOrWhiteSpace(directory);
+        byte[] Native(string name)
+        {
+            var png = File.ReadAllBytes(Path.Combine(directory!, name + ".png"));
+            return GameResolution.ReadPng(png).Normalize(png);
+        }
+        byte[] Fixture(string name) => File.ReadAllBytes(ConfigService.ResolvePath($"Fixtures/Navigation/{name}.png"));
+        var area = new Roi(1110, 820, 280, 118);
+        byte[] story, mission;
+        if (live)
+        {
+            story = Native(titleFades ? "story2" : "story1");
+            mission = Native("eventMission");
+        }
+        else
+        {
+            // 标准回放使用原有故事页裁图。模拟 720p 归一化后边缘变软，只处理使命入口。
+            var source = ResolutionReplay.Screen(Fixture("shared-entry-story"), 1280, 720);
+            using var mat = Mat.FromPixelData(source.Height, source.Width, MatType.CV_8UC4, source.Bgra);
+            using var entry = mat[new Rect(area.X, area.Y, area.Width, area.Height)];
+            Cv2.GaussianBlur(entry, entry, new Size(7, 7), 1.25);
+            story = ImageCodec.EncodePng(source.Bgra, source.Width, source.Height);
+            var rows = ImageCodec.DecodePng(Fixture("daily-reward-bottom"));
+            var header = ImageCodec.DecodePng(Fixture("limited-daily-claimed"));
+            Buffer.BlockCopy(header.Bgra, 0, rows.Bgra, 0, 1920 * 94 * 4);
+            mission = ImageCodec.EncodePng(rows.Bgra, rows.Width, rows.Height);
+        }
+
+        var entries = new Queue<byte[]>();
+        if (titleFades)
+        {
+            var title = ImageCodec.DecodePng(story);
+            TestImageFactory.PasteColoredBlock(title.Bgra, title.Width, area.Width, area.Height, area.X, area.Y, 0, 0, 0);
+            entries.Enqueue(ImageCodec.EncodePng(title.Bgra, title.Width, title.Height));
+            var button = ImageCodec.DecodePng(story);
+            TestImageFactory.PasteColoredBlock(button.Bgra, button.Width, 470, 105, 190, 0, 0, 0, 0);
+            entries.Enqueue(ImageCodec.EncodePng(button.Bgra, button.Width, button.Height));
+        }
+        else entries.Enqueue(story);
+        var device = new FakeAdbService(story);
+        device.ScreenshotProvider = () => device.Taps.Count switch { 0 => entries.Dequeue(), 1 => mission, _ => story };
+        using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
+        // 旧逻辑在该帧无法通过原模板阈值。新路径须在同帧点中入口、确认事件使命并只读后半进度。
+        Assert.Null(await automation.MatchImageAsync(story, EventStagesService.PathFor("mission_entry"),
+            new WaitOptions { Roi = area, Threshold = .90 }));
+        var activity = LimitedEventDefinition.Load().Single(e => e.Phase == "second");
+        var service = new EventStagesService(automation, "test", activity);
+        Assert.Equal(live ? (0, 0) : (1, 10), await service.ReadPhaseDailyFromStoryAsync(default));
+        Assert.Empty(entries);
+        Assert.Empty(device.Swipes);
+        Assert.Equal(2, device.Taps.Count);
+        Assert.Equal(live ? (1228, 883) : (1246, 879), device.Taps[0]);
+        Assert.InRange(device.Taps[1].X, 70, 160);
+        Assert.InRange(device.Taps[1].Y, 20, 90);
+    }
+
+    [Theory]
+    [InlineData(false, "story")]
+    [InlineData(true, "mission_entry")]
+    public async Task StoryMissionRequiresSourceAndButtonAndSavesFinalFrame(bool hasStory, string expectedStep)
+    {
+        var png = File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/shared-entry-story.png"));
+        var last = ImageCodec.DecodePng(png);
+        var hide = hasStory ? new Roi(1110, 820, 280, 118) : new Roi(190, 0, 470, 105);
+        TestImageFactory.PasteColoredBlock(last.Bgra, last.Width, hide.Width, hide.Height, hide.X, hide.Y, 0, 0, 0);
+        // 从其他页面过渡时，即使下一帧单独出现相同按钮，也必须先确认故事事件页。
+        var folder = Environment.GetEnvironmentVariable("GGEA_TEST_EVENT_MISSION_DIR");
+        var before = File.ReadAllBytes(string.IsNullOrWhiteSpace(folder)
+            ? ConfigService.ResolvePath(hasStory ? "Fixtures/Navigation/limited-daily-mission_ready.png" : "Fixtures/Navigation/limited-event-list.png")
+            : Path.Combine(folder, hasStory ? "mission.png" : "events.png"));
+        var device = new FakeAdbService(GameResolution.ReadPng(before).Normalize(before));
+        device.EnqueueScreenshots(ImageCodec.EncodePng(last.Bgra, last.Width, last.Height));
+        device.ReadActiveTick = () => (long)device.ScreenshotCount * GameTiming.RecognitionTimeoutMs / 2;
+        var log = new TestLog();
+        using var automation = new AutomationService(device, new TemplateMatcher(), log);
+        var directory = Directory.CreateTempSubdirectory("ggea-event-mission-");
+        try
+        {
+            var service = new EventStagesService(automation, "test") { EntryEvidence = new RecognitionEvidence(directory.FullName, log) };
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.ClaimFromStoryAsync(default));
+            Assert.Contains(hasStory ? "未找到活动使命入口" : "未确认故事事件页", error.Message);
+            Assert.Empty(device.Taps);
+            Assert.Equal(2, device.ScreenshotCount);
+            using var zip = ZipFile.OpenRead(Assert.Single(directory.GetFiles("*.zip")).FullName);
+            using var stream = zip.GetEntry("diagnostic.json")!.Open();
+            using var json = JsonDocument.Parse(stream);
+            Assert.Equal("limited-event-mission-entry", json.RootElement.GetProperty("kind").GetString());
+            Assert.Equal(expectedStep, json.RootElement.GetProperty("context").GetProperty("step").GetString());
+            using var image = zip.GetEntry("frame.png")!.Open();
+            using var bytes = new MemoryStream();
+            image.CopyTo(bytes);
+            Assert.True(last.Bgra.AsSpan().SequenceEqual(ImageCodec.DecodePng(bytes.ToArray()).Bgra));
         }
         finally { directory.Delete(true); }
     }

@@ -4,7 +4,7 @@
   "anchors": [
     { "name": "mainStage", "x": 140, "y": 710, "width": 580, "height": 120 },
     { "name": "event", "x": 920, "y": 515, "width": 380, "height": 120 },
-    { "name": "masterLeague", "x": 1300, "y": 515, "width": 390, "height": 130 },
+    { "name": "masterLeague", "x": 1455, "y": 540, "width": 390, "height": 120 },
     { "name": "upgradeStages", "x": 960, "y": 725, "width": 380, "height": 100 },
     { "name": "eternalRoad", "x": 1300, "y": 720, "width": 460, "height": 115 },
     { "name": "workSelect", "x": 1610, "y": 855, "width": 130, "height": 80 },

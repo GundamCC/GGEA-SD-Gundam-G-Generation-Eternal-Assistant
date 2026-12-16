@@ -204,20 +204,74 @@ public sealed class MasterLeagueServiceTests
         Assert.Empty(adb.Taps);
     }
 
-    /// <summary>真实关卡入口识别通过后，必须使用用户指定的联盟坐标。</summary>
+    // 可选回放本地原始关卡截图，沿实际设备归一化路径验证标题及落点。
+    private static byte[] StageMenu()
+    {
+        if (Environment.GetEnvironmentVariable("GGEA_TEST_STAGE_MENU_FRAME") is not { Length: > 0 } path)
+            return TestImageFactory.CreateStageMenuPng();
+        var png = File.ReadAllBytes(path);
+        return GameResolution.ReadPng(png).Normalize(png);
+    }
+
+    /// <summary>确认关卡后点新版联盟卡片；转场残留一帧菜单时不点击事件。</summary>
     [Fact]
     public async Task OpenFromHome_UsesStageThenRequestedLeagueEntry()
     {
-        var stage = TestImageFactory.CreateStageMenuPng();
+        var stage = StageMenu();
         var league = LeagueFrame();
         var adb = new FakeAdbService(stage);
-        adb.ScreenshotProvider = () => adb.Taps.Contains((1668, 400)) ? league : stage;
+        var entered = 0;
+        adb.ScreenshotProvider = () => adb.Taps.Contains((1650, 600)) && entered++ > 0 ? league : stage;
         var result = await Service(adb, []).OpenFromHomeAsync("serial", new UiLayout
         {
             Anchors = [new() { Name = "navStage", X = 900, Y = 900, Width = 200, Height = 100 }],
         }, false);
         Assert.True(result.Success, result.Message);
-        Assert.Equal(new[] { (1000, 950), (1668, 400), (1646, 893) }, adb.Taps);
+        Assert.Equal(new[] { (1000, 950), (1650, 600), (1646, 893) }, adb.Taps);
+        var layout = new UiLayoutService(new TestLog()).Load(ConfigService.ResolvePath(new AppConfig().StageLayout));
+        var entry = layout.Find("masterLeague")!;
+        Assert.Equal((entry.CenterX, entry.CenterY), adb.Taps[1]);
+        Assert.Equal((1100, 400), new GameResolution(1280, 720).ToDevice(entry.CenterX, entry.CenterY));
+    }
+
+    [Fact]
+    public async Task LeagueEntry_StaysOnStageMenu_StopsWithoutCenterTaps()
+    {
+        var adb = new FakeAdbService(StageMenu());
+        var result = await Service(adb, []).ConfirmAndEnterFormationAsync("serial", false);
+        Assert.False(result.Success);
+        Assert.Contains("关卡菜单", result.Message);
+        Assert.InRange(adb.ScreenshotCount, 2, 20);
+        Assert.Empty(adb.Taps);
+    }
+
+    /// <summary>会话恢复与首次进入共用布局。旧锚点和缺失锚点均回退到新版卡片。</summary>
+    [Theory]
+    [InlineData("missing", 1650, 600)]
+    [InlineData("legacy", 1650, 600)]
+    [InlineData("custom", 1610, 615)]
+    public async Task Session_StageMenuRecovery_UsesLayoutEntry(string kind, int x, int y)
+    {
+        var layout = new UiLayout();
+        if (kind == "legacy")
+            layout.Anchors.Add(new() { Name = "masterLeague", X = 1300, Y = 515, Width = 390, Height = 130 });
+        if (kind == "custom")
+            layout.Anchors.Add(new() { Name = "masterLeague", X = 1510, Y = 565, Width = 200, Height = 100 });
+        var adb = new FakeAdbService(StageMenu());
+        var log = new TestLog();
+        using var stop = new CancellationTokenSource();
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
+        var service = new MasterLeagueService(automation, log, (_, ct) =>
+        {
+            if (adb.Taps.Count > 0 || adb.ScreenshotCount >= 8) stop.Cancel();
+            ct.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }, stageLayout: layout);
+        var vision = new MasterLeagueFlowTests.FakeVision(new Dictionary<byte, MasterLeagueOpponentPage>(), null);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.RunChallengesAsync("serial", vision, new(ocr), false, stop.Token));
+        Assert.Equal((x, y), Assert.Single(adb.Taps));
     }
 
     /// <summary>空位提示优先于背景，确认一次后重新截图识别联盟，最后选择对手。</summary>

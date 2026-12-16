@@ -434,12 +434,10 @@ public sealed partial class MasterLeagueService
                     return (null, true, "已恢复到联盟首页，重新进入对手列表…");
                 }
             }
-            var stage = await _automation.MatchImageAsync(screen, ConfigService.ResolvePath(StageMenuEntryService.TitleTemplate),
-                new WaitOptions { Roi = StageMenuEntryService.TitleRegion, Threshold = .85, AllowGlobalContinuation = false }, ct);
-            if (stage is not null)
+            if (await IsStageMenuAsync(screen, ct))
             {
                 state.Phase = LeaguePhase.Reading;
-                await _automation.TapAsync(serial, 1668, 400, ct);
+                await TapLeagueEntryAsync(serial, ct);
                 return (null, true, "已确认关卡菜单，重新进入大师联盟…");
             }
             if (recoverKnownHome is not null && await recoverKnownHome(ct))

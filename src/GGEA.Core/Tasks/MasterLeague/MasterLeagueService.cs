@@ -1,6 +1,7 @@
 using System.IO;
 using GGEA.App.Automation;
 using GGEA.App.Config;
+using GGEA.App.Localization;
 using GGEA.App.Logging;
 using GGEA.App.UI;
 using GGEA.App.Vision;
@@ -38,6 +39,7 @@ public sealed partial class MasterLeagueService
     };
     private readonly AutomationService _automation;
     private readonly IGgeaLog _log;
+    private readonly (int X, int Y) _leagueEntry;
     private readonly TimeProvider _time;
     private readonly Func<int, CancellationToken, Task> _delay;
     private readonly AutoFormationService _formation;
@@ -51,14 +53,25 @@ public sealed partial class MasterLeagueService
     public MasterLeagueService(AutomationService automation, IGgeaLog log, AppConfig? config = null)
         : this(automation, log, Task.Delay, config) { }
 
+    internal MasterLeagueService(AutomationService automation, IGgeaLog log, AppConfig config, UiLayout stageLayout)
+        : this(automation, log, Task.Delay, config, stageLayout: stageLayout) { }
+
     /// <summary>只替换时间，不替换截图、模板匹配与实际点击链路。</summary>
     internal MasterLeagueService(AutomationService automation, IGgeaLog log,
-        Func<int, CancellationToken, Task> delay, AppConfig? config = null, TimeProvider? timeProvider = null)
+        Func<int, CancellationToken, Task> delay, AppConfig? config = null, TimeProvider? timeProvider = null,
+        UiLayout? stageLayout = null)
     {
         _automation = automation; _log = log; _delay = delay;
         _time = timeProvider ?? TimeProvider.System;
         // 固定本次任务的下载许可，运行中不读取可变的界面设置。
         config ??= new AppConfig();
+        stageLayout ??= new UiLayoutService(log).Load(ConfigService.ResolvePath(config.StageLayout));
+        // 旧布局可能缺少入口或沿用旧卡片位置。仅这些布局回退到新版卡片中部，保留自定义落点。
+        _leagueEntry = stageLayout.Find("masterLeague") switch
+        {
+            null or { X: 1300, Y: 515, Width: 390, Height: 130 } or { CenterX: 1668, CenterY: 400 } => (1650, 600),
+            var entry => (entry.CenterX, entry.CenterY),
+        };
         _allowDownload = config.AllowGgeaDownload;
         _downloadHintPath = ConfigService.ResolvePath(config.SortieDownloadTemplate);
         _downloadDialog = new DownloadDialogService(automation, new TemplateMatcher(), log,
@@ -90,10 +103,17 @@ public sealed partial class MasterLeagueService
         var stage = await new StageMenuEntryService(_automation, _log)
             .OpenFromHomeAsync(serial, mainLayout, GameTiming.RecognitionIntervalMs, ct);
         if (!stage.Success) return new(false, stage.Message);
-        await _automation.TapAsync(serial, 1668, 400, ct);
+        await TapLeagueEntryAsync(serial, ct);
         await _delay(1000, ct);
         return await ConfirmAndEnterFormationAsync(serial, autoFormation, ct);
     }
+
+    private Task TapLeagueEntryAsync(string serial, CancellationToken ct) =>
+        _automation.TapAsync(serial, _leagueEntry.X, _leagueEntry.Y, ct);
+
+    private async Task<bool> IsStageMenuAsync(ScreenImage screen, CancellationToken ct) =>
+        await _automation.MatchImageAsync(screen, ConfigService.ResolvePath(StageMenuEntryService.TitleTemplate),
+            new WaitOptions { Roi = StageMenuEntryService.TitleRegion, Threshold = .85, AllowGlobalContinuation = false }, ct) is not null;
 
     /// <summary>仅供已点击联盟入口后的阶段使用：最多十五次中心点击，第十次起逐次复查标题。</summary>
     public async Task<MasterLeagueResult> ConfirmAndEnterFormationAsync(string serial, bool autoFormation,
@@ -108,6 +128,7 @@ public sealed partial class MasterLeagueService
         var centerTaps = 0;
         var skipSent = false;
         var transitionFrames = 0;
+        var menuFrames = 0;
         var infoFrames = 0;
         while (true)
         {
@@ -121,7 +142,12 @@ public sealed partial class MasterLeagueService
                 // 情报消失时立即复核首页；正常入口演出沿用第十次起复核联盟标题的节奏。
                 if ((centerTaps == 0 || centerTaps >= 10 || skipSent || infoFrames > 0) && await MatchTitleAsync(screen, ct) is not null)
                     break;
-                if (skipSent)
+                // 休赛期或切页延迟时可能仍在关卡菜单，此时演出用的中心点击会误入事件。
+                if (await IsStageMenuAsync(screen, ct))
+                {
+                    if (++menuFrames >= 20) return Fail(L.Text("点击大师联盟后仍停留在关卡菜单，请确认赛季是否已开放。"));
+                }
+                else if (skipSent)
                 {
                     // SKIP 结束整段中心点击。转场残帧只等待，直到新截图确认联盟首页。
                     if (++transitionFrames >= 20) return Fail("点击入场 SKIP 后仍未识别到大师联盟标题。");

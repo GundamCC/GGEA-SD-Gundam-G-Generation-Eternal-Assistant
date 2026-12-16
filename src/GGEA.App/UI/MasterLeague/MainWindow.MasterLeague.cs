@@ -45,7 +45,7 @@ public partial class MainWindow
         UpdateBusyState();
         try
         {
-            var service = new MasterLeagueService(_automation, _logger, _config);
+            var service = new MasterLeagueService(_automation, _logger, _config, _stageLayout);
             var vision = new MasterLeagueVision(GetTextOcr());
             var resultRecognizer = new MasterLeagueResultRecognizer(GetTextOcr());
             _logger.Info(retryDefeated

@@ -15,6 +15,8 @@ internal sealed class EventStagesService(AutomationService automation, string se
     private readonly Lazy<SelectStageTitleRecognizer> bossTitle = new(LimitedEventBossService.CreateBossTitleRecognizer);
     internal static SelectStageTitleRecognizer CreateStoryTitleRecognizer() => new(PathFor("story"));
     private readonly Lazy<SelectStageTitleRecognizer> storyTitle = new(CreateStoryTitleRecognizer);
+    private readonly Lazy<TemplateImages> missionEntry = new(() => new(PathFor("mission_entry"), includeLowResolution: true));
+    private static readonly Roi MissionEntryArea = new(1110, 820, 280, 118);
     internal static SelectStageTitleRecognizer CreateSupplyTitleRecognizer() =>
         new(ConfigService.Resources.TemplateCandidates(PathFor("medal_supply_title")).ToArray(), glyphsOnly: true);
     private readonly Lazy<SelectStageTitleRecognizer> supplyTitle = new(CreateSupplyTitleRecognizer);
@@ -187,7 +189,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
 
     // 标题下方的期别表示选中状态。两个按钮始终可见，不能用按钮文字判断当前期别。
     private static Target PhaseLabel(string phase) => E($"phase_{phase}_label", new(292, 602, 104, 59), .90);
-    internal RecognitionEvidence? PhaseEvidence { get; init; }
+    internal RecognitionEvidence? EntryEvidence { get; init; }
 
     // 将确认期别的原帧交给入口核对锁标。切换有独立预算，不能消耗外层窗口后再要求一次轮询。
     internal async Task<ScreenImage> ConfirmEntryPhaseAsync(ScreenImage frame, CancellationToken ct)
@@ -248,7 +250,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
             deadline = retryAt + (attempts == 1 ? GameTiming.MinimumRecognitionWindowMs : 0);
         } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct, automation.ActiveTickCount));
         var step = attempts == 0 ? L.Text("查找期别和切换按钮") : L.Text("等待切换结果");
-        await (PhaseEvidence ?? automation.RecognitionEvidence).SaveContextAsync("limited-event-phase", serial, last,
+        await (EntryEvidence ?? automation.RecognitionEvidence).SaveContextAsync("limited-event-phase", serial, last,
             new { phase, switched = attempts > 0, attempts, step, lastObservation });
         throw new InvalidOperationException(L.Format($"未确认故事事件的期别或切换按钮。目标{name}，{step}，已发送切换 {attempts} 次。最后画面：{lastObservation}。"));
     }
@@ -398,10 +400,35 @@ internal sealed class EventStagesService(AutomationService automation, string se
         await Click(Stage, Back, ct);
         await OpenMissionFromStory(ct);
     }
-    private async Task OpenMissionFromStory(CancellationToken ct)
+
+    private async Task OpenMissionFromStory(CancellationToken ct, bool storyConfirmed = false)
     {
-        await Click(Story, E("mission_entry", new(1110, 820, 280, 118), RecognitionRegions.MaximumButtonThreshold), ct);
-        await SelectTab(Daily, E("mission_daily_inactive", DailyTabArea, RecognitionRegions.MaximumButtonThreshold) with { BlueTab = false }, ct);
+        var deadline = automation.ActiveTickCount + GameTiming.RecognitionTimeoutMs;
+        var matcher = new TemplateMatcher();
+        ScreenImage last;
+        do
+        {
+            last = await automation.CaptureScreenAsync(serial, ct);
+            // 只在本次进入故事页时确认标题。入口随后才绘制时，海报光效可能已遮住标题。
+            if (!storyConfirmed) storyConfirmed = await Match(last, Story, ct) is not null;
+            if (!storyConfirmed) continue;
+            // 720p 归一化使“使命”笔画变软。主模板未命中时只在原区域、原阈值补试低分辨率候选。
+            var entry = await Task.Run(() => missionEntry.Value.Match(matcher, last,
+                RecognitionRegions.MaximumButtonThreshold, MissionEntryArea, ct), ct);
+            if (entry is null) continue;
+            await automation.TapAsync(serial, entry.CenterX, entry.CenterY, ct);
+            await SelectTab(Daily, E("mission_daily_inactive", DailyTabArea, RecognitionRegions.MaximumButtonThreshold) with { BlueTab = false }, ct);
+            return;
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct, automation.ActiveTickCount));
+
+        var step = storyConfirmed ? "mission_entry" : "story";
+        await (EntryEvidence ?? automation.RecognitionEvidence).SaveContextAsync("limited-event-mission-entry", serial, last,
+            new { activity = activity?.Id, phase = activity?.Phase, step, storyConfirmed,
+                area = storyConfirmed ? MissionEntryArea : Header,
+                threshold = storyConfirmed ? RecognitionRegions.MaximumButtonThreshold : Story.Threshold });
+        throw new InvalidOperationException(storyConfirmed
+            ? L.Text("已确认故事事件页，但未找到活动使命入口。")
+            : L.Text("未确认故事事件页，未点击活动使命入口。"));
     }
     private async Task SelectTab(Target active, Target inactive, CancellationToken ct)
     {
@@ -613,7 +640,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
         if (afterHard is null)
         {
             var start = await Require(null, ct, Story, Stage);
-            if (start.Target == Stage) await OpenMission(ct); else await OpenMissionFromStory(ct);
+            if (start.Target == Stage) await OpenMission(ct); else await OpenMissionFromStory(ct, storyConfirmed: true);
             progress = await ReadMissionProgressAsync(ct) ?? throw new InvalidOperationException("未能确认每日十次使命进度，已保留 AP。");
             if (progress < 10) await Click(Mission, Back, ct);
         }
