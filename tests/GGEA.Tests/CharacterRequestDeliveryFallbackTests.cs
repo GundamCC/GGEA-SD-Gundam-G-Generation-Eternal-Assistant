@@ -3,6 +3,7 @@ using GGEA.App.Config;
 using GGEA.App.Tasks;
 using GGEA.App.Vision;
 using System.IO;
+using System.Text.Json;
 
 namespace GGEA.Tests;
 
@@ -77,6 +78,87 @@ public partial class CharacterRequestPageTests
         Assert.All(adb.Taps.Skip(4).Take(2), tap => Assert.InRange(tap.X, 0, 225));
     }
 
+    // 从资金委托的「0/5000」取出同字号的「0/5」，完成时用分母的 5 替换分子。
+    private static void PasteStrengthProgress(ScreenImage detail, bool completed)
+    {
+        var progress = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/funding_progress.png")));
+        for (int y = 0; y < 32; y++)
+        {
+            var offset = ((410 + y) * 1920 + 1703) * 4;
+            Buffer.BlockCopy(progress.Bgra, ((6 + y) * progress.Width + 2) * 4, detail.Bgra, offset, 48 * 4);
+            Buffer.BlockCopy(progress.Bgra, ((6 + y) * progress.Width + 95) * 4, detail.Bgra, offset + 48 * 4, 13 * 4);
+            if (completed) Buffer.BlockCopy(detail.Bgra, offset + 36 * 4, detail.Bgra, offset + 9 * 4, 12 * 4);
+        }
+    }
+
+    [Fact]
+    public async Task StrengthUpgrade_DirectReportAfterLevelUp_UsesFirstFrameOnce()
+    {
+        var cards = CreateList(true, false, true);
+        for (int y = 604; y < 678; y++) Array.Clear(cards.Bgra, (y * 1920 + 191) * 4, 166 * 4);
+        var list = Encode(cards);
+        var (_, _, reward, done) = CaptureReportFrames();
+        var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures");
+        var back = ConfigService.ResolvePath("resources/templates/common/back.png");
+        var detail = Empty();
+        PasteTemplate(detail, "title_character_requests.png", 216, 17);
+        PasteTemplate(detail, "button_next_character.png", 1869, 502);
+        PasteTemplate(detail, "title_strengthen_troops.png", 1403, 246);
+        PasteTemplate(detail, "button_challenge.png", 1584, 837);
+        Paste(detail, back, 40, 14);
+        Paste(detail, Path.Combine(fixtures, "Base/development_number6.png"), 1536, 243);
+        using var roles = JsonDocument.Parse(File.ReadAllBytes(ConfigService.ResolvePath("resources/data/strengthen_requests.json")));
+        var role = roles.RootElement.EnumerateArray().Single(r => r.GetProperty("Id").GetString() == "1230000100");
+        var portrait = ImageCodec.DecodePng(role.GetProperty("Portrait").GetBytesFromBase64());
+        int x = role.GetProperty("PortraitX").GetInt32(), top = role.GetProperty("PortraitY").GetInt32();
+        for (int row = 0; row < portrait.Height; row++)
+            Buffer.BlockCopy(portrait.Bgra, row * portrait.Width * 4, detail.Bgra, ((top + row) * 1920 + x) * 4, portrait.Width * 4);
+        PasteStrengthProgress(detail, completed: false);
+        var challenge = Encode(detail);
+        PasteStrengthProgress(detail, completed: true);
+        PasteTemplate(detail, "button_report.png", 1584, 837);
+        var report = Environment.GetEnvironmentVariable("GGEA_TEST_STRENGTH_REPORT_FRAME") is { Length: > 0 } path
+            ? File.ReadAllBytes(path) : Encode(detail);
+
+        var unit = Empty();
+        Paste(unit, ConfigService.ResolvePath("resources/templates/upgrade/title_unit_info.png"), 217, 18);
+        Paste(unit, ConfigService.ResolvePath("resources/templates/upgrade/button_lv_upgrade.png"), 1590, 315);
+        Paste(unit, back, 40, 14);
+        var levels = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(fixtures, "Upgrade/unit_levels.png")));
+        for (int y = 0; y < 66; y++)
+            Buffer.BlockCopy(levels.Bgra, (66 + y) * 180 * 4, unit.Bgra, ((306 + y) * 1920 + 1328) * 4, 180 * 4);
+        var info = Encode(unit);
+        var units = File.ReadAllBytes(Path.Combine(fixtures, "Upgrade/filtered_ld1080_lv1.png"));
+        var levelUp = File.ReadAllBytes(Path.Combine(fixtures, "Upgrade/mumu-late-level-up.png"));
+        var frames = new[] { list, challenge, units, info, UpgradeMaterialTests.FiveSilverPreview(), levelUp, info, report, reward, done };
+        var adb = new FakeAdbService(list);
+        // 单位资料返回后直接落在第二栏原委托。报告仅出现一帧，再截图就不能复用它。
+        int reportReads = 0;
+        adb.ScreenshotProvider = () =>
+        {
+            if (adb.Taps.Count == 7) Assert.Equal(1, ++reportReads);
+            return frames[adb.Taps.Count];
+        };
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
+        using var service = new CharacterRequestService(automation, log, ocr) { ReadRefreshPeriod = () => 1 };
+        var result = await service.RunFromListAsync("test");
+
+        Assert.Empty(result.FailedRoles);
+        Assert.Equal(1, result.Reported);
+        Assert.Equal(1, reportReads);
+        Assert.Equal(9, adb.Taps.Count);
+        Assert.Equal((962, 410), adb.Taps[0]);
+        Assert.Equal((428, 434), adb.Taps[2]);
+        Assert.Equal(adb.Taps[4], Assert.Single(adb.Taps, p => p.X is >= 1030 and <= 1270 && p.Y >= 930));
+        Assert.InRange(adb.Taps[5].Y, 930, 1030);
+        Assert.InRange(adb.Taps[6].X, 0, 220);
+        Assert.InRange(adb.Taps[7].X, 1600, 1640);
+        Assert.InRange(adb.Taps[7].Y, 840, 875);
+        Assert.Equal((960, 995), adb.Taps[8]);
+    }
+
     [Fact]
     public async Task StrengthRestock_StillAtCapCannotSpendTwice()
     {
@@ -93,14 +175,7 @@ public partial class CharacterRequestPageTests
         Paste(detail, back, 40, 14);
         Paste(detail, Path.Combine(fixtures, "Base/ld_fa_request_portrait.png"), 446, 328);
         Paste(detail, Path.Combine(fixtures, "Base/development_number6.png"), 1536, 243);
-        // 用资金委托原生的「0/5000」保留前三个字形，构造同字号的「0/5」进度。
-        var progress = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(fixtures, "Base/funding_progress.png")));
-        for (int y = 0; y < 32; y++)
-        {
-            var offset = ((410 + y) * 1920 + 1703) * 4;
-            Buffer.BlockCopy(progress.Bgra, ((6 + y) * progress.Width + 2) * 4, detail.Bgra, offset, 48 * 4);
-            Buffer.BlockCopy(progress.Bgra, ((6 + y) * progress.Width + 95) * 4, detail.Bgra, offset + 48 * 4, 13 * 4);
-        }
+        PasteStrengthProgress(detail, completed: false);
         using var ocr = new OnnxTextRecognizer();
         var original = new CharacterRequestCatalog(ocr).Read(detail, new(1403, 246, 133, 34), default);
         Assert.NotNull(original);

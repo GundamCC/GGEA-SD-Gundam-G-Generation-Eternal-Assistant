@@ -1,4 +1,6 @@
 using System.IO;
+using System.IO.Compression;
+using System.Text.Json;
 using GGEA.App.Automation;
 using GGEA.App.Config;
 using GGEA.App.Tasks;
@@ -121,6 +123,105 @@ public class EventStagesDailyTests
         if (x == 0) Assert.Empty(device.Taps);
         else Assert.Equal((x, 801), Assert.Single(device.Taps));
         Assert.Equal(x == 0 ? 1 : 2, reads);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StoryPhaseRetriesOnlyAfterFreshEvidence(bool firstTapDropped)
+    {
+        // 允许本机直接回放故障原帧，常规测试只依赖仓库内的期别裁图。
+        var path = Environment.GetEnvironmentVariable("GGEA_TEST_STORY_FIRST");
+        var before = File.ReadAllBytes(string.IsNullOrWhiteSpace(path)
+            ? ConfigService.ResolvePath("Fixtures/Navigation/story-phase-first.png") : path);
+        var after = File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/story-phase-second.png"));
+        long now = 0;
+        var device = new FakeAdbService(before) { ReadActiveTick = () => now };
+        device.ScreenshotProvider = () =>
+        {
+            var read = device.ScreenshotCount;
+            Assert.InRange(read, 1, 5);
+            // 第三帧取图跨过 20 秒，仍不能据此补点。第四帧才是等待期满后重新采集的画面。
+            if (read == 2) now = 19_999;
+            if (read == 3) now = 20_000;
+            if (read == 4) Assert.Equal((498, 801), Assert.Single(device.Taps));
+            return read < 4 || (read == 4 && firstTapDropped) ? before : after;
+        };
+        using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
+        await new EventStagesService(automation, "test").SelectPhaseAsync("second", default);
+        Assert.Equal(firstTapDropped ? 5 : 4, device.ScreenshotCount);
+        Assert.Equal(Enumerable.Repeat((498, 801), firstTapDropped ? 2 : 1), device.Taps);
+    }
+
+    [Fact]
+    public async Task StoryPhaseRetryRequiresOriginalLabelAndButtonOnOneUncoveredFrame()
+    {
+        var first = File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/story-phase-first.png"));
+        var second = File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/story-phase-second.png"));
+        var buttonOnly = ImageCodec.DecodePng(first);
+        TestImageFactory.PasteColoredBlock(buttonOnly.Bgra, 1920, 104, 59, 292, 602, 0, 0, 0);
+        var labelOnly = ImageCodec.DecodePng(first);
+        TestImageFactory.PasteColoredBlock(labelOnly.Bgra, 1920, 106, 60, 445, 844, 0, 0, 0);
+        // 保留左侧标签及按钮，叠加中央继续提示，不允许穿透提示操作期别。
+        var covered = ImageCodec.DecodePng(first);
+        var overlay = ImageCodec.DecodePng(SortieTapToNextSamples.CreateFrame(y: 840));
+        for (int y = 780; y < 1080; y++)
+        {
+            int offset = (y * 1920 + 640) * 4;
+            Buffer.BlockCopy(overlay.Bgra, offset, covered.Bgra, offset, 640 * 4);
+        }
+        var device = new FakeAdbService(first);
+        device.EnqueueScreenshots(first, ImageCodec.EncodePng(buttonOnly.Bgra, 1920, 1080),
+            ImageCodec.EncodePng(labelOnly.Bgra, 1920, 1080), ImageCodec.EncodePng(covered.Bgra, 1920, 1080), second);
+        device.ReadActiveTick = () => device.ScreenshotCount >= 2 ? 20_000 : 0;
+        using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await new EventStagesService(automation, "test").SelectPhaseAsync("second", timeout.Token);
+        Assert.Equal(2, device.Taps.Count);
+        Assert.Equal((498, 801), device.Taps[0]);
+        Assert.InRange(device.Taps[1].X, 850, 1070);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task StoryPhaseTimeoutRecordsActualSwitchAttempts(int attempts)
+    {
+        var first = File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/story-phase-first.png"));
+        var obscured = ImageCodec.DecodePng(first);
+        TestImageFactory.PasteColoredBlock(obscured.Bgra, 1920, 106, 60, 445, 844, 0, 0, 0);
+        var noButton = ImageCodec.EncodePng(obscured.Bgra, 1920, 1080);
+        long now = 0;
+        var device = new FakeAdbService(first) { ReadActiveTick = () => now };
+        device.ScreenshotProvider = () =>
+        {
+            now = device.ScreenshotCount switch
+            {
+                1 => 0, 2 => 20_000, 3 => 25_000, 4 => 50_000,
+                _ => throw new InvalidOperationException("超时后仍继续读取画面。")
+            };
+            return device.Taps.Count < attempts || attempts == 2 ? first : noButton;
+        };
+        var log = new TestLog();
+        using var automation = new AutomationService(device, new TemplateMatcher(), log);
+        var directory = Directory.CreateTempSubdirectory("ggea-phase-");
+        try
+        {
+            var service = new EventStagesService(automation, "test") { PhaseEvidence = new RecognitionEvidence(directory.FullName, log) };
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.SelectPhaseAsync("second", default));
+            Assert.Equal(Enumerable.Repeat((498, 801), attempts), device.Taps);
+            Assert.Contains($"已发送切换 {attempts} 次", error.Message);
+            using var zip = ZipFile.OpenRead(Assert.Single(directory.GetFiles("*.zip")).FullName);
+            using var stream = zip.GetEntry("diagnostic.json")!.Open();
+            using var json = JsonDocument.Parse(stream);
+            var context = json.RootElement.GetProperty("context");
+            Assert.Equal("second", context.GetProperty("phase").GetString());
+            Assert.Equal(attempts > 0, context.GetProperty("switched").GetBoolean());
+            Assert.Equal(attempts, context.GetProperty("attempts").GetInt32());
+            Assert.Equal(attempts == 0 ? "查找期别和切换按钮" : "等待切换结果", context.GetProperty("step").GetString());
+        }
+        finally { directory.Delete(true); }
     }
 
     // 雷电第一行 9/10，第二行 1/1。遮掉第一行的标题或进度条后，第二行满格不能授权完成。

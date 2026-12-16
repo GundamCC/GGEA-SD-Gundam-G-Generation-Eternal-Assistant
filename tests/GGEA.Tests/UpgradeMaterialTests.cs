@@ -166,7 +166,7 @@ public class UpgradeMaterialTests
         Assert.All(adb.Taps, tap => Assert.Equal((770, 345), tap));
     }
 
-    private static byte[] FiveSilverPreview(int selected = 5, int offset = 0)
+    internal static byte[] FiveSilverPreview(int selected = 5, int offset = 0)
     {
         var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
         DismantleEntryTests.Paste(pixels, "resources/templates/upgrade/title_lv_materials.png", 884, 64);

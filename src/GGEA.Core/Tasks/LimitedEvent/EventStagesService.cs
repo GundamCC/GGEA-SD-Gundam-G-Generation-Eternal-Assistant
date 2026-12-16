@@ -187,6 +187,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
 
     // 标题下方的期别表示选中状态。两个按钮始终可见，不能用按钮文字判断当前期别。
     private static Target PhaseLabel(string phase) => E($"phase_{phase}_label", new(292, 602, 104, 59), .90);
+    internal RecognitionEvidence? PhaseEvidence { get; init; }
 
     // 将确认期别的原帧交给入口核对锁标。切换有独立预算，不能消耗外层窗口后再要求一次轮询。
     internal async Task<ScreenImage> ConfirmEntryPhaseAsync(ScreenImage frame, CancellationToken ct)
@@ -202,32 +203,54 @@ internal sealed class EventStagesService(AutomationService automation, string se
         var other = PhaseLabel(otherPhase);
         int x = phase == "first" ? 207 : 498;
         var button = E($"phase_{phase}_button", new(x - 53, 844, 106, 60), .90);
-        bool switched = false;
+        var attempts = 0;
+        var name = phase == "first" ? L.Text("前半") : L.Text("后半");
+        var lastObservation = L.Text("未识别到期别");
         ScreenImage? last = null;
-        var deadline = Environment.TickCount64 + GameTiming.ReceiptWindow(GameTiming.RecognitionTimeoutMs);
+        var deadline = automation.ActiveTickCount + GameTiming.ReceiptWindow(GameTiming.RecognitionTimeoutMs);
+        long retryAt = 0;
         do
         {
+            // 以取帧开始时间为准，避免把切页等待期内截取、处理较慢的旧帧用于补点。
+            var capturedAt = automation.ActiveTickCount;
             var png = initial is null ? await automation.ScreenshotAsync(serial, ct)
                 : ImageCodec.EncodePng(initial.Bgra, initial.Width, initial.Height);
             var frame = last = initial ?? ImageCodec.DecodePng(png);
             initial = null;
             // 提示可叠在期别标签前，点击或冷却时都不得沿用被遮挡的入口。
             if (await automation.GlobalScreens.HandleContinuationAsync(serial, png, ct, allowSkip: false,
-                tapRegion: RecognitionRegion.ProgressTapToNext) != GlobalScreenResult.None) continue;
+                tapRegion: RecognitionRegion.ProgressTapToNext) != GlobalScreenResult.None)
+            {
+                lastObservation = L.Text("继续提示遮挡");
+                continue;
+            }
             if (await Match(frame, wanted, ct) is not null)
             {
-                if (switched) automation.Log.Info($"已切换并确认故事事件期别：{(phase == "first" ? "前半" : "后半")}。");
+                if (attempts > 0) automation.Log.Info($"已切换并确认故事事件期别：{name}。");
                 return frame;
             }
-            if (!switched && await Match(frame, other, ct) is not null && await Match(frame, button, ct) is not null)
+            if (await Match(frame, other, ct) is null)
             {
-                await automation.TapAsync(serial, x, 801, ct);
-                switched = true;
-                deadline = Environment.TickCount64 + GameTiming.RecognitionTimeoutMs;
+                lastObservation = L.Text("未识别到期别");
+                continue;
             }
-        } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct));
-        await automation.RecognitionEvidence.SaveContextAsync("limited-event-phase", serial, last, new { phase, switched });
-        throw new InvalidOperationException("未确认故事事件的期别或切换按钮。");
+            lastObservation = L.Text("原期别仍选中");
+            if (attempts >= 2 || capturedAt < retryAt) continue;
+            if (await Match(frame, button, ct) is null)
+            {
+                lastObservation = L.Text("未识别到目标切换按钮");
+                continue;
+            }
+            // 切期不消耗资源。首次点击后先留足切页时间，再给动画遮挡后的新帧一次重新定位机会。
+            await automation.TapAsync(serial, x, 801, ct);
+            attempts++;
+            retryAt = automation.ActiveTickCount + GameTiming.RecognitionTimeoutMs;
+            deadline = retryAt + (attempts == 1 ? GameTiming.MinimumRecognitionWindowMs : 0);
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct, automation.ActiveTickCount));
+        var step = attempts == 0 ? L.Text("查找期别和切换按钮") : L.Text("等待切换结果");
+        await (PhaseEvidence ?? automation.RecognitionEvidence).SaveContextAsync("limited-event-phase", serial, last,
+            new { phase, switched = attempts > 0, attempts, step, lastObservation });
+        throw new InvalidOperationException(L.Format($"未确认故事事件的期别或切换按钮。目标{name}，{step}，已发送切换 {attempts} 次。最后画面：{lastObservation}。"));
     }
 
     // 首次进入可能连续发放机体。奖励动作只推进演出，确认标题才算完成导航。

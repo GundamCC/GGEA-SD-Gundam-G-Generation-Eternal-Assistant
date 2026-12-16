@@ -414,9 +414,16 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             if (!isCurrent()) throw Unknown();
             await TapAsync(serial, screen.Detail.Button, ct);
             var remaining = original.Offer.Amount - screen.Request.Progress;
-            var result = await _upgrade!.ApplyFromFilteredListAsync(serial, remaining, ct, isCurrent);
+            ScreenImage? returned = null;
+            var result = await _upgrade!.ApplyFromFilteredListAsync(serial, remaining, ct, isCurrent, frame =>
+            {
+                // 标题只用于阻止继续返回，不能单独授权报告或再次消耗材料。
+                if (!_page.HasTitle(frame, ct)) return false;
+                returned = frame;
+                return true;
+            });
             if (!isCurrent()) throw Unknown();
-            screen = await SameOfferAsync();
+            screen = await SameOfferAsync(returned);
             if (result == UpgradeOutcome.Applied) break;
             if (result == UpgradeOutcome.NoMaterials) return (screen, L.Format($"{original.Name}：可用强化材料不足"));
             if (screen.Detail.Action != Control.Challenge || screen.Request != original) throw Unknown();
@@ -442,9 +449,9 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         if (screen.Detail.Action != Control.Report || screen.Request!.Progress != original.Offer.Amount) throw Unknown();
         return (screen, null);
 
-        async Task<OfferScreen> SameOfferAsync()
+        async Task<OfferScreen> SameOfferAsync(ScreenImage? first = null)
         {
-            var current = await WaitOfferAsync(serial, ct);
+            var current = await WaitOfferAsync(serial, ct, first);
             if (!isCurrent() || current.Request?.RoleId != original.RoleId ||
                 current.Request.Offer != original.Offer) throw Unknown();
             return current;
@@ -580,13 +587,19 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             ? new DevelopmentScreen(detail, _catalog!.ReadDevelopment(frame, detail.Title.Region, ct)) : null;
     }
 
-    private async Task<OfferScreen> WaitOfferAsync(string serial, CancellationToken ct) =>
-        await WaitForRequestDataAsync(serial, frame =>
+    private async Task<OfferScreen> WaitOfferAsync(string serial, CancellationToken ct, ScreenImage? first = null)
+    {
+        OfferScreen? Read(ScreenImage frame)
         {
             var detail = ReadDetail(frame, ct);
             if (detail is not { Title.Kind: RequestKind.Strength, Action: Control.Challenge or Control.Report }) return null;
             return new OfferScreen(detail, _catalog!.Read(frame, detail.Title.Region, ct));
-        }, s => s.Request is not null, ct) ?? throw Unknown();
+        }
+
+        // 直接返回的首帧可能是唯一能识别「报告」的画面。内容尚未加载时再等新帧，不拼接跨帧数据。
+        if (first is not null && Read(first) is { Request: not null } arrived) return arrived;
+        return await WaitForRequestDataAsync(serial, Read, s => s.Request is not null, ct) ?? throw Unknown();
+    }
 
     // 每种退出动作只发送一次。只有重新看到列表才允许处理下一栏。
     internal async Task<bool> RecoverSlotListAsync(string serial, CancellationToken ct)

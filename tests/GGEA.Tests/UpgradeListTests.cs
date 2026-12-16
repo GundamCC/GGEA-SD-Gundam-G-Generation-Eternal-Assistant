@@ -203,6 +203,32 @@ public sealed class UpgradeListTests
         finally { dir.Delete(true); }
     }
 
+    [Fact]
+    public async Task MissingFilteredCard_SavesLastFrameWithoutSelectingOrAssumingMaxLevel()
+    {
+        var list = ListFrame("ascending");
+        var adb = new FakeAdbService(list);
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
+        var dir = Directory.CreateTempSubdirectory("ggea-filtered-card-");
+        try
+        {
+            var upgrade = new UnitUpgradeService(automation, ocr, new RecognitionEvidence(dir.FullName, log));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => upgrade.ApplyFromFilteredListAsync("test", 5, default));
+            Assert.Empty(adb.Taps);
+            using var zip = System.IO.Compression.ZipFile.OpenRead(Assert.Single(dir.GetFiles("*.zip")).FullName);
+            using var metadata = zip.GetEntry("diagnostic.json")!.Open();
+            using var json = System.Text.Json.JsonDocument.Parse(metadata);
+            Assert.True(json.RootElement.GetProperty("context").GetProperty("onList").GetBoolean());
+            using var png = zip.GetEntry("frame.png")!.Open();
+            using var copy = new MemoryStream();
+            png.CopyTo(copy);
+            Assert.Equal(ImageCodec.DecodePng(list).Bgra, ImageCodec.DecodePng(copy.ToArray()).Bgra);
+        }
+        finally { dir.Delete(true); }
+    }
+
     // 两个正例来自独立实机帧，仅保留右下角按钮以隔离背景和模板来源。
     private static byte[] ListFrame(string direction)
     {

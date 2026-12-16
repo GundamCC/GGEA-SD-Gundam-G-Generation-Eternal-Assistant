@@ -132,10 +132,11 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         await RequireUnitAsync(observed, "点击 TAP TO NEXT 后确认单位资料页", ct);
     }
 
-    private sealed record ReturnAction(Roi Control, bool LevelUp = false, bool List = false);
+    private enum ReturnPage { Unit, LevelUp, List, Request }
+    private sealed record ReturnAction(ReturnPage Page, Roi Control = default);
 
     // 提交后可能先露出资料页，随后才弹出升级结算。直到看到列表都允许处理这次迟到的结算。
-    internal async Task ReturnFromUnitAsync(string serial, CancellationToken ct)
+    internal async Task ReturnFromUnitAsync(string serial, CancellationToken ct, Func<ScreenImage, bool>? reachedRequest = null)
     {
         var observed = new Observation(automation, serial, evidence, ct);
         var list = new TemplateImages(UpgradeListService.TitleTemplate);
@@ -151,8 +152,11 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
                 if (overlay)
                 {
                     unitSeen = listSeen = false;
-                    return page is { LevelUp: true } && !advancedResult ? new(page.Control, LevelUp: true) : null;
+                    return page is { LevelUp: true } && !advancedResult ? new(ReturnPage.LevelUp, page.Control) : null;
                 }
+                // 新版从单位资料可直接回到委托。先停止旧页面的返回操作，报告资格交给委托流程核对。
+                if (page is null && reachedRequest?.Invoke(frame) == true)
+                    return new(ReturnPage.Request);
                 if (page is not null) (unitSeen, listSeen) = (true, false);
                 else if (list.Match(_matcher, frame, .85, RecognitionRegions.Resolve(RecognitionRegion.PageTitle,
                     frame.Width, frame.Height), ct) is not null) (unitSeen, listSeen) = (false, true);
@@ -160,18 +164,24 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
                 // 补点只能由当前帧的单位资料页授权，不能复用早先缓存的页面身份。
                 if (!listSeen && backAttempts > 0 && page is null) return null;
                 var back = MatchBack(frame, ct);
-                if (back is not null) return new(back.Region, List: listSeen);
+                if (back is not null) return new(listSeen ? ReturnPage.List : ReturnPage.Unit, back.Region);
                 observed.Page(listSeen ? "强化列表，未识别返回按钮" : "单位资料页，未识别返回按钮");
                 return null;
             });
+            if (action.Page == ReturnPage.Request)
+            {
+                automation.Log.Info(L.Text("强化后已直接返回角色要求，继续核对原委托。"));
+                return;
+            }
             unitSeen = listSeen = false;
+            ct.ThrowIfCancellationRequested();
             await automation.TapAsync(serial, action.Control.CenterX, action.Control.CenterY, ct);
-            if (action.List)
+            if (action.Page == ReturnPage.List)
             {
                 automation.Log.Info(L.Text("已确认强化列表并点击返回，继续核对委托。"));
                 return;
             }
-            if (action.LevelUp)
+            if (action.Page == ReturnPage.LevelUp)
             {
                 advancedResult = true;
                 backAttempts = 0;

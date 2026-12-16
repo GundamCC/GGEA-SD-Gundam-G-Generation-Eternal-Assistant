@@ -42,12 +42,20 @@ public sealed class UpgradeListService(AutomationService automation)
         return await WaitAsync(serial, target, ct) is not null;
     }
 
-    private Task<DirectionButton?> WaitAsync(string serial, UpgradeSortDirection? target, CancellationToken ct) =>
-        StableObservation.FirstAsync(async () =>
+    private async Task<DirectionButton?> WaitAsync(string serial, UpgradeSortDirection? target, CancellationToken ct)
+    {
+        ScreenImage? last = null;
+        var result = await StableObservation.FirstAsync(async () =>
         {
-            var button = Read(await automation.CaptureScreenAsync(serial, ct), ct);
+            last = await automation.CaptureScreenAsync(serial, ct);
+            var button = Read(last, ct);
             return target is null || button?.Direction == target ? button : null;
         }, GameTiming.RecognitionTimeoutMs, ct);
+        if (result is null && last is not null)
+            await automation.RecognitionEvidence.SaveContextAsync("upgrade-sort", serial, last,
+                new { step = "确认强化列表排序方向", target = target?.ToString() });
+        return result;
+    }
 
     /// <summary>在同一帧校验强化标题与唯一命中的方向图标，排除弹窗和转场。</summary>
     private DirectionButton? Read(ScreenImage screen, CancellationToken ct)

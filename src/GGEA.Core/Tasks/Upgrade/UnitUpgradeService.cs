@@ -22,7 +22,8 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
     private static readonly Roi FirstLevel = new(381, 417, 95, 34);
     private readonly TemplateImages _first = new("resources/templates/upgrade/first_card_lv.png", includeLowResolution: true);
 
-    internal async Task<UpgradeOutcome> ApplyFromFilteredListAsync(string serial, int amount, CancellationToken ct, Func<bool>? isCurrent = null)
+    internal async Task<UpgradeOutcome> ApplyFromFilteredListAsync(string serial, int amount, CancellationToken ct,
+        Func<bool>? isCurrent = null, Func<ScreenImage, bool>? reachedRequest = null)
     {
         await SelectFirstUnitAsync(serial, ct);
         var unit = await WaitForUnitAsync(serial, ct);
@@ -37,7 +38,7 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
         {
             await automation.TapAsync(serial, unit.Button.CenterX, unit.Button.CenterY, ct);
             outcome = await _materials.ApplyAsync(serial, amount, ct, isCurrent) ? UpgradeOutcome.Applied : UpgradeOutcome.NoMaterials;
-            await _materials.ReturnFromUnitAsync(serial, ct);
+            await _materials.ReturnFromUnitAsync(serial, ct, reachedRequest);
         }
         return outcome;
     }
@@ -92,12 +93,12 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
         return button is null ? null : new(level, cap, button.Region);
     }
 
-    // 委托挑战已限定系列，并默认按 LV 排序。仅在降序时反转方向。
+    // 新版挑战只列出未满级机体。首卡未加载与无匹配项都不能作为补开发的依据。
     internal async Task SelectFirstUnitAsync(string serial, CancellationToken ct)
     {
         if (!await _list.EnsureDirectionAsync(serial, UpgradeSortDirection.Ascending, ct))
             throw new InvalidOperationException(L.Text("未能在强化列表确认升序按钮状态。"));
-        await TapWhenAsync(serial, frame => FindFirstUnit(frame, ct), "未能确认已筛选的强化列表及首张机体卡。", ct);
+        await TapWhenAsync(serial, frame => FindFirstUnit(frame, ct), "未确认可强化的首台机体，请检查该系列是否还有未满级机体。", ct);
     }
 
     internal TemplateMatchResult? FindFirstUnit(ScreenImage frame, CancellationToken ct)
@@ -135,7 +136,16 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
         _title.Match(_matcher, f, .85, RecognitionRegions.Resolve(RecognitionRegion.PageTitle, f.Width, f.Height), ct) is not null;
     private async Task TapWhenAsync(string serial, Func<ScreenImage, TemplateMatchResult?> observe, string failure, CancellationToken ct)
     {
-        var match = await StableObservation.FirstAsync(async () => observe(await automation.CaptureScreenAsync(serial, ct)), GameTiming.RecognitionTimeoutMs, ct) ?? throw new InvalidOperationException(L.Text(failure));
+        ScreenImage? last = null;
+        var match = await StableObservation.FirstAsync(async () =>
+            observe(last = await automation.CaptureScreenAsync(serial, ct)), GameTiming.RecognitionTimeoutMs, ct);
+        if (match is null)
+        {
+            if (last is not null)
+                await (evidence ?? automation.RecognitionEvidence).SaveContextAsync("character-request-upgrade-list", serial, last,
+                    new { step = failure, onList = OnList(last, ct) });
+            throw new InvalidOperationException(L.Text(failure));
+        }
         await automation.TapAsync(serial, match.CenterX, match.CenterY, ct);
     }
 }
