@@ -63,6 +63,107 @@ public class SortieFlowServiceTests
         else Assert.Empty(adb.Taps);
     }
 
+    [Fact]
+    public async Task FarmEntry_TransientButtonAfterMiss_StartsOnlyOnce()
+    {
+        using var temp = new TempDirectory();
+        var dialog = CreateDialogTemplates(temp);
+        var sortie = CreateSortieTemplates(temp);
+        var path = ConfigService.ResolvePath(new AppConfig().SortieTemplate);
+        var button = ImageCodec.DecodePng(File.ReadAllBytes(path));
+        var loading = CreatePlainScreen();
+        var ready = ImageCodec.DecodePng(loading);
+        const int x = 1490, y = 920;
+        PasteTemplate(ready.Bgra, button, x, y);
+        // 首帧还未绘制出击按钮，下一帧是唯一可点击的画面。切页后战败不能再次出击。
+        var adb = new FakeAdbService(loading);
+        adb.EnqueueScreenshots(ImageCodec.EncodePng(ready.Bgra, ScreenWidth, ScreenHeight), CreateFailedScreen());
+        var service = CreateService(adb, dialog.Download, dialog.Cancel, sortie.Tap, sortie.SpeedOn, sortie.SpeedOff,
+            sortie.Continue, sortie.Again, sortie.AgainClose, sortie.Failed, sortie.EmptySlotHint,
+            sortie.DialogSortie, sortie.DialogCancel, sortie.NoAp, sortie.PlayerLevelUp, sortie.Reward, sortie.TapToNextReward);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+        var result = await service.RunFarmAsync("serial", new AutoFarmOptions(2, path, false, false, false), _ => { }, timeout.Token);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(new[] { (x + button.Width / 2, y + button.Height / 2), (1670, 980) }, adb.Taps);
+    }
+
+    // 使用生产默认的首轮预算。加载期间推进单调时间，开场提示只出现一帧，随后只能看见战斗控件。
+    [Theory]
+    [InlineData(false, 35)]
+    [InlineData(true, 35)]
+    [InlineData(false, 119)]
+    [InlineData(false, 121)]
+    public async Task FirstSortie_DelayedOpening_RespectsTwoMinuteBudget(bool hardProgress, int loadingSeconds)
+    {
+        using var temp = new TempDirectory();
+        var dialog = CreateDialogTemplates(temp);
+        var sortie = CreateSortieTemplates(temp);
+        var clock = new ManualProgressTime();
+        var loading = CreatePlainScreen();
+        var adb = new FakeAdbService(loading);
+        adb.BeforeScreenshotAsync = (index, _) =>
+        {
+            if (index == 2) clock.Advance(loadingSeconds);
+            return Task.CompletedTask;
+        };
+        adb.EnqueueScreenshots(loading, CreateTapToNextScreen(), CreateIconsScreen(AutoGray, 160),
+            CreateIconsScreen(AutoBlue, 160), CreateResultScreen());
+        var service = CreateService(adb, dialog.Download, dialog.Cancel, sortie.Tap, sortie.SpeedOn, sortie.SpeedOff,
+            sortie.Continue, sortie.Again, sortie.AgainClose, sortie.Failed, sortie.EmptySlotHint,
+            sortie.DialogSortie, sortie.DialogCancel, sortie.NoAp, sortie.PlayerLevelUp, sortie.Reward,
+            sortie.TapToNextReward, sortie.SelectStage);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+        var result = await service.ExecuteAfterSortieAsync("serial", allowDownload: false, allowEmptySlotSortie: false,
+            moreRoundsRemaining: false, pollIntervalMs: 1, iconClickIntervalMs: 1, battleIconDelayMs: 1,
+            tapToNextClickDelayMs: 1, continueStartDelayMs: 1, continuePollIntervalMs: 1, againStartDelayMs: 1,
+            againPollIntervalMs: 1, ct: timeout.Token, recoveryTimeProvider: clock, forAutoProgress: hardProgress);
+
+        if (loadingSeconds > 120)
+        {
+            Assert.Equal(SortieFlowResult.TapToNextTimeout, result);
+            Assert.Empty(adb.Taps);
+            return;
+        }
+        Assert.Equal(SortieFlowResult.AllRoundsCompleted, result);
+        Assert.Equal(new[] { (1508, 50), (1712, 50), (959, 968), hardProgress ? (1731, 1011) : (1670, 980) }, adb.Taps);
+    }
+
+    // 卡顿时地形确认框可能连续多帧未消失。已到结算就直接退出，始终残留则停止，均不能点击中央。
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FirstSortie_HardLingeringTerrain_ConfirmsOnceAndSkipsCenter(bool stuck)
+    {
+        using var temp = new TempDirectory();
+        var dialog = CreateDialogTemplates(temp);
+        var sortie = CreateSortieTemplates(temp);
+        File.Copy(ConfigService.ResolvePath("resources/templates/dialog/empty_slot_hint.png"), sortie.EmptySlotHint, true);
+        var terrain = CreateTerrainPromptScreen(includeSortieButton: true);
+        var clock = new ManualProgressTime();
+        var adb = new FakeAdbService(terrain);
+        adb.BeforeScreenshotAsync = (index, _) =>
+        {
+            if (index == 2) clock.Advance(stuck ? 121 : 35);
+            return Task.CompletedTask;
+        };
+        adb.EnqueueScreenshots(terrain, CreateResultScreen());
+        var service = CreateService(adb, dialog.Download, dialog.Cancel, sortie.Tap, sortie.SpeedOn, sortie.SpeedOff,
+            sortie.Continue, sortie.Again, sortie.AgainClose, sortie.Failed, sortie.EmptySlotHint,
+            sortie.DialogSortie, sortie.DialogCancel, sortie.NoAp, sortie.PlayerLevelUp, sortie.Reward,
+            sortie.TapToNextReward, sortie.SelectStage, terrainTemplate: sortie.Terrain);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+        var result = await service.ExecuteAfterSortieAsync("serial", allowDownload: false, allowEmptySlotSortie: false,
+            moreRoundsRemaining: false, pollIntervalMs: 1, againStartDelayMs: 1, againPollIntervalMs: 1,
+            ct: timeout.Token, recoveryTimeProvider: clock, forAutoProgress: true);
+
+        Assert.Equal(stuck ? SortieFlowResult.TapToNextTimeout : SortieFlowResult.AllRoundsCompleted, result);
+        Assert.Equal(stuck ? new[] { (881, 911) } : new[] { (881, 911), (1731, 1011) }, adb.Taps);
+    }
+
     /// <summary>回放雷电错误码100：首次继续按钮的十五分钟等待也必须在统一两分钟检查时中断。</summary>
     [Fact]
     public async Task LongBattleWait_GlobalMonitorDetectsActualNetworkError()
@@ -1538,10 +1639,11 @@ public class SortieFlowServiceTests
         File.Copy(ConfigService.ResolvePath("resources/templates/dialog/sortie.png"), sortie.DialogSortie, true);
         File.Copy(ConfigService.ResolvePath("resources/templates/dialog/cancel.png"), sortie.DialogCancel, true);
         var sortieImage = ImageCodec.DecodePng(File.ReadAllBytes(sortie.DialogSortie));
-        // 空位提示 → 点击空位出击确认 → 继续下载/TAP TO NEXT 识别 → 正常完成一轮
-        var adb = new FakeAdbService(CreateEmptySlotScreen(sortie.DialogSortie, sortie.DialogCancel));
+        // 点击后空位弹窗仍残留一帧，不可再次点出击。
+        var emptySlot = CreateEmptySlotScreen(sortie.DialogSortie, sortie.DialogCancel);
+        var adb = new FakeAdbService(emptySlot);
         adb.EnqueueScreenshots(
-            CreateTapToNextScreen(),
+            emptySlot, CreateTapToNextScreen(),
             CreateIconsScreen(AutoGray, 160),
             CreateIconsScreen(AutoGray, 160),
             CreateContinueScreen(), CreateContinueScreen(), CreateRewardScreen(), CreateContinueScreen(),

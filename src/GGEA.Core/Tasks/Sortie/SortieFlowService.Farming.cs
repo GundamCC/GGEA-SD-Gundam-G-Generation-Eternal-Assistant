@@ -33,17 +33,24 @@ public sealed partial class SortieFlowService
         return arrived is not null;
     }
 
-    // 首轮沿用右下四分之一区域与出击阈值。后台匹配结束后再次检查取消，再点击实际识别中心。
+    // 首次进入时按钮可能还在加载。只重试识别，命中即取当帧坐标，出击命令不在轮询内重发。
     private async Task<bool> TryStartFarmAsync(string serial, AutoFarmOptions options,
         Action<string> report, CancellationToken ct)
     {
-        var screen = await _automation.CaptureScreenAsync(serial, ct);
-        var roi = new Roi(screen.Width * 3 / 4, screen.Height * 3 / 4, screen.Width / 4, screen.Height / 4);
-        var sortie = await Task.Run(() => Match(screen, options.SortieTemplate, roi, StageSortieTemplateThreshold), ct);
-        ct.ThrowIfCancellationRequested();
+        ScreenImage? last = null;
+        var sortie = await StableObservation.FirstAsync(async () =>
+        {
+            var screen = last = await _automation.CaptureSortieScreenAsync(serial, ct);
+            var roi = new Roi(screen.Width * 3 / 4, screen.Height * 3 / 4, screen.Width / 4, screen.Height / 4);
+            return await Task.Run(() => Match(screen, options.SortieTemplate, roi, StageSortieTemplateThreshold), ct);
+        }, GameTiming.MinimumRecognitionWindowMs, ct);
         if (sortie is null)
         {
-            _log.Warn(L.Text("未识别到出击按钮，请确认当前处于出击准备页面"));
+            ct.ThrowIfCancellationRequested();
+            _log.Warn($"等待首轮出击按钮 {GameTiming.MinimumRecognitionWindowMs}ms 超时，最后一帧右下角未识别到出击按钮，未发送出击指令。");
+            if (last is not null)
+                await _automation.RecognitionEvidence.SaveContextAsync("farm-entry", serial, last,
+                    new { step = "等待首轮出击按钮", timeoutMs = GameTiming.MinimumRecognitionWindowMs, sortieSent = false });
             return false;
         }
         _log.Info(L.Format($"识别到出击按钮: 中心 ({sortie.CenterX},{sortie.CenterY})，置信度 {sortie.Confidence:P1}"));
