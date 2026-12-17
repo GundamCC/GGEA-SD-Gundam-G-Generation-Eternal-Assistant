@@ -49,7 +49,7 @@ internal sealed class UnitDeliveryService(AutomationService automation, OnnxText
         }
 
         view = await ScrollToBottomAsync(serial, view, ct);
-        string? issue = null;
+        DeliveryPage.View? unreadable = null;
         while (view.Candidate is null)
         {
             if (view.UncertainCards)
@@ -63,14 +63,17 @@ internal sealed class UnitDeliveryService(AutomationService automation, OnnxText
                     await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
                 } while (Environment.TickCount64 < deadline);
                 if (view.Candidate is not null) break;
-                issue ??= view.Issue;
+                if (view.UncertainCards) unreadable ??= view;
             }
             if (view.AtTop) break;
             view = await ScrollAsync(serial, view, towardBottom: false, ct);
         }
-        if (view.Candidate is null && issue is not null)
+        if (view.Candidate is null && unreadable?.Issue is { } issue)
         {
             await CancelAsync(serial, view, ct);
+            if (unreadable.IssueFrame is { } frame)
+                await automation.RecognitionEvidence.SaveContextAsync("unit-delivery", serial, frame,
+                    new { step = "复核库存卡位", issue, minimumLevel, protection });
             throw new DeliveryCardUnreadableException(issue);
         }
         if (view.Candidate is not { } card)

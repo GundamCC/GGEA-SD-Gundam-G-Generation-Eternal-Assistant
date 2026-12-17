@@ -526,6 +526,53 @@ public partial class CharacterRequestPageTests
         Assert.Equal(steps.Count, adb.Taps.Count);
     }
 
+    [Fact]
+    public async Task Delivery_RecoversLowConfidenceLv10WithoutBypassingProtection()
+    {
+        var path = Environment.GetEnvironmentVariable("GGEA_TEST_DELIVERY_INVENTORY");
+        var frame = Empty();
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            var png = File.ReadAllBytes(path);
+            frame = ImageCodec.DecodePng(GameResolution.ReadPng(png).Normalize(png));
+        }
+        else
+        {
+            // 只保留雷电原生 720p 字行，在已有单卡样本上按游戏截图的相同比例还原。
+            var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures/Base");
+            PasteTemplate(frame, "title_confirm_delivery.png", 874, 71);
+            PasteTemplate(frame, "button_cancel_delivery.png", 729, 967);
+            Paste(frame, Path.Combine(fixtures, "delivery_empty_count.png"), 1337, 799);
+            Paste(frame, Path.Combine(fixtures, "delivery_zolo.png"), 490, 501);
+            using var strip = OpenCvSharp.Cv2.ImRead(Path.Combine(fixtures, "delivery_lv10_720p.png"));
+            using var scaled = strip.Resize(new OpenCvSharp.Size(84, 42));
+            using var screen = OpenCvSharp.Mat.FromPixelData(1080, 1920, OpenCvSharp.MatType.CV_8UC4, frame.Bgra);
+            using var row = screen[new OpenCvSharp.Rect(537, 621, 84, 42)];
+            OpenCvSharp.Cv2.CvtColor(scaled, row, OpenCvSharp.ColorConversionCodes.BGR2BGRA);
+        }
+        using var ocr = new OnnxTextRecognizer();
+        var page = new DeliveryPage(ocr, new(), 1);
+        var view = Assert.IsType<DeliveryPage.View>(page.Read(frame, default));
+        var card = Assert.IsType<DeliveryPage.Card>(view.Candidate);
+        Assert.Equal((580, 509, 10, (int?)0), (card.X, card.Top, card.Level, card.LimitBreaks));
+        Assert.Null(view.Issue);
+        Assert.Null(view.IssueFrame);
+        var denied = Assert.IsType<DeliveryPage.View>(new DeliveryPage(ocr, new(), 11).Read(frame, default));
+        Assert.Null(denied.Candidate);
+        Assert.False(denied.UncertainCards);
+
+        var adb = new FakeAdbService(Encode(frame));
+        Paste(frame, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/delivery_selected_count.png"), 1337, 799);
+        PasteTemplate(frame, "button_submit_delivery.png", 1103, 967);
+        adb.EnqueueScreenshots(Encode(frame));
+        using var automation = new AutomationService(adb, new TemplateMatcher(), new TestLog());
+        var service = new UnitDeliveryService(automation, ocr, new(), 1);
+        Assert.True(await service.SubmitAsync("test", () => throw new InvalidOperationException(), default));
+        Assert.Equal(2, adb.Taps.Count);
+        Assert.Equal((580, 587), adb.Taps[0]);
+        Assert.InRange(adb.Taps[1].X, 1103, 1199);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -585,6 +632,10 @@ public partial class CharacterRequestPageTests
         for (var y = 620; y < 655; y++)
             for (var x = 580; x <= 770; x += 190)
                 Array.Clear(frame.Bgra, (y * 1920 + x - 39) * 4, 78 * 4);
+        var unknown = Assert.IsType<DeliveryPage.View>(page.Read(frame, default));
+        Assert.Null(unknown.Candidate);
+        Assert.Null(unknown.Methods);
+        Assert.Same(frame, unknown.IssueFrame);
         var unreadable = new FakeAdbService(Encode(frame));
         using var guarded = new AutomationService(unreadable, new TemplateMatcher(), new TestLog());
         await Assert.ThrowsAsync<DeliveryCardUnreadableException>(() =>

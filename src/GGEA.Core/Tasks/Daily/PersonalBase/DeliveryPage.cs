@@ -25,6 +25,8 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
     }
     internal sealed record View(int Count, int ThumbTop, int ThumbEnd, Card? Candidate, Roi? Submit, Roi Cancel, string? Issue = null, Roi? Methods = null)
     {
+        // 滚动或取消后画面已经改变，只给无可选卡的识别异常保留对应原帧。
+        internal ScreenImage? IssueFrame { get; init; }
         public bool UncertainCards => Issue is not null;
         public bool AtBottom => ThumbEnd == -1 || ThumbEnd >= 846;
         public bool AtTop => ThumbTop == -1 || ThumbTop <= 503;
@@ -69,7 +71,10 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
             var candidate = FindCard(frame, first >= 0, ct, out var uncertain);
             var methods = candidate is null && uncertain is null
                 ? _methods?.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(1120, 310, 330, 140), ct)?.Region : null;
-            return new(0, first, last, candidate, null, cancel.Region, uncertain, methods);
+            return new(0, first, last, candidate, null, cancel.Region, uncertain, methods)
+            {
+                IssueFrame = candidate is null && uncertain is not null ? frame : null
+            };
         }
         var submit = _submit.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(1096, 960, 111, 69), ct);
         return new(1, first, last, null, submit?.Region, cancel.Region);
@@ -130,16 +135,23 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
         uncertain = null;
         if (_lock.Match(_matcher, frame, .90, new(x + 23, top + 76, 62, 52), ct) is not null) return null;
         var levelArea = new Roi(x - 39, top + 115, 78, 37);
-        bool TryReadLevel(Roi area, out int value)
+        int? ReadLevel(Roi area)
         {
-            value = 0;
             var label = UpgradeNumbers.Read(ocr, frame, area, false, ct, out var contrast);
-            return contrast >= 90 && label?.StartsWith("LV", StringComparison.Ordinal) == true &&
-                int.TryParse(label.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out value) &&
-                value is >= 1 and <= 100;
+            return contrast >= 90 ? ParseLevel(label) : null;
         }
         var line = LocateLevelLine(frame, levelArea);
-        if (!(line is { } band && TryReadLevel(band, out var level)) && !TryReadLevel(levelArea, out level))
+        var detected = (line is { } band ? ReadLevel(band) : null) ?? ReadLevel(levelArea);
+        if (detected is null && line is { } text)
+        {
+            // 雷电 720p 的 LV10 保留整行左侧留白时，最低字符置信度可能不足。
+            // 只对已定位的字行裁去左侧空白，包含 LV 在内的每个字形都要完整，避免漏读高位。
+            var retry = UpgradeNumbers.ReadLevel(ocr, frame, text, ct);
+            if (retry is { Contrast: >= 90, WholeGlyphs: true, Ocr: { MinimumConfidence: >= .80 } result } &&
+                retry.GlyphCount == result.Text.Length)
+                detected = ParseLevel(result.Text);
+        }
+        if (detected is not int level)
         {
             uncertain = L.Format($"卡位 ({x},{top}) 的等级读不清");
             return null;
@@ -154,6 +166,11 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
         }
         return stars > 0 ? null : new(x, top, level, stars.Value);
     }
+
+    private static int? ParseLevel(string? label) =>
+        label?.StartsWith("LV", StringComparison.Ordinal) == true &&
+        int.TryParse(label.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out var value) &&
+        value is >= 1 and <= 100 ? value : null;
 
     internal static bool AcceptsLevel(int level, int minimum, bool protectHighLevel) =>
         level >= minimum && (!protectHighLevel || level < 60);
