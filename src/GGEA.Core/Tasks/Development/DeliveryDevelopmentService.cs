@@ -56,16 +56,24 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         return made;
     }
 
-    private async Task<bool> FromUnitDetailAsync(string serial, string unitId, DevelopRequest request,
-        DevelopService develop, CancellationToken ct)
+    private async Task<DevelopmentDetailButtons.State> ReadDetailAsync(string serial, string unitId,
+        DevelopRequest request, bool bulkOnly, CancellationToken ct)
     {
         var buttons = new DevelopmentDetailButtons(request.ExecuteDevelopTemplatePath, request.DevelopAllTemplatePath);
         using var portrait = DevelopmentDetailArt.For(unitId);
-        Task<DevelopmentDetailButtons.State?> WaitForActionAsync(bool bulkOnly) =>
-            buttons.WaitForActionAsync(() => automation.CaptureScreenAsync(serial, ct), bulkOnly,
-                GameTiming.RecognitionTimeoutMs, ct, portrait);
-        var detail = await WaitForActionAsync(bulkOnly: false)
+        return await buttons.WaitForActionAsync(() => automation.CaptureScreenAsync(serial, ct), bulkOnly,
+            GameTiming.RecognitionTimeoutMs, ct, portrait)
             ?? throw new InvalidOperationException(L.Text("补开发：未识别到执行开发或全部开发按钮。"));
+    }
+
+    private static InvalidOperationException UnexpectedUnitInfo() =>
+        new(L.Text("补开发：打开了前置机体的单位详情，未能确认委托目标，停止本栏开发。"));
+
+    private async Task<bool> FromUnitDetailAsync(string serial, string unitId, DevelopRequest request,
+        DevelopService develop, CancellationToken ct, DevelopmentDetailButtons.State? selected = null)
+    {
+        var detail = selected ?? await ReadDetailAsync(serial, unitId, request, false, ct);
+        if (detail.InfoClose is not null) throw UnexpectedUnitInfo();
         if (request.IsRequestCurrent?.Invoke() == false) throw Unknown();
         if (detail.Direct is { } direct)
         {
@@ -78,7 +86,8 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
                 return false;
             }
             if (result != DevelopResult.LockedPrototypeCanceled) throw Unknown();
-            detail = await WaitForActionAsync(bulkOnly: true) ?? throw Unknown();
+            detail = await ReadDetailAsync(serial, unitId, request, true, ct);
+            if (detail.InfoClose is not null) throw UnexpectedUnitInfo();
             if (request.IsRequestCurrent?.Invoke() == false) throw Unknown();
             log.Info(L.Text("已返回开发目标单位信息，改用全部开发。"));
         }
@@ -90,7 +99,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
         }
         if (detail.Bulk is not { } bulk)
         {
-            log.Info(L.Text("已确认目标单位详情，未找到全部开发入口。"));
+            log.Info(L.Text("补开发：当前没有可用的开发操作，等待确认取消按钮。"));
             await CancelDetailAsync();
             return false;
         }
@@ -117,8 +126,10 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
 
         async Task CancelDetailAsync()
         {
+            var buttons = new DevelopmentDetailButtons(request.ExecuteDevelopTemplatePath, request.DevelopAllTemplatePath);
+            var info = new DevelopmentUnitInfo();
             var cancel = await FirstAsync(serial, frame =>
-                !Visible(_preview, frame, PreviewArea, ct) && buttons.Read(frame, ct) is not null &&
+                !info.Visible(frame, ct) && !Visible(_preview, frame, PreviewArea, ct) && buttons.Read(frame, ct) is not null &&
                 _cancel.Match(_matcher, frame, .90, new(665, 920, 225, 135), ct) is { } hit ? new Button(hit.Region) : null, ct);
             if (cancel is null) throw new InvalidOperationException(L.Text("补开发：未能同时确认单位详情操作按钮和取消按钮。"));
             await TapAsync(serial, cancel.Area, ct);

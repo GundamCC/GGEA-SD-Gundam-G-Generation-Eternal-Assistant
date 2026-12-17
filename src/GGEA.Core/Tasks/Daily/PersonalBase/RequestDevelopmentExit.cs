@@ -9,11 +9,12 @@ namespace GGEA.App.Tasks;
 internal sealed class RequestDevelopmentExit(AutomationService automation, IGgeaLog log, DevelopRequest request)
 {
     internal sealed record Layer(string Page, Roi? Button, bool SeriesList = false);
-    private enum Stage { None, Preview, Detail, Roadmap }
+    private enum Stage { None, UnitInfo, Preview, Detail, Roadmap }
     private Stage _sent;
     private readonly DevelopService _develop = new(automation, log);
     private readonly DevelopmentSeriesNavigator _series = new(automation, log);
     private readonly TemplateMatcher _matcher = new();
+    private readonly DevelopmentUnitInfo _info = new();
     private readonly TemplateImages _preview = new("resources/templates/develop/delivery/preview.png");
     private readonly TemplateImages _detail = new("resources/templates/develop/delivery/unit_detail.png");
     private readonly TemplateImages _cancel = new("resources/templates/develop/delivery/cancel.png");
@@ -21,6 +22,8 @@ internal sealed class RequestDevelopmentExit(AutomationService automation, IGgea
     internal async Task<Layer?> ReadAsync(ScreenImage frame, CancellationToken ct)
     {
         if (frame.Width != 1920 || frame.Height != 1080) return null;
+        if (_info.TryRead(frame, ct, out var close))
+            return Exit(Stage.UnitInfo, "单位详情", close);
         if (_preview.Match(_matcher, frame, .90, new(840, 40, 242, 110), ct) is not null)
             return Exit(Stage.Preview, "开发预览", Cancel());
         if (_detail.MatchesTitle(frame, new(0, 0, 720, 155), .85, ct))

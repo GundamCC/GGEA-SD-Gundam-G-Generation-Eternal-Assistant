@@ -3,11 +3,112 @@ using GGEA.App.Automation;
 using GGEA.App.Config;
 using GGEA.App.Tasks;
 using GGEA.App.Vision;
+using OpenCvSharp;
 
 namespace GGEA.Tests;
 
 public partial class CharacterRequestPageTests
 {
+    // 允许直接回放本地诊断图。仓库里的替代帧只使用现有字形和关闭按钮。
+    private static byte[] PrerequisiteInfo()
+    {
+        var path = Environment.GetEnvironmentVariable("GGEA_TEST_DELIVERY_UNIT_INFO");
+        if (!string.IsNullOrEmpty(path)) return File.ReadAllBytes(path);
+        var frame = Empty();
+        PasteTemplate(frame, "button_obtain.png", 1519, 708);
+        Paste(frame, ConfigService.ResolvePath("resources/templates/common/close.png"), 779, 934);
+        return Encode(frame);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeliveryLanding_RechecksGundamOnceAfterPrerequisiteInfo(bool opensAgain)
+    {
+        var request = WorkerRequest();
+        var offer = new DeliveryOffer("1001000100", "高达", 1) { RoleId = "1001000101", Number = 6 };
+        var cancel = ConfigService.ResolvePath("resources/templates/develop/delivery/cancel.png");
+        byte[] Map(int left, string? overlay = null)
+        {
+            var frame = Empty();
+            using var art = Cv2.ImRead(ConfigService.ResolvePath(DevelopmentRequestIndex.DeliveryTemplate(offer.UnitId)), ImreadModes.Unchanged);
+            using var sprite = art.Resize(new Size(182, 146));
+            using var mask = sprite.ExtractChannel(3);
+            using var canvas = Mat.FromPixelData(1080, 1920, MatType.CV_8UC4, frame.Bgra);
+            using var node = canvas[new Rect(left, 364, sprite.Width, sprite.Height)];
+            sprite.CopyTo(node, mask);
+            if (overlay == cancel) Paste(frame, cancel, 718, 960);
+            else if (overlay is not null) Paste(frame, overlay, 968, 935);
+            return Encode(frame);
+        }
+        var panel = Empty();
+        PasteTemplate(panel, "title_obtain_methods.png", 830, 69);
+        Paste(panel, ConfigService.ResolvePath("resources/templates/common/close.png"), 779, 934);
+        PasteTemplate(panel, "source_develop.png", 772, 480);
+        PasteTemplate(panel, "source_move.png", 1534, 495);
+        var detail = Empty();
+        Paste(detail, ConfigService.ResolvePath(DevelopExecutionButton.DisabledTemplate), 968, 935);
+        var disabled = Encode(detail);
+        Paste(detail, ConfigService.ResolvePath("resources/templates/develop/delivery/unit_detail.png"), 108, 32);
+        Paste(detail, cancel, 718, 960);
+        Paste(detail, request.DevelopAllTemplatePath, 1598, 935);
+        var parent = Encode(detail);
+        var info = PrerequisiteInfo();
+        var bulk = Empty();
+        Paste(bulk, request.DevelopAllTemplatePath, 1598, 935);
+        // 开发层按钮比标题早出现时，背后的棋子不能授权选点。重选时高达已换位置。
+        var adb = new FakeAdbService(Encode(panel));
+        adb.EnqueueScreenshots(Map(860, cancel), Map(900, ConfigService.ResolvePath(DevelopExecutionButton.DisabledTemplate)),
+            Map(989), disabled, info, info, parent, parent,
+            Map(1090), opensAgain ? info : Encode(bulk));
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(16));
+        adb.TapFailure = (_, _) => adb.Taps.Count == 6 ? new OperationCanceledException(stop.Token) : null;
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        using var ocr = new OnnxTextRecognizer();
+        Task Run() => new DeliveryDevelopmentService(auto, log, ocr).FromMethodsAsync("test", offer, new(), request, stop.Token);
+        if (opensAgain)
+            Assert.Contains("前置机体", (await Assert.ThrowsAsync<InvalidOperationException>(Run)).Message);
+        else
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(Run);
+        Assert.Equal(opensAgain ? 5 : 6, adb.Taps.Count);
+        Assert.InRange(adb.Taps[0].X, 1540, 1808);
+        Assert.InRange(adb.Taps[1].X, 1075, 1085);
+        Assert.InRange(adb.Taps[2].X, 950, 970);
+        Assert.InRange(adb.Taps[2].Y, 985, 1005);
+        Assert.InRange(adb.Taps[3].X, 710, 850);
+        Assert.InRange(adb.Taps[4].X, 1175, 1187);
+        if (!opensAgain) Assert.InRange(adb.Taps[5].X, 1598, 1880);
+        Assert.Empty(adb.Swipes);
+    }
+
+    [Fact]
+    public async Task RequestDevelopment_ClosesOnlyIdentifiedUnitInfoBeforeLeavingDevelopment()
+    {
+        var request = WorkerRequest();
+        var closeOnly = Empty();
+        Paste(closeOnly, ConfigService.ResolvePath("resources/templates/common/close.png"), 779, 934);
+        var info = Empty();
+        PasteTemplate(info, "button_obtain.png", 1519, 708);
+        var detail = Empty();
+        Paste(detail, ConfigService.ResolvePath("resources/templates/develop/delivery/unit_detail.png"), 108, 32);
+        Paste(detail, ConfigService.ResolvePath("resources/templates/develop/delivery/cancel.png"), 718, 960);
+        var list = Encode(CreateList(false, true, true));
+        var adb = new FakeAdbService(Encode(closeOnly));
+        // 未确认页面时单独的关闭无效。确认页面后字样淡出，按钮只出现一帧。
+        adb.EnqueueScreenshots(Encode(info), Encode(closeOnly), PrerequisiteInfo(), Encode(detail),
+            Encode(detail), WorkerMap(request), list);
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        using var ocr = new OnnxTextRecognizer();
+        using var service = new CharacterRequestService(auto, log, ocr, development: request);
+        Assert.True(await service.RecoverSlotListAsync("test", default));
+        Assert.Equal(3, adb.Taps.Count);
+        Assert.InRange(adb.Taps[0].X, 950, 970);
+        Assert.InRange(adb.Taps[1].X, 710, 850);
+        Assert.InRange(adb.Taps[2].X, 0, 225);
+    }
+
     // 与实际导航相同，目标确认后才可再次进入详情。用假设备拦在批量预览之前，不执行开发。
     [Fact]
     public async Task DeliveryLanding_DirectDetailClosesOnceAndRechecksUnitBeforeBulk()

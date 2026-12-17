@@ -8,6 +8,18 @@ namespace GGEA.Tests;
 public sealed class DevelopmentDetailButtonsTests
 {
     [Fact]
+    public void DarkRoadmapIsNotADisabledDevelopmentButton()
+    {
+        var png = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/ld-messer-landing.png"));
+        var map = ImageCodec.DecodePng(GameResolution.ReadPng(png).Normalize(png));
+        var reader = Reader();
+        Assert.Null(reader.Read(map, default));
+        var disabled = ImageCodec.EncodePng(Frame("disabled").Bgra, 1920, 1080);
+        var lowResolution = ResolutionReplay.Screen(disabled, 1280, 720);
+        Assert.Equal(DevelopButtonState.Disabled, reader.Read(lowResolution, default)?.Execute);
+    }
+
+    [Fact]
     public void DirectConfirmationMatchesExistingExecuteTemplate()
     {
         var frame = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Develop/mumu_direct_confirm.png")));
