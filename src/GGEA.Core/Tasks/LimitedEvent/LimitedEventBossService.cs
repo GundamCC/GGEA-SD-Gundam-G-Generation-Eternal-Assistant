@@ -12,8 +12,9 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
     private ScreenImage? lastFrame;
     private string step = "";
     private string lastTarget = "";
-    private enum RareNotice { None, WaitingForNext, Dismissed }
+    private enum RareNotice { None, WaitingForNext, ListRestored, Dismissed }
     private RareNotice notice;
+    private bool resultOkTapped;
 
     private const string Event = "stage/event/limited_time_event/";
     internal static SelectStageTitleRecognizer CreateBossTitleRecognizer() =>
@@ -35,11 +36,13 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
     {
         lastFrame = null;
         notice = RareNotice.None;
+        resultOkTapped = false;
         SkipLockedOnList = false;
         try { return await RunCoreAsync(difficulty, ct); }
         catch (InvalidOperationException) when (lastFrame is not null && evidence is not null)
         {
-            await evidence.SaveContextAsync("limited-boss", serial, lastFrame, new { step, lastTarget, difficulty = difficulty.ToString() });
+            await evidence.SaveContextAsync("limited-boss", serial, lastFrame,
+                new { step, lastTarget, difficulty = difficulty.ToString(), resultOkTapped, rareNotice = notice.ToString() });
             throw;
         }
     }
@@ -69,6 +72,13 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
                 return false;
             }
             var rare = card.Kind == "rare";
+            if (rare && notice == RareNotice.WaitingForNext)
+            {
+                notice = RareNotice.ListRestored;
+                log.Info(L.Text("登场提示已消失，已在 BOSS 列表找到稀有卡片，继续略过。"));
+            }
+            // 上批 OK 只用于从登场演出回到列表，不能授权新一批的恢复。
+            resultOkTapped = false;
             log.Info(rare ? L.Format($"打开稀有 BOSS 略过券窗口，点击 ({card.Button.CenterX},{card.Button.CenterY})。") : $"BOSS / {difficulty}");
             await Tap(card.Button, ct);
             step = L.Text("识别略过券弹窗与可用操作");
@@ -94,7 +104,6 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
                 return true;
             }
             if (rare) log.Info(L.Text("已提交一次稀有 BOSS 略过，等待结算。"));
-            step = L.Text("执行后确认结算、稀有登场或返回列表");
             notice = RareNotice.None;
             detour = await ReturnAfterSkip(ct);
         }
@@ -132,24 +141,31 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
         return true;
     }
 
-    // 警报可能透出列表标题和略过按钮。先认出警报后即使标题闪烁也只等继续提示，点过后不再穿透残帧。
+    // 警报会透出卡片。标题和继续提示分别判断，点过提示后也不能穿透残帧。
     private async Task<bool> HandleRareNoticeAsync(ScreenImage frame, CancellationToken ct)
     {
-        if (notice != RareNotice.WaitingForNext &&
-            await Find(frame, Event + "rare_warning_title", new(740, 40, 480, 150), ct, .90) is null) return false;
-        if (notice == RareNotice.Dismissed) return true;
+        var warning = await Find(frame, Event + "rare_warning_title", new(740, 40, 480, 150), ct, .90);
+        if (notice == RareNotice.None && warning is null) return false;
+        var next = automation.TapToNext.Recognize(frame, ct, allowRewardIcon: false);
+        if (notice == RareNotice.Dismissed) return warning is not null || next is not null;
+        // 找回列表并不代表点过继续。若提示迟到，仍要在它首次出现时处理一次。
+        if (notice == RareNotice.ListRestored && next is null) return warning is not null;
         notice = RareNotice.WaitingForNext;
-        if (automation.TapToNext.Recognize(frame, ct, allowRewardIcon: false) is { } next)
+        if (next is not null)
         {
             await Tap(next, ct);
             notice = RareNotice.Dismissed;
+            return true;
         }
-        return true;
+        // 继续提示可能整段漏帧。点过本批 OK 才允许辨认返回的列表，保留等待状态直到核对稀有卡。
+        return warning is not null || !resultOkTapped;
     }
 
     private async Task<Observation?> ReturnAfterSkip(CancellationToken ct, Observation? initial = null)
     {
         // 执行后列表可能先于结算出现。必须先确认本批结果，迟到的 OK 也直接使用命中的那一帧。
+        resultOkTapped = false;
+        step = L.Text("等待 SKIP RESULT 和 OK 按钮");
         var result = initial?.Kind == "result" ? initial : await WaitForObservation(async frame =>
         {
             if (await ReadSkipResult(frame, ct) is { } seen) return seen.Kind == "result" ? seen : null;
@@ -157,6 +173,8 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
             return null;
         }, ct, 90000) ?? throw Unknown();
         await Tap(result.Button, ct);
+        resultOkTapped = true;
+        step = L.Text("点击结算 OK 后确认返回 BOSS 列表");
         log.Info(L.Text("已确认 BOSS 略过结果并点击 OK。"));
 
         var page = await WaitForObservation(async frame =>
@@ -242,6 +260,12 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
         {
             if (await ReadSkipResult(frame, ct) is { } result) return result;
             if (await HandleRareNoticeAsync(frame, ct)) return null;
+            if (notice == RareNotice.WaitingForNext)
+            {
+                // 此处已经确认返回 BOSS 列表。警报退场时不能拿常驻卡代替稀有卡，也不能滚动背景。
+                step = L.Text("稀有登场提示消失后核对稀有 BOSS 卡片");
+                return await FindCardAsync(frame, difficulty: null, ct);
+            }
             if (notice == RareNotice.Dismissed && await ReadDetourAsync(frame, ct) is { } detour) return detour;
             // 入场已确认列表；动态标题漏识别不能遮掉同一帧已确认的难度和略过按钮。
             // 没有操作目标时仍须用本帧标题授权滚动。
@@ -294,13 +318,21 @@ public sealed class LimitedEventBossService(AutomationService automation, OnnxTe
         {
             frame = await Capture(ct);
             visible = await Find(frame, Event + "ticket_dialog", new(725, 287, 480, 92), ct, .92) is not null;
+            dialogSeen |= visible;
+            // 遮挡期间即使透出券窗也不能执行或取消。已见过券窗，不再补点卡片。
+            bool checkingNotice = rare && notice != RareNotice.None;
+            if (checkingNotice && await HandleRareNoticeAsync(frame, ct))
+            {
+                visible = false;
+                continue;
+            }
             if (visible)
             {
-                dialogSeen = true;
                 if (await DialogAction(frame, rare, ct) is { } action && (!maximumSent || action.Kind != "max"))
                     return action;
             }
-            else if (!dialogSeen && await ReadSkipResult(frame, ct) is null && !await HandleRareNoticeAsync(frame, ct))
+            else if (!dialogSeen && await ReadSkipResult(frame, ct) is null &&
+                (checkingNotice || !await HandleRareNoticeAsync(frame, ct)))
             {
                 if (rare && await ReadDetourAsync(frame, ct) is { } detour) return detour;
                 if (retried || Environment.TickCount64 - start < GameTiming.ShortRecognitionTimeoutMs ||

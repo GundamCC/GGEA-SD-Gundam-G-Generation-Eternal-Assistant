@@ -180,6 +180,98 @@ public sealed class LimitedEventBossTests
         ("resources/templates/dialog/execute.png", 966, 787),
         ("resources/templates/develop/button/set_max_button_disabled.png", 1257, 431));
 
+    // 警报可以透出列表和稀有卡。漏掉继续提示时，只能在本批结算已确认后接续稀有卡。
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [InlineData(false, true)]
+    public async Task MissedRarePromptResumesOnlyAfterResultOk(bool warningBeforeResult, bool latePrompt = false)
+    {
+        var regular = Frame((Assets + "boss.png", 219, 8), ("Fixtures/Navigation/event-regular-card.png", 975, 135));
+        var warning = Frame((Assets + "boss.png", 219, 8), ("Fixtures/Navigation/event-card.png", 975, 120),
+            (Assets + "rare_warning_title.png", 790, 49));
+        var result = Frame(("resources/templates/stage/skip/skip_result.png", 820, 30),
+            ("resources/templates/dialog/button_ok.png", 1491, 927));
+        var rare = Frame((Assets + "boss.png", 219, 8), ("Fixtures/Navigation/event-card.png", 975, 225));
+        var ready = ReadyTicket();
+        var insufficient = Frame(("Fixtures/Navigation/event-dialog.png", 423, 165));
+        var device = new FakeAdbService(regular);
+        var beforeOk = new Queue<byte[]>(warningBeforeResult ? [warning, rare, result] : [result]);
+        // 列表先出现常驻卡，随后稀有卡只出现一帧，标题已经淡出。另一路从警报直接回到稀有卡。
+        var cardOnly = Frame(("Fixtures/Navigation/event-card.png", 975, 225));
+        var afterOk = new Queue<byte[]>(warningBeforeResult ? [result, regular, cardOnly] : [result, warning, rare]);
+        // 迟到的提示覆盖了可执行券窗，点击后仍残留一帧，不能使用背后的执行按钮。
+        var prompt = ImageCodec.DecodePng(ready);
+        TapToNextOcrSamples.Paste(prompt.Bgra, 1920, 300, 60, 810, 943);
+        var covered = ImageCodec.EncodePng(prompt.Bgra, 1920, 1080);
+        var afterPrompt = new Queue<byte[]>([covered, insufficient]);
+        device.ScreenshotProvider = () => device.Taps.Count switch
+        {
+            0 => regular,
+            1 => ready,
+            2 => beforeOk.Dequeue(),
+            3 when afterOk.Count > 0 => afterOk.Dequeue(),
+            3 => throw new InvalidOperationException("已回到可操作的稀有卡，仍在等待登场提示。"),
+            4 => latePrompt ? covered : insufficient,
+            5 when latePrompt => afterPrompt.Dequeue(),
+            _ => rare
+        };
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(device, new TemplateMatcher(), log, textOcr: ocr);
+        var service = new LimitedEventBossService(automation, ocr, log, "test");
+        Assert.True(await service.RunAsync(FierceEnemyDifficulty.EXPERT, default));
+        Assert.Empty(beforeOk);
+        Assert.Empty(afterOk);
+        Assert.Empty(device.Swipes);
+        Assert.Equal(latePrompt ? 6 : 5, device.Taps.Count);
+        Assert.Single(device.Taps, p => p.X is >= 1100 and <= 1190 && p.Y is >= 780 and <= 920);
+        Assert.Equal((1674, 989), device.Taps[2]);
+        Assert.InRange(device.Taps[3].Y, 505, 565);
+        if (latePrompt)
+        {
+            Assert.Empty(afterPrompt);
+            Assert.InRange(device.Taps[4].X, 950, 970);
+            Assert.InRange(device.Taps[4].Y, 963, 983);
+        }
+        Assert.InRange(device.Taps[^1].X, 710, 825);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingResultOrRareCardDoesNotAuthorizeAnotherTicket(bool confirmedResult)
+    {
+        var regular = Frame((Assets + "boss.png", 219, 8), ("Fixtures/Navigation/event-regular-card.png", 975, 135));
+        var warning = Frame((Assets + "boss.png", 219, 8), ("Fixtures/Navigation/event-card.png", 975, 120),
+            (Assets + "rare_warning_title.png", 790, 49));
+        var rare = Frame((Assets + "boss.png", 219, 8), ("Fixtures/Navigation/event-card.png", 975, 120));
+        var result = Frame(("resources/templates/stage/skip/skip_result.png", 820, 30),
+            ("resources/templates/dialog/button_ok.png", 1491, 927));
+        var ready = ReadyTicket();
+        var device = new FakeAdbService(regular);
+        using var stop = new CancellationTokenSource();
+        int previews = 0;
+        device.ScreenshotProvider = () =>
+        {
+            if (device.Taps.Count == 0) return regular;
+            if (device.Taps.Count == 1) return ready;
+            if (confirmedResult && device.Taps.Count == 2) return result;
+            if (++previews == 1) return warning;
+            if (previews >= 5) stop.Cancel();
+            // 没点 OK 时即使出现稀有卡也不再开券窗。点过 OK 但没有稀有卡时不改打常驻。
+            return confirmedResult ? regular : rare;
+        };
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(device, new TemplateMatcher(), log, textOcr: ocr);
+        var service = new LimitedEventBossService(automation, ocr, log, "test");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.RunAsync(FierceEnemyDifficulty.EXPERT, stop.Token));
+        Assert.Equal(confirmedResult ? 3 : 2, device.Taps.Count);
+        Assert.Single(device.Taps, p => p.X is >= 1100 and <= 1190 && p.Y is >= 780 and <= 920);
+        Assert.Empty(device.Swipes);
+    }
+
     // 实际路径：普通结算 → 稀有警报 → 列表 → 打开券窗却进入大师联盟。另一路在警报后直接回到关卡菜单。
     [Theory]
     [InlineData(true, false, true)]
@@ -211,7 +303,7 @@ public sealed class LimitedEventBossTests
         var ready = ReadyTicket();
         var device = new FakeAdbService(regular);
         var warning = new Queue<byte[]>([waiting, next]);
-        var afterNext = new Queue<byte[]>([waiting, throughLeague ? rare : menu]);
+        var afterNext = new Queue<byte[]>([next, waiting, throughLeague ? rare : menu]);
         var afterBack = new Queue<byte[]>([league, menu]);
         var reentered = new Queue<byte[]>([regular, moved]);
         // 重新进入时先看到常驻卡，再出现只有一帧、标题已淡出的稀有卡。
