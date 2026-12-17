@@ -191,6 +191,17 @@ internal sealed class EventStagesService(AutomationService automation, string se
     private static Target PhaseLabel(string phase) => E($"phase_{phase}_label", new(292, 602, 104, 59), .90);
     internal RecognitionEvidence? EntryEvidence { get; init; }
 
+    // 战斗列表的期别在左下角，比故事页小一成。只用它和挑战卡片确认可以返回，不能据此进入使命或出击。
+    private async Task<TemplateMatchResult?> FindBattleListBackAsync(ScreenImage frame,
+        FierceEnemyAssaultRecognizer phaseLabel, CancellationToken ct)
+    {
+        if (phaseLabel.Match(frame, new(269, 900, 104, 59), [(.9, .9)], ct) is null) return null;
+        var challenge = await automation.MatchImageAsync(frame,
+            ConfigService.ResolvePath(FierceEnemyProgressRecognizer.ChallengeTemplate),
+            new WaitOptions { Roi = new(1510, 326, 354, 150), Threshold = .90 }, ct);
+        return challenge is null ? null : await Match(frame, Back, ct);
+    }
+
     // 将确认期别的原帧交给入口核对锁标。切换有独立预算，不能消耗外层窗口后再要求一次轮询。
     internal async Task<ScreenImage> ConfirmEntryPhaseAsync(ScreenImage frame, CancellationToken ct)
     {
@@ -206,6 +217,8 @@ internal sealed class EventStagesService(AutomationService automation, string se
         int x = phase == "first" ? 207 : 498;
         var button = E($"phase_{phase}_button", new(x - 53, 844, 106, 60), .90);
         var attempts = 0;
+        FierceEnemyAssaultRecognizer? battleLabel = null;
+        bool backSent = false, awaitingStory = false;
         var name = phase == "first" ? L.Text("前半") : L.Text("后半");
         var lastObservation = L.Text("未识别到期别");
         ScreenImage? last = null;
@@ -226,6 +239,16 @@ internal sealed class EventStagesService(AutomationService automation, string se
                 lastObservation = L.Text("继续提示遮挡");
                 continue;
             }
+            // 返回后的旧帧不能再次触发返回。故事事件标题只在重新入场时确认，期别可以稍后才出现。
+            if (awaitingStory)
+            {
+                if (await Match(frame, Story, ct) is null)
+                {
+                    lastObservation = L.Text("尚未确认返回故事事件页");
+                    continue;
+                }
+                awaitingStory = false;
+            }
             if (await Match(frame, wanted, ct) is not null)
             {
                 if (attempts > 0) automation.Log.Info($"已切换并确认故事事件期别：{name}。");
@@ -234,6 +257,15 @@ internal sealed class EventStagesService(AutomationService automation, string se
             if (await Match(frame, other, ct) is null)
             {
                 lastObservation = L.Text("未识别到期别");
+                if (attempts == 0 || backSent) continue;
+                battleLabel ??= new(PathFor($"phase_{phase}_label"));
+                if (await FindBattleListBackAsync(frame, battleLabel, ct) is not { } back) continue;
+                await automation.TapAsync(serial, back.CenterX, back.CenterY, ct);
+                backSent = awaitingStory = true;
+                // 切期即将超时时也要给返回留出观察时间，不重置已用的切期次数。
+                deadline = automation.ActiveTickCount + GameTiming.RecognitionTimeoutMs;
+                lastObservation = L.Text("尚未确认返回故事事件页");
+                automation.Log.Info(L.Text("切换期别后进入战斗列表，已点击返回，等待重新核对故事事件期别。"));
                 continue;
             }
             lastObservation = L.Text("原期别仍选中");
@@ -249,9 +281,10 @@ internal sealed class EventStagesService(AutomationService automation, string se
             retryAt = automation.ActiveTickCount + GameTiming.RecognitionTimeoutMs;
             deadline = retryAt + (attempts == 1 ? GameTiming.MinimumRecognitionWindowMs : 0);
         } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct, automation.ActiveTickCount));
-        var step = attempts == 0 ? L.Text("查找期别和切换按钮") : L.Text("等待切换结果");
+        var step = awaitingStory ? L.Text("等待返回故事事件页") :
+            attempts == 0 ? L.Text("查找期别和切换按钮") : L.Text("等待切换结果");
         await (EntryEvidence ?? automation.RecognitionEvidence).SaveContextAsync("limited-event-phase", serial, last,
-            new { phase, switched = attempts > 0, attempts, step, lastObservation });
+            new { phase, switched = attempts > 0, attempts, backSent, step, lastObservation });
         throw new InvalidOperationException(L.Format($"未确认故事事件的期别或切换按钮。目标{name}，{step}，已发送切换 {attempts} 次。最后画面：{lastObservation}。"));
     }
 
