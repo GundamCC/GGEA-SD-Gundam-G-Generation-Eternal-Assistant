@@ -24,10 +24,10 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
 
     internal Stage? ReadStage(ScreenImage f, bool hard, CancellationToken ct, bool checkNormalLimit = false, Action<string>? trace = null)
     {
-        void Explain(string field, Roi area)
+        void Explain(string field, Roi area, NumericFormat format)
         {
             if (trace is not null)
-                UpgradeNumbers.Read(ocr, f, area, false, ct, out _, detail => trace($"关卡{field}：{detail}"));
+                NumericOcr.Read(ocr, f, area, false, format, ct, detail => trace($"关卡{field}：{detail}"));
         }
         if (!OnStage(f, ct))
         {
@@ -38,8 +38,8 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
         var cost = Cost(f, ct);
         if (balance is null || cost is not > 0)
         {
-            if (balance is null) Explain("体力", BalanceArea);
-            if (cost is not > 0) Explain("单次消耗", CostArea);
+            if (balance is null) Explain("体力", BalanceArea, NumericFormat.ApBalance);
+            if (cost is not > 0) Explain("单次消耗", CostArea, NumericFormat.Integer);
             return null;
         }
         int remaining = int.MaxValue;
@@ -51,9 +51,9 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
             if (counter.HasValue) remaining = counter.Value;
             else if (hard)
             {
-                Explain("剩余次数", RemainingArea);
-                Explain("剩余次数（右侧）", RemainingRightArea);
-                Explain("剩余次数（最右侧）", RemainingFarRightArea);
+                Explain("剩余次数", RemainingArea, NumericFormat.Pair);
+                Explain("剩余次数（右侧）", RemainingRightArea, NumericFormat.Pair);
+                Explain("剩余次数（最右侧）", RemainingFarRightArea, NumericFormat.Pair);
                 return null;
             }
         }
@@ -61,7 +61,7 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
     }
 
     internal (int Ap, bool Capped)? ReadBalance(ScreenImage f, CancellationToken ct)
-        => ParseBalance(Read(f, BalanceArea, false, ct));
+        => ParseBalance(NumericOcr.Read(ocr, f, BalanceArea, false, NumericFormat.ApBalance, ct));
 
     internal static (int Ap, bool Capped)? ParseBalance(string? text)
     {
@@ -74,7 +74,8 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
     }
 
     private int? ReadRemaining(ScreenImage frame, Roi roi, CancellationToken ct) =>
-        UpgradeNumbers.TryReadPair(Read(frame, roi, false, ct), out int available, out int limit) && limit > 0
+        UpgradeNumbers.TryReadPair(NumericOcr.Read(ocr, frame, roi, false, NumericFormat.Pair, ct),
+            out int available, out int limit) && limit > 0
             ? available : null;
 
     internal int? Cost(ScreenImage f, CancellationToken ct) => Number(f, CostArea, false, ct);
@@ -102,10 +103,8 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
         return Number(f, new(start, 592, 1446 - start, 44), true, ct);
     }
     internal int? OriginalAp(ScreenImage f, CancellationToken ct) => Number(f, new(911, 590, 133, 47), true, ct);
-    private string? Read(ScreenImage f, Roi area, bool dark, CancellationToken ct) =>
-        UpgradeNumbers.Read(ocr, f, area, dark, ct, out _);
     private int? Number(ScreenImage f, Roi area, bool dark, CancellationToken ct) =>
-        Parse(Read(f, area, dark, ct), out var n) ? n : null;
+        Parse(NumericOcr.Read(ocr, f, area, dark, NumericFormat.Integer, ct), out var n) ? n : null;
     private static bool Parse(string? s, out int n) =>
         int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out n);
 }

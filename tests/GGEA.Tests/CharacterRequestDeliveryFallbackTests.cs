@@ -546,28 +546,30 @@ public partial class CharacterRequestPageTests
         Assert.Equal(steps.Count, adb.Taps.Count);
     }
 
-    [Fact]
-    public async Task Delivery_RecoversLowConfidenceLv10WithoutBypassingProtection()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Delivery_RecoversLowConfidenceLv10WithoutBypassingProtection(bool smallerText)
     {
         var path = Environment.GetEnvironmentVariable("GGEA_TEST_DELIVERY_INVENTORY");
         var frame = Empty();
-        if (!string.IsNullOrWhiteSpace(path))
+        if (!smallerText && !string.IsNullOrWhiteSpace(path))
         {
             var png = File.ReadAllBytes(path);
             frame = ImageCodec.DecodePng(GameResolution.ReadPng(png).Normalize(png));
         }
         else
         {
-            // 只保留雷电原生 720p 字行，在已有单卡样本上按游戏截图的相同比例还原。
+            // 雷电 720p 字行正常还原为 84×42。模拟字号略小时，旧左裁读数最低仅 79.3%。
             var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures/Base");
             PasteTemplate(frame, "title_confirm_delivery.png", 874, 71);
             PasteTemplate(frame, "button_cancel_delivery.png", 729, 967);
             Paste(frame, Path.Combine(fixtures, "delivery_empty_count.png"), 1337, 799);
             Paste(frame, Path.Combine(fixtures, "delivery_zolo.png"), 490, 501);
             using var strip = OpenCvSharp.Cv2.ImRead(Path.Combine(fixtures, "delivery_lv10_720p.png"));
-            using var scaled = strip.Resize(new OpenCvSharp.Size(84, 42));
+            using var scaled = strip.Resize(smallerText ? new OpenCvSharp.Size(82, 41) : new OpenCvSharp.Size(84, 42));
             using var screen = OpenCvSharp.Mat.FromPixelData(1080, 1920, OpenCvSharp.MatType.CV_8UC4, frame.Bgra);
-            using var row = screen[new OpenCvSharp.Rect(537, 621, 84, 42)];
+            using var row = screen[new OpenCvSharp.Rect(537, 621, scaled.Width, scaled.Height)];
             OpenCvSharp.Cv2.CvtColor(scaled, row, OpenCvSharp.ColorConversionCodes.BGR2BGRA);
         }
         using var ocr = new OnnxTextRecognizer();

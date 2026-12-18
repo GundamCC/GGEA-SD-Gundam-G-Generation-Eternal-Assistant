@@ -378,8 +378,10 @@ internal sealed class EventStagesService(AutomationService automation, string se
 
     private int? ReadQuantity(ScreenImage frame, CancellationToken ct)
     {
-        var text = UpgradeNumbers.Read(automation.GlobalScreens.TextOcr, frame, new(913, 330, 130, 102), true, ct, out _);
-        return int.TryParse(text, out int count) && count > 0 ? count : null;
+        var text = NumericOcr.Read(automation.GlobalScreens.TextOcr, frame, new(913, 330, 130, 102),
+            true, NumericFormat.Integer, ct);
+        return int.TryParse(text, System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out int count) && count > 0 ? count : null;
     }
 
     // 只授权整批补齐。游戏可能记住上次预选，先调到 1，每次加一后都以新帧中的次数决定下一步。
@@ -826,8 +828,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
             async token => (await Require(Stage, token, Limit, Skip)).Target == Skip,
             hard is int stage ? (frame, token) =>
             {
-                var count = UpgradeNumbers.Read(automation.GlobalScreens.TextOcr, frame, new(913, 330, 130, 102), true, token, out _);
-                if (int.TryParse(count, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int selected) && selected > 0)
+                if (ReadQuantity(frame, token) is int selected)
                     automation.Log.Info($"限时活动 HARD {stage}：执行前选中 {selected} 次略过。");
                 else
                     automation.Log.Warn($"限时活动 HARD {stage}：执行前未能读出选中的略过次数。");

@@ -34,13 +34,17 @@ internal sealed class MasterLeagueNumberRecognizer(OnnxTextRecognizer ocr)
         if (decoded is not null) return decoded;
         // 千位逗号被移除后留下宽空隙，可能产生低置信度空格；只重排字距，不修改字形或放宽门槛。
         var originalDigits = string.Concat(observed.Text.Where(c => !char.IsWhiteSpace(c)));
-        if (originalDigits.Length is < 2 or > 7 || !originalDigits.All(char.IsAsciiDigit)) return null;
-        var packed = PackDigitSpacing(mask, roi.Width, roi.Height, ct);
-        if (packed is null) return null;
-        var retry = ocr.RecognizeNumberLine(packed.Value.Pixels, packed.Value.Width,
-            new Roi(0, bounds.Value.Y, packed.Value.Width, bounds.Value.Height), ct);
-        var retried = Decode(retry);
-        return retried is not null && retried == int.Parse(originalDigits, CultureInfo.InvariantCulture) ? retried : null;
+        if (originalDigits.Length is < 1 or > 7 || !originalDigits.All(char.IsAsciiDigit)) return null;
+        if (originalDigits.Length >= 2 && PackDigitSpacing(mask, roi.Width, roi.Height, ct) is { } packed)
+        {
+            var retry = ocr.RecognizeNumberLine(packed.Pixels, packed.Width,
+                new Roi(0, bounds.Value.Y, packed.Width, bounds.Value.Height), ct);
+            if (retry.Text != originalDigits) return null;
+            if (Decode(retry) is int retried) return retried;
+        }
+        // 单位数没有字距可调。重排结果若与原文冲突，禁止再用改变留边的结果覆盖冲突。
+        return Decode(NumericOcr.Recheck(ocr, mask, roi.Width, bounds.Value, observed, NumericFormat.Integer, ct,
+            minimum: .90, average: .90));
     }
 
     /// <summary>按全空白列划分字形并保留原像素，统一四像素间隔，避免千位分隔留下的宽空隙。</summary>

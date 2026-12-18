@@ -144,7 +144,7 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
     }
 
     private string? ReadNumber(ScreenImage frame, Roi area, CancellationToken ct) =>
-        UpgradeNumbers.Read(ocr, frame, area, true, ct, out _);
+        NumericOcr.Read(ocr, frame, area, true, NumericFormat.Integer, ct);
 
     private Task CancelAsync(string serial, TemplateImages page, Roi area, CancellationToken ct) =>
         TapOnPageAsync(serial, page, area, _cancel, new(665, 920, 225, 135), ct);

@@ -102,7 +102,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
 
         var submit = await observed.WaitAsync("提交前核对材料份数和强化按钮", frame =>
         {
-            if (ReadStacks(frame, ct, observed.Page) is not { } seen || !SameAmounts(seen, stacks)) return null;
+            if (ReadStacks(frame, ct, observed.Page, observed.Trace) is not { } seen || !SameAmounts(seen, stacks)) return null;
             return _confirm.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new Roi(1030, 930, 240, 120), ct);
         });
         if (isCurrent?.Invoke() == false) return await CancelAsync();
@@ -123,7 +123,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         {
             var match = await observed.WaitAsync(step, frame =>
             {
-                if (ReadStacks(frame, ct, observed.Page) is not { } seen || !seen.SequenceEqual(stacks)) return null;
+                if (ReadStacks(frame, ct, observed.Page, observed.Trace) is not { } seen || !seen.SequenceEqual(stacks)) return null;
                 return template.Match(_matcher, frame, threshold, roi, ct);
             });
             await automation.TapAsync(serial, match.CenterX, match.CenterY, ct);
@@ -243,7 +243,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
     private Task<MaterialStack[]> WaitStacksAsync(Observation observed, MaterialStack[]? expected, CancellationToken ct) =>
         observed.WaitAsync(expected is null ? "读取材料库存和预选份数" : "核对调整后的材料份数", frame =>
         {
-            var seen = ReadStacks(frame, ct, observed.Page);
+            var seen = ReadStacks(frame, ct, observed.Page, observed.Trace);
             observed.Expected = expected;
             observed.Seen = seen;
             if (expected is null || seen is null) return seen;
@@ -253,7 +253,8 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
     private static bool SameAmounts(MaterialStack[] seen, MaterialStack[] expected) =>
         seen.Select(s => (s.Stock, s.Selected)).SequenceEqual(expected.Select(s => (s.Stock, s.Selected)));
 
-    internal MaterialStack[]? ReadStacks(ScreenImage frame, CancellationToken ct, Action<string>? page = null)
+    internal MaterialStack[]? ReadStacks(ScreenImage frame, CancellationToken ct, Action<string>? page = null,
+        Action<string>? trace = null)
     {
         if (_title.Match(_matcher, frame, .90, PreviewTitleArea, ct) is null)
         {
@@ -274,7 +275,8 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         for (var i = 0; i < 3; i++)
         {
             var line = new Roi(Center(i) + offset - 70, 384, 140, 29);
-            if (!UpgradeNumbers.TryReadMaterialPair(ocr, frame, line, ct, out var selected, out var stock, out var contrast)) return null;
+            if (!UpgradeNumbers.TryReadMaterialPair(ocr, frame, line, ct,
+                out var selected, out var stock, out var contrast, trace)) return null;
             if (contrast is > 60 and < 105) return null;
             stacks[i] = new(selected, stock, contrast >= 105 && stock > 0, offset);
         }
@@ -290,6 +292,9 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         internal bool CanCancelPreview { get; set; }
         internal MaterialStack[]? Expected { get; set; }
         internal MaterialStack[]? Seen { get; set; }
+        // 仅随原来的失败诊断包保存最后一帧的读数，避免成功轮询产生磁盘写入或串入上一步的库存。
+        private readonly List<string> _readings = [];
+        internal void Trace(string reading) => _readings.Add(reading);
 
         internal void Page(string page)
         {
@@ -307,6 +312,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             async Task<T?> Read()
             {
                 _frame = await automation.CaptureScreenAsync(serial, ct);
+                _readings.Clear();
                 return read(_frame);
             }
             var value = await StableObservation.FirstAsync(Read, GameTiming.RecognitionTimeoutMs, ct);
@@ -321,7 +327,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             {
                 var store = evidence ?? automation.RecognitionEvidence;
                 await store.SaveContextAsync("upgrade-material", serial, _frame,
-                    new { step, page, canCancelPreview = CanCancelPreview, expected = Expected, seen = Seen });
+                    new { step, page, canCancelPreview = CanCancelPreview, expected = Expected, seen = Seen, readings = _readings });
             }
             var message = L.Format($"强化未能确认步骤「{L.Text(step)}」，最后画面：{L.Text(page)}。");
             return CanCancelPreview ? new PreviewFailure(message) : new InvalidOperationException(message);

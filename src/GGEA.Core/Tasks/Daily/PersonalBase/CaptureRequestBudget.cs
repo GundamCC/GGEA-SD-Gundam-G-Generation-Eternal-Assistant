@@ -29,7 +29,7 @@ internal sealed class CaptureRequestBudget(long refresh, int limit = AppConfig.D
     // 调用方已匹配 SKIP RESULT；底部实付次数排除动画空帧，再按卡槽读取标签。
     internal int? ReadRewards(ScreenImage frame, int expected, OnnxTextRecognizer ocr, CancellationToken ct)
     {
-        var times = UpgradeNumbers.Read(ocr, frame, new(1408, 966, 41, 44), false, ct, out _);
+        var times = NumericOcr.Read(ocr, frame, new(1408, 966, 41, 44), false, NumericFormat.Integer, ct);
         if (times != expected.ToString(CultureInfo.InvariantCulture)) return null;
         int units = 0;
         for (int row = 0; row < 2; row++)

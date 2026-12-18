@@ -48,7 +48,7 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
         if (_title.Match(_matcher, frame, .90, new(866, 62, 191, 66), ct) is null) return null;
         // 每次交付一台，只读取随选卡变化的选中数。
         var cancel = _cancel.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(721, 958, 108, 70), ct);
-        var pair = UpgradeNumbers.Read(ocr, frame, new(1337, 799, 69, 44), true, ct, out _);
+        var pair = NumericOcr.Read(ocr, frame, new(1337, 799, 69, 44), true, NumericFormat.Pair, ct);
         observation = $"取消按钮{(cancel is null ? "未命中" : "已命中")}，选择数量 {pair ?? "未读出"}";
         if (cancel is null || pair is not ("0/1" or "1/1")) return null;
         var first = -1;
@@ -146,7 +146,7 @@ internal sealed class DeliveryPage(OnnxTextRecognizer ocr, DeliveryProtection pr
         {
             // 雷电 720p 的 LV10 保留整行左侧留白时，最低字符置信度可能不足。
             // 只对已定位的字行裁去左侧空白，包含 LV 在内的每个字形都要完整，避免漏读高位。
-            var retry = UpgradeNumbers.ReadLevel(ocr, frame, text, ct);
+            var retry = UpgradeNumbers.ReadLevel(ocr, frame, text, ct, withLabel: true);
             if (retry is { Contrast: >= 90, WholeGlyphs: true, Ocr: { MinimumConfidence: >= .80 } result } &&
                 retry.GlyphCount == result.Text.Length)
                 detected = ParseLevel(result.Text);

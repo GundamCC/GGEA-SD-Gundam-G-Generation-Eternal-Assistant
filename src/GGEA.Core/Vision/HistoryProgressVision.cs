@@ -62,7 +62,8 @@ public sealed class HistoryProgressVision : IDisposable
                 return HistoryCompletion.Complete;
             var binary = OnnxTextRecognizer.CreateWhiteMask(screen, roi, ct);
             if (!binary.Contains((byte)255)) return HistoryCompletion.Unknown;
-            return ClassifyPercent(_ocr.RecognizeNumberLine(binary, roi.Width, new(0, 0, roi.Width, roi.Height), ct));
+            return ClassifyPercent(_ocr.RecognizeField(binary, roi.Width, new(0, 0, roi.Width, roi.Height),
+                NumericFormat.Percent, ct, minimum: .85, average: .90));
         }
     }
 

@@ -6,10 +6,12 @@ namespace GGEA.App.Tasks;
 /// <summary>仅识别数字及分隔符。按数字行的实际对比度拉伸，让置灰库存也可读取。</summary>
 internal static class UpgradeNumbers
 {
+    // 材料上下偏移和交付卡定位需要原始观察，避免每个候选区域各自递归复核。
     internal static string? Read(OnnxTextRecognizer ocr, ScreenImage screen, Roi roi, bool darkInk,
         CancellationToken ct, out int contrast, Action<string>? trace = null, bool trimLeft = false)
     {
-        var line = PrepareLine(screen, roi, darkInk, out contrast);
+        ct.ThrowIfCancellationRequested();
+        var line = NumericOcr.PrepareLine(screen, roi, darkInk, out contrast);
         if (line is null)
         {
             trace?.Invoke($"对比度 {contrast}，未进入 OCR");
@@ -32,18 +34,35 @@ internal static class UpgradeNumbers
 
     // 短的“已选数/库存”居中时左侧留白较多。复核只读同一帧，不能用计划份数猜数字。
     internal static bool TryReadMaterialPair(OnnxTextRecognizer ocr, ScreenImage frame, Roi line, CancellationToken ct,
-        out int selected, out int stock, out int contrast)
+        out int selected, out int stock, out int contrast, Action<string>? trace = null)
     {
-        var text = Read(ocr, frame, line, false, ct, out contrast);
-        if (TryReadPair(text, out selected, out stock)) return true;
-        var upper = Read(ocr, frame, line with { Y = line.Y - 2 }, false, ct, out _);
-        var lower = Read(ocr, frame, line with { Y = line.Y + 2 }, false, ct, out _);
-        if (upper == lower) return TryReadPair(upper, out selected, out stock);
+        ct.ThrowIfCancellationRequested();
+        selected = stock = 0;
+        var pixels = NumericOcr.PrepareLine(frame, line, false, out contrast);
+        if (pixels is null)
+        {
+            trace?.Invoke($"材料区域 {line} 对比度 {contrast}，未进入 OCR");
+            return false;
+        }
+        var bounds = new Roi(0, 0, line.Width, line.Height);
+        var first = ocr.RecognizeNumberLine(pixels, line.Width, bounds, ct);
+        if (first.MinimumConfidence >= .80 && TryReadPair(first.Text, out selected, out stock)) return true;
+        trace?.Invoke($"材料区域 {line} 对比度 {contrast}，{first.Diagnostic}");
+        if (first.MinimumConfidence >= .80) return false;
 
-        // 仅补足一个低置信度读数。两次高置信度结果冲突时拒绝，不以第三次投票覆盖。
-        if (text is not null || (upper is not null && lower is not null)) return false;
-        var trimmed = Read(ocr, frame, line, false, ct, out _, trimLeft: true);
-        return trimmed == (upper ?? lower) && TryReadPair(trimmed, out selected, out stock);
+        // 优先复用上下偏移的完整读数。不同库存、份数或高分非法字符一律不能靠投票覆盖。
+        var upper = Read(ocr, frame, line with { Y = line.Y - 2 }, false, ct, out _, trace);
+        var lower = Read(ocr, frame, line with { Y = line.Y + 2 }, false, ct, out _, trace);
+        if (upper is not null && lower is not null)
+            return upper == lower && TryReadPair(upper, out selected, out stock);
+        if ((upper ?? lower) is { } one)
+        {
+            var trimmed = Read(ocr, frame, line, false, ct, out _, trace, trimLeft: true);
+            if (trimmed is not null) return trimmed == one && TryReadPair(one, out selected, out stock);
+            if (one != first.Text) return false;
+        }
+        var result = NumericOcr.Recheck(ocr, pixels, line.Width, bounds, first, NumericFormat.Pair, ct, trace: trace);
+        return result.MinimumConfidence >= .80 && TryReadPair(result.Text, out selected, out stock);
     }
 
     internal sealed record LevelReading(int Contrast, int GlyphCount, bool WholeGlyphs, OcrTextRecognition? Ocr)
@@ -55,9 +74,11 @@ internal static class UpgradeNumbers
     }
 
     // 等级是分开排印的正整数。独立统计可见字形，避免高分的漏字或多字通过数值校验。
-    internal static LevelReading ReadLevel(OnnxTextRecognizer ocr, ScreenImage frame, Roi roi, CancellationToken ct)
+    internal static LevelReading ReadLevel(OnnxTextRecognizer ocr, ScreenImage frame, Roi roi, CancellationToken ct,
+        bool withLabel = false)
     {
-        var line = PrepareLine(frame, roi, false, out var contrast);
+        ct.ThrowIfCancellationRequested();
+        var line = NumericOcr.PrepareLine(frame, roi, false, out var contrast);
         if (line is null) return new(contrast, 0, false, null);
         int start = 0;
         int count = 0, left = roi.Width, top = roi.Height, bottom = -1;
@@ -85,7 +106,11 @@ internal static class UpgradeNumbers
             bottom = -1;
         }
         left = Math.Max(0, left - 3);
-        var result = ocr.RecognizeNumberLine(line, roi.Width, new(left, 0, roi.Width - left, roi.Height), ct);
+        var bounds = new Roi(left, 0, roi.Width - left, roi.Height);
+        var result = ocr.RecognizeNumberLine(line, roi.Width, bounds, ct);
+        if (whole && count > 0 && result.Text.Length == count)
+            result = NumericOcr.Recheck(ocr, line, roi.Width, bounds, result,
+                withLabel ? NumericFormat.Level : NumericFormat.Integer, ct);
         return new(contrast, count, whole && count > 0, result);
     }
 
@@ -112,26 +137,6 @@ internal static class UpgradeNumbers
             bottom = -1;
         }
         return Math.Max(1, count);
-    }
-
-    private static byte[]? PrepareLine(ScreenImage screen, Roi roi, bool darkInk, out int contrast)
-    {
-        var line = new byte[roi.Width * roi.Height];
-        for (var y = 0; y < roi.Height; y++)
-        for (var x = 0; x < roi.Width; x++)
-        {
-            var j = ((roi.Y + y) * screen.Width + roi.X + x) * 4;
-            var gray = (screen.Bgra[j] * 114 + screen.Bgra[j+1] * 587 + screen.Bgra[j+2] * 299) / 1000;
-            line[y * roi.Width + x] = (byte)(darkInk ? 255 - gray : gray);
-        }
-        var sorted = line.ToArray();
-        Array.Sort(sorted);
-        var background = sorted[sorted.Length / 2];
-        contrast = sorted[sorted.Length * 99 / 100] - background;
-        if (contrast < 20) return null;
-        for (var i = 0; i < line.Length; i++)
-            line[i] = (byte)Math.Clamp((line[i] - background - 3) * 255 / (contrast - 3), 0, 255);
-        return line;
     }
 
     internal static bool TryReadPair(string? text, out int left, out int right)

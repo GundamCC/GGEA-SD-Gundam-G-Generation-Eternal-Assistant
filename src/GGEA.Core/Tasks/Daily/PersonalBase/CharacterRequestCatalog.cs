@@ -47,7 +47,7 @@ internal sealed class CharacterRequestCatalog(OnnxTextRecognizer ocr)
     }
 
     private string? ReadNumber(ScreenImage frame, Roi title, CancellationToken ct, int height) =>
-        UpgradeNumbers.Read(ocr, frame, new(title.X + title.Width + 1, title.Y - 2, 27, height), true, ct, out _);
+        NumericOcr.Read(ocr, frame, new(title.X + title.Width + 1, title.Y - 2, 27, height), true, NumericFormat.Integer, ct);
 
     private T? MissingOffer<T>(string name, int number) where T : class
     {
@@ -88,7 +88,7 @@ internal sealed class CharacterRequestCatalog(OnnxTextRecognizer ocr)
         int? progress = null;
         foreach (var y in new[] { 410, 458, 506 })
         {
-            var pair = UpgradeNumbers.Read(ocr, frame, new Roi(1703, y, 61, 32), true, ct, out _);
+            var pair = NumericOcr.Read(ocr, frame, new Roi(1703, y, 61, 32), true, NumericFormat.Pair, ct);
             if (!UpgradeNumbers.TryReadPair(pair, out var current, out var total) || total != amount) continue;
             if (progress.HasValue)
             {

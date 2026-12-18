@@ -30,7 +30,7 @@ internal sealed class MedalPoolReader(OnnxTextRecognizer ocr)
 {
     public RewardCount? Count(ScreenImage frame, int headerCenterY, CancellationToken ct, Action<string>? observe = null, double minimumConfidence = .80)
     {
-        var text = Read(frame, new(1185, headerCenterY - 19, 229, 38), false, ct, observe, minimumConfidence);
+        var text = Read(frame, new(1185, headerCenterY - 19, 229, 38), false, NumericFormat.Pair, ct, observe, minimumConfidence);
         var parts = text.Split('/');
         if (parts.Length == 2 && Number(parts[0], out var n) && Number(parts[1], out var total)
             && total is > 0 and <= 99999 && n <= total)
@@ -40,36 +40,43 @@ internal sealed class MedalPoolReader(OnnxTextRecognizer ocr)
 
     public int? Balance(ScreenImage frame, CancellationToken ct, Action<string>? observe = null)
     {
-        var text = Read(frame, new(1762, 33, 147, 48), true, ct, observe);
-        if (Number(text.Replace(",", ""), out var n)) return n;
+        var text = Read(frame, new(1762, 33, 147, 48), true, NumericFormat.GroupedInteger, ct, observe);
+        if (ParseBalance(text) is int n) return n;
         // 余额框右侧的背景粒子有时被读成句点。仅当框内复读与完整数字前缀一致时采信。
         if (!text.EndsWith('.')) return null;
-        var inside = Read(frame, new(1762, 33, 131, 48), true, ct, observe);
-        return inside == text.TrimEnd('.') && Number(inside.Replace(",", ""), out n) ? n : null;
+        var inside = Read(frame, new(1762, 33, 131, 48), true, NumericFormat.GroupedInteger, ct, observe);
+        return inside == text[..^1] ? ParseBalance(inside) : null;
     }
 
     public bool SingleCostsFive(ScreenImage frame, TemplateMatchResult label, CancellationToken ct, Action<string> observe)
-        => Read(frame, new(label.X + 120, label.Y + 46, 35, 35), true, ct, observe) == "5";
+        => Read(frame, new(label.X + 120, label.Y + 46, 35, 35), true, NumericFormat.Integer, ct, observe) == "5";
 
     /// <summary>结果页“持有”右侧的当前余额，避开箭头和下一次兑换预览。</summary>
     public int? ResultBalance(ScreenImage frame, CancellationToken ct, Action<string>? observe = null)
     {
-        var text = Read(frame, new(782, 995, 147, 36), false, ct, observe);
-        return Number(text.Replace(",", ""), out var n) ? n : null;
+        var text = Read(frame, new(782, 995, 147, 36), false, NumericFormat.GroupedInteger, ct, observe);
+        return ParseBalance(text);
     }
 
     /// <summary>批量按钮费用右对齐。用亮态按钮的实际位置读取数字，兼容次数变化。</summary>
     public int? BulkCost(ScreenImage frame, TemplateMatchResult button, CancellationToken ct, Action<string>? observe = null)
     {
-        var text = Read(frame, new(button.X + 150, button.Y + 54, 100, 33), true, ct, observe);
+        var text = Read(frame, new(button.X + 150, button.Y + 54, 100, 33), true, NumericFormat.Integer, ct, observe);
         return Number(text, out int cost) && cost is > 0 and <= 500 && cost % 5 == 0 ? cost : null;
     }
 
     private static bool Number(string text, out int value) =>
         int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
 
-    private string Read(ScreenImage frame, Roi roi, bool white, CancellationToken ct, Action<string>? observe = null, double minimumConfidence = .80)
+    // 只接受完整的千位分组，避免将截断的 1,23 拼成另一笔余额。
+    internal static int? ParseBalance(string text) =>
+        NumericOcr.HasShape(text, NumericFormat.GroupedInteger) && Number(text.Replace(",", ""), out int n) ? n : null;
+
+    private string Read(ScreenImage frame, Roi roi, bool white, NumericFormat format, CancellationToken ct,
+        Action<string>? observe = null, double minimumConfidence = .80)
     {
+        ct.ThrowIfCancellationRequested();
+        if (roi.X < 0 || roi.Y < 0 || roi.X > frame.Width - roi.Width || roi.Y > frame.Height - roi.Height) return "";
         var pixels = new byte[roi.Width * roi.Height];
         int left = roi.Width, top = roi.Height, right = -1, bottom = -1;
         for (int y = 0; y < roi.Height; y++)
@@ -84,7 +91,8 @@ internal sealed class MedalPoolReader(OnnxTextRecognizer ocr)
             top = Math.Min(top, y); bottom = Math.Max(bottom, y);
         }
         if (right < left || bottom < top) { observe?.Invoke("未读到数字"); return ""; }
-        var result = ocr.RecognizeNumberLine(pixels, roi.Width, new(left, top, right-left+1, bottom-top+1), ct);
+        var result = ocr.RecognizeField(pixels, roi.Width, new(left, top, right-left+1, bottom-top+1),
+            format, ct, minimum: minimumConfidence, average: .90);
         observe?.Invoke($"{(string.IsNullOrWhiteSpace(result.Text) ? "未读到数字" : result.Text)}（平均 {result.Confidence:P0}，最低 {result.MinimumContentConfidence ?? result.MinimumConfidence:P0}）");
         return result.Confidence >= .90 && (result.MinimumContentConfidence ?? result.MinimumConfidence) >= minimumConfidence
             ? result.Text.Trim() : "";

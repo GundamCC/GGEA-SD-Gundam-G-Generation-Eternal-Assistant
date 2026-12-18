@@ -27,7 +27,8 @@ public sealed class FierceEnemyAssaultSkipCountRecognizer(OnnxTextRecognizer ocr
         if (screen.Width != 1920 || screen.Height != 1080)
             return new(null, "强敌来袭次数识别仅支持 1920×1080，已停止任务。");
         var mask = OnnxTextRecognizer.CreateWhiteMask(screen, CountRegion, ct);
-        var text = ocr.RecognizeNumberLine(mask, CountRegion.Width, new Roi(0, 0, CountRegion.Width, CountRegion.Height), ct);
+        var text = ocr.RecognizeField(mask, CountRegion.Width, new Roi(0, 0, CountRegion.Width, CountRegion.Height),
+            NumericFormat.Pair, ct, minimum: .85, average: .90);
         return Decode(text);
     }
 
