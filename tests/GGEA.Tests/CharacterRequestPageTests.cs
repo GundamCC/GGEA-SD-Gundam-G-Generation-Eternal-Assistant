@@ -9,8 +9,10 @@ namespace GGEA.Tests;
 
 public partial class CharacterRequestPageTests(Xunit.Abstractions.ITestOutputHelper output)
 {
-    [Fact]
-    public async Task RecoverStrengthSlotReturnsThroughEachPageOnce()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecoverStrengthSlotReturnsThroughEachPageOnce(bool allowMaterialCancel)
     {
         var unit = Empty();
         Paste(unit, ConfigService.ResolvePath("resources/templates/upgrade/title_unit_info.png"), 217, 18);
@@ -41,7 +43,13 @@ public partial class CharacterRequestPageTests(Xunit.Abstractions.ITestOutputHel
         PasteTemplate(detail, "button_challenge.png", 1584, 837);
         Paste(detail, back, 40, 14);
         var detailReady = Encode(detail);
-        var frames = new Queue<byte[]>([unitWithoutBack, unitReady, unitReady, listWithoutBack,
+        var preview = UpgradeMaterialTests.TwoBronzePreview();
+        var withoutCancel = ImageCodec.DecodePng(preview);
+        TestImageFactory.PasteBlock(withoutCancel.Bgra, 1920, 400, 150, 560, 920, 20);
+        var cancelOnly = Empty();
+        Paste(cancelOnly, ConfigService.ResolvePath("resources/templates/dialog/cancel.png"), 589, 936);
+        var frames = new Queue<byte[]>([Encode(cancelOnly), Encode(withoutCancel), preview, preview,
+            unitWithoutBack, unitReady, unitReady, listWithoutBack,
             Encode(upgradeList), detailReady, detailReady, Encode(CreateList(false, true, true))]);
         var adb = new FakeAdbService(unitReady) { ScreenshotProvider = frames.Dequeue };
         var log = new TestLog();
@@ -60,10 +68,15 @@ public partial class CharacterRequestPageTests(Xunit.Abstractions.ITestOutputHel
             Assert.True(upgrade.OnUnit(original, default));
             Assert.NotNull(upgrade.MatchBack(original, default));
         }
-        Assert.True(await service.RecoverSlotListAsync("test", default));
+        Assert.True(await service.RecoverSlotListAsync("test", default, allowMaterialCancel));
         Assert.Empty(frames);
-        Assert.Equal(3, adb.Taps.Count);
-        Assert.All(adb.Taps, tap => { Assert.InRange(tap.X, 1, 219); Assert.InRange(tap.Y, 1, 129); });
+        Assert.Equal(allowMaterialCancel ? 4 : 3, adb.Taps.Count);
+        if (allowMaterialCancel)
+        {
+            Assert.InRange(adb.Taps[0].X, 760, 780);
+            Assert.InRange(adb.Taps[0].Y, 985, 1005);
+        }
+        Assert.All(adb.Taps.TakeLast(3), tap => { Assert.InRange(tap.X, 1, 219); Assert.InRange(tap.Y, 1, 129); });
     }
 
     // 第三栏锁块来自 MuMu 的原始列表截图，独立于生产代码放大的历史 BOSS 模板。

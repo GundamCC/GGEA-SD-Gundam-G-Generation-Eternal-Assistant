@@ -16,6 +16,18 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
     private readonly TemplateImages _confirm = new(Root + "button_apply_lv.png");
     private readonly TemplateImages _minus = new(Root + "material_minus.png");
     private readonly TemplateImages _cancel = new("resources/templates/dialog/cancel.png");
+    private static readonly Roi PreviewTitleArea = new(850, 30, 220, 113);
+    private static readonly Roi CancelArea = new(560, 920, 400, 150);
+    internal sealed class PreviewFailure(string message) : InvalidOperationException(message);
+
+    // 份数读不清时只能退出预览。不能再用读数授权取消，也不能用通用取消按钮推断窗口身份。
+    internal bool TryReadPreview(ScreenImage frame, CancellationToken ct, out Roi? cancel)
+    {
+        cancel = null;
+        if (_title.Match(_matcher, frame, .90, PreviewTitleArea, ct) is null) return false;
+        cancel = _cancel.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, CancelArea, ct)?.Region;
+        return true;
+    }
     private readonly TemplateImages _unit = new(Root + "title_unit_info.png");
     private readonly TemplateImages _back = new("resources/templates/common/back.png");
     private readonly TemplateImages _backArrow = new("resources/templates/stage/history_back.png");
@@ -57,14 +69,12 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
     /// <summary>完成或缺料都返回单位资料页；未知画面和未确认的提交结果中止，不重发。</summary>
     internal async Task<bool> ApplyAsync(string serial, int required, CancellationToken ct, Func<bool>? isCurrent = null)
     {
-        var observed = new Observation(automation, serial, evidence, ct);
+        var observed = new Observation(automation, serial, evidence, ct) { CanCancelPreview = true };
         var stacks = await WaitStacksAsync(observed, null, ct);
         var plan = Allocate(stacks, required);
         if (plan is null)
         {
-            await TapControlAsync("取消强化材料选择", _cancel, new(560, 920, 400, 150), RecognitionRegions.MaximumButtonThreshold);
-            await RequireUnitAsync(observed, "取消后返回单位资料页", ct);
-            return false;
+            return await CancelAsync();
         }
 
         // 减号随预选状态出现或消失，逐次确认。增减份数都只改变本地预览。
@@ -95,15 +105,19 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             if (ReadStacks(frame, ct, observed.Page) is not { } seen || !SameAmounts(seen, stacks)) return null;
             return _confirm.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new Roi(1030, 930, 240, 120), ct);
         });
-        if (isCurrent?.Invoke() == false)
-        {
-            await TapControlAsync("取消强化材料选择", _cancel, new(560, 920, 400, 150), RecognitionRegions.MaximumButtonThreshold);
-            await RequireUnitAsync(observed, "取消后返回单位资料页", ct);
-            return false;
-        }
+        if (isCurrent?.Invoke() == false) return await CancelAsync();
+        observed.CanCancelPreview = false;
         await automation.TapAsync(serial, submit.CenterX, submit.CenterY, ct);
         await WaitAfterSubmitAsync(observed, serial, ct);
         return true;
+
+        async Task<bool> CancelAsync()
+        {
+            await TapControlAsync("取消强化材料选择", _cancel, CancelArea, RecognitionRegions.MaximumButtonThreshold);
+            observed.CanCancelPreview = false;
+            await RequireUnitAsync(observed, "取消后返回单位资料页", ct);
+            return false;
+        }
 
         async Task TapControlAsync(string step, TemplateImages template, Roi roi, double threshold)
         {
@@ -199,7 +213,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
     private SubmissionPage? ReadSubmissionPage(ScreenImage frame, Observation observed, CancellationToken ct, out bool overlay)
     {
         overlay = true;
-        if (_title.Match(_matcher, frame, .90, new Roi(850, 30, 220, 113), ct) is not null)
+        if (_title.Match(_matcher, frame, .90, PreviewTitleArea, ct) is not null)
         {
             observed.Page("强化材料窗口");
             return null;
@@ -230,6 +244,8 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         observed.WaitAsync(expected is null ? "读取材料库存和预选份数" : "核对调整后的材料份数", frame =>
         {
             var seen = ReadStacks(frame, ct, observed.Page);
+            observed.Expected = expected;
+            observed.Seen = seen;
             if (expected is null || seen is null) return seen;
             return SameAmounts(seen, expected) ? seen : null;
         });
@@ -239,7 +255,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
 
     internal MaterialStack[]? ReadStacks(ScreenImage frame, CancellationToken ct, Action<string>? page = null)
     {
-        if (_title.Match(_matcher, frame, .90, new Roi(850, 30, 220, 113), ct) is null)
+        if (_title.Match(_matcher, frame, .90, PreviewTitleArea, ct) is null)
         {
             page?.Invoke("未识别强化材料窗口");
             return null;
@@ -258,14 +274,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         for (var i = 0; i < 3; i++)
         {
             var line = new Roi(Center(i) + offset - 70, 384, 140, 29);
-            var text = UpgradeNumbers.Read(ocr, frame, line, false, ct, out var contrast);
-            if (!UpgradeNumbers.TryReadPair(text, out var selected, out var stock))
-            {
-                // 数字贴近裁剪边缘时 OCR 会丢失置信度。上下微调都读出相同的完整数量才采信。
-                var upper = UpgradeNumbers.Read(ocr, frame, line with { Y = line.Y - 2 }, false, ct, out _);
-                var lower = UpgradeNumbers.Read(ocr, frame, line with { Y = line.Y + 2 }, false, ct, out _);
-                if (upper != lower || !UpgradeNumbers.TryReadPair(upper, out selected, out stock)) return null;
-            }
+            if (!UpgradeNumbers.TryReadMaterialPair(ocr, frame, line, ct, out var selected, out var stock, out var contrast)) return null;
             if (contrast is > 60 and < 105) return null;
             stacks[i] = new(selected, stock, contrast >= 105 && stock > 0, offset);
         }
@@ -278,6 +287,9 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         private ScreenImage? _frame;
         private string? _page;
         private string _step = "";
+        internal bool CanCancelPreview { get; set; }
+        internal MaterialStack[]? Expected { get; set; }
+        internal MaterialStack[]? Seen { get; set; }
 
         internal void Page(string page)
         {
@@ -289,6 +301,7 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         internal async Task<T> WaitAsync<T>(string step, Func<ScreenImage, T?> read) where T : class
         {
             _step = step;
+            Expected = Seen = null;
             _frame = null;
             _page = null;
             async Task<T?> Read()
@@ -307,9 +320,11 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             if (_frame is not null)
             {
                 var store = evidence ?? automation.RecognitionEvidence;
-                await store.SaveContextAsync("upgrade-material", serial, _frame, new { step, page });
+                await store.SaveContextAsync("upgrade-material", serial, _frame,
+                    new { step, page, canCancelPreview = CanCancelPreview, expected = Expected, seen = Seen });
             }
-            return new InvalidOperationException(L.Format($"强化未能确认步骤「{L.Text(step)}」，最后画面：{L.Text(page)}。"));
+            var message = L.Format($"强化未能确认步骤「{L.Text(step)}」，最后画面：{L.Text(page)}。");
+            return CanCancelPreview ? new PreviewFailure(message) : new InvalidOperationException(message);
         }
     }
 }

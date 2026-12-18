@@ -7,7 +7,7 @@ namespace GGEA.App.Tasks;
 internal static class UpgradeNumbers
 {
     internal static string? Read(OnnxTextRecognizer ocr, ScreenImage screen, Roi roi, bool darkInk,
-        CancellationToken ct, out int contrast, Action<string>? trace = null)
+        CancellationToken ct, out int contrast, Action<string>? trace = null, bool trimLeft = false)
     {
         var line = PrepareLine(screen, roi, darkInk, out contrast);
         if (line is null)
@@ -15,9 +15,35 @@ internal static class UpgradeNumbers
             trace?.Invoke($"对比度 {contrast}，未进入 OCR");
             return null;
         }
-        var result = ocr.RecognizeNumberLine(line, roi.Width, new(0, 0, roi.Width, roi.Height), ct);
+        int left = 0;
+        if (trimLeft)
+        {
+            // 在原灰度行上找最左笔画，保留三像素边距和完整的右侧库存，不按预期位数截断。
+            int first = roi.Width;
+            for (int i = 0; i < line.Length; i++)
+                if (line[i] >= 80) first = Math.Min(first, i % roi.Width);
+            if (first == roi.Width || first <= 3) return null;
+            left = first - 3;
+        }
+        var result = ocr.RecognizeNumberLine(line, roi.Width, new(left, 0, roi.Width - left, roi.Height), ct);
         trace?.Invoke(result.Diagnostic);
         return result.MinimumConfidence >= .80 ? result.Text : null;
+    }
+
+    // 短的“已选数/库存”居中时左侧留白较多。复核只读同一帧，不能用计划份数猜数字。
+    internal static bool TryReadMaterialPair(OnnxTextRecognizer ocr, ScreenImage frame, Roi line, CancellationToken ct,
+        out int selected, out int stock, out int contrast)
+    {
+        var text = Read(ocr, frame, line, false, ct, out contrast);
+        if (TryReadPair(text, out selected, out stock)) return true;
+        var upper = Read(ocr, frame, line with { Y = line.Y - 2 }, false, ct, out _);
+        var lower = Read(ocr, frame, line with { Y = line.Y + 2 }, false, ct, out _);
+        if (upper == lower) return TryReadPair(upper, out selected, out stock);
+
+        // 仅补足一个低置信度读数。两次高置信度结果冲突时拒绝，不以第三次投票覆盖。
+        if (text is not null || (upper is not null && lower is not null)) return false;
+        var trimmed = Read(ocr, frame, line, false, ct, out _, trimLeft: true);
+        return trimmed == (upper ?? lower) && TryReadPair(trimmed, out selected, out stock);
     }
 
     internal sealed record LevelReading(int Contrast, int GlyphCount, bool WholeGlyphs, OcrTextRecognition? Ocr)

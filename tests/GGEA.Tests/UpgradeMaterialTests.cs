@@ -7,6 +7,43 @@ namespace GGEA.Tests;
 
 public class UpgradeMaterialTests
 {
+    // 只保留故障数量行的灰度值。本机可另外回放完整弹窗，不将玩家截图放入仓库。
+    internal static byte[] TwoBronzePreview(bool useLocalFrame = true)
+    {
+        if (useLocalFrame && Environment.GetEnvironmentVariable("GGEA_TEST_MATERIAL_FRAME") is { Length: > 0 } path)
+            return File.ReadAllBytes(path);
+        var frame = ImageCodec.DecodePng(FiveSilverPreview(0));
+        DismantleEntryTests.Paste(frame.Bgra, "Fixtures/Upgrade/material_pair_2_of_47.png", 890, 382);
+        DismantleEntryTests.Paste(frame.Bgra, "resources/templates/dialog/cancel.png", 589, 936);
+        return ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height);
+    }
+
+    [Fact]
+    public void ShortMaterialPairNeedsTwoMatchingReadsAndRetainsStock()
+    {
+        var frame = ImageCodec.DecodePng(TwoBronzePreview());
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(new FakeAdbService([]), new TemplateMatcher(), new TestLog(), textOcr: ocr);
+        var service = new UpgradeMaterialService(automation, ocr);
+        var roi = new Roi(890, 384, 140, 29);
+        Assert.Null(UpgradeNumbers.Read(ocr, frame, roi, false, default, out _));
+        Assert.Null(UpgradeNumbers.Read(ocr, frame, roi with { Y = 382 }, false, default, out _));
+        Assert.Equal("2/47", UpgradeNumbers.Read(ocr, frame, roi with { Y = 386 }, false, default, out _));
+        Assert.Equal("2/47", UpgradeNumbers.Read(ocr, frame, roi, false, default, out _, trimLeft: true));
+        var stacks = Assert.IsType<MaterialStack[]>(service.ReadStacks(frame, default));
+        Assert.Equal(new MaterialStack(2, 47, true), stacks[0]);
+        Assert.Equal(0, stacks[1].Selected);
+        Assert.Equal(0, stacks[2].Selected);
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GGEA_TEST_MATERIAL_FRAME")))
+            Assert.Equal((17780, 4160), (stacks[1].Stock, stacks[2].Stock));
+        Assert.True(service.TryReadPreview(frame, default, out var cancel));
+        Assert.InRange(cancel!.Value.CenterX, 760, 780);
+        TestImageFactory.PasteBlock(frame.Bgra, frame.Width, 140, 33, 890, 382, 20);
+        Assert.Null(service.ReadStacks(frame, default));
+        Assert.True(service.TryReadPreview(frame, default, out var stillCancelable));
+        Assert.Equal(cancel, stillCancelable);
+    }
+
     [Fact]
     public void Allocate_UsesAvailableBronzeBeforeSilverAndGold()
     {

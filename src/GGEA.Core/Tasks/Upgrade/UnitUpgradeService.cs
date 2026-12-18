@@ -11,7 +11,7 @@ internal enum UpgradeOutcome { Applied, NoMaterials, FirstUnitAtCap }
 internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextRecognizer ocr, RecognitionEvidence? evidence = null)
 {
     private readonly UpgradeListService _list = new(automation);
-    private readonly UpgradeMaterialService _materials = new(automation, ocr);
+    private readonly UpgradeMaterialService _materials = new(automation, ocr, evidence);
     private readonly TemplateMatcher _matcher = new();
     private readonly TemplateImages _title = new(UpgradeListService.TitleTemplate);
     private readonly TemplateImages _unit = new("resources/templates/upgrade/title_unit_info.png");
@@ -127,6 +127,8 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
     }
 
     internal TemplateMatchResult? MatchBack(ScreenImage frame, CancellationToken ct) => _materials.MatchBack(frame, ct);
+    internal bool TryReadPreview(ScreenImage frame, CancellationToken ct, out Roi? cancel) =>
+        _materials.TryReadPreview(frame, ct, out cancel);
     private TemplateMatchResult? MatchLvButton(ScreenImage frame, CancellationToken ct) =>
         _lvButton.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, LvButtonArea, ct);
     internal bool OnUnit(ScreenImage frame, CancellationToken ct) => MatchUnitTitle(frame, ct) is not null;

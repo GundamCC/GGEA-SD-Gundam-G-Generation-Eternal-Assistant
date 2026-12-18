@@ -91,8 +91,10 @@ public partial class CharacterRequestPageTests
         }
     }
 
-    [Fact]
-    public async Task StrengthUpgrade_DirectReportAfterLevelUp_UsesFirstFrameOnce()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StrengthUpgrade_DirectReportAfterLevelUp_UsesFirstFrameOnce(bool adjustmentStalled)
     {
         var cards = CreateList(true, false, true);
         for (int y = 604; y < 678; y++) Array.Clear(cards.Bgra, (y * 1920 + 191) * 4, 166 * 4);
@@ -131,12 +133,18 @@ public partial class CharacterRequestPageTests
         var units = File.ReadAllBytes(Path.Combine(fixtures, "Upgrade/filtered_ld1080_lv1.png"));
         var levelUp = File.ReadAllBytes(Path.Combine(fixtures, "Upgrade/mumu-late-level-up.png"));
         var frames = new[] { list, challenge, units, info, UpgradeMaterialTests.FiveSilverPreview(), levelUp, info, report, reward, done };
+        if (adjustmentStalled)
+        {
+            // 预览从 2 份补至 3 份后仍停在 2，不能再加一次、提交或报告。取消后直接返回原委托。
+            var preview = UpgradeMaterialTests.TwoBronzePreview(useLocalFrame: false);
+            frames = [list, challenge, units, info, preview, preview, info, challenge, list];
+        }
         var adb = new FakeAdbService(list);
         // 单位资料返回后直接落在第二栏原委托。报告仅出现一帧，再截图就不能复用它。
         int reportReads = 0;
         adb.ScreenshotProvider = () =>
         {
-            if (adb.Taps.Count == 7) Assert.Equal(1, ++reportReads);
+            if (!adjustmentStalled && adb.Taps.Count == 7) Assert.Equal(1, ++reportReads);
             return frames[adb.Taps.Count];
         };
         var log = new TestLog();
@@ -145,6 +153,18 @@ public partial class CharacterRequestPageTests
         using var service = new CharacterRequestService(automation, log, ocr) { ReadRefreshPeriod = () => 1 };
         var result = await service.RunFromListAsync("test");
 
+        if (adjustmentStalled)
+        {
+            Assert.Contains("核对调整后的材料份数", Assert.Single(result.FailedRoles));
+            Assert.Equal(0, result.Reported);
+            Assert.Equal(8, adb.Taps.Count);
+            Assert.Equal((960, 345), adb.Taps[4]);
+            Assert.InRange(adb.Taps[5].X, 760, 780);
+            Assert.InRange(adb.Taps[5].Y, 985, 1005);
+            Assert.All(adb.Taps.Skip(6), p => Assert.InRange(p.X, 0, 220));
+            Assert.DoesNotContain(adb.Taps, p => p.X is >= 1030 and <= 1270 && p.Y >= 930);
+            return;
+        }
         Assert.Empty(result.FailedRoles);
         Assert.Equal(1, result.Reported);
         Assert.Equal(1, reportReads);

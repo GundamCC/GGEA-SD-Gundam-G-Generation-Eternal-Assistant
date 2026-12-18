@@ -105,6 +105,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 var state = await WaitForListAsync(serial, ct, retryEntry);
                 retryEntry = null;
                 var limit = state.Count;
+                bool cancelPreviewOnRefresh = false;
                 log.Info(L.Format($"角色要求列表已确认，本刷新期有 {limit} 个可用栏位。"));
                 for (var slot = 0; slot < limit && IsCurrent(); slot++)
                 {
@@ -127,11 +128,16 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     {
                         // 机体查找的独立预算到期只影响本栏。取消、设备和连接异常仍交给上层。
                         ct.ThrowIfCancellationRequested();
-                        if (!IsCurrent()) break;
+                        var previewFailure = ex is UpgradeMaterialService.PreviewFailure;
+                        if (!IsCurrent())
+                        {
+                            cancelPreviewOnRefresh = previewFailure;
+                            break;
+                        }
                         var reason = L.Format($"第 {slot + 1} 栏未完成：{ex.Message}");
                         log.Warn(reason);
                         // 只撤回可识别的页面，不重放可能已经生效的承接、开发或交付。
-                        if (!await RestoreListAsync()) throw;
+                        if (!await RestoreListAsync(previewFailure)) throw;
                         if (failures.Count == previousFailures) failures.Add(reason);
                         log.Info(L.Text("已恢复角色要求列表，继续检查后续栏位。"));
                     }
@@ -142,14 +148,14 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     if (IsCurrent()) return new CharacterRequestResult(accepted, reported, failures) { Notices = notices };
                 }
                 // 跨刷新时也可能停在库存、开发详情或路线图上。先撤回旧操作再开始新一期。
-                if (!await RestoreListAsync()) throw Unknown();
+                if (!await RestoreListAsync(cancelPreviewOnRefresh)) throw Unknown();
                 period = ReadRefreshPeriod();
                 log.Info(L.Format($"三栏委托已刷新，从第一栏重新检查。此前已完成 {reported} 项。"));
             }
 
-            async Task<bool> RestoreListAsync()
+            async Task<bool> RestoreListAsync(bool allowMaterialCancel)
             {
-                if (await RecoverSlotListAsync(serial, ct)) return true;
+                if (await RecoverSlotListAsync(serial, ct, allowMaterialCancel)) return true;
                 if (ReopenRequestList is null || !await ReopenRequestList(serial, ct)) return false;
                 await WaitForListAsync(serial, ct);
                 return true;
@@ -607,13 +613,13 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     }
 
     // 每种退出动作只发送一次。只有重新看到列表才允许处理下一栏。
-    internal async Task<bool> RecoverSlotListAsync(string serial, CancellationToken ct)
+    internal async Task<bool> RecoverSlotListAsync(string serial, CancellationToken ct, bool allowMaterialCancel = false)
     {
         var inventory = ocr is null ? null : new DeliveryPage(ocr, protection ?? new(), 1);
         var methods = new ObtainMethodsNavigator(automation);
         var develop = development is null ? null : new RequestDevelopmentExit(automation, log, development);
         bool methodsClosed = false, canceled = false, returned = false;
-        bool unitBackSent = false, upgradeListBackSent = false;
+        bool materialCancelSent = false, unitBackSent = false, upgradeListBackSent = false;
         bool unlockDismissed = false;
         string? upgradePage = null;
         ScreenImage? frame;
@@ -631,6 +637,18 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 {
                     exit = ok.Region;
                     unlockDismissed = true;
+                }
+            }
+            // 弹窗下方可能透出单位资料。只有本栏提交前的材料核对失败才允许取消，旧帧不能再次点击。
+            else if (_upgrade is not null && !unitBackSent && !upgradeListBackSent && !returned && !canceled &&
+                _upgrade.TryReadPreview(frame, ct, out var cancelPreview))
+            {
+                page = "强化材料窗口";
+                upgradePage = null;
+                if (allowMaterialCancel && !materialCancelSent && cancelPreview is { } buttonArea)
+                {
+                    exit = buttonArea;
+                    materialCancelSent = true;
                 }
             }
             else if (methods.Read(frame, ct) is { } panel)
@@ -695,7 +713,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct));
         log.Warn(L.Format($"恢复角色要求列表超时，最后画面：{L.Text(page)}；已取消库存：{canceled}，已点击详情返回：{returned}。"));
         await automation.RecognitionEvidence.SaveContextAsync("character-request-recovery", serial, frame,
-            new { step = "恢复角色要求列表", page, methodsClosed, canceled, returned, unitBackSent, upgradeListBackSent, unlockDismissed });
+            new { step = "恢复角色要求列表", page, methodsClosed, canceled, returned, materialCancelSent, unitBackSent, upgradeListBackSent, unlockDismissed });
         return false;
     }
 
