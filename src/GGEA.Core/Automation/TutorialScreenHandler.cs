@@ -1,4 +1,5 @@
 using GGEA.App.Config;
+using GGEA.App.Localization;
 using GGEA.App.Logging;
 using GGEA.App.Vision;
 
@@ -8,7 +9,7 @@ namespace GGEA.App.Automation;
 internal sealed class TutorialScreenHandler(
     Func<string, CancellationToken, Task<byte[]>> capture,
     Func<string, int, int, CancellationToken, Task> tap,
-    Func<ScreenImage, CancellationToken, bool> errorVisible, IGgeaLog log)
+    Func<ScreenImage, CancellationToken, string?> readReason, IGgeaLog log)
 {
     private readonly StageEntryButtonRecognizer _buttons = new();
 
@@ -38,21 +39,18 @@ internal sealed class TutorialScreenHandler(
         return true;
     }
 
-    internal async Task<byte[]> HandleAsync(string serial, byte[] png, CancellationToken ct)
+    internal async Task<byte[]> HandleAsync(string serial, byte[] png, ScreenImage screen, CancellationToken ct)
     {
-        var screen = ImageCodec.DecodePng(png);
         var candidate = Identify(screen, ct);
         if (candidate is null) return png;
+        var deadline = Environment.TickCount64 + 120000;
         bool clickedOk = false;
         int misses = 0;
-        while (true)
+        while (Environment.TickCount64 < deadline)
         {
-            await Task.Delay(300, ct);
-            png = await capture(serial, ct);
-            screen = ImageCodec.DecodePng(png);
-            if (errorVisible(screen, ct)) throw new ConnectionErrorException();
-            var current = Identify(screen, ct);
-            if (current is null)
+            ct.ThrowIfCancellationRequested();
+            if (readReason(screen, ct) is { } error) throw new ConnectionErrorException(error);
+            if (candidate is null)
             {
                 // 翻页过渡会短暂隐藏底栏；结束后交付重新截取的业务画面。
                 if (HasTutorialFooter(screen)) misses = 0;
@@ -61,18 +59,23 @@ internal sealed class TutorialScreenHandler(
             else
             {
                 misses = 0;
-                if (current.Value.IsOk == candidate?.IsOk)
+                // 专用底栏和启用态已在当前帧确认。结束按钮只点一次，旧页残留期间仅观察。
+                if (!clickedOk)
                 {
-                    var (ok, button) = current.Value;
+                    var (ok, button) = candidate.Value;
                     log.Info(ok ? "教程检测：点击 OK，等待返回原流程。" : "教程检测：点击继续，等待下一页。");
                     await tap(serial, button.CenterX, button.CenterY, ct);
                     clickedOk = ok;
-                    candidate = null;
-                    await Task.Delay(550, ct);
-                    continue;
+                    await Task.Delay(850, ct);
                 }
             }
-            candidate = current;
+            await Task.Delay(300, ct);
+            png = await capture(serial, ct);
+            screen = ImageCodec.DecodePng(png);
+            RecognitionEvidence.Observe(serial, png);
+            candidate = Identify(screen, ct);
         }
+        ct.ThrowIfCancellationRequested();
+        throw new InvalidOperationException(L.Text("教程等待超过 120 秒，仍未确认返回任务画面，已停止操作。"));
     }
 }

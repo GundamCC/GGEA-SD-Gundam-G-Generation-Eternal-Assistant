@@ -40,6 +40,7 @@ public partial class MainWindow
         }
         var serial = await GetOnlineTaskSerialAsync(execution, ScoutView.ScoutStatusText, _windowTasks.Token);
         if (serial is null) return;
+        await using var incident = GetRecognitionEvidence().BeginTask(serial, "Scout");
         _scoutRunning = true;
         _scoutCts = CancellationTokenSource.CreateLinkedTokenSource(_windowTasks.Token);
         var ct = _scoutCts.Token;
@@ -90,6 +91,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
+            Vision.RecognitionEvidence.MarkFailure(serial);
             ScoutView.ScoutStatusText.Text = insufficientResources
                 ? L.Format($"招募资源不足，自动招募已中止，已完成 {completed} 轮；主界面恢复失败：{ex.Message}")
                 : L.Format($"自动招募已停止，已完成 {completed} 轮：{ex.Message}");

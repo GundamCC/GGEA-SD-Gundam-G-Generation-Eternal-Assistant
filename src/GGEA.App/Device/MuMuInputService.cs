@@ -24,14 +24,14 @@ internal sealed class MuMuInputService
         {
             ct.ThrowIfCancellationRequested();
             // 慢响应不能证明目标位于默认屏；让截图层重试并重新读取，输入也不得猜测目标。
-            if (ex.InnerException is TimeoutException) throw;
+            if (ex.Fault != ScreenshotFault.Frame) throw;
             return null;
         }
         ct.ThrowIfCancellationRequested();
         var display = TryParseDisplay(output, _package);
         if (display is null && !allowMissingGame &&
             Regex.Matches(output, @"(?m)^Display #\d+ \(activities from top to bottom\):").Count > 1)
-            throw new AdbException("当前有多个显示屏，但未定位到游戏。请使用打开游戏按钮选择目标标签");
+            throw AdbException.Terminal("当前有多个显示屏，但未定位到游戏。请使用打开游戏按钮选择目标标签");
         return display;
     }
 
@@ -48,7 +48,7 @@ internal sealed class MuMuInputService
                 ulong.TryParse(match.Groups["physical"].Value, out var physical))
                 ids.Add(physical);
         }
-        if (ids.Count > 1) throw new AdbException("游戏逻辑显示屏对应多个物理屏幕，已停止截图");
+        if (ids.Count > 1) throw AdbException.Terminal("游戏逻辑显示屏对应多个物理屏幕，已停止截图");
         return ids.Count == 1 ? ids.Single() : null;
     }
 
@@ -81,7 +81,7 @@ internal sealed class MuMuInputService
     /// <summary>只读每个 Display 段内的已恢复 Activity，忽略历史任务和全局焦点，防止选中桌面或同名前缀应用。</summary>
     internal static int ParseDisplay(string output, string package)
         => TryParseDisplay(output, package)
-            ?? throw new AdbException("无法确认目标游戏的显示屏，请在所选设备打开游戏；本次未发送输入");
+            ?? throw AdbException.Terminal("无法确认目标游戏的显示屏，请在所选设备打开游戏；本次未发送输入");
 
     /// <summary>缺少显示信息返回未知，让普通设备继续标准 ADB；多个已恢复游戏显示屏不可任意择一。</summary>
     internal static int? TryParseDisplay(string output, string package)
@@ -119,7 +119,7 @@ internal sealed class MuMuInputService
                 {
                     // 一个 Display 重复出现矛盾的顶层声明属于损坏响应，不按最后一项猜测。
                     if (topSeen && topIsGame != isGame)
-                        throw new AdbException($"游戏显示屏顶层状态冲突（display={current}）；本次未发送输入");
+                        throw AdbException.Terminal($"游戏显示屏顶层状态冲突（display={current}）；本次未发送输入");
                     topSeen = true;
                     topIsGame = isGame;
                 }
@@ -128,7 +128,7 @@ internal sealed class MuMuInputService
         }
         CompleteDisplay();
         if (displays.Count > 1)
-            throw new AdbException($"无法唯一确认目标游戏的 MuMu 显示屏（候选={string.Join(',', displays.Order())}），请在所选实例关闭游戏的重复窗口或后台保活/分屏后重试；已停止输入，未回退安卓桌面");
+            throw AdbException.Terminal($"无法唯一确认目标游戏的 MuMu 显示屏（候选={string.Join(',', displays.Order())}），请在所选实例关闭游戏的重复窗口或后台保活/分屏后重试；已停止输入，未回退安卓桌面");
         return displays.Count == 1 ? displays.Single() : null;
     }
 }

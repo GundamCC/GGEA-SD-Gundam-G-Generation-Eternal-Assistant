@@ -125,6 +125,16 @@ public sealed class MuMuScreenshotChannelTests
         Assert.Equal(2, fixture.NativeCalls);
     }
 
+    [Fact]
+    public async Task IndependentDisplayRecovery_IgnoresDefaultFallbackCache()
+    {
+        var fixture = new Fixture();
+        await fixture.Channel.CaptureAsync("device", default);
+        await Assert.ThrowsAsync<AdbException>(() => fixture.Channel.CaptureAsync("device", default, requireNative: true));
+        Assert.Equal(2, fixture.NativeCalls);
+        Assert.Equal(1, fixture.AdbCalls);
+    }
+
     /// <summary>可控截图与时钟，不依赖宿主 MuMu、进程或实际等待。</summary>
     private sealed class Fixture
     {

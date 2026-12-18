@@ -1,4 +1,5 @@
 using System.IO;
+using GGEA.App.Config;
 using GGEA.App.Device;
 using GGEA.App.Logging;
 using GGEA.App.Automation;
@@ -78,7 +79,9 @@ public sealed class ConnectionErrorDetector
     {
         try
         {
-            var screen = ImageCodec.DecodePng(await _capture(serial, ct));
+            var png = await _capture(serial, ct);
+            var screen = ImageCodec.DecodePng(png);
+            RecognitionEvidence.Observe(serial, png);
             return ReadReason(screen, ct);
         }
         catch (OperationCanceledException)
@@ -102,6 +105,9 @@ public sealed class ConnectionErrorDetector
         => ReadReason(screen, ct) is not null;
 
     internal string? ReadReason(ScreenImage screen, CancellationToken ct)
+        => ReadReason(screen, ct, strict: false);
+
+    internal string? ReadReason(ScreenImage screen, CancellationToken ct, bool strict)
     {
         try
         {
@@ -112,6 +118,8 @@ public sealed class ConnectionErrorDetector
                 _log.Warn("检测到日期更新弹窗，按网络中断规则停止任务，等待用户处理。");
                 return "日期更新";
             }
+            if (strict && !ConfigService.Resources.TemplateCandidates(_templatePath).Any(File.Exists))
+                return "连线错误";
             var match = TemplateFallback.Match(_templatePath, path =>
             {
                 if (!File.Exists(path)) return null;
@@ -144,7 +152,7 @@ public sealed class ConnectionErrorDetector
         {
             // 诊断失败不能覆盖原任务失败原因；记录后按“未确认网络错误”处理。
             _log.Warn($"网络错误页面检测失败: {ex.Message}");
-            return null;
+            return strict ? "连线错误" : null;
         }
     }
 

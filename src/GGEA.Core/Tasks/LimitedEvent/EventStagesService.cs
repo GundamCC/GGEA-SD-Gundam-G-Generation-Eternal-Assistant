@@ -363,17 +363,33 @@ internal sealed class EventStagesService(AutomationService automation, string se
 
     internal Task ReturnFromBossAsync(CancellationToken ct) => ReturnToStoryAsync(E("boss", Header, .90), ct);
 
-    private async Task ConfigureHardQuantityAsync(CancellationToken ct)
+    internal async Task ConfigureHardQuantityAsync(CancellationToken ct)
     {
         const string arrow = "develop/button/set_max_button";
         var area = new Roi(1190, 310, 230, 175);
         var ready = new Target(arrow + "_disabled", area, RecognitionRegions.MaximumButtonThreshold);
-        var selection = await Require(ApDialog, ct, ready, new Target(arrow, area, .90));
-        if (selection.Target != ready)
+        var maximum = new Target(arrow, area, .90);
+        bool entered = false, maxSent = false;
+        var deadline = automation.ActiveTickCount + GameTiming.RecognitionTimeoutMs;
+        ScreenImage frame;
+        do
         {
-            await Tap(selection, ct);
-            await Require(ApDialog, ct, ready);
-        }
+            frame = await automation.CaptureScreenAsync(serial, ct);
+            if (!entered) entered = await Match(frame, ApDialog, ct) is not null;
+            if (!entered) continue;
+            if (await Match(frame, ready, ct) is not null) return;
+            if (maxSent || await Match(frame, maximum, ct) is not { } hit) continue;
+            await automation.TapAsync(serial, hit.CenterX, hit.CenterY, ct);
+            maxSent = true;
+            deadline = automation.ActiveTickCount + GameTiming.RecognitionTimeoutMs;
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct, automation.ActiveTickCount));
+
+        await (EntryEvidence ?? automation.RecognitionEvidence).SaveContextAsync("limited-hard-quantity", serial, frame,
+            new { entered, maxSent });
+        var message = L.Text("未确认 HARD 关卡的最大略过次数，已停止执行。");
+        if (entered && await Match(frame, ApDialog, ct) is not null)
+            await CancelPendingSkipAsync(frame, message, ct, hard: true);
+        throw new InvalidOperationException(message);
     }
 
     private int? ReadQuantity(ScreenImage frame, CancellationToken ct)
@@ -423,7 +439,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
             if (await Match(frame, atLimit, ct) is not null)
             {
                 var reason = L.Format($"普通末关需略过 {quantity} 次，当前最多可选 {expected} 次，本批未执行。");
-                await CancelNormalSkipAsync(frame, reason, ct);
+                await CancelPendingSkipAsync(frame, reason, ct);
                 throw new InvalidOperationException(reason);
             }
             if (await Match(frame, plus, ct) is not { } increment) continue;
@@ -435,12 +451,12 @@ internal sealed class EventStagesService(AutomationService automation, string se
         await (EntryEvidence ?? automation.RecognitionEvidence).SaveContextAsync("limited-normal-quantity", serial, frame,
             new { quantity, expected, entered, resetSent, minimumConfirmed, selected = entered ? ReadQuantity(frame, ct) : null });
         var message = L.Text("未确认普通关略过次数，已停止执行。");
-        if (entered && await Match(frame, ApDialog, ct) is not null) await CancelNormalSkipAsync(frame, message, ct);
+        if (entered && await Match(frame, ApDialog, ct) is not null) await CancelPendingSkipAsync(frame, message, ct);
         throw new InvalidOperationException(message);
     }
 
     // 只处理执行前的活动略过窗口。取消后等待关卡重新出现，不能把尚未关闭的弹窗交给主页导航。
-    private async Task CancelNormalSkipAsync(ScreenImage frame, string reason, CancellationToken ct)
+    private async Task CancelPendingSkipAsync(ScreenImage frame, string reason, CancellationToken ct, bool hard = false)
     {
         var dialog = new SkipExecutionDialogRecognizer(eventLayout: true);
         var deadline = automation.ActiveTickCount + GameTiming.RecognitionTimeoutMs;
@@ -455,10 +471,11 @@ internal sealed class EventStagesService(AutomationService automation, string se
             }
             if (!await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct, automation.ActiveTickCount)) break;
             frame = await automation.CaptureScreenAsync(serial, ct);
-            if (await Match(frame, Stage, ct) is not null) return;
-            if (!cancelSent) dialogConfirmed = await Match(frame, ApDialog, ct) is not null;
+            dialogConfirmed = await Match(frame, ApDialog, ct) is not null;
+            if (!dialogConfirmed && await Match(frame, Stage, ct) is not null) return;
         } while (true);
-        await (EntryEvidence ?? automation.RecognitionEvidence).SaveContextAsync("limited-normal-cancel", serial, frame, new { reason, cancelSent });
+        await (EntryEvidence ?? automation.RecognitionEvidence).SaveContextAsync(
+            hard ? "limited-hard-cancel" : "limited-normal-cancel", serial, frame, new { reason, cancelSent });
         throw new InvalidOperationException(L.Format($"{reason}未确认已返回事件关卡页。"));
     }
 
@@ -855,8 +872,11 @@ internal sealed class EventStagesService(AutomationService automation, string se
         await FinishMissionAsync(true, ct);
     }
 
+    internal bool ClaimStarted { get; private set; }
+
     private async Task ClaimBothTabs(CancellationToken ct)
     {
+        ClaimStarted = true;
         await ClaimTab(Daily, ct);
         await SelectTab(Total, E("mission_total_inactive", TotalTabArea, RecognitionRegions.MaximumButtonThreshold) with { BlueTab = false }, ct);
         await ClaimTab(Total, ct);

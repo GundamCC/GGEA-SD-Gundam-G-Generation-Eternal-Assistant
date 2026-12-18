@@ -323,9 +323,60 @@ public partial class MainWindow
         }, ct);
     }
 
-    /// <summary>等待已发送的导航完成，期间只读取新帧。</summary>
-    private Task<bool> ObserveHomeAsync(string serial, CancellationToken ct) =>
-        _mainScreenNavigator!.WaitForMainScreenAsync(serial, _config.MainScreenWaitMs, ct: ct);
+    /// <summary>只在已失败的任务边界恢复，不重做该任务；异常切页和短暂断线各自都有一次总预算。</summary>
+    private async Task<(bool Home, string? Error)> RecoverQueueHomeAsync(string serial, CancellationToken ct,
+        string? knownError = null, bool diagnose = true)
+    {
+        ct.ThrowIfCancellationRequested();
+        RecognitionEvidence.BeginRecovery(serial);
+        var recovered = false;
+        try
+        {
+            var error = knownError;
+            try
+            {
+                if (diagnose) error ??= await _automation!.GlobalScreens.DiagnoseFailureAsync(serial, ct);
+                if (error is null)
+                {
+                    recovered = await _mainScreenNavigator!.RecoverAfterFailureAsync(serial, _config.MainScreenWaitMs,
+                        _config.MainScreenBackSettleDelayMs, MainScreenActivationTapX, MainScreenActivationTapY, ct);
+                    return (recovered, null);
+                }
+            }
+            catch (ConnectionErrorException ex) { error = ex.Message; }
+            if (error != NetworkRecovery.Transient) return (false, error);
+            _logger!.Warn(L.Text("连线中断，最多等待 40 秒自动返回主界面，期间不发送操作。"));
+            var detector = CreateMainScreenDetector();
+            error = await NetworkRecovery.WaitAsync(error, async token =>
+            {
+                var png = await _adb!.CaptureRecoveryFrameAsync(serial, token);
+                RecognitionEvidence.Observe(serial, png);
+                return await Task.Run(() =>
+                {
+                    var screen = ImageCodec.DecodePng(png);
+                    var reason = _connectionErrorDetector!.ReadReason(screen, token, strict: true);
+                    return new NetworkRecovery.Observation(reason, reason is null && detector.IsMainScreen(screen, token));
+                }, token);
+            }, ct);
+            recovered = error is null;
+            if (recovered) _executionMonitor?.ConfirmReconnected(serial);
+            return (recovered, error);
+        }
+        finally
+        {
+            if (recovered) _stageService?.Context.Invalidate();
+            RecognitionEvidence.EndRecovery(serial, recovered);
+        }
+    }
+
+    /// <summary>入口已用完主界面预算，不得当成普通子任务错误再进行一次导航。</summary>
+    private sealed class HomeNavigationTimeoutException(string message) : Exception(message);
+
+    private async Task RequireQueueHomeAsync(string serial, CancellationToken ct, string message, bool allowAnnouncement = false)
+    {
+        if (!await EnsureMainScreenAsync(serial, ct, allowAnnouncement))
+            throw new HomeNavigationTimeoutException(message);
+    }
 
     /// <summary>
     /// 确保游戏处于主界面。

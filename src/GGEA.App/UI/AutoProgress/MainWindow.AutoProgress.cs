@@ -195,8 +195,7 @@ public partial class MainWindow
         battle.Validate(settings);
         var runner = new StageProgressSession(serial, stageService.ProgressReader, async (work, token) =>
             {
-                if (!await EnsureMainScreenAsync(serial, token))
-                    throw new InvalidOperationException(L.Text("未确认主界面，停止作品导航。"));
+                await RequireQueueHomeAsync(serial, token, L.Text("未确认主界面，停止作品导航。"));
                 await stageService.OpenWorkTrackAsync(serial, _mainLayout, _stageLayout,
                     _stagePositions, _hardStages, work, token);
             },
@@ -220,8 +219,7 @@ public partial class MainWindow
                 return await runner.RunAsync(new[] { mainWork }, report, ct);
             else
             {
-                if (!await EnsureMainScreenAsync(serial, ct))
-                    throw new InvalidOperationException(L.Text("未确认主界面，停止强敌导航。"));
+                await RequireQueueHomeAsync(serial, ct, L.Text("未确认主界面，停止强敌导航。"));
                 // 强敌返回后以页首“选择关卡”交接；单位、难度与通关状态由强敌流程随后重新读取。
                 // 正常返回和两分钟恢复共用此判断，不要求强敌页面出现主线节点或出击准备入口。
                 var enemyReturnTitle = new SelectStageTitleRecognizer(progressTemplates.SelectStageTitle);
@@ -239,8 +237,23 @@ public partial class MainWindow
         foreach (var target in targets)
         {
             ct.ThrowIfCancellationRequested();
+            await using var incident = GetRecognitionEvidence().BeginTask(serial, "AutoProgress");
+            _executionMonitor?.ResetTapHistory(serial);
+            string? networkError = null;
             AutoProgressResult current;
             try { current = await RunTargetAsync(target); }
+            catch (HomeNavigationTimeoutException ex)
+            {
+                RecognitionEvidence.MarkFailure(serial);
+                failures.Add($"{target.Work}：{ex.Message}");
+                report(failures[^1]);
+                break;
+            }
+            catch (ConnectionErrorException ex) when (ex.Message == NetworkRecovery.Transient)
+            {
+                networkError = ex.Message;
+                current = new(false, 0, 0, ex.Message);
+            }
             catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
             {
                 current = new(false, 0, 0, ex.Message);
@@ -251,9 +264,9 @@ public partial class MainWindow
             var reason = $"{target.Work}：{current.Message}";
             failures.Add(reason);
             report(reason);
-            if (await automation.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } error)
-                throw new ConnectionErrorException(error);
-            if (!await EnsureMainScreenAsync(serial, ct) && !await ObserveHomeAsync(serial, ct))
+            var recovery = await RecoverQueueHomeAsync(serial, ct, networkError);
+            if (recovery.Error is { } error) throw new ConnectionErrorException(error);
+            if (!recovery.Home)
             {
                 failures.Add(L.Text("未确认返回主界面。"));
                 break;

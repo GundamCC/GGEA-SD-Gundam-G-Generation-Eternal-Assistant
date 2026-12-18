@@ -49,7 +49,7 @@ public sealed class DeviceCompatibilityService
             catch (AdbException ex)
             {
                 callerToken.ThrowIfCancellationRequested();
-                if (attempt == 2)
+                if (attempt == 2 || ex.Fault == ScreenshotFault.Terminal)
                     return new(false, 0, 0, L.Format($"设备画面尚未就绪，自动重试后仍不可用，本次未执行任务：{ex.Message}"));
             }
         }

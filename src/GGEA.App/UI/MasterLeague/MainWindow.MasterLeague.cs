@@ -34,6 +34,7 @@ public partial class MainWindow
         { MasterLeagueView.MasterLeagueStatusText.Text = L.Text("请先连接并选择模拟器。"); return; }
         var serial = await GetOnlineTaskSerialAsync(execution, MasterLeagueView.MasterLeagueStatusText, _windowTasks.Token);
         if (serial is null) return;
+        await using var incident = GetRecognitionEvidence().BeginTask(serial, "MasterLeague");
         if (_config.GameLanguage != "zh-CN")
         { MasterLeagueView.MasterLeagueStatusText.Text = L.Text("大师联盟当前仅支持简体中文游戏界面。"); return; }
         var autoFormation = MasterLeagueView.MasterLeagueAutoFormationCheck.IsChecked == true;
@@ -96,7 +97,11 @@ public partial class MainWindow
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         { MasterLeagueView.MasterLeagueStatusText.Text = L.Text("大师联盟流程已中止。"); _logger.Info(MasterLeagueView.MasterLeagueStatusText.Text); }
         catch (Exception ex)
-        { MasterLeagueView.MasterLeagueStatusText.Text = L.Format($"大师联盟流程已停止：{ex.Message}"); _logger.Error(MasterLeagueView.MasterLeagueStatusText.Text); }
+        {
+            Vision.RecognitionEvidence.MarkFailure(serial);
+            MasterLeagueView.MasterLeagueStatusText.Text = L.Format($"大师联盟流程已停止：{ex.Message}");
+            _logger.Error(MasterLeagueView.MasterLeagueStatusText.Text);
+        }
         finally
         {
             _masterLeagueCts.Dispose();

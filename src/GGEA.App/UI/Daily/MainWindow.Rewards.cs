@@ -38,7 +38,11 @@ public partial class MainWindow
     {
         RewardView.RewardPlanStatusText.Text = L.Format($"开始领取 {rewardPlan.Count} 项奖励…");
         var taskSucceeded = await RewardTaskPlanner.ExecuteAsync(rewardPlan, ClaimAsync,
-            async () => await EnsureMainScreenAsync(serial, ct, false) || await ObserveHomeAsync(serial, ct),
+            async () =>
+            {
+                await RequireQueueHomeAsync(serial, ct, L.Text("未确认返回主界面。"));
+                return true;
+            },
             failedSubtasks, ct);
         RewardView.RewardPlanStatusText.Text = L.Text("领取奖励流程结束。");
         return taskSucceeded;
@@ -81,12 +85,14 @@ public partial class MainWindow
     {
         var finalTask = dailyPlan.LastOrDefault(task => task.Kind == DailyTaskKind.ClaimMissionReward);
         if (finalTask is null) return;
+        await using var incident = GetRecognitionEvidence().BeginTask(serial, finalTask.Kind.ToString());
+        _executionMonitor?.ResetTapHistory(serial);
         run.Begin(finalTask);
 
         var previousStatus = AccountStatusText.Text;
         AccountStatusText.Text = L.Text("收尾：领取每日使命奖励…");
         // 每次收尾重新验证主界面；失败时不进入使命页面、不执行领取点击。
-        var missionOk = (await EnsureMainScreenAsync(serial, ct, false) || await ObserveHomeAsync(serial, ct))
+        var missionOk = await EnsureMainScreenAsync(serial, ct, false)
             && await ClaimDailyMissionAsync(serial, ct);
         run.Record(finalTask, missionOk);
         var finalStatus = L.Format($"收尾领取每日使命奖励：{(missionOk ? L.Text("完成") : L.Text("未完成"))}");

@@ -30,6 +30,7 @@ public partial class MainWindow
         if (execution is null) return;
         var serial = await GetOnlineTaskSerialAsync(execution, LimitedStatus, _windowTasks.Token);
         if (serial is null || _automation is null || _logger is null) return;
+        await using var incident = GetRecognitionEvidence().BeginTask(serial, "LimitedEvent");
         var difficulty = Enum.Parse<FierceEnemyDifficulty>((string)((ComboBoxItem)LimitedDifficulty.SelectedItem).Content);
         using var owner = CancellationTokenSource.CreateLinkedTokenSource(_windowTasks.Token);
         _limitedCts = owner;
@@ -48,7 +49,7 @@ public partial class MainWindow
             await NavigateLimitedAsync(serial, activity, destination, owner.Token);
             if (button == EventDaily)
             {
-                LimitedStatus.Text = await RunEventStagesDailyAsync(serial, owner.Token, activity: activity);
+                LimitedStatus.Text = await RunEventStagesDailyAsync(serial, owner.Token, CreateEventStages(serial, activity));
             }
             else if (button == MedalStart)
             {
@@ -69,7 +70,11 @@ public partial class MainWindow
         catch (OperationCanceledException) when (owner.IsCancellationRequested)
         { LimitedStatus.Text = L.Text("限时活动任务已中止。"); }
         catch (Exception ex)
-        { LimitedStatus.Text = ex.Message; _logger.Error(ex.Message); }
+        {
+            Vision.RecognitionEvidence.MarkFailure(serial);
+            LimitedStatus.Text = ex.Message;
+            _logger.Error(ex.Message);
+        }
         finally
         {
             _limitedCts = null;
@@ -86,21 +91,21 @@ public partial class MainWindow
         CancellationToken ct, bool allowAnnouncement = true)
         => CreateEventStages(serial, activity).NavigateAsync(destination, async token =>
         {
-            if (!await EnsureMainScreenAsync(serial, token, allowAnnouncement))
-                throw new InvalidOperationException(L.Text("未能确认主界面，任务中止"));
+            await RequireQueueHomeAsync(serial, token, L.Text("未能确认主界面，任务中止"), allowAnnouncement);
             var menu = await new StageMenuEntryService(_automation!, _logger!).OpenFromHomeAsync(serial, _mainLayout,
                 _config.StagePageSettleMs, token);
             if (!menu.Success) throw new InvalidOperationException(menu.Message);
         }, ct, _limitedActivities.Length > 1);
 
-    private async Task<string> RunEventStagesDailyAsync(string serial, CancellationToken ct, bool claimRewards = true, LimitedEventDefinition? activity = null, Func<CancellationToken, Task>? afterHard = null)
+    private async Task<string> RunEventStagesDailyAsync(string serial, CancellationToken ct, EventStagesService stages,
+        bool claimRewards = true, Func<CancellationToken, Task>? afterHard = null)
     {
         var title = new SelectStageTitleRecognizer(EventStagesService.PathFor("stage_title"));
         var settlement = CreateStageSkipService(false, title.Recognize, eventQuantityLayout: true);
         using var nodes = CreateEventNodeRecognizer();
         var titles = new OnnxStageTitleRecognizer(_adb!, _logger!, GetTextOcr(), eventSuffix: true);
         var navigation = _stageService!.ForEndAlignedTrack(nodes, titles);
-        return await CreateEventStages(serial, activity ?? SelectedActivity).DailyForEventAsync(
+        return await stages.DailyForEventAsync(
             settlement, _stageLayout, navigation, ct, claimRewards, afterHard);
     }
 

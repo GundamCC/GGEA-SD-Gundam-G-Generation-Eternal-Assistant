@@ -633,6 +633,47 @@ public class EventStagesDailyTests
         return ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height);
     }
 
+    [Fact]
+    public async Task HardMaximumUsesFirstEnabledFrameAndWaitsForReceipt()
+    {
+        var title = ImageCodec.DecodePng(NormalDialog(1));
+        TestImageFactory.PasteBlock(title.Bgra, 1920, 230, 175, 1190, 310, 0);
+        var device = new FakeAdbService(ImageCodec.EncodePng(title.Bgra, title.Width, title.Height));
+        var enabled = NormalDialog(1, hideTitle: true);
+        device.EnqueueScreenshots(enabled, enabled, NormalDialog(3, capped: true));
+        using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
+        await new EventStagesService(automation, "test").ConfigureHardQuantityAsync(default);
+        Assert.InRange(Assert.Single(device.Taps).X, 1270, 1300);
+        Assert.Equal(4, device.ScreenshotCount);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HardMaximumTimeoutCancelsOnlyWhileDialogIsConfirmed(bool confirmed)
+    {
+        var first = NormalDialog(1);
+        var device = new FakeAdbService(first);
+        device.EnqueueScreenshots(first, NormalDialog(1, hideTitle: !confirmed));
+        if (confirmed) device.EnqueueScreenshots(File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/limited-daily-hard3done.png")));
+        device.ReadActiveTick = () => (long)device.ScreenshotCount * GameTiming.RecognitionTimeoutMs / 2;
+        var log = new TestLog();
+        using var automation = new AutomationService(device, new TemplateMatcher(), log);
+        var directory = Directory.CreateTempSubdirectory("ggea-event-max-");
+        try
+        {
+            var service = new EventStagesService(automation, "test") { EntryEvidence = new RecognitionEvidence(directory.FullName, log) };
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.ConfigureHardQuantityAsync(default));
+            Assert.Contains("最大略过次数", error.Message);
+            Assert.Equal(confirmed ? 2 : 1, device.Taps.Count);
+            Assert.InRange(device.Taps[0].X, 1270, 1300);
+            if (confirmed) Assert.InRange(device.Taps[1].X, 755, 785);
+            Assert.Equal(confirmed ? 4 : 3, device.ScreenshotCount);
+            Assert.Single(directory.GetFiles("*.zip"));
+        }
+        finally { directory.Delete(true); }
+    }
+
     [Theory]
     [InlineData(3)]
     [InlineData(4)]

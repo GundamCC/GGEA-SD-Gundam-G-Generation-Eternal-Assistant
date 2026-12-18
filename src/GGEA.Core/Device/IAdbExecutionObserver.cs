@@ -8,4 +8,8 @@ internal interface IAdbExecutionObserver
 
     /// <summary>输入命令完成只记作一次尝试，不能直接宣告业务已经推进。</summary>
     void OnInputCompleted(string serial);
+
+    /// <summary>在普通点击发出之前，用本次输入核对显示屏时已获取的原始画面阻断循环。</summary>
+    void BeforeTap(string serial, int x, int y, byte[] png) { }
+    void OnInputCompleted(string serial, string action, int x, int y) => OnInputCompleted(serial);
 }

@@ -16,16 +16,21 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         CancellationToken ct = default, Func<CancellationToken, Task<bool>>? stopWhen = null)
         => RunAsync(serial, timeoutMs, pollIntervalMs, 0, null, null, stopWhen, ct);
 
-    /// <summary>先恢复主界面，再点击既定主画面入口并重新确认；返回和未选中导航各最多点击一次。</summary>
+    /// <summary>先恢复主界面，再点击既定主画面入口并重新确认；各已知页面只允许返回一次。</summary>
     public Task<bool> RecoverAsync(string serial, int timeoutMs, int settleDelayMs, int activationX, int activationY,
         CancellationToken ct = default, Func<CancellationToken, Task<bool>>? closeAnnouncement = null,
         int pollIntervalMs = GameTiming.ConfirmationIntervalMs)
         => RunAsync(serial, timeoutMs, pollIntervalMs, settleDelayMs, (activationX, activationY), closeAnnouncement, null, ct);
 
+    /// <summary>任务失败后只允许已确认的返回路径，不处理公告或通用确认弹窗。</summary>
+    internal Task<bool> RecoverAfterFailureAsync(string serial, int timeoutMs, int settleDelayMs, int activationX,
+        int activationY, CancellationToken ct, int pollIntervalMs = GameTiming.ConfirmationIntervalMs)
+        => RunAsync(serial, timeoutMs, pollIntervalMs, settleDelayMs, (activationX, activationY), null, null, ct, strict: true);
+
     /// <summary>状态只属于本次调用，成功、取消、捕获异常与已知弹窗都不会提交中间帧作为识图故障。</summary>
     private async Task<bool> RunAsync(string serial, int timeoutMs, int pollIntervalMs, int settleDelayMs,
         (int X, int Y)? activation, Func<CancellationToken, Task<bool>>? closeAnnouncement,
-        Func<CancellationToken, Task<bool>>? stopWhen, CancellationToken ct)
+        Func<CancellationToken, Task<bool>>? stopWhen, CancellationToken ct, bool strict = false)
     {
         ct.ThrowIfCancellationRequested();
         var start = Environment.TickCount64;
@@ -34,11 +39,22 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(timeout);
         var token = budget.Token;
-        var backClicked = false;
+        var path = new HomeRecoveryPath();
+        var grace = strict ? Math.Min(timeout / 4, 10000) : 0;
+        // 只给已确认切换的导航动作留出观察时间。重复帧、未知页和普通轮询均不能续期。
+        void AllowTransition()
+        {
+            var now = Environment.TickCount64;
+            var next = Math.Min(start + timeout + grace, now + grace);
+            if (next <= deadline || now >= deadline) return;
+            deadline = next;
+            budget.CancelAfter(TimeSpan.FromMilliseconds(next - now));
+        }
         var homeClicked = false;
         var activationClicked = false;
         RecognitionFrame? lastFrame = null;
-        log.Info($"等待主界面…（最长 {timeout / 1000.0:F1} 秒）");
+        MainScreenButtonState? lastState = null;
+        log.Info($"等待主界面…（最长 {(timeout + (long)grace) / 1000.0:F1} 秒）");
         try
         {
             while (Environment.TickCount64 < deadline)
@@ -47,12 +63,16 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
                 if (stopWhen is not null && await stopWhen(token)) return false;
                 var observation = await detector.ObserveAsync(serial, activation is not null && !activationClicked, token);
                 lastFrame = observation.Frame;
+                lastState = observation.State;
                 token.ThrowIfCancellationRequested();
+                if (strict && lastFrame is not null && observation.State != MainScreenButtonState.NotFound)
+                    await detector.CheckFailureAsync(lastFrame.Screen, token);
                 if (observation.State == MainScreenButtonState.Activated)
                 {
                     if (activation is not null && !activationClicked)
                     {
                         log.Info($"主界面已确认，固定点击主画面入口: ({activation.Value.X}, {activation.Value.Y})");
+                        AllowTransition();
                         await adb.TapAsync(serial, activation.Value.X, activation.Value.Y, token);
                         activationClicked = true;
                         // 动作前的截图不能解释动作后超时；下一张有效帧才是新的诊断依据。
@@ -70,6 +90,7 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
                     {
                         var match = observation.Match!;
                         log.Info($"识别到未选中主界面按钮（{match.Confidence:P1}），点击: ({match.CenterX}, {match.CenterY})");
+                        AllowTransition();
                         await adb.TapAsync(serial, match.CenterX, match.CenterY, token);
                         homeClicked = true;
                         lastFrame = null;
@@ -89,13 +110,15 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
                         {
                             observation = await detector.ObserveAsync(serial, includeBackButton: true, token);
                             lastFrame = observation.Frame;
+                            lastState = observation.State;
                         }
-                        if (!backClicked && observation.State == MainScreenButtonState.NotFound && observation.BackMatch is { } back)
+                        if (await Task.Run(() => path.Next(observation, strict, token), token) is { } back)
                         {
+                            if (strict && lastFrame is not null) await detector.CheckFailureAsync(lastFrame.Screen, token);
                             token.ThrowIfCancellationRequested();
                             log.Info($"主界面按钮未命中，点击返回按钮（{back.Confidence:P1}）: ({back.CenterX}, {back.CenterY})");
+                            AllowTransition();
                             await adb.TapAsync(serial, back.CenterX, back.CenterY, token);
-                            backClicked = true;
                             lastFrame = null;
                             await Task.Delay(Math.Max(0, settleDelayMs), token);
                             continue;
@@ -116,7 +139,8 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
             await detector.CheckFailureAsync(lastFrame.Screen, ct);
         if (lastFrame is not null && evidence is not null)
             await evidence.SaveAsync(activation is null ? "home-confirmation-timeout" : "home-recovery-timeout", lastFrame);
-        log.Warn($"等待主界面超时（{(Environment.TickCount64 - start) / 1000.0:F1} 秒），请检查网络或当前弹窗");
+        var last = lastFrame is null ? "无动作后有效帧" : lastState?.ToString();
+        log.Warn($"等待主界面超时（{(Environment.TickCount64 - start) / 1000.0:F1} 秒），等待主画面激活，最后观察：{last}，请检查网络或当前弹窗");
         return false;
     }
 }

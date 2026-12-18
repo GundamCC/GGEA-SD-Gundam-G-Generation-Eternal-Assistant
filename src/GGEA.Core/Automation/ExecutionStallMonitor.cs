@@ -1,4 +1,5 @@
 using GGEA.App.Device;
+using GGEA.App.Localization;
 using GGEA.App.Logging;
 using GGEA.App.Vision;
 
@@ -7,11 +8,14 @@ namespace GGEA.App.Automation;
 /// <summary>会话级异常看门狗：所有设备截图共用计时，不依赖具体流程主动调用或注册阶段。</summary>
 internal sealed class ExecutionStallMonitor(
     Func<ScreenImage, CancellationToken, Task<bool>> detectError, IGgeaLog log, TimeProvider? time = null,
-    Func<string, byte[], CancellationToken, Task<byte[]>>? handleTutorial = null,
-    GlobalScreenHandler? globalScreens = null, Func<string, CancellationToken, Task<byte[]>>? captureFresh = null)
+    Func<string, byte[], ScreenImage, CancellationToken, Task<byte[]>>? handleTutorial = null,
+    GlobalScreenHandler? globalScreens = null, Func<string, CancellationToken, Task<byte[]>>? captureFresh = null,
+    Func<ScreenImage, CancellationToken, string?>? readReason = null)
     : IAdbExecutionObserver
 {
     internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(2);
+    /// <summary>只有观察器尚未处理本帧、也不可能已发送操作时，才能重试传输层坏图。</summary>
+    internal sealed class InvalidFrameException(Exception error) : InvalidOperationException(error.Message, error);
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly object _sync = new();
     private readonly SemaphoreSlim _inspectionGate = new(1, 1);
@@ -28,7 +32,8 @@ internal sealed class ExecutionStallMonitor(
         internal long LastInspection = started;
         internal byte[]? LastFrame;
         internal byte[]? BeforeInput;
-        internal bool KnownError;
+        internal string? KnownError;
+        internal TapLoopGuard Taps = new();
     }
 
     /// <summary>唯一执行租约开始时清空旧任务计时；空闲期间不检查、不启动后台截图。</summary>
@@ -41,6 +46,40 @@ internal sealed class ExecutionStallMonitor(
     internal void EndSession()
     {
         lock (_sync) { _generation++; _active = false; _devices.Clear(); }
+    }
+
+    /// <summary>独立子任务不继承点击历史，只有通过只读检测确认网络恢复后才能解除网络拦截。</summary>
+    internal void ResetTapHistory(string serial)
+    {
+        lock (_sync)
+            if (_devices.TryGetValue(serial, out var state)) state.Taps = new();
+    }
+
+    internal void ConfirmReconnected(string serial)
+    {
+        lock (_sync)
+            if (_devices.TryGetValue(serial, out var state) && state.KnownError == NetworkRecovery.Transient)
+                _devices.Remove(serial);
+    }
+
+    public void BeforeTap(string serial, int x, int y, byte[] png)
+    {
+        lock (_sync)
+        {
+            if (!_active) return;
+            if (!_devices.TryGetValue(serial, out var state)) _devices.Add(serial, state = new DeviceState(_time.GetTimestamp()));
+            if (state.KnownError is { } error) throw new ConnectionErrorException(error);
+            if (!state.Taps.Repeated(x, y, png)) return;
+            state.Taps = new();
+            throw new InvalidOperationException(L.Text("连续点击反复停在相同画面，已拦截本次点击。"));
+        }
+    }
+
+    public void OnInputCompleted(string serial, string action, int x, int y)
+    {
+        if (action != "tap") ResetTapHistory(serial);
+        RecognitionEvidence.Input(serial, action, x, y);
+        OnInputCompleted(serial);
     }
 
     /// <summary>只有“已发输入后画面有明显变化”才推迟异常扫描；这不是购买、通关或点击授权证据。</summary>
@@ -63,23 +102,35 @@ internal sealed class ExecutionStallMonitor(
             double stalledSeconds;
             bool logCheck, checkNetwork;
             DeviceState state;
+            ScreenImage? decoded = null;
             lock (_sync)
             {
                 if (!_active) return png;
                 generation = _generation;
+            }
+            if (handleTutorial is not null)
+            {
+                // 复用教程本来就要解码的画面。损坏的原尺寸 PNG 不应进入输入基准或诊断包。
+                try { decoded = ImageCodec.DecodePng(png); }
+                catch (InvalidOperationException ex) { throw new InvalidFrameException(ex); }
+            }
+            lock (_sync)
+            {
+                if (!_active || generation != _generation) return png;
+                RecognitionEvidence.Observe(serial, png);
                 var now = _time.GetTimestamp();
                 if (!_devices.TryGetValue(serial, out state!))
                     _devices.Add(serial, state = new DeviceState(_devices.Count == 0 ? _started : now));
-                if (state.BeforeInput is { } before && HasSceneChange(before, png))
+                if (state.BeforeInput is { } before && HasSceneChange(ImageCodec.DecodePng(before), decoded ??= ImageCodec.DecodePng(png)))
                 {
                     state.LastProgress = now;
                     state.BeforeInput = null;
                 }
                 state.LastFrame = png;
                 stalledSeconds = _time.GetElapsedTime(state.LastProgress, now).TotalSeconds;
-                checkNetwork = (state.KnownError || stalledSeconds >= Interval.TotalSeconds) &&
+                checkNetwork = (state.KnownError is not null || stalledSeconds >= Interval.TotalSeconds) &&
                     _time.GetElapsedTime(state.LastInspection, now) >= Interval;
-                if (state.KnownError && !checkNetwork) throw new ConnectionErrorException();
+                if (state.KnownError is { } error && !checkNetwork) throw new ConnectionErrorException(error);
                 logCheck = _logRoutineChecks;
                 if (checkNetwork) state.LastInspection = now;
             }
@@ -87,13 +138,15 @@ internal sealed class ExecutionStallMonitor(
             {
                 ct.ThrowIfCancellationRequested();
                 if (logCheck) log.Info($"全局异常检测：连续 {stalledSeconds:F0} 秒未观察到输入后的页面推进，检查网络、更新弹窗及 TAP TO NEXT。");
-                var found = await detectError(ImageCodec.DecodePng(png), ct);
+                var screen = decoded ??= ImageCodec.DecodePng(png);
+                var reason = readReason is not null ? await Task.Run(() => readReason(screen, ct), ct)
+                    : await detectError(screen, ct) ? ConnectionErrorException.Unclassified : null;
                 ct.ThrowIfCancellationRequested();
                 lock (_sync)
                 {
                     if (!_active || generation != _generation) return png;
-                    state.KnownError = found;
-                    if (found) throw new ConnectionErrorException();
+                    state.KnownError = reason;
+                    if (reason is not null) throw new ConnectionErrorException(reason);
                 }
                 bool SessionActive() { lock (_sync) return _active && generation == _generation; }
                 if (globalScreens?.TaskHandlesContinuation.Value == true)
@@ -106,20 +159,17 @@ internal sealed class ExecutionStallMonitor(
                 {
                     // 使用设备的归一化取帧入口，避免重新进入持有检测锁的观察器。
                     png = await captureFresh(serial, ct);
+                    decoded = ImageCodec.DecodePng(png);
+                    RecognitionEvidence.Observe(serial, png);
                 }
                 else if (logCheck) log.Info("全局异常检测未发现异常弹窗或继续提示，继续等待。");
             }
-            return handleTutorial is null ? png : await handleTutorial(serial, png, ct);
+            return handleTutorial is null ? png : await handleTutorial(serial, png, decoded!, ct);
         }
         finally { _inspectionGate.Release(); }
     }
 
     /// <summary>稀疏采样只用于诊断节流；小范围转圈、闪烁不能替代页面推进，更不能授权业务动作。</summary>
-    private static bool HasSceneChange(byte[] before, byte[] current)
-    {
-        return HasSceneChange(ImageCodec.DecodePng(before), ImageCodec.DecodePng(current));
-    }
-
     internal static bool HasSceneChange(ScreenImage a, ScreenImage b)
     {
         // 尺寸突变是兼容性问题，不能据此延后异常检查。

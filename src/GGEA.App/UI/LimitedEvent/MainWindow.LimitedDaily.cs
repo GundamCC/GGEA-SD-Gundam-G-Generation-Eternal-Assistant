@@ -96,39 +96,39 @@ public partial class MainWindow
         UpdateBusyState();
     }
 
-    private async Task RunLimitedDailyTaskAsync(string serial, LimitedEventDailySettings choice, CancellationToken ct, bool allowAnnouncement)
+    private async Task<bool> RunLimitedDailyTaskAsync(string serial, LimitedEventDailySettings choice, CancellationToken ct,
+        bool allowAnnouncement, Func<string, Task<bool>> recover)
     {
         var activity = choice.ActivityId is int id ? _limitedActivities.FirstOrDefault(e => e.Id == id) : _limitedActivities.FirstOrDefault();
         if (activity is null) throw new InvalidOperationException(L.Text("所选限时活动已不在配置中，请重新添加每日任务。"));
         var stages = CreateEventStages(serial, activity);
-        var destination = choice.Stages ? EventStagesService.Destination.Stages : choice.ClaimRewards ? EventStagesService.Destination.Story :
-            choice.Boss ? EventStagesService.Destination.Boss : EventStagesService.Destination.Supply;
-        await NavigateLimitedAsync(serial, activity, destination, ct, allowAnnouncement);
-        if (choice.Stages)
+        return await LimitedDailyRunner.RunAsync(choice, ct,
+            (destination, initial) => NavigateLimitedAsync(serial, activity, destination, ct, initial && allowAnnouncement),
+            RunStagesAsync, RunBossAsync, () => stages.ClaimStarted, ClaimAsync, MedalsAsync, recover);
+
+        async Task RunStagesAsync(Func<CancellationToken, Task>? afterHard)
         {
             AccountStatusText.Text = L.Text("限时活动每日使命");
-            LimitedStatus.Text = await RunEventStagesDailyAsync(serial, ct, choice.ClaimRewards, activity,
-                choice.Boss ? async token =>
-                {
-                    await RunBossAsync(token, returnToStory: true);
-                    AccountStatusText.Text = L.Text("限时活动每日使命");
-                } : null);
+            LimitedStatus.Text = await RunEventStagesDailyAsync(serial, ct, stages, choice.ClaimRewards, afterHard);
         }
-        else if (choice.ClaimRewards)
+
+        async Task ClaimAsync()
         {
             AccountStatusText.Text = L.Text("领取限时活动使命奖励");
             await stages.ClaimFromStoryAsync(ct);
         }
-        if (choice.Boss && !choice.Stages) await RunBossAsync(ct, choice.Medals);
-        async Task RunBossAsync(CancellationToken token, bool returnToStory)
+
+        async Task RunBossAsync(bool returnToStory)
         {
             AccountStatusText.Text = L.Text("BOSS 战斗");
             var service = new LimitedEventBossService(_automation!, GetTextOcr(), _logger!, serial, GetRecognitionEvidence()) { EntryPhase = stages };
-            var completed = await service.RunAsync(choice.Difficulty, token);
+            var completed = await service.RunAsync(choice.Difficulty, ct);
             if (!completed && !service.SkipLockedOnList) _logger!.Info(LimitedStatus.Text = L.Text("BOSS 战斗未解锁，已跳过。"));
-            if (returnToStory && (completed || service.SkipLockedOnList)) await stages.ReturnFromBossAsync(token);
+            if (returnToStory && (completed || service.SkipLockedOnList)) await stages.ReturnFromBossAsync(ct);
+            if (choice.Stages) AccountStatusText.Text = L.Text("限时活动每日使命");
         }
-        if (choice.Medals)
+
+        async Task MedalsAsync()
         {
             AccountStatusText.Text = L.Text("奖章机体补给");
             var completed = await new MedalExchangeService(_automation!, GetTextOcr(), _logger!, serial, GetRecognitionEvidence()) { EntryPhase = stages }.RunAsync(ct);

@@ -50,6 +50,7 @@ public partial class MainWindow
 
         var serial = await GetOnlineTaskSerialAsync(execution, AutoFarmView.AutoFarmStatusText, _windowTasks.Token);
         if (serial is null) return;
+        await using var incident = GetRecognitionEvidence().BeginTask(serial, "AutoFarm");
 
         _autoFarmRunning = true;
         _autoFarmCts = CancellationTokenSource.CreateLinkedTokenSource(_windowTasks.Token);
@@ -77,6 +78,7 @@ public partial class MainWindow
             if (result.CheckConnection) await ReportAutoFarmFailureAsync(serial, result.Message, ct);
             else AutoFarmView.AutoFarmStatusText.Text = result.Message;
             endNotification.Succeeded = result.Succeeded;
+            if (!result.Succeeded) Vision.RecognitionEvidence.MarkFailure(serial);
         }
         catch (OperationCanceledException)
         {
@@ -86,6 +88,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
+            Vision.RecognitionEvidence.MarkFailure(serial);
             _logger.Error(L.Format($"自动刷本执行失败: {ex.Message}"));
             if (ex is ConnectionErrorException)
             {

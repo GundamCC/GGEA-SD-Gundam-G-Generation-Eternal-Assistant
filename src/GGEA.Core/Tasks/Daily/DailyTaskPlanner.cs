@@ -26,6 +26,7 @@ internal sealed class DailyBaseRoute(IReadOnlyList<DailyTaskItem> plan)
     }
 
     internal void AtCruise() => _atBase = DailyTaskKind.HarvestBattleship;
+    internal void Invalidate() => _atBase = null;
 
     internal void AtRequestList()
     {

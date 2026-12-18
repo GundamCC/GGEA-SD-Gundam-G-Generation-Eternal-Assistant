@@ -9,6 +9,37 @@ namespace GGEA.Tests;
 /// <summary>通过真实流程服务覆盖恢复、启动等待、错误优先级与总预算，不只测试检测器内部回调。</summary>
 public class MainScreenNavigatorTests
 {
+    /// <summary>用真实标题验证逐层返回。旧页残留、错误父页和仅有返回按钮的未知页都不应发出点击。</summary>
+    [Theory]
+    [InlineData("upgrade/title_unit_info", "upgrade/title_upgrade")]
+    [InlineData("stage/event/limited_time_event/boss", "stage/event/limited_time_event/story")]
+    public async Task FailureRecovery_UsesOnlyKnownParentsAndNewButtons(string child, string parent)
+    {
+        using var fixture = new Fixture("missing");
+        byte[] Page(string? key, int x)
+        {
+            var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+            if (key is not null) DismantleEntryTests.Paste(pixels, $"resources/templates/{key}.png", 218, 10);
+            TestImageFactory.PasteBlock(pixels, 1920, 30, 20, x, 10, 80);
+            return ImageCodec.EncodePng(pixels, 1920, 1080);
+        }
+        var first = Page(child, 10);
+        var frames = new Queue<byte[]>([Page(null, 20), first, first, Page("stage/title_stage", 30),
+            Fixture.Screen("missing"), Page(parent, 40), Fixture.Screen("inactive"), Fixture.Screen("active"), Fixture.Screen("active")]);
+        fixture.Adb.ScreenshotProvider = () => frames.Dequeue();
+        Assert.True(await fixture.Navigator.RecoverAfterFailureAsync("serial", 15000, 0, 165, 1032, default, 1));
+        Assert.Empty(frames);
+        Assert.Equal(new[] { (25, 20), (55, 20), (40, 235), (165, 1032) }, fixture.Adb.Taps);
+    }
+
+    [Fact]
+    public async Task FailureRecovery_UnknownPageWithBackAloneNeverClicks()
+    {
+        using var fixture = new Fixture("back", "missing", "back", "active", "active");
+        Assert.True(await fixture.Navigator.RecoverAfterFailureAsync("serial", 3000, 0, 165, 1032, default, 1));
+        Assert.Equal((165, 1032), Assert.Single(fixture.Adb.Taps));
+    }
+
     /// <summary>实际旧配置升级后不再叠加十五秒；点击后从新帧确认到达，过渡画面继续等待。</summary>
     [Theory]
     [InlineData(false)]

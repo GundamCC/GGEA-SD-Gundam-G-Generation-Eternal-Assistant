@@ -76,6 +76,7 @@ public partial class MainWindow
         }
         var serial = await GetOnlineTaskSerialAsync(execution, BallFactoryView.BallFactoryStatusText, _windowTasks.Token);
         if (serial is null) return;
+        await using var incident = GetRecognitionEvidence().BeginTask(serial, "BallFactory");
         var targetGp = _ballFactoryTargetGp;
         _ballFactoryRunning = true;
         _ballFactoryCts = CancellationTokenSource.CreateLinkedTokenSource(_windowTasks.Token);
@@ -128,6 +129,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
+            Vision.RecognitionEvidence.MarkFailure(serial);
             BallFactoryView.BallFactoryStatusText.Text = L.Format($"铁球工厂已停止：{ex.Message}");
             _logger.Error(BallFactoryView.BallFactoryStatusText.Text);
         }

@@ -41,7 +41,7 @@ public partial class MainWindow
         bossBattle?.Validate(settings);
         var navigation = new HistoryProgressNavigator(automation, vision, catalog, work, serial, log, async token =>
         {
-            if (!await EnsureMainScreenAsync(serial, token)) throw new InvalidOperationException(L.Text("未确认主界面，停止历史导航。"));
+            await RequireQueueHomeAsync(serial, token, L.Text("未确认主界面，停止历史导航。"));
             var menu = await new StageMenuEntryService(automation, log).OpenFromHomeAsync(serial, _mainLayout,
                 Math.Max(0, _config.StagePageSettleMs), token);
             if (!menu.Success) throw new InvalidOperationException(menu.Message);

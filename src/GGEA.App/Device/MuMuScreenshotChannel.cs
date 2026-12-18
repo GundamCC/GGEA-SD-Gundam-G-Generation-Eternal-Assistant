@@ -16,9 +16,17 @@ internal sealed class MuMuScreenshotChannel(
     private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
 
     /// <summary>回退状态只属于同次设备启动，五分钟后重新探测；缓存期间仍每帧校验显示屏。</summary>
-    internal async Task<byte[]> CaptureAsync(string serial, CancellationToken ct)
+    internal async Task<byte[]> CaptureAsync(string serial, CancellationToken ct, bool requireNative = false)
     {
         ct.ThrowIfCancellationRequested();
+        // 已绑定独立游戏标签的恢复只允许新建原生截图进程，不得复用旧的默认屏回退记录。
+        if (requireNative)
+        {
+            _fallback.TryRemove(serial, out _);
+            var fresh = await nativeCapture(serial, ct);
+            ct.ThrowIfCancellationRequested();
+            return fresh;
+        }
         var boot = await ReadIdentityAsync(serial, ct);
         var cached = boot != Guid.Empty && _fallback.TryGetValue(serial, out var state)
             && state.Boot == boot && state.RetryAt > _clock();

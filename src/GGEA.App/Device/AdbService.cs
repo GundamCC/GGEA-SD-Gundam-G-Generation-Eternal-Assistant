@@ -41,7 +41,8 @@ public sealed class AdbService : IAdbService
             _blueStacksShell = new BlueStacksShell(
                 (args, timeout, ct) => RunRawTextAsync(args, timeout, ct, includeStandardError: true), log);
         _preferMuMuNativeScreenshot = preferMuMuNativeScreenshot;
-        DeviceTextAsync = (args, timeout, ct) => RunTextAsync(args, timeout, ct, includeStandardError: true);
+        DeviceTextAsync = (args, timeout, ct) => RunTextAsync(args, timeout, ct,
+            includeStandardError: args[^1] != "/proc/sys/kernel/random/boot_id");
         DeviceBytesAsync = RunBytesAsync;
         Func<string?> manager = () =>
             Path.GetFileName(emulatorPath).Equals("MuMuManager.exe", StringComparison.OrdinalIgnoreCase)
@@ -126,62 +127,103 @@ public sealed class AdbService : IAdbService
         return png;
     }
 
+    internal readonly record struct ScreenshotRecovery(Guid BootId, int Display, ulong? Physical, bool AlternateChannel);
+
     /// <summary>截图传输与兼容校验有独立预算；异常诊断在预算外执行，不能被包装成 ADB 捕获失败。</summary>
-    internal async Task<(byte[] Png, int Display, ulong? Physical)> CaptureScreenshotAsync(string serial, CancellationToken ct)
+    internal async Task<(byte[] Png, int Display, ulong? Physical)> CaptureScreenshotAsync(string serial, CancellationToken ct,
+        ScreenshotRecovery? recovery = null)
     {
         var timer = Stopwatch.StartNew();
         var stage = "读取游戏显示屏";
         var command = "shell dumpsys activity activities";
         var requestToken = ct;
+        // 显示屏探测或身份核验本身超时时，不再对尚未确认的目标追加内存探测。
+        var captureStarted = false;
         using var screenshotTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        screenshotTimeout.CancelAfter(_screenshotTimeoutMs);
+        var budget = recovery is null ? _screenshotTimeoutMs : Math.Min(_screenshotTimeoutMs, 8000);
+        screenshotTimeout.CancelAfter(budget);
         ct = screenshotTimeout.Token;
+        // 两端核验均在本帧预算内。不能用同端口、同分辨率替代原来的 Android 启动身份。
+        async Task VerifyBootAsync()
+        {
+            if (recovery is not { } expected) return;
+            stage = L.Text("核验截图恢复设备");
+            command = "shell cat /proc/sys/kernel/random/boot_id";
+            if (!Guid.TryParse(await GetBootIdAsync(serial, ct), out var boot) || boot != expected.BootId || boot == Guid.Empty)
+                throw AdbException.Terminal(L.Text("设备启动身份已变化或无法确认，已停止截图恢复"));
+            ct.ThrowIfCancellationRequested();
+        }
         try
         {
-            var display = await _mumuInput.TryResolveDisplayAsync(serial, ct);
+            await VerifyBootAsync();
+            stage = "读取游戏显示屏";
+            command = "shell dumpsys activity activities";
+            var display = recovery is null ? await _mumuInput.TryResolveDisplayAsync(serial, ct)
+                : await _mumuInput.ResolveDisplayAsync(serial, ct);
+            if (recovery is { } expected && display != expected.Display)
+                throw AdbException.Terminal("游戏显示屏或分辨率已改变，请重新开始操作");
+            var channel = recovery is { AlternateChannel: true } ? "shell" : "exec-out";
             if (display is > 0)
             {
                 // SDK 可能返回尺寸正确的其他标签页。存在 Android 物理映射时直接读取目标屏。
                 command = "shell dumpsys display";
                 var physical = await _mumuInput.ReadPhysicalDisplayAsync(serial, display.Value, ct);
+                if (recovery is { } bound && physical != bound.Physical)
+                    throw AdbException.Terminal("游戏显示屏或分辨率已改变，请重新开始操作");
                 if (physical is not null)
                 {
                     var id = physical.Value.ToString(CultureInfo.InvariantCulture);
-                    command = $"exec-out screencap -d {id} -p";
+                    command = $"{channel} screencap -d {id} -p";
                     stage = "执行指定显示屏截图";
-                    var frame = await DeviceBytesAsync(["-s", serial, "exec-out", "screencap", "-d", id, "-p"], _screenshotTimeoutMs, ct);
+                    captureStarted = true;
+                    var frame = await DeviceBytesAsync(["-s", serial, channel, "screencap", "-d", id, "-p"], budget, ct);
                     var normalized = AdbScreenshotOutput.Normalize(frame, out _);
+                    if (recovery.HasValue) AdbScreenshotOutput.ValidateRecoveredImage(normalized);
                     stage = "复核游戏显示屏";
                     command = "shell dumpsys activity activities";
                     if (await _mumuInput.ResolveDisplayAsync(serial, ct) != display)
-                        throw new AdbException("截图期间游戏标签或物理屏幕发生变化，本帧已丢弃");
+                        throw AdbException.Terminal("截图期间游戏标签或物理屏幕发生变化，本帧已丢弃");
                     command = "shell dumpsys display";
                     if (await _mumuInput.ReadPhysicalDisplayAsync(serial, display.Value, ct) != physical)
-                        throw new AdbException("截图期间游戏标签或物理屏幕发生变化，本帧已丢弃");
+                        throw AdbException.Terminal("截图期间游戏标签或物理屏幕发生变化，本帧已丢弃");
+                    await VerifyBootAsync();
                     var route = $"serial={serial}，logical={display}，physical={id}";
                     if (Interlocked.Exchange(ref _lastTargetRoute, route) != route)
                         _log.Info($"截图通道=ADB 指定游戏标签，{route}");
                     return (normalized, display.Value, physical);
                 }
                 if (!_preferMuMuNativeScreenshot)
-                    throw new AdbException("游戏位于独立显示屏，请启用原生截图；未截取安卓桌面");
+                    throw AdbException.Terminal("游戏位于独立显示屏，请启用原生截图；未截取安卓桌面");
                 stage = "MuMu 截图能力探测及安全回退";
-                command = "MuMuNative -> ADB（校验后回退）";
+                command = recovery.HasValue ? "MuMuNative" : "MuMuNative -> ADB（校验后回退）";
                 // 身份查询与两种截图共用总预算，防止多个内部超时叠加。
-                return (await _mumuScreenshotChannel.CaptureAsync(serial, ct), display.Value, null);
+                captureStarted = true;
+                var native = await _mumuScreenshotChannel.CaptureAsync(serial, ct, requireNative: recovery.HasValue);
+                if (recovery.HasValue)
+                {
+                    AdbScreenshotOutput.ValidateRecoveredImage(native);
+                    if (await _mumuInput.ResolveDisplayAsync(serial, ct) != display ||
+                        await _mumuInput.ReadPhysicalDisplayAsync(serial, display.Value, ct) is not null)
+                        throw AdbException.Terminal("截图期间游戏标签或物理屏幕发生变化，本帧已丢弃");
+                    await VerifyBootAsync();
+                }
+                return (native, display.Value, null);
             }
-            command = "exec-out screencap -p";
+            command = $"{channel} screencap -p";
             stage = "执行命令";
+            captureStarted = true;
             var bytes = await DeviceBytesAsync(
-                new[] { "-s", serial, "exec-out", "screencap", "-p" },
-                _screenshotTimeoutMs, ct);
+                new[] { "-s", serial, channel, "screencap", "-p" }, budget, ct);
             stage = "校验输出（exit=0）";
             ct.ThrowIfCancellationRequested();
             var png = AdbScreenshotOutput.Normalize(bytes, out var prefixLength, out var newlineRecovered);
+            if (recovery.HasValue) AdbScreenshotOutput.ValidateRecoveredImage(png);
             stage = "复核游戏显示屏";
             command = "shell dumpsys activity activities";
-            if (await _mumuInput.TryResolveDisplayAsync(serial, ct) is > 0)
-                throw new AdbException("截图期间游戏切换至独立显示屏，本帧已丢弃");
+            if ((recovery is null ? await _mumuInput.TryResolveDisplayAsync(serial, ct)
+                : await _mumuInput.ResolveDisplayAsync(serial, ct)) is > 0)
+                throw AdbException.Terminal("截图期间游戏切换至独立显示屏，本帧已丢弃");
+            await VerifyBootAsync();
             ct.ThrowIfCancellationRequested();
             if ((prefixLength > 0 || newlineRecovered) && Interlocked.Exchange(ref _prefixRecoveryReported, 1) == 0)
                 _log.Warn($"截图输出兼容恢复 [serial={serial}]: 已移除 {prefixLength} 字节前缀，换行转换恢复={newlineRecovered}，PNG 结构、CRC 与像素解码验证通过；后续同类恢复不重复提示，未记录前缀内容");
@@ -189,20 +231,20 @@ public sealed class AdbService : IAdbService
         }
         catch (OperationCanceledException) when (!requestToken.IsCancellationRequested)
         {
-            var warning = await ReadLowMemoryWarningAsync(serial, requestToken);
-            var message = $"截图准备超过总时限（{_screenshotTimeoutMs}ms），阶段={stage}；本次截图停止";
-            throw new AdbException(message + warning) { MemoryWarning = warning };
+            var warning = captureStarted && !recovery.HasValue ? await ReadLowMemoryWarningAsync(serial, requestToken) : null;
+            var message = $"截图准备超过总时限（{budget}ms），阶段={stage}；本次截图停止";
+            throw new AdbException(message + warning) { MemoryWarning = warning, Fault = ScreenshotFault.Transport };
         }
         catch (AdbException ex)
         {
             timer.Stop(); // 命令耗时不包含环境日志采集时间。
             var environment = _diagnostics is null ? "environment=disabled"
                 : await _diagnostics.CaptureAsync("screenshot-failure", _adbPath, _emulatorPath, serial, stage);
-            var warning = ex.GetBaseException() is TimeoutException
+            var warning = captureStarted && !recovery.HasValue && ex.GetBaseException() is TimeoutException
                 ? await ReadLowMemoryWarningAsync(serial, requestToken) : null;
             throw new AdbException(
                 $"截图失败 [serial={serial}, adb={_adbPath}, command={command}, " +
-                $"{environment}, stage={stage}, elapsedMs={timer.ElapsedMilliseconds}, timeoutMs={_screenshotTimeoutMs}]: {ex.Message}{warning}", ex) { MemoryWarning = warning };
+                $"{environment}, stage={stage}, elapsedMs={timer.ElapsedMilliseconds}, timeoutMs={budget}]: {ex.Message}{warning}", ex) { MemoryWarning = warning };
         }
     }
 
@@ -378,7 +420,7 @@ public sealed class AdbService : IAdbService
 
     /// <summary>同一内核的不同 ADB 连接共享 boot_id；不使用可伪装的型号进行去重。</summary>
     public async Task<string> GetBootIdAsync(string serial, CancellationToken ct = default)
-        => (await RunTextAsync(new[] { "-s", serial, "shell", "cat", "/proc/sys/kernel/random/boot_id" }, _commandTimeoutMs, ct)).Trim();
+        => (await DeviceTextAsync(["-s", serial, "shell", "cat", "/proc/sys/kernel/random/boot_id"], _commandTimeoutMs, ct)).Trim();
 
     public async Task LaunchAppAsync(string serial, string package, CancellationToken ct = default)
     {
@@ -721,7 +763,16 @@ public sealed class AdbService : IAdbService
         if (process.ExitCode != 0)
         {
             var detail = string.IsNullOrWhiteSpace(stderr) ? "无错误输出" : stderr.Trim();
-            throw new AdbException($"ADB 执行失败（exit {process.ExitCode}）: {detail}");
+            throw new AdbException($"ADB 执行失败（exit {process.ExitCode}）: {detail}") { Fault = ClassifyFailure(detail) };
         }
+    }
+
+    // 只解析 ADB 原始错误，不对带路径、序列号和诊断信息的完整日志做关键字推断。
+    internal static ScreenshotFault ClassifyFailure(string detail)
+    {
+        if (Regex.IsMatch(detail, @"unauthorized|more than one device|no permissions", RegexOptions.IgnoreCase))
+            return ScreenshotFault.Terminal;
+        return Regex.IsMatch(detail, @"device offline|device [^\r\n]+ not found|no devices/emulators found|connection (reset|closed|refused)|error: closed|broken pipe|transport error", RegexOptions.IgnoreCase)
+            ? ScreenshotFault.Transport : ScreenshotFault.Frame;
     }
 }

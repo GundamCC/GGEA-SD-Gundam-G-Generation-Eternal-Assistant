@@ -1,5 +1,11 @@
 namespace GGEA.App.Device;
 
+/// <summary>仅供普通截图在失败后复核原设备并重取新帧，输入预检与单次取证不使用此接口。</summary>
+internal interface IRecoverableScreenshotSource
+{
+    Task<byte[]> RetryScreenshotAsync(string serial, bool alternateChannel, CancellationToken ct);
+}
+
 /// <summary>
 /// ADB 操作接口，方便测试时用假实现替换。
 /// </summary>

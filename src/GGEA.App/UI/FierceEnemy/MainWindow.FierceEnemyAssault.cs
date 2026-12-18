@@ -131,6 +131,7 @@ public partial class MainWindow
         { FierceEnemyAssaultView.FierceEnemyAssaultStatusText.Text = L.Text("请先连接并选择模拟器。"); return; }
         var serial = await GetOnlineTaskSerialAsync(execution, FierceEnemyAssaultView.FierceEnemyAssaultStatusText, _windowTasks.Token);
         if (serial is null) return;
+        await using var incident = GetRecognitionEvidence().BeginTask(serial, "FierceEnemy");
         if (FierceEnemyAssaultView.FierceEnemyUnitBox.SelectedItem is not FierceEnemyUnit unit ||
             FierceEnemyAssaultView.FierceEnemyDifficultyBox.SelectedItem is not FierceEnemyDifficulty difficulty)
         { FierceEnemyAssaultView.FierceEnemyAssaultStatusText.Text = L.Text("请先选择强敌单位和难度。"); return; }
@@ -151,12 +152,20 @@ public partial class MainWindow
                     _stageLayout, selection, ct);
             FierceEnemyAssaultView.FierceEnemyAssaultStatusText.Text = result.Message;
             if (result.Success || result.IsUnavailable) _logger.Info(result.Message);
-            else _logger.Warn(result.Message);
+            else
+            {
+                Vision.RecognitionEvidence.MarkFailure(serial);
+                _logger.Warn(result.Message);
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         { FierceEnemyAssaultView.FierceEnemyAssaultStatusText.Text = L.Text("强敌来袭略过已中止。"); _logger.Info(FierceEnemyAssaultView.FierceEnemyAssaultStatusText.Text); }
         catch (Exception ex)
-        { FierceEnemyAssaultView.FierceEnemyAssaultStatusText.Text = L.Format($"强敌来袭略过已停止：{ex.Message}"); _logger.Error(FierceEnemyAssaultView.FierceEnemyAssaultStatusText.Text); }
+        {
+            Vision.RecognitionEvidence.MarkFailure(serial);
+            FierceEnemyAssaultView.FierceEnemyAssaultStatusText.Text = L.Format($"强敌来袭略过已停止：{ex.Message}");
+            _logger.Error(FierceEnemyAssaultView.FierceEnemyAssaultStatusText.Text);
+        }
         finally
         {
             _fierceEnemyAssaultCts.Dispose();

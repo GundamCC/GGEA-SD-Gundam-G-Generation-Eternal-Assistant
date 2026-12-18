@@ -1,4 +1,6 @@
 using System.Windows.Documents;
+using GGEA.App.Automation;
+using GGEA.App.Vision;
 using GGEA.App.Config;
 using GGEA.App.Localization;
 using GGEA.App.Tasks;
@@ -11,9 +13,11 @@ public partial class MainWindow
     private async Task<DailyQueueOutcome> ExecuteDailyPlanAsync(string serial, IReadOnlyList<DailyTaskItem> dailyPlan,
         ApConsumptionTaskChain? apTaskChain, IReadOnlyList<RewardTaskItem> rewardPlan, DailyRun run, CancellationToken ct)
     {
+        var homeExhausted = false;
         // 中断原因属于队列，不借用会被收尾步骤覆盖的状态栏作为唯一存储。
         DailyQueueOutcome StopDailyQueue(DailyTaskItem task, string reason, DailyQueueOutcome outcome)
         {
+            if (!homeExhausted) RecognitionEvidence.MarkFailure(serial);
             if (!run.ResultRecorded) run.Record(task, false, reason);
             run.Summary.SetInterruption(task.Name, reason);
             var message = run.Summary.GetInterruptionMessage()!;
@@ -32,14 +36,23 @@ public partial class MainWindow
             return StopDailyQueue(task, reason, outcome);
         }
 
-        async Task<DailyQueueOutcome?> RecoverTaskAsync(DailyTaskItem task, string reason, List<string> failures)
+        var checkedFailure = false;
+        async Task<DailyQueueOutcome?> RecoverTaskAsync(DailyTaskItem task, string reason, List<string> failures,
+            string? knownError = null)
         {
             ct.ThrowIfCancellationRequested();
+            if (homeExhausted)
+                return StopDailyQueue(task, L.Format($"{reason}；{task.Name}结束后未能恢复主界面。"), DailyQueueOutcome.Unsafe);
             _logger!.Warn(L.Format($"{task.Name}未完成，尝试恢复主界面：{reason}"));
-            if (await _automation!.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } error)
+            // 恢复自身抛错或子流程已经耗尽等待时，外层不可再从头启动相同的导航。
+            homeExhausted = true;
+            var recovery = await RecoverQueueHomeAsync(serial, ct, knownError);
+            if (recovery.Error is { } error)
                 return StopDailyQueue(task, ReportConnectionError(L.Text("每日"), error), DailyQueueOutcome.Unsafe);
-            if (!await EnsureMainScreenAsync(serial, ct) && !await ObserveHomeAsync(serial, ct))
-                return await DiagnoseAndStopAsync(task, L.Format($"{reason}；{task.Name}结束后未能恢复主界面。"), DailyQueueOutcome.Unsafe);
+            if (!recovery.Home)
+                return StopDailyQueue(task, L.Format($"{reason}；{task.Name}结束后未能恢复主界面。"), DailyQueueOutcome.Unsafe);
+            homeExhausted = false;
+            checkedFailure = true;
             failures.Add(reason);
             _logger.Info(L.Format($"已恢复主界面，{task.Name}记为未完成，继续后续每日任务。"));
             return null;
@@ -50,6 +63,9 @@ public partial class MainWindow
         foreach (var task in dailyPlan.Where(task => task.Kind != DailyTaskKind.ClaimMissionReward))
         {
             await _adb!.PauseGate.WaitForRunningAsync(ct);
+            await using var incident = GetRecognitionEvidence().BeginTask(serial, task.Kind.ToString());
+            _executionMonitor?.ResetTapHistory(serial);
+            homeExhausted = checkedFailure = false;
             run.Begin(task);
             ct.ThrowIfCancellationRequested();
 
@@ -57,13 +73,6 @@ public partial class MainWindow
             var entry = baseRoute.Begin(task.Kind);
             var continueAtBase = entry is BaseEntry.Cruise or BaseEntry.Requests;
             bool allowAnnouncement = allowInitialAnnouncement;
-            if (!continueAtBase && task.Kind != DailyTaskKind.LimitedEvent && !await EnsureMainScreenAsync(serial, ct, allowAnnouncement) && !await ObserveHomeAsync(serial, ct))
-            {
-                AccountStatusText.Text = L.Text("未能确认主界面，任务中止");
-                return await DiagnoseAndStopAsync(task, AccountStatusText.Text, DailyQueueOutcome.Interrupted);
-            }
-
-            AccountStatusText.Text = L.Format($"执行：{task.Name}…");
             // 默认失败，只有服务明确返回成功才能计入成功；奖励子项合并为一个队列项。
             var taskSucceeded = false;
             var failedSubtasks = new List<string>();
@@ -72,6 +81,9 @@ public partial class MainWindow
 
             try
             {
+                if (!continueAtBase && task.Kind != DailyTaskKind.LimitedEvent)
+                    await RequireQueueHomeAsync(serial, ct, L.Text("未能确认主界面，任务中止"), allowAnnouncement);
+                AccountStatusText.Text = L.Format($"执行：{task.Name}…");
                 switch (task.Kind)
                 {
                     case DailyTaskKind.HarvestBattleship:
@@ -106,7 +118,15 @@ public partial class MainWindow
                                 {
                                     run.Summary.RecordNotice(message);
                                     Dispatcher.InvokeAsync(() => ShowWindowsNotification(message, L.Text("角色要求"), false));
-                                }, recoverMain: EnsureMainScreenAsync,
+                                }, recoverMain: async (device, token) =>
+                                {
+                                    if (homeExhausted) return false;
+                                    homeExhausted = true;
+                                    var recovery = await RecoverQueueHomeAsync(device, token, diagnose: false);
+                                    if (recovery.Error is { } error) throw new ConnectionErrorException(error);
+                                    homeExhausted = !recovery.Home;
+                                    return recovery.Home;
+                                },
                                 openViaMission: entry == BaseEntry.Mission
                                     ? (device, token) => new MissionEntryService(_adb!, _automation!)
                                         .OpenCharacterRequestsAsync(device, _config, _mainLayout, _missionLayout, token)
@@ -141,10 +161,15 @@ public partial class MainWindow
                         {
                             // 购买窗口中只允许关闭已确认的弹窗；关闭后再交给主页导航。
                             var reason = L.Text("商店未完成，等待确认已返回主界面。");
-                            if (!await ObserveHomeAsync(serial, ct) &&
-                                (!await _shopService.TryDismissPurchaseAsync(serial, _shopLayout, ct) ||
-                                 !await EnsureMainScreenAsync(serial, ct) && !await ObserveHomeAsync(serial, ct)))
-                                return await DiagnoseAndStopAsync(task, reason, DailyQueueOutcome.Unsafe);
+                            if (!await _mainScreenNavigator!.IsMainScreenAsync(serial, ct))
+                            {
+                                if (!await _shopService.TryDismissPurchaseAsync(serial, _shopLayout, ct))
+                                {
+                                    if (!await _mainScreenNavigator.IsMainScreenAsync(serial, ct))
+                                        return await DiagnoseAndStopAsync(task, reason, DailyQueueOutcome.Unsafe);
+                                }
+                                else await RequireQueueHomeAsync(serial, ct, reason);
+                            }
                             failedSubtasks.Add(reason);
                             break;
                         }
@@ -167,7 +192,7 @@ public partial class MainWindow
                         developmentResourcesInsufficient = shortageReason is not null;
                         if (developmentResourcesInsufficient)
                         {
-                            if (!await RecoverDevelopmentResourcesAsync(serial, shortageReason!, message => AccountStatusText.Text = message, ct) && !await ObserveHomeAsync(serial, ct))
+                            if (!await RecoverDevelopmentResourcesAsync(serial, shortageReason!, message => AccountStatusText.Text = message, ct))
                             {
                                 AccountStatusText.Text = L.Format($"{shortageReason}，取消或主界面恢复未完成，每日任务已停止。");
                                 _logger!.Error(AccountStatusText.Text);
@@ -205,8 +230,14 @@ public partial class MainWindow
 
                     case DailyTaskKind.LimitedEvent:
                         {
-                            await RunLimitedDailyTaskAsync(serial, task.LimitedEventSelection!, ct, allowAnnouncement);
-                            taskSucceeded = true;
+                            DailyQueueOutcome? recoveryStop = null;
+                            taskSucceeded = await RunLimitedDailyTaskAsync(serial, task.LimitedEventSelection!, ct, allowAnnouncement,
+                                async reason =>
+                                {
+                                    recoveryStop = await RecoverTaskAsync(task, reason, failedSubtasks);
+                                    return !recoveryStop.HasValue;
+                                });
+                            if (recoveryStop.HasValue) return recoveryStop.Value;
                         }
                         break;
 
@@ -247,7 +278,6 @@ public partial class MainWindow
                         {
                             recoveryStop = await RecoverTaskAsync(task, reason, failedSubtasks);
                             if (recoveryStop.HasValue) return false;
-                            _stageService!.Context.Invalidate();
                             return true;
                         }, ct);
                         if (recoveryStop.HasValue) return recoveryStop.Value;
@@ -267,14 +297,27 @@ public partial class MainWindow
                         break;
                 }
             }
+            catch (HomeNavigationTimeoutException ex)
+            {
+                return StopDailyQueue(task, ex.Message, DailyQueueOutcome.Unsafe);
+            }
+            catch (ConnectionErrorException ex) when (ex.Message == NetworkRecovery.Transient && !homeExhausted)
+            {
+                if (await RecoverTaskAsync(task, ex.Message, failedSubtasks, ex.Message) is { } stop) return stop;
+            }
             catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
             {
                 if (await RecoverTaskAsync(task, ex.Message, failedSubtasks) is { } stop) return stop;
             }
-            if (!taskSucceeded && !developmentResourcesInsufficient && await _automation!.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } failure)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                AccountStatusText.Text = ReportConnectionError(L.Text("每日"), failure);
-                return StopDailyQueue(task, AccountStatusText.Text, DailyQueueOutcome.Unsafe);
+                RecognitionEvidence.MarkFailure(serial);
+                throw;
+            }
+            if (!taskSucceeded && !checkedFailure && !developmentResourcesInsufficient && await _automation!.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } failure)
+            {
+                if (await RecoverTaskAsync(task, failure, failedSubtasks, failure) is { } stop) return stop;
+                baseRoute.Invalidate();
             }
             run.Record(task, taskSucceeded, string.Join("、", failedSubtasks));
         }

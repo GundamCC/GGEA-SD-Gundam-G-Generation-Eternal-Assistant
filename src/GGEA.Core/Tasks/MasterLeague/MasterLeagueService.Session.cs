@@ -124,7 +124,17 @@ public sealed partial class MasterLeagueService
 
     /// <summary>只捕获可恢复的设备/截图问题；资源损坏、代码错误和用户取消不能被吞掉。</summary>
     internal static bool IsRecoverableDeviceError(Exception ex, CancellationToken ct)
-        => !ct.IsCancellationRequested && ex is AdbException or ScreenshotCaptureException or ConnectionErrorException or TimeoutException;
+    {
+        if (ct.IsCancellationRequested) return false;
+        // 保留对同一设备暂时离线的等待，但不能跨越实例变化、游戏更新或不明确的消费结果。
+        for (Exception? error = ex; error is not null; error = error.InnerException)
+        {
+            if (error is AdbException { Fault: ScreenshotFault.Terminal } or OperationCanceledException) return false;
+            if (error is ConnectionErrorException connection)
+                return connection.Message is NetworkRecovery.Transient or ConnectionErrorException.Unclassified;
+        }
+        return ex is AdbException or ScreenshotCaptureException or TimeoutException;
+    }
 
     /// <summary>每次只根据当前帧推进一个动作，状态在输入前提交，避免输入超时后的重复消费。</summary>
     private async Task<(MasterLeagueResult? End, bool Acted, string Status)> AdvanceSessionAsync(string serial,
