@@ -105,6 +105,7 @@ public partial class MainWindow
                         // 出航中暂不可回收属于安全略过；只有定位或状态确认失败才计为失败。
                         taskSucceeded = harvestResult.Completed;
                         if (harvestResult.Completed) baseRoute.AtCruise();
+                        else failedSubtasks.Add(harvestResult.Message);
                         break;
                     }
 

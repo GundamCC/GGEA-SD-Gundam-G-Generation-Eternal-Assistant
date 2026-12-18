@@ -1,4 +1,6 @@
 using System.IO;
+using System.IO.Compression;
+using System.Text.Json;
 using GGEA.App.Automation;
 using GGEA.App.Config;
 using GGEA.App.Tasks;
@@ -61,6 +63,170 @@ public class PersonalBaseServiceTests
                     ((y + row) * 1920 + x) * 4, image.Width * 4);
         }
         return ImageCodec.EncodePng(pixels, 1920, 1080);
+    }
+
+    // 专项诊断必须来自超时前最后一次实际观察，不能用点击前画面或事后补截替代。
+    private static void AssertHarvestEvidence(TempDirectory temp, byte[] expectedPng, bool recycleClicked,
+        bool awaitingOkDisappear, bool reentered = false)
+    {
+        using var zip = ZipFile.OpenRead(Assert.Single(Directory.GetFiles(temp.Path, "*.zip")));
+        using var metadata = zip.GetEntry("diagnostic.json")!.Open();
+        using var json = JsonDocument.Parse(metadata);
+        Assert.Equal("battleship-harvest", json.RootElement.GetProperty("kind").GetString());
+        var context = json.RootElement.GetProperty("context");
+        Assert.Equal(recycleClicked, context.GetProperty("recycleClicked").GetBoolean());
+        Assert.Equal(awaitingOkDisappear, context.GetProperty("awaitingOkDisappear").GetBoolean());
+        Assert.Equal(reentered, context.GetProperty("reentered").GetBoolean());
+        Assert.True(context.GetProperty("observations").GetInt32() > 0);
+        Assert.False(string.IsNullOrWhiteSpace(context.GetProperty("lastObservation").GetString()));
+        using var frame = zip.GetEntry("frame.png")!.Open();
+        using var bytes = new MemoryStream();
+        frame.CopyTo(bytes);
+        var expected = ImageCodec.DecodePng(expectedPng);
+        var actual = ImageCodec.DecodePng(bytes.ToArray());
+        Assert.True(expected.Bgra.AsSpan().SequenceEqual(actual.Bgra));
+    }
+
+    /// <summary>只凭回收后的灰色按钮不能确认到账。退出巡航、重新定位战舰后，才可核对是否还有可收内容。</summary>
+    [Theory]
+    [InlineData("disabled")]
+    [InlineData("disabled", 1280)]
+    [InlineData("enabled")]
+    [InlineData("no-reopened-title")]
+    [InlineData("no-reopened-button")]
+    [InlineData("no-back")]
+    [InlineData("gray-only")]
+    [InlineData("no-map")]
+    [InlineData("no-entry")]
+    [InlineData("reward")]
+    [InlineData("reward", 1280)]
+    [InlineData("blank-after-ok")]
+    [InlineData("cancel")]
+    public async Task HarvestBattleshipAsync_ReceiptVerificationNeverSubmitsTwice(string scene, int deviceWidth = 1920)
+    {
+        using var temp = new TempDirectory();
+        using var stop = new CancellationTokenSource();
+        var config = new AppConfig();
+        var header = (BaseFixture("cruise_header"), 0, 0);
+        var baseHeader = (BaseFixture("base_header"), 0, 0);
+        var ship = ConfigService.ResolvePath(config.BattleshipTemplate);
+        var enabled = (Path: ConfigService.ResolvePath(config.RecycleAllTemplate), 1500, 810);
+        var disabled = (Path: ConfigService.ResolvePath(config.RecycleAllDisabledTemplate), 1500, 810);
+        // 按反馈设备的实际分辨率经历一次缩放，再用业务层收到的归一化画面回放。
+        byte[] Frame(params (string Path, int X, int Y)[] parts) =>
+            TestImageFactory.ThroughResolution(BaseFrame(parts), deviceWidth);
+        var map = Frame(baseHeader, (ship, 410, 300));
+        var ready = Frame(header, enabled);
+        var sailing = Frame(header, disabled);
+        var gray = Frame(disabled);
+        var submitted = scene switch
+        {
+            "no-back" => Frame((ConfigService.ResolvePath("resources/templates/base/battleship_cruise/title_cruise.png"), 216, 17), disabled),
+            "gray-only" => gray,
+            "reward" or "blank-after-ok" => Frame(header, disabled, (BaseFixture("reward_ok"), 770, 905)),
+            _ => sailing
+        };
+        var relocated = (ship, 615, 428);
+        var secondMap = scene switch
+        {
+            "no-map" => Frame(relocated),
+            "no-entry" => Frame(baseHeader),
+            _ => Frame(baseHeader, relocated)
+        };
+        var titleOnly = Frame(header);
+        var blank = Frame();
+        var adb = new FakeAdbService(map);
+        int initialFrames = 0, receiptFrames = 0, entries = 0, reopenedFrames = 0;
+        adb.ScreenshotProvider = () => adb.Taps.Count switch
+        {
+            1 => map,
+            2 when initialFrames++ == 0 => ready,
+            // 回收响应先把按钮置灰。OK 只出现一帧，此时仍有灰色按钮和返回箭头。
+            3 when scene == "reward" => ++receiptFrames == 2 ? submitted : sailing,
+            3 => submitted,
+            4 when scene == "reward" => sailing,
+            4 when scene == "blank-after-ok" => blank,
+            4 when scene is "no-map" or "no-entry" => secondMap,
+            // 返回后只有地图首帧出现战舰，且位置已经改变。不能复用第一次打开的坐标。
+            4 when entries++ == 0 => secondMap,
+            5 when scene == "enabled" => ready,
+            5 when scene == "no-reopened-button" => titleOnly,
+            // 详情页标题只可见一帧，下一帧才出现灰色按钮。没看到标题则不能沿用返回前的页面身份。
+            5 when scene == "disabled" && reopenedFrames++ == 0 => titleOnly,
+            5 => gray,
+            _ => throw new InvalidOperationException("战舰复核出现非预期点击或遗漏单帧入口。")
+        };
+        if (scene == "cancel")
+            adb.BeforeScreenshotAsync = (_, token) =>
+            {
+                if (adb.Taps.Count == 3) stop.Cancel();
+                token.ThrowIfCancellationRequested();
+                return Task.CompletedTask;
+            };
+        var matcher = new TemplateMatcher();
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, matcher, log);
+        var service = new PersonalBaseService(automation, new BattleshipLocator(adb, matcher, log), log)
+        {
+            HarvestEvidence = new RecognitionEvidence(temp.Path, log)
+        };
+        var harvest = service.HarvestBattleshipAsync("serial", CreateMainLayout(), ShippedBaseLayout(),
+            ship, null, enabled.Path, disabled.Path, ConfigService.ResolvePath(config.HarvestOkTemplate),
+            maxDrags: 0, stepDelayMs: 0, networkSettleDelayMs: 0, waitTimeoutMs: 1800, ct: stop.Token, pollIntervalMs: 40);
+        if (scene == "cancel")
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => harvest);
+            Assert.Equal(3, adb.Taps.Count);
+            Assert.Empty(Directory.GetFiles(temp.Path, "*.zip"));
+            return;
+        }
+        var result = await harvest;
+        Assert.Empty(adb.Swipes);
+        Assert.Equal((184, 977), adb.Taps[0]);
+        Assert.Equal((495, 323), adb.Taps[1]);
+        Assert.InRange(adb.Taps[2].X, 1660, 1690);
+        Assert.InRange(adb.Taps[2].Y, 850, 890);
+        if (scene == "reward")
+        {
+            Assert.True(result.Success);
+            Assert.Equal(2, receiptFrames);
+            Assert.Equal(4, adb.Taps.Count);
+            Assert.InRange(adb.Taps[3].X, 900, 1020);
+            Assert.InRange(adb.Taps[3].Y, 950, 1030);
+            return;
+        }
+        if (scene == "blank-after-ok")
+        {
+            Assert.Equal(BattleshipHarvestStatus.Timeout, result.Status);
+            Assert.Equal(4, adb.Taps.Count);
+            AssertHarvestEvidence(temp, blank, recycleClicked: true, awaitingOkDisappear: true, reentered: false);
+            return;
+        }
+        var reopened = scene is "disabled" or "enabled" or "no-reopened-title" or "no-reopened-button";
+        var returned = reopened || scene is "no-map" or "no-entry";
+        Assert.Equal(reopened ? 5 : returned ? 4 : 3, adb.Taps.Count);
+        if (returned)
+        {
+            Assert.InRange(adb.Taps[3].X, 60, 170);
+            Assert.InRange(adb.Taps[3].Y, 14, 89);
+        }
+        if (reopened) Assert.Equal((700, 451), adb.Taps[4]);
+        Assert.False(result.Success);
+        Assert.Equal(scene == "disabled", result.Completed);
+        Assert.Equal(scene == "disabled" ? BattleshipHarvestStatus.NotReady : BattleshipHarvestStatus.Timeout, result.Status);
+        if (result.Completed) Assert.Contains("未确认奖励到账", result.Message);
+        if (!result.Completed)
+        {
+            var last = scene switch
+            {
+                "enabled" => ready,
+                "no-reopened-title" => gray,
+                "no-reopened-button" => titleOnly,
+                "no-map" or "no-entry" => secondMap,
+                _ => submitted
+            };
+            AssertHarvestEvidence(temp, last, recycleClicked: true, awaitingOkDisappear: false, reentered: reopened);
+        }
     }
 
     [Theory]
@@ -438,13 +604,20 @@ public class PersonalBaseServiceTests
         if (!staysOpen) adb.EnqueueScreenshots(ImageCodec.EncodePng(baseScreen, 1920, 1080));
         var log = new TestLog();
         var service = new PersonalBaseService(new AutomationService(adb, new TemplateMatcher(), log),
-            new BattleshipLocator(adb, new TemplateMatcher(), log), log);
+            new BattleshipLocator(adb, new TemplateMatcher(), log), log)
+        {
+            HarvestEvidence = new RecognitionEvidence(temp.Path, log)
+        };
         var result = await service.HarvestBattleshipAsync("serial", CreateMainLayout(), CreateBaseLayout(),
             ship, mask, enabledPath, disabledPath, okPath, stepDelayMs: 0, networkSettleDelayMs: 0,
             waitTimeoutMs: slowCapture ? 4400 : 2200, threshold: 0.9, pollIntervalMs: 10);
         Assert.Equal(staysOpen ? BattleshipHarvestStatus.Timeout : BattleshipHarvestStatus.NotReady, result.Status);
         Assert.Equal(new[] { (184, 977), (450, 350), (950, 980) }, adb.Taps);
-        if (staysOpen) Assert.DoesNotContain(log.Entries, e => e.Message.Contains("战舰出航中"));
+        if (staysOpen)
+        {
+            Assert.DoesNotContain(log.Entries, e => e.Message.Contains("战舰出航中"));
+            AssertHarvestEvidence(temp, ImageCodec.EncodePng(reward, 1920, 1080), recycleClicked: false, awaitingOkDisappear: true);
+        }
     }
 
     /// <summary>回收后没出现结果弹窗，不能将点击请求当成已成功收获。</summary>
@@ -462,16 +635,24 @@ public class PersonalBaseServiceTests
         var screen = TestImageFactory.CreateBgra(1920, 1080, 20);
         TestImageFactory.PasteBlock(screen, 1920, 100, 100, 400, 300, 150);
         TestImageFactory.PasteBlock(screen, 1920, 190, 70, 1590, 840, 200);
-        var adb = new FakeAdbService(ImageCodec.EncodePng(screen, 1920, 1080));
+        var before = ImageCodec.EncodePng(screen, 1920, 1080);
+        var adb = new FakeAdbService(before);
+        TestImageFactory.PasteBlock(screen, 1920, 30, 30, 1200, 400, 120);
+        var after = ImageCodec.EncodePng(screen, 1920, 1080);
+        adb.ScreenshotProvider = () => adb.Taps.Count >= 3 ? after : before;
         var log = new TestLog();
         var service = new PersonalBaseService(new AutomationService(adb, new TemplateMatcher(), log),
-            new BattleshipLocator(adb, new TemplateMatcher(), log), log);
+            new BattleshipLocator(adb, new TemplateMatcher(), log), log)
+        {
+            HarvestEvidence = new RecognitionEvidence(temp.Path, log)
+        };
         var result = await service.HarvestBattleshipAsync("serial", CreateMainLayout(), CreateBaseLayout(),
             ship, mask, enabledPath, disabledPath, okPath, stepDelayMs: 0, networkSettleDelayMs: 0,
             waitTimeoutMs: 1100, threshold: 0.9, pollIntervalMs: 10);
         Assert.Equal(BattleshipHarvestStatus.Timeout, result.Status);
         Assert.False(result.Completed);
         Assert.Equal(3, adb.Taps.Count);
+        AssertHarvestEvidence(temp, after, recycleClicked: true, awaitingOkDisappear: false);
     }
 
     /// <summary>测试用临时目录，自动清理。</summary>
