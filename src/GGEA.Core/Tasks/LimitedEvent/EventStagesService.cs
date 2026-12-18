@@ -16,6 +16,7 @@ internal sealed class EventStagesService(AutomationService automation, string se
     internal static SelectStageTitleRecognizer CreateStoryTitleRecognizer() => new(PathFor("story"));
     private readonly Lazy<SelectStageTitleRecognizer> storyTitle = new(CreateStoryTitleRecognizer);
     private readonly Lazy<TemplateImages> missionEntry = new(() => new(PathFor("mission_entry"), includeLowResolution: true));
+    private readonly StageEntryButtonRecognizer compactMissionEntry = new();
     private static readonly Roi MissionEntryArea = new(1110, 820, 280, 118);
     internal static SelectStageTitleRecognizer CreateSupplyTitleRecognizer() =>
         new(ConfigService.Resources.TemplateCandidates(PathFor("medal_supply_title")).ToArray(), glyphsOnly: true);
@@ -522,9 +523,11 @@ internal sealed class EventStagesService(AutomationService automation, string se
             // 只在本次进入故事页时确认标题。入口随后才绘制时，海报光效可能已遮住标题。
             if (!storyConfirmed) storyConfirmed = await Match(last, Story, ct) is not null;
             if (!storyConfirmed) continue;
-            // 720p 归一化使“使命”笔画变软。主模板未命中时只在原区域、原阈值补试低分辨率候选。
-            var entry = await Task.Run(() => missionEntry.Value.Match(matcher, last,
-                RecognitionRegions.MaximumButtonThreshold, MissionEntryArea, ct), ct);
+            // 分期故事页的“使命”字形略小。原图和 720p 候选均落空时，在同帧原区域核对 98% 字形和完整底纹。
+            var entry = await Task.Run(() =>
+                missionEntry.Value.Match(matcher, last, RecognitionRegions.MaximumButtonThreshold, MissionEntryArea, ct)
+                ?? compactMissionEntry.Match(last, PathFor("mission_entry"), MissionEntryArea,
+                    RecognitionRegions.MaximumButtonThreshold, ct, templateScale: .98), ct);
             if (entry is null) continue;
             await automation.TapAsync(serial, entry.CenterX, entry.CenterY, ct);
             await SelectTab(Daily, E("mission_daily_inactive", DailyTabArea, RecognitionRegions.MaximumButtonThreshold) with { BlueTab = false }, ct);

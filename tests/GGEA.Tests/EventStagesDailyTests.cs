@@ -287,6 +287,65 @@ public class EventStagesDailyTests
         Assert.InRange(device.Taps[1].Y, 20, 90);
     }
 
+    // 两期实测入口比旧版略小。可用本机故障帧覆盖默认夹具，原图不随测试分发。
+    [Theory]
+    [InlineData("first")]
+    [InlineData("second")]
+    public async Task CompactMissionEntryOpensOnFirstVisibleFrame(string phase)
+    {
+        byte[] Fixture(string name) => File.ReadAllBytes(ConfigService.ResolvePath($"Fixtures/Navigation/{name}.png"));
+        var title = Fixture($"missing-link-{phase}-navigation");
+        var directory = Environment.GetEnvironmentVariable("GGEA_TEST_COMPACT_MISSION_DIR");
+        byte[] story;
+        if (!string.IsNullOrWhiteSpace(directory))
+            story = File.ReadAllBytes(Path.Combine(directory, phase + ".png"));
+        else
+        {
+            // 用不同于生产候选的缩放和插值复现旧识别漏检。标题已消失，按钮只出现一次。
+            using var frame = Cv2.ImDecode(title, ImreadModes.Color);
+            using var entry = Cv2.ImDecode(File.ReadAllBytes(EventStagesService.PathFor("mission_entry")), ImreadModes.Color);
+            using var header = frame[new Rect(190, 0, 470, 105)];
+            header.SetTo(Scalar.Black);
+            using var area = frame[new Rect(1176, 852, 104, 62)];
+            Cv2.Resize(entry, area, area.Size(), interpolation: InterpolationFlags.Cubic);
+            Cv2.ImEncode(".png", frame, out story);
+        }
+        var old = new TemplateImages(EventStagesService.PathFor("mission_entry"), includeLowResolution: true);
+        Assert.Null(old.Match(new TemplateMatcher(), ImageCodec.DecodePng(story),
+            RecognitionRegions.MaximumButtonThreshold, new Roi(1110, 820, 280, 118)));
+
+        var entries = new Queue<byte[]>([title, story]);
+        var device = new FakeAdbService(title);
+        using var automation = new AutomationService(device, new TemplateMatcher(), new TestLog());
+        var service = new EventStagesService(automation, "test", LimitedEventDefinition.Load().Single(e => e.Phase == phase));
+        var daily = Fixture("limited-daily-claimed");
+        if (phase == "first")
+        {
+            var total = Fixture("limited-daily-cumulative_done");
+            device.ScreenshotProvider = () => device.Taps.Count switch
+            {
+                0 => entries.Dequeue(), 1 => daily, 2 => total, _ => title
+            };
+            await service.ClaimFromStoryAsync(default);
+            Assert.True(service.ClaimStarted);
+            Assert.Equal(3, device.Taps.Count);
+            Assert.InRange(device.Taps[1].X, 1492, 1654);
+        }
+        else
+        {
+            var rows = ImageCodec.DecodePng(Fixture("daily-reward-bottom"));
+            Buffer.BlockCopy(ImageCodec.DecodePng(daily).Bgra, 0, rows.Bgra, 0, 1920 * 94 * 4);
+            var mission = ImageCodec.EncodePng(rows.Bgra, rows.Width, rows.Height);
+            device.ScreenshotProvider = () => device.Taps.Count switch { 0 => entries.Dequeue(), 1 => mission, _ => title };
+            Assert.Equal((1, 10), await service.ReadPhaseDailyFromStoryAsync(default));
+            Assert.Equal(2, device.Taps.Count);
+        }
+        Assert.Empty(entries);
+        Assert.Equal((1228, 883), device.Taps[0]);
+        Assert.InRange(device.Taps[^1].X, 70, 160);
+        Assert.InRange(device.Taps[^1].Y, 20, 90);
+    }
+
     [Theory]
     [InlineData(false, "story")]
     [InlineData(true, "mission_entry")]
