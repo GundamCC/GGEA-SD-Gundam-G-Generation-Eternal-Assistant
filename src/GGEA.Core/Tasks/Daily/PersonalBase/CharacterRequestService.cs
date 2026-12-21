@@ -321,21 +321,18 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                         if (detail.Action == Control.Challenge && order.Progress < order.Offer.Amount)
                         {
                             await TapAsync(serial, detail.Button, ct);
-                            var made = await new DevelopService(automation, log, fixedUnitScales: true)
+                            var submitted = await new DevelopService(automation, log, fixedUnitScales: true)
                                 .DevelopForCharacterAsync(serial, order, development with { IsRequestCurrent = IsCurrent }, ct);
                             RequireCurrent();
-                            if (!made)
+                            if (!submitted)
                             {
                                 Fail(L.Text("执行开发按钮未亮起，未执行本批开发。"));
                                 await ReturnToRequestListAsync(serial, ct);
                                 return;
                             }
-                            screen = await WaitRoadmapReturnAsync(serial, frame => ReadDevelopmentScreen(frame, ct) is { Order: not null } ready ? ready : null, IsCurrent, ct) ?? throw Unknown();
-                            if (screen.Order?.Offer != order.Offer) throw Unknown();
-                            detail = screen.Detail;
-                            order = screen.Order;
+                            detail = await WaitForDevelopmentReportAsync(serial, order.Offer, development.DevelopWaitTimeoutMs, IsCurrent, ct);
                         }
-                        if (detail.Action != Control.Report || order.Progress != order.Offer.Amount) throw Unknown();
+                        else if (detail.Action != Control.Report || order.Progress != order.Offer.Amount) throw Unknown();
                         RequireCurrent();
                         await TapAsync(serial, detail.Button, ct);
                         await CollectAsync(slot);
@@ -590,6 +587,40 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
 
     private async Task<DevelopmentScreen> WaitForDevelopmentAsync(string serial, CancellationToken ct) =>
         await WaitForRequestDataAsync(serial, frame => ReadDevelopmentScreen(frame, ct), s => s.Order is not null, ct) ?? throw Unknown();
+
+    // 返回时可能先画出旧进度。只等原委托刷新，不再进入挑战，也不拼接两帧的进度和报告按钮。
+    private async Task<Detail> WaitForDevelopmentReportAsync(string serial, DevelopmentOffer expected,
+        int timeoutMs, Func<bool> isCurrent, CancellationToken ct)
+    {
+        ScreenImage? last = null;
+        var screen = await WaitRoadmapReturnAsync(serial, frame =>
+            ReadDevelopmentScreen(last = frame, ct) is { Order: not null } arrived ? arrived : null, isCurrent, ct);
+        var deadline = automation.ActiveTickCount + timeoutMs;
+        int? progress = null;
+        if (screen is not null)
+        {
+            while (true)
+            {
+                if (!isCurrent()) throw new InvalidOperationException(L.Text("委托已刷新。"));
+                if (screen?.Order is { } order)
+                {
+                    if (order.Offer != expected) break;
+                    progress = order.Progress;
+                    if (progress == expected.Amount && screen.Detail.Action == Control.Report) return screen.Detail;
+                }
+                if (!await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct,
+                        automation.ActiveTickCount)) break;
+                last = await automation.CaptureScreenAsync(serial, ct);
+                screen = ReadDevelopmentScreen(last, ct);
+            }
+        }
+        if (last is not null)
+            await automation.RecognitionEvidence.SaveContextAsync("development-request-report", serial, last,
+                new { expected.Id, expected.Amount, progress, observed = screen?.Order?.Offer.Id, action = screen?.Detail.Action.ToString() });
+        throw new InvalidOperationException(progress.HasValue && screen?.Order?.Offer == expected
+            ? L.Format($"已提交开发，原委托进度 {progress}/{expected.Amount}，未能确认满额并报告。未重复开发。")
+            : L.Text("已提交开发，未能核对原委托。请先查看游戏内的委托进度。"));
+    }
 
     private DevelopmentScreen? ReadDevelopmentScreen(ScreenImage frame, CancellationToken ct)
     {

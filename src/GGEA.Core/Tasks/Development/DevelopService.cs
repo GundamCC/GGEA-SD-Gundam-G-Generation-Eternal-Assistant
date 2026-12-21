@@ -235,7 +235,8 @@ public sealed partial class DevelopService : IDevelopService
     public Task<DevelopResult> ConfirmAsync(string serial, DevelopRequest request, CancellationToken ct = default) =>
         ConfirmAsync(serial, request, ct, null);
 
-    internal async Task<DevelopResult> ConfirmAsync(string serial, DevelopRequest request,
+    // 返回值表示停止原因。只有第二层执行已发出才返回 null，结算由各入口单独确认。
+    private async Task<DevelopResult?> SubmitDevelopmentAsync(string serial, DevelopRequest request,
         CancellationToken ct, Roi? directButton)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -302,12 +303,20 @@ public sealed partial class DevelopService : IDevelopService
         }
         await _automation.TapAsync(serial, executeConfirmMatch.CenterX, executeConfirmMatch.CenterY, ct);
         _log.Info($"已点击第二层确认执行: ({executeConfirmMatch.CenterX},{executeConfirmMatch.CenterY})");
+        return null;
+    }
+
+    internal async Task<DevelopResult> ConfirmAsync(string serial, DevelopRequest request,
+        CancellationToken ct, Roi? directButton)
+    {
+        if (await SubmitDevelopmentAsync(serial, request, ct, directButton) is { } blocked) return blocked;
+        var networkSettleDelayMs = request.NetworkSettleDelayMs;
         await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
 
         // 5. 开发完成后的机体立绘展示：底部出现 TAP TO NEXT，点击一次跳过
         var showcaseWait = new WaitOptions
         {
-            TimeoutMs = developWaitTimeoutMs,
+            TimeoutMs = request.DevelopWaitTimeoutMs,
             PollIntervalMs = GameTiming.RecognitionIntervalMs,
             // 共用全局继续提示识别；开发流程持有点击和返回确认。
             Threshold = GlobalScreenHandler.TapToNextThreshold,
@@ -319,7 +328,7 @@ public sealed partial class DevelopService : IDevelopService
             TemplateMatchResult? showcaseMatch;
             if (directButton is not null)
             {
-                var warning = new LockedPrototypeWarning(executeConfirmTemplatePath);
+                var warning = new LockedPrototypeWarning(request.ExecuteConfirmTemplatePath);
                 var sawWarning = false;
                 var observed = await _automation.WaitForImageOrTapToNextAsync(serial, "开发结果", showcaseWait, ct,
                     stopWhen: (frame, token) => Task.FromResult(sawWarning = warning.Visible(frame, token)),
@@ -339,7 +348,7 @@ public sealed partial class DevelopService : IDevelopService
                 if (await _automation.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } reason)
                     throw new ConnectionErrorException(reason);
                 _log.Warn("未检测到机体立绘的 TAP TO NEXT，流程中断");
-                await RecognizePageTitleOnceAsync(serial, developTitleTemplatePath, titleThreshold, ct);
+                await RecognizePageTitleOnceAsync(serial, request.DevelopTitleTemplatePath, request.TitleThreshold, ct);
                 return DevelopResult.Failed;
             }
 

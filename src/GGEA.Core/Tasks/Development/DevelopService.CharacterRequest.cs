@@ -32,20 +32,87 @@ public sealed partial class DevelopService
         }, ct);
         if (!verified) throw new InvalidOperationException(L.Text("委托的批量开发未完成，请查看开发步骤日志。"));
         _log.Info(L.Format($"委托开发 {order.Offer.UnitName} ×{amount}。"));
-        var result = await BatchDevelopment.ExecuteVerifiedAsync(_automation, this, serial, amount, request, _log.Info, ct);
-        if (result is DevelopResult.InsufficientCoins or DevelopResult.UnitLimitReached or DevelopResult.Unavailable)
+        await BatchDevelopment.SetVerifiedQuantityAsync(_automation, serial, amount, request, _log.Info, ct);
+        var blocked = await SubmitDevelopmentAsync(serial, request, ct, null);
+        if (blocked is null)
+        {
+            await ReturnAfterRequestSubmissionAsync(serial, order, request, ct);
+            return true; // 仅表示发出了开发和返回。必须回原委托核对进度后才能报告。
+        }
+        if (blocked is DevelopResult.InsufficientCoins or DevelopResult.UnitLimitReached or DevelopResult.Unavailable)
         {
             if (!await DevelopmentResourceRecovery.CancelLayersAsync(_automation, serial, 2, _log.Info, ct))
                 throw new InvalidOperationException(L.Text("未能退出委托开发预览。"));
         }
-        else if (result != DevelopResult.Completed)
+        else
             throw new InvalidOperationException(L.Text("委托的批量开发未完成，请查看开发步骤日志。"));
 
-        // 确认开发后只退出一次路线图。角色详情及委托进度由调用方重新识别。
         if (!await WaitForRoadmapAsync(serial, title, request.DevelopLayout, request.TitleThreshold,
                 request.DevelopWaitTimeoutMs, "", ct, unitPath, "", request.Threshold, request.BackButtonTemplatePath))
             throw new InvalidOperationException(L.Text("批量开发后未返回路线图。"));
-        return result == DevelopResult.Completed;
+        return false;
+    }
+
+    // 第二层执行可能已经扣费。立即观察展示页或已恢复的路线图，旧确认框只等待，绝不补发执行。
+    internal async Task ReturnAfterRequestSubmissionAsync(string serial, DevelopmentOrder order, DevelopRequest request,
+        CancellationToken ct, RecognitionEvidence? evidence = null)
+    {
+        RequestDevelopmentExit? exit = null;
+        bool roadmapConfirmed = false;
+        var confirm = new WaitOptions { Region = RecognitionRegion.BottomButtons, Threshold = .85 };
+        var deadline = _automation.ActiveTickCount + request.DevelopWaitTimeoutMs;
+        bool skipped = false;
+        ScreenImage frame;
+        string last;
+        try
+        {
+            do
+            {
+                frame = await _automation.CaptureScreenAsync(serial, ct);
+                if (request.IsRequestCurrent?.Invoke() == false) throw new InvalidOperationException(L.Text("委托已刷新。"));
+                if (await _automation.MatchImageAsync(frame, request.ExecuteConfirmTemplatePath, confirm, ct) is not null)
+                {
+                    roadmapConfirmed = false;
+                    last = L.Text("第二层确认框");
+                }
+                else if (_automation.TapToNext.Recognize(frame, ct) is { } next)
+                {
+                    last = "TAP TO NEXT";
+                    roadmapConfirmed = false;
+                    if (!skipped)
+                    {
+                        await _automation.TapAsync(serial, next.CenterX, next.CenterY, ct);
+                        skipped = true;
+                        _log.Info($"已点击 TAP TO NEXT: ({next.CenterX},{next.CenterY})");
+                        deadline = _automation.ActiveTickCount + request.DevelopWaitTimeoutMs;
+                    }
+                }
+                else
+                {
+                    exit ??= new RequestDevelopmentExit(_automation, _log, request);
+                    var page = await exit.ReadAsync(frame, ct, roadmapConfirmed);
+                    if (page is not null) roadmapConfirmed = page.Roadmap;
+                    if (page is { Roadmap: true, Button: { } back })
+                    {
+                        await _automation.TapAsync(serial, back.CenterX, back.CenterY, ct);
+                        _log.Info(L.Text("已点击开发路线图的返回按钮，正在核对原委托进度。"));
+                        return;
+                    }
+                    last = L.Text(page?.Page ?? "未识别到开发结果或路线图");
+                }
+            } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct, _automation.ActiveTickCount));
+
+            await (evidence ?? _automation.RecognitionEvidence).SaveContextAsync("development-request-result", serial, frame,
+                new { order.Offer.UnitId, order.Progress, order.Offer.Amount, skipped, last, request.DevelopWaitTimeoutMs });
+            _log.Warn(L.Format($"等待委托开发路线图和返回按钮超时，最后画面为「{last}」。"));
+            if (await _automation.GlobalScreens.DiagnoseFailureAsync(serial, ct) is { } reason)
+                throw new ConnectionErrorException(reason);
+            throw new InvalidOperationException(L.Text("已提交开发，未能确认返回路线图。请先查看原委托进度。"));
+        }
+        catch (ConnectionErrorException ex)
+        {
+            throw new ConnectionErrorException($"{ex.Message}，开发结果待确认");
+        }
     }
 
     // 机体立绘命中只授权选点。详情入口才证明游戏收到这次选点，恢复只发生在进入批量开发之前。
@@ -163,8 +230,9 @@ public sealed partial class DevelopService
         }
     }
 
-    internal async Task<bool> IsOpenRequestCanvasAsync(ScreenImage frame, string title, double titleThreshold, CancellationToken ct) =>
-        await _automation.MatchImageAsync(frame, title, new() { Roi = new(200, 0, 370, 125), Threshold = titleThreshold }, ct) is not null &&
+    internal async Task<bool> IsOpenRequestCanvasAsync(ScreenImage frame, string title, double titleThreshold, CancellationToken ct,
+        bool titleConfirmed = false) =>
+        (titleConfirmed || await _automation.MatchImageAsync(frame, title, new() { Roi = new(200, 0, 370, 125), Threshold = titleThreshold }, ct) is not null) &&
         await _automation.MatchImageAsync(frame, ConfigService.ResolvePath("resources/templates/base/character_requests/roadmap_expand.png"),
             new() { Roi = new(1720, 938, 195, 142), Threshold = .85 }, ct) is not null;
 

@@ -8,7 +8,7 @@ namespace GGEA.App.Tasks;
 /// <summary>委托超时或跨刷新后，只允许沿预览、详情、路线图向外退。每层的旧帧不能再次授权退出。</summary>
 internal sealed class RequestDevelopmentExit(AutomationService automation, IGgeaLog log, DevelopRequest request)
 {
-    internal sealed record Layer(string Page, Roi? Button, bool SeriesList = false);
+    internal sealed record Layer(string Page, Roi? Button, bool SeriesList = false, bool Roadmap = false);
     private enum Stage { None, UnitInfo, Preview, Detail, Roadmap }
     private Stage _sent;
     private readonly DevelopService _develop = new(automation, log);
@@ -19,7 +19,7 @@ internal sealed class RequestDevelopmentExit(AutomationService automation, IGgea
     private readonly TemplateImages _detail = new("resources/templates/develop/delivery/unit_detail.png");
     private readonly TemplateImages _cancel = new("resources/templates/develop/delivery/cancel.png");
 
-    internal async Task<Layer?> ReadAsync(ScreenImage frame, CancellationToken ct)
+    internal async Task<Layer?> ReadAsync(ScreenImage frame, CancellationToken ct, bool roadmapConfirmed = false)
     {
         if (frame.Width != 1920 || frame.Height != 1080) return null;
         if (_info.TryRead(frame, ct, out var close))
@@ -31,7 +31,8 @@ internal sealed class RequestDevelopmentExit(AutomationService automation, IGgea
         if (_series.ShowsList(frame, ct)) return new("开发作品列表", null, SeriesList: true);
         var title = string.IsNullOrWhiteSpace(request.DevelopTitleTemplatePath)
             ? ConfigService.ResolvePath("resources/templates/develop/title_develop.png") : request.DevelopTitleTemplatePath;
-        if (!await _develop.IsOpenRequestCanvasAsync(frame, title, request.TitleThreshold, ct)) return null;
+        // 路线图入场已核实后，返回键可能晚一帧才亮起。仍须看到展开图标，不能只凭旧标题返回。
+        if (!await _develop.IsOpenRequestCanvasAsync(frame, title, request.TitleThreshold, ct, roadmapConfirmed)) return null;
         var back = await automation.MatchImageAsync(frame, request.BackButtonTemplatePath,
             new() { Roi = new(0, 0, 225, 120), Threshold = RecognitionRegions.MaximumButtonThreshold }, ct);
         return Exit(Stage.Roadmap, "开发路线图", back);
@@ -41,8 +42,8 @@ internal sealed class RequestDevelopmentExit(AutomationService automation, IGgea
 
     private Layer Exit(Stage stage, string page, TemplateMatchResult? match)
     {
-        if (match is null || stage <= _sent) return new(page, null);
+        if (match is null || stage <= _sent) return new(page, null, Roadmap: stage == Stage.Roadmap);
         _sent = stage;
-        return new(page, match.Region);
+        return new(page, match.Region, Roadmap: stage == Stage.Roadmap);
     }
 }

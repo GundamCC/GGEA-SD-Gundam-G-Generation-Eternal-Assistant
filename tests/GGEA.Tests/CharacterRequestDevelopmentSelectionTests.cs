@@ -74,31 +74,33 @@ public partial class CharacterRequestPageTests
         return Encode(frame);
     }
 
-    [Fact]
-    [Trait("Category", "Smoke")]
-    public async Task McGillisWorkerMissReacquiresTheNodeAndReportsThreeFromTheOriginalSlot()
+    private static (byte[] List, byte[] Done) WorkerSlotList(int activeSlot)
     {
-        var request = WorkerRequest();
-        var slots = CreateList(true, false, true);
+        var slots = CreateList(locked: activeSlot != 2, thirdRank: activeSlot == 2, hasTitle: true);
         void CompleteSlot(int slot)
         {
-            for (int y = 604; y < 678; y++) Array.Clear(slots.Bgra, (y * 1920 + 191 + 535 * slot) * 4, 166 * 4);
+            // 保留 y=677 的卡片边框，三栏都完成时仍须证明已回到列表。
+            for (int y = 604; y < 677; y++) Array.Clear(slots.Bgra, (y * 1920 + 191 + 535 * slot) * 4, 166 * 4);
         }
-        CompleteSlot(1);
+        for (int slot = 0; slot < 3; slot++)
+            if (slot != activeSlot) CompleteSlot(slot);
         var list = Encode(slots);
-        CompleteSlot(0);
-        var done = Encode(slots);
+        CompleteSlot(activeSlot);
+        return (list, Encode(slots));
+    }
+
+    private static (int X, int Y) WorkerButtonCenter(string path, int left, int top)
+    {
+        var image = ImageCodec.DecodePng(File.ReadAllBytes(path));
+        return (left + image.Width / 2, top + image.Height / 2);
+    }
+
+    private static (byte[] Bulk, byte[] Prepared, byte[] Confirm, byte[] Showcase, byte[] Claim) WorkerDevelopmentFrames(DevelopRequest request)
+    {
         byte[] Button(string path, int x, int y)
         {
             var f = Empty(); Paste(f, path, x, y); return Encode(f);
         }
-        var order = McGillisOrder(false);
-        var report = McGillisOrder(true);
-        var map = WorkerMap(request);
-        var first = WorkerMap(request, 747);
-        var missed = MissedSelection(request);
-        var moving = WorkerMap(request, 815, 348);
-        var stable = WorkerMap(request, 1020, 348);
         var bulk = Button(request.DevelopAllTemplatePath, 1598, 935);
         var preview = Empty();
         PastePreviewPortrait(preview, DevelopmentRequestIndex.Find("1430002500", 6)!.UnitId);
@@ -113,7 +115,23 @@ public partial class CharacterRequestPageTests
         var ok = ConfigService.ResolvePath("resources/templates/dialog/button_ok.png");
         var okImage = ImageCodec.DecodePng(File.ReadAllBytes(ok));
         Paste(reward, ok, 960 - okImage.Width / 2, 995 - okImage.Height / 2);
-        var claim = Encode(reward);
+        return (bulk, prepared, confirm, showcase, Encode(reward));
+    }
+
+    [Fact]
+    [Trait("Category", "Smoke")]
+    public async Task McGillisWorkerMissReacquiresTheNodeAndReportsThreeFromTheOriginalSlot()
+    {
+        var request = WorkerRequest();
+        var (list, done) = WorkerSlotList(0);
+        var order = McGillisOrder(false);
+        var report = McGillisOrder(true);
+        var map = WorkerMap(request);
+        var first = WorkerMap(request, 747);
+        var missed = MissedSelection(request);
+        var moving = WorkerMap(request, 815, 348);
+        var stable = WorkerMap(request, 1020, 348);
+        var (bulk, prepared, confirm, showcase, claim) = WorkerDevelopmentFrames(request);
         var empty = Encode(Empty());
         int movingFrames = 0, bulkFrames = 0;
         var adb = new FakeAdbService(list);
@@ -136,27 +154,82 @@ public partial class CharacterRequestPageTests
         Assert.Equal(1, result.Reported);
         Assert.Single(adb.Swipes);
         Assert.Equal(15, adb.Taps.Count);
-        (int X, int Y) Center(string path, int left, int top)
-        {
-            var image = ImageCodec.DecodePng(File.ReadAllBytes(path));
-            return (left + image.Width / 2, top + image.Height / 2);
-        }
         Assert.Equal((427, 410), adb.Taps[0]);
         Assert.Equal((1623, 857), adb.Taps[1]);
         Assert.Equal((198, 255), adb.Taps[2]);
         Assert.Equal((791, 197), adb.Taps[3]);
         Assert.Equal((1064, 380), adb.Taps[4]);
         Assert.Equal(1, bulkFrames);
-        Assert.Equal(Center(request.DevelopAllTemplatePath, 1598, 935), adb.Taps[5]);
-        Assert.Equal(Center(ConfigService.ResolvePath("resources/templates/develop/button/set_min_button.png"), 1090, 801), adb.Taps[6]);
+        Assert.Equal(WorkerButtonCenter(request.DevelopAllTemplatePath, 1598, 935), adb.Taps[5]);
+        Assert.Equal(WorkerButtonCenter(ConfigService.ResolvePath("resources/templates/develop/button/set_min_button.png"), 1090, 801), adb.Taps[6]);
         Assert.Equal((1625, 837), adb.Taps[7]);
         Assert.Equal(adb.Taps[7], adb.Taps[8]);
-        Assert.Equal(Center(request.ExecuteDevelopTemplatePath, 968, 934), adb.Taps[9]);
-        Assert.Equal(Center(request.ExecuteConfirmTemplatePath, 580, 900), adb.Taps[10]);
-        Assert.Equal(Center(request.BackButtonTemplatePath, 0, 0), adb.Taps[12]);
+        Assert.Equal(WorkerButtonCenter(request.ExecuteDevelopTemplatePath, 968, 934), adb.Taps[9]);
+        Assert.Equal(WorkerButtonCenter(request.ExecuteConfirmTemplatePath, 580, 900), adb.Taps[10]);
+        Assert.Equal(WorkerButtonCenter(request.BackButtonTemplatePath, 0, 0), adb.Taps[12]);
         Assert.Equal((1623, 857), adb.Taps[13]);
         Assert.Equal((960, 995), adb.Taps[^1]);
         Assert.Contains(log.Entries, e => e.Message.Contains("第 1 栏已领取委托奖励"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task McGillisWorkerReturnsWithoutShowcaseAndChecksOriginalOrder(bool completed)
+    {
+        var request = WorkerRequest();
+        var (list, done) = WorkerSlotList(2);
+        var order = McGillisOrder(false);
+        var returned = completed ? McGillisOrder(true) : order;
+        var map = WorkerMap(request);
+        var first = WorkerMap(request, 747);
+        var (bulk, prepared, confirm, _, claim) = WorkerDevelopmentFrames(request);
+        // 二次确认后先残留一帧确认框，随后直接回到路线图，全程没有展示页。
+        int afterConfirm = 0, afterReturn = 0;
+        var adb = new FakeAdbService(list);
+        adb.ScreenshotProvider = () => adb.Taps.Count switch
+        {
+            0 => list, 1 => order, 2 => map, 3 => first, 4 => bulk,
+            >= 5 and <= 8 => prepared, 9 => confirm,
+            10 => afterConfirm++ == 0 ? confirm : map,
+            11 => afterReturn++ == 0 ? order : returned, 12 when completed => claim, _ => completed ? done : list
+        };
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log,
+            tapToNextTemplatePaths: [request.ShowcaseTapToNextTemplatePath], tapToNextCheckDelayMs: 0, textOcr: ocr);
+        using var service = new CharacterRequestService(auto, log, ocr, development: request);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(80));
+        var result = await service.RunFromListAsync("replay", stop.Token);
+        Assert.True(afterConfirm >= 2, string.Join("\n", log.Entries.Select(e => e.Message)));
+        Assert.True(afterReturn >= 2);
+        Assert.Empty(adb.Swipes);
+        Assert.Equal(completed ? 13 : 12, adb.Taps.Count);
+        Assert.Equal((1497, 410), adb.Taps[0]);
+        Assert.Equal((1623, 857), adb.Taps[1]);
+        var execute = WorkerButtonCenter(request.ExecuteDevelopTemplatePath, 968, 934);
+        var submit = WorkerButtonCenter(request.ExecuteConfirmTemplatePath, 580, 900);
+        Assert.Equal(execute, adb.Taps[8]);
+        Assert.Equal(submit, adb.Taps[9]);
+        Assert.Single(adb.Taps, tap => tap == execute);
+        Assert.Single(adb.Taps, tap => tap == submit);
+        Assert.Equal(WorkerButtonCenter(request.BackButtonTemplatePath, 0, 0), adb.Taps[10]);
+        if (completed)
+        {
+            Assert.Empty(result.FailedRoles);
+            Assert.Equal(1, result.Reported);
+            Assert.Equal((1623, 857), adb.Taps[11]);
+            Assert.Equal((960, 995), adb.Taps[12]);
+            Assert.Contains(log.Entries, e => e.Message.Contains("第 3 栏已领取委托奖励"));
+        }
+        else
+        {
+            Assert.Equal(0, result.Reported);
+            var failure = Assert.Single(result.FailedRoles);
+            Assert.Contains("第 3 栏未完成", failure);
+            Assert.Contains("0/3", failure);
+            Assert.Equal(WorkerButtonCenter(ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14), adb.Taps[11]);
+        }
     }
 
     [Theory]

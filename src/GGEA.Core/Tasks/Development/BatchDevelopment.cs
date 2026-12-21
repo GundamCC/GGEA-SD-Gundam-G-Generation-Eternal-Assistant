@@ -12,7 +12,9 @@ internal static class BatchDevelopment
         TemplateMatchResult? bulk = null)
     {
         if (!await PrepareAsync(automation, serial, request, report, ct, bulk)) return DevelopResult.Failed;
-        return await ExecuteVerifiedAsync(automation, develop, serial, quantity, request, report, ct);
+        await SetVerifiedQuantityAsync(automation, serial, quantity, request, report, ct);
+        report(L.Text("正在执行开发并等待 TAP TO NEXT…"));
+        return await develop.ConfirmAsync(serial, request, ct);
     }
 
     internal static async Task<bool> PrepareAsync(AutomationService automation, string serial, DevelopRequest request,
@@ -40,13 +42,8 @@ internal static class BatchDevelopment
     }
 
     // 身份通过后才进入数量和消费阶段，查找超时不能打断已经发出的开发交易。
-    internal static async Task<DevelopResult> ExecuteVerifiedAsync(AutomationService automation, IDevelopService develop,
-        string serial, int quantity, DevelopRequest request, Action<string> report, CancellationToken ct)
-    {
-        await new DevelopmentQuantityService(automation).SetAsync(serial, quantity, request.ExecuteDevelopTemplatePath,
+    internal static Task SetVerifiedQuantityAsync(AutomationService automation, string serial, int quantity,
+        DevelopRequest request, Action<string> report, CancellationToken ct) =>
+        new DevelopmentQuantityService(automation).SetAsync(serial, quantity, request.ExecuteDevelopTemplatePath,
             report, ct, current: null);
-        // 数量调整后交给共用确认入口重新判断按钮亮态。
-        report(L.Text("正在执行开发并等待 TAP TO NEXT…"));
-        return await develop.ConfirmAsync(serial, request, ct);
-    }
 }
