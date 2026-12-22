@@ -21,6 +21,8 @@ public sealed class AdbService : IAdbService
     /// <summary>统一设备命令边界；测试仅替换进程 I/O，仍经过生产截图和输入决策。</summary>
     internal Func<IReadOnlyList<string>, int, CancellationToken, Task<string>> DeviceTextAsync { get; set; }
     internal Func<IReadOnlyList<string>, int, CancellationToken, Task<byte[]>> DeviceBytesAsync { get; set; }
+    /// <summary>保留原始退出码与两个输出流，允许独立回放客户端启动故障。</summary>
+    internal Func<IReadOnlyList<string>, int, CancellationToken, Task<(int ExitCode, string Stdout, string Stderr)>> ExecuteTextAsync { get; set; }
     private readonly BlueStacksShell? _blueStacksShell;
     private int _prefixRecoveryReported;
     private string? _lastTargetRoute;
@@ -41,6 +43,7 @@ public sealed class AdbService : IAdbService
             _blueStacksShell = new BlueStacksShell(
                 (args, timeout, ct) => RunRawTextAsync(args, timeout, ct, includeStandardError: true), log);
         _preferMuMuNativeScreenshot = preferMuMuNativeScreenshot;
+        ExecuteTextAsync = ExecuteTextProcessAsync;
         DeviceTextAsync = (args, timeout, ct) => RunTextAsync(args, timeout, ct,
             includeStandardError: args[^1] != "/proc/sys/kernel/random/boot_id");
         DeviceBytesAsync = RunBytesAsync;
@@ -685,23 +688,39 @@ public sealed class AdbService : IAdbService
     /// <summary>原始文本通道供协议探测调用，避免兼容路由递归；截图字节通道保持独立。</summary>
     private async Task<string> RunRawTextAsync(IReadOnlyList<string> args, int timeoutMs, CancellationToken ct, bool includeStandardError = false)
     {
-        args = await BlueStacksAdbServer.RouteAsync(_adbPath, args, _log, ct);
+        var routed = await LocalAdbServer.RouteAsync(_adbPath, args, _log, ct);
+        var result = await ExecuteTextAsync(routed, timeoutMs, ct);
+        if (result.ExitCode != 0 && !Path.IsPathFullyQualified(_adbPath) &&
+            LocalAdbServer.IsDefaultServerFailure(routed, result.Stderr))
+            throw new AdbException(L.Text("默认 ADB 服务启动失败，请在设置中选择 ADB 客户端的完整路径后刷新设备。"));
+        // 只根据客户端原始错误分类。独立服务重试仅一次，失败后照常报告。
+        if (result.ExitCode != 0 && LocalAdbServer.CanRetryDiscovery(_adbPath, routed, result.Stderr))
+        {
+            ct.ThrowIfCancellationRequested();
+            _log.Warn(L.Text("默认 ADB 服务在端口 5037 启动失败，改用独立端口重新检测一次设备。"));
+            var retry = await LocalAdbServer.RouteAsync(_adbPath, args, _log, ct, startPrivate: true);
+            result = await ExecuteTextAsync(retry, timeoutMs, ct);
+        }
+        EnsureSuccess(result.ExitCode, result.Stderr);
+        return includeStandardError && result.Stderr.Length > 0 ? result.Stdout + "\n" + result.Stderr : result.Stdout;
+    }
+
+    private async Task<(int ExitCode, string Stdout, string Stderr)> ExecuteTextProcessAsync(
+        IReadOnlyList<string> args, int timeoutMs, CancellationToken ct)
+    {
         using var process = StartProcess(args, ct);
         using var reads = new CancellationTokenSource();
         var stdoutTask = AdbTextOutput.ReadAsync(process.StandardOutput.BaseStream, reads.Token);
         var stderrTask = AdbTextOutput.ReadAsync(process.StandardError.BaseStream, reads.Token);
 
         await CompleteCommandAsync(process, timeoutMs, ct, reads, Task.WhenAll(stdoutTask, stderrTask));
-        var stdout = await stdoutTask;
-        var stderr = await stderrTask;
-        EnsureSuccess(process, stderr);
-        return includeStandardError && !string.IsNullOrEmpty(stderr) ? stdout + "\n" + stderr : stdout;
+        return (process.ExitCode, await stdoutTask, await stderrTask);
     }
 
     /// <summary>执行 ADB 命令并返回原始字节输出（用于截图）。</summary>
     internal async Task<byte[]> RunBytesAsync(IReadOnlyList<string> args, int timeoutMs, CancellationToken ct)
     {
-        args = await BlueStacksAdbServer.RouteAsync(_adbPath, args, _log, ct);
+        args = await LocalAdbServer.RouteAsync(_adbPath, args, _log, ct);
         using var process = StartProcess(args, ct);
         using var reads = new CancellationTokenSource();
         using var output = new MemoryStream();
@@ -713,7 +732,7 @@ public sealed class AdbService : IAdbService
         await CompleteCommandAsync(process, timeoutMs, ct, reads, Task.WhenAll(copyTask, stderrTask));
         await copyTask;
         var stderr = await stderrTask;
-        EnsureSuccess(process, stderr);
+        EnsureSuccess(process.ExitCode, stderr);
         return output.ToArray();
     }
 
@@ -758,12 +777,12 @@ public sealed class AdbService : IAdbService
     }
 
     /// <summary>检查退出码，非 0 时抛出带 stderr 的错误。</summary>
-    private void EnsureSuccess(Process process, string stderr)
+    private static void EnsureSuccess(int exitCode, string stderr)
     {
-        if (process.ExitCode != 0)
+        if (exitCode != 0)
         {
             var detail = string.IsNullOrWhiteSpace(stderr) ? "无错误输出" : stderr.Trim();
-            throw new AdbException($"ADB 执行失败（exit {process.ExitCode}）: {detail}") { Fault = ClassifyFailure(detail) };
+            throw new AdbException($"ADB 执行失败（exit {exitCode}）: {detail}") { Fault = ClassifyFailure(detail) };
         }
     }
 

@@ -4,19 +4,21 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using GGEA.App.Logging;
+using GGEA.App.Localization;
 
 namespace GGEA.App.Device;
 
-/// <summary>每个 GGEA 进程为 HD-Adb 持有独立服务，避免旧客户端反复替换默认 5037 服务。</summary>
-internal sealed class BlueStacksAdbServer
+/// <summary>HD-Adb 始终独立运行。其他受支持的客户端仅在枚举时确认默认服务无法启动后才使用独立端口。</summary>
+internal sealed class LocalAdbServer
 {
-    private static readonly ConcurrentDictionary<string, Lazy<Task<BlueStacksAdbServer>>> Servers = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, Lazy<Task<LocalAdbServer>>> Servers = new(StringComparer.OrdinalIgnoreCase);
     private static readonly object LifecycleGate = new();
-    private static readonly HashSet<BlueStacksAdbServer> Owned = [];
+    private static readonly HashSet<LocalAdbServer> Owned = [];
     private static bool _exiting;
     private readonly Process _process;
     private readonly int _port;
@@ -24,38 +26,68 @@ internal sealed class BlueStacksAdbServer
     private SafeFileHandle? _job;
 
     /// <summary>服务以前台模式运行；所有权是实际进程句柄，不通过全局 kill-server 清理其他工具。</summary>
-    private BlueStacksAdbServer(Process process, int port)
+    private LocalAdbServer(Process process, int port)
     { _process = process; _port = port; }
 
     /// <summary>退出事件只回收本应用已经创建完成的服务；调用方先结束业务与 插件 租约。</summary>
-    static BlueStacksAdbServer() => AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+    static LocalAdbServer() => AppDomain.CurrentDomain.ProcessExit += (_, _) =>
     {
-        BlueStacksAdbServer[] servers;
+        LocalAdbServer[] servers;
         lock (LifecycleGate) { _exiting = true; servers = Owned.ToArray(); }
         foreach (var server in servers) server.Stop();
     };
 
-    /// <summary>同安装的截图、输入、发现及 插件 共用服务；取消只取消当前等待，不取消其他调用的初始化。</summary>
-    internal static async Task<IReadOnlyList<string>> RouteAsync(string path, IReadOnlyList<string> args, IGgeaLog log, CancellationToken ct)
+    // 兼容新旧客户端的启动提示。必须同时有默认本机端口和服务启动失败的证据，
+    // 避免将自定义服务器、设备离线或授权失败当成端口冲突。只重试只读枚举。
+    internal static bool CanRetryDiscovery(string path, IReadOnlyList<string> args, string error) =>
+        Path.IsPathFullyQualified(path) && EmulatorTypes.IsSupportedAdbPath(path) &&
+        !Path.GetFileName(path).Equals("HD-Adb.exe", StringComparison.OrdinalIgnoreCase) &&
+        IsDefaultServerFailure(args, error);
+
+    internal static bool IsDefaultServerFailure(IReadOnlyList<string> args, string error)
+    {
+        if (args is not ["devices", "-l"]) return false;
+        const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        return Regex.IsMatch(error, @"\bstarting (?:now at tcp:(?:(?:127\.0\.0\.1|localhost):)?|it now on port )5037(?=\s|\*|$)", options)
+            && Regex.IsMatch(error, @"\b(?:failed to start daemon|ADB server didn't ACK|could not read ok from ADB Server)\b", options);
+    }
+
+    /// <summary>同一客户端的截图、输入、发现及插件共用服务。取消只取消当前等待，不取消其他调用的初始化。</summary>
+    internal static async Task<IReadOnlyList<string>> RouteAsync(string path, IReadOnlyList<string> args,
+        IGgeaLog log, CancellationToken ct, bool startPrivate = false)
     {
         ct.ThrowIfCancellationRequested();
-        if (!Path.GetFileName(path).Equals("HD-Adb.exe", StringComparison.OrdinalIgnoreCase)) return args;
+        if (args is ["-P" or "-H" or "-L", ..]) return args;
+        var blueStacks = Path.GetFileName(path).Equals("HD-Adb.exe", StringComparison.OrdinalIgnoreCase);
+        if (!blueStacks && !Path.IsPathFullyQualified(path)) return args;
         var key = Path.GetFullPath(path);
-        var entry = Servers.GetOrAdd(key, _ => new(() => StartAsync(key, log)));
-        BlueStacksAdbServer server;
+        if (!Servers.TryGetValue(key, out var entry))
+        {
+            if (!blueStacks && !startPrivate) return args;
+            entry = Servers.GetOrAdd(key, _ => new(() => StartAsync(key, log)));
+        }
+        LocalAdbServer server;
         try { server = await entry.Value.WaitAsync(ct); }
         catch
         {
-            if (entry.Value.IsFaulted) Servers.TryRemove(new KeyValuePair<string, Lazy<Task<BlueStacksAdbServer>>>(key, entry));
+            if (entry.Value.IsFaulted) Servers.TryRemove(new KeyValuePair<string, Lazy<Task<LocalAdbServer>>>(key, entry));
             throw;
         }
-        if (server._process.HasExited)
-            throw new AdbException("HD-Adb 独立服务已退出，请重新启动 GGEA；未切换到其他 ADB 服务");
-        return ["-P", server._port.ToString(System.Globalization.CultureInfo.InvariantCulture), .. args];
+        // 服务意外退出后，下一次刷新可以重新发现。业务命令不能静默切换服务或重放。
+        lock (LifecycleGate)
+        {
+            if (server._stopped == 0 && !server._process.HasExited)
+                return ["-P", server._port.ToString(System.Globalization.CultureInfo.InvariantCulture), .. args];
+            if (args is not ["devices", "-l"] || startPrivate)
+                throw new AdbException(L.Text("独立 ADB 服务已退出，请刷新设备列表。"));
+            Servers.TryRemove(new KeyValuePair<string, Lazy<Task<LocalAdbServer>>>(key, entry));
+            server.Stop();
+        }
+        return await RouteAsync(path, args, log, ct, startPrivate: true);
     }
 
     /// <summary>分配回环空闲端口并核验 ADB 握手；端口竞争或启动失败时拒绝执行业务。</summary>
-    private static async Task<BlueStacksAdbServer> StartAsync(string path, IGgeaLog log)
+    private static async Task<LocalAdbServer> StartAsync(string path, IGgeaLog log)
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Server.ExclusiveAddressUse = true;
@@ -69,13 +101,13 @@ internal sealed class BlueStacksAdbServer
         };
         foreach (var arg in new[] { "-P", port.ToString(System.Globalization.CultureInfo.InvariantCulture), "nodaemon", "server" }) info.ArgumentList.Add(arg);
         var process = new Process { StartInfo = info };
-        var server = new BlueStacksAdbServer(process, port);
+        var server = new LocalAdbServer(process, port);
         try
         {
             lock (LifecycleGate)
             {
-                if (_exiting) throw new AdbException("GGEA 正在退出，未启动 HD-Adb 服务");
-                if (!process.Start()) throw new AdbException("无法启动 HD-Adb 独立服务");
+                if (_exiting) throw new AdbException("GGEA 正在退出，未启动独立 ADB 服务");
+                if (!process.Start()) throw new AdbException("无法启动独立 ADB 服务");
                 // 握手仍在等待时退出也必须回收服务，不能只登记已成功初始化的任务。
                 Owned.Add(server);
                 server._job = CreateLifetimeJob(process);
@@ -95,20 +127,20 @@ internal sealed class BlueStacksAdbServer
                     await stream.WriteAsync("000chost:version"u8.ToArray(), timeout.Token);
                     var reply = new byte[4];
                     await stream.ReadExactlyAsync(reply, timeout.Token);
-                    if (Encoding.ASCII.GetString(reply) != "OKAY") throw new AdbException("HD-Adb 独立服务握手失败");
-                    if (!OwnsListener(port, process.Id)) throw new AdbException("HD-Adb 服务端口被其他进程占用，已停止连接");
+                    if (Encoding.ASCII.GetString(reply) != "OKAY") throw new AdbException("独立 ADB 服务握手失败");
+                    if (!OwnsListener(port, process.Id)) throw new AdbException("独立 ADB 服务端口被其他进程占用，已停止连接");
                     if (process.HasExited) break;
-                    log.Info($"HD-Adb 独立服务已启动: port={port}；设备操作不使用默认 5037 服务");
+                    log.Info(L.Format($"已在本机端口 {port} 启动独立 ADB 服务。"));
                     return server;
                 }
                 catch (SocketException) { await Task.Delay(50, timeout.Token); }
             }
-            throw new AdbException("HD-Adb 独立服务启动失败；未修改默认 ADB 服务");
+            throw new AdbException("独立 ADB 服务启动失败");
         }
         catch (Exception ex)
         {
             server.Stop();
-            throw new AdbException("HD-Adb 独立服务不可用；未切换客户端或执行设备操作", ex);
+            throw new AdbException(L.Text("独立 ADB 服务启动失败，请检查设置中的 ADB 路径后刷新设备。"), ex);
         }
     }
 
@@ -141,7 +173,7 @@ internal sealed class BlueStacksAdbServer
             if (result != 0) throw new Win32Exception((int)result);
             var count = Marshal.ReadInt32(buffer);
             var rowSize = Marshal.SizeOf<TcpRow>();
-            if (count < 0 || count > (size - 4) / rowSize) throw new AdbException("无法核验 HD-Adb 监听端口");
+            if (count < 0 || count > (size - 4) / rowSize) throw new AdbException("无法核验 ADB 监听端口");
             for (var i = 0; i < count; i++)
             {
                 var row = Marshal.PtrToStructure<TcpRow>(buffer + 4 + i * rowSize);
