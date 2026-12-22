@@ -20,6 +20,17 @@ internal sealed class DevelopmentLandmarks(DevelopmentDiagram diagram) : IDispos
 
     internal sealed record View(Hit? Anchor, Hit? Target, Hit[] Candidates)
     {
+        internal IReadOnlyList<Hit> Support { get; init; } = [];
+
+        // 缩远后相似机体可能只差头部天线。用不同位置共同确认视野，再以同一排的格距缩小检索范围。
+        // 单点、同一位置的多种机型假设和目标自己都不能为这种局部检索作证。
+        internal Hit? SameRowReference(DevelopmentNode target)
+        {
+            if (Anchor is null || Support.Count(h => h.Node != target) < 2) return null;
+            return Support.Where(h => h.Node.Row == target.Row && h.Node != target)
+                .MinBy(h => Math.Abs(h.Node.Column - target.Column));
+        }
+
         internal bool Allows(DevelopmentNode target, TemplateMatchResult proposal)
         {
             if (Target is { } direct && SamePlace(direct.Art, proposal)) return true;
@@ -195,7 +206,7 @@ internal sealed class DevelopmentLandmarks(DevelopmentDiagram diagram) : IDispos
             return new(null, null, [.. hits]);
         var direct = best.support.FirstOrDefault(h => h.Node == target && h.Art.Confidence >= .68 &&
             RoadmapViewport.CanSelect(h.Art.CenterX, h.Art.CenterY));
-        return new(best.anchor, direct, [.. hits]);
+        return new(best.anchor, direct, [.. hits]) { Support = best.support };
     }
 
     public void Dispose()

@@ -70,6 +70,28 @@ public sealed partial class DevelopService
         }
     }
 
+    // 远景里相似的派生机可能干扰整屏分差。只在已确认的目标格内重查同一帧，
+    // 要求完整立绘达到常规阈值，中心偏差不超过半格。投影本身永远不能成为点击坐标。
+    private async Task<TemplateMatchResult?> MatchRequestCellAsync(byte[] frame, string path, WaitOptions wait,
+        DevelopmentNode target, DevelopmentLandmarks.Hit neighbor, CancellationToken ct)
+    {
+        var center = neighbor.Project(target);
+        if (!RoadmapViewport.CanSelect((int)Math.Round(center.X), (int)Math.Round(center.Y))) return null;
+        var bounds = RoadmapViewport.ArtworkBounds;
+        int radius = (int)Math.Ceiling(neighbor.Pitch);
+        int left = Math.Max(bounds.X, ((int)center.X - radius) & ~1);
+        int top = Math.Max(bounds.Y, ((int)center.Y - radius) & ~1);
+        int right = Math.Min(bounds.X + bounds.Width, (int)center.X + radius);
+        int bottom = Math.Min(bounds.Y + bounds.Height, (int)center.Y + radius);
+        var hit = await _automation.MatchRoadmapImageAsync(frame, path,
+            wait with { Roi = new(left, top, right - left, bottom - top) }, ct);
+        if (hit is null || hit.Confidence < wait.Threshold ||
+            Math.Abs(hit.CenterX - center.X) >= neighbor.Pitch / 2 ||
+            Math.Abs(hit.CenterY - center.Y) >= neighbor.Pitch / 2) return null;
+        _log.Info(L.Format($"已按同排机体 {neighbor.Node.UnitId} 定位并核对目标机体立绘，匹配 {hit.Confidence:P1}。"));
+        return hit;
+    }
+
     private async Task<TemplateMatchResult?> SearchRoadmapAsync(string serial, string msTemplatePath,
         string msLargeTemplatePath, int maxDragsPerDirection, int dragDurationMs, double threshold,
         string titleTemplatePath, double titleThreshold, CancellationToken token, bool preferLeftEdge, DevelopmentMap? requestMap,
@@ -181,6 +203,10 @@ public sealed partial class DevelopService
             {
                 // 已有当帧的节点立绘时不再整屏匹配一遍，否则在低帧率端容易错过落点。
                 result = (await FindMsMatchAsync(previous!, msLargeTemplatePath, msTemplatePath, wait, token))?.Match;
+                if (requestMap is not null && targetUnitId is not null && preferLeftEdge && _fixedUnitScales &&
+                    targetNode is not null && view?.SameRowReference(targetNode) is { Scale: <= RoadmapUnitTemplate.SmallScale } neighbor &&
+                    (result is null || !view.Allows(targetNode, result)))
+                    result = await MatchRequestCellAsync(previous!, msTemplatePath, wait, targetNode, neighbor, token);
             }
             if (result is not null && (!searchArea.Contains(result.CenterX, result.CenterY) ||
                 (diagram is not null && !RoadmapViewport.CanSelect(result.CenterX, result.CenterY)) ||

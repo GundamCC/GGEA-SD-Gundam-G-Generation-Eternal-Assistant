@@ -333,6 +333,113 @@ public class DevelopmentDistanceTests(ITestOutputHelper output)
         Assert.False(view.Allows(target, same));
     }
 
+    private static DevelopmentOffer SeedDestinyZakuOffer() => new("test", "3300", "1330001800", "渣古战士",
+        "resources/templates/develop/dev_unit/ogk_g3300u01800.png", 1, 3500);
+
+    [Fact]
+    public async Task SeedDestinyZakuReplaysTheDragFromBehindTheSidebar()
+    {
+        // 仅本地读取原始诊断包。拖动前只能看到相似机，抬手与停稳后的两帧有不同光效。
+        var path = Environment.GetEnvironmentVariable("GGEA_TEST_ZAKU_ROADMAP_ZIP");
+        if (string.IsNullOrEmpty(path)) return;
+        using var zip = ZipFile.OpenRead(path);
+        byte[] Frame(string name)
+        {
+            using var source = zip.GetEntry(name)!.Open();
+            using var bytes = new MemoryStream();
+            source.CopyTo(bytes);
+            return bytes.ToArray();
+        }
+        var adb = new FakeAdbService(Frame("before-click.png")) { ScreenshotFailure = n => n > 3 ? new EndOfFrame() : null };
+        adb.EnqueueScreenshots(Frame("after-click.png"), Frame("frame.png"));
+        var title = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
+        var request = DevelopConfirmationTests.Request() with { DevelopTitleTemplatePath = title };
+        var offer = SeedDestinyZakuOffer();
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        await Assert.ThrowsAsync<EndOfFrame>(() => new DevelopService(auto, log, true).OpenRequestUnitAsync(
+            "replay", offer, request, ConfigService.ResolvePath(offer.Template), title, default));
+        var trace = string.Join("\n", log.Entries.Select(e => e.Message));
+        output.WriteLine(trace);
+        Assert.True(adb.Taps.Count == 1 && adb.Swipes.Count == 1, trace);
+        Assert.True(adb.Swipes[0].X2 > adb.Swipes[0].X1);
+        Assert.InRange(adb.Taps[0].X, 570, 580);
+        Assert.InRange(adb.Taps[0].Y, 491, 501);
+    }
+
+    [Fact]
+    public void SeedDestinyZakuReferenceNeedsAnIndependentNeighborAndTheTargetsRow()
+    {
+        var diagram = DevelopmentMaps.Get("3300").Diagrams.Single(d => d.Id == "133002");
+        var target = diagram.Nodes!.Single(n => n.UnitId == "1330001800");
+        DevelopmentLandmarks.Hit At(int column, int row, double score)
+        {
+            var node = diagram.Nodes!.Single(n => n.Column == column && n.Row == row);
+            return new(node, new(new(575 + column * 128 - 60, 496 + (row - 2) * 128 - 45, 120, 90), score), 128d / 210);
+        }
+        var sameRow = At(6, 2, .80);
+        var otherRow = At(8, 4, .92);
+        Assert.Null(DevelopmentLandmarks.Resolve([sameRow], target).SameRowReference(target));
+        Assert.Null(DevelopmentLandmarks.Resolve([otherRow, At(4, 6, .88)], target).SameRowReference(target));
+        // 最清晰的参照位于另一排，缩放应以同排机体为准。
+        var view = DevelopmentLandmarks.Resolve([otherRow, sameRow], target);
+        Assert.Equal(otherRow, view.Anchor);
+        Assert.Equal(sameRow, view.SameRowReference(target));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SeedDestinyZakuDoesNotSelectTheSharperGunnerInTheNextColumn(bool targetVisible)
+    {
+        var diagram = DevelopmentMaps.Get("3300").Diagrams.Single(d => d.Id == "133002");
+        var target = diagram.Nodes!.Single(n => n.UnitId == "1330001800");
+        var offer = SeedDestinyZakuOffer();
+        var title = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
+        var request = DevelopConfirmationTests.Request() with { DevelopTitleTemplatePath = title };
+        using var archive = ZipFile.OpenRead(ConfigService.ResolvePath("resources/data/development_landmarks.zip"));
+        var board = new ScreenImage { Width = 1920, Height = 1080, Bgra = TestImageFactory.CreateBgra(1920, 1080, 20) };
+        DevelopmentMapTests.DrawMinimap(board, diagram);
+        var header = ImageCodec.DecodePng(File.ReadAllBytes(title));
+        for (int row = 0; row < header.Height; row++)
+            Buffer.BlockCopy(header.Bgra, row * header.Width * 4, board.Bgra, ((19 + row) * 1920 + 219) * 4, header.Width * 4);
+        var entry = ImageCodec.EncodePng(board.Bgra, 1920, 1080);
+
+        // 入场后标题消失。只提供一帧机体，模拟远景下 N 型比右侧 R 型更模糊，二者外观分差不足。
+        using var map = new Mat(1080, 1920, MatType.CV_8UC4, new Scalar(80, 65, 18, 255));
+        foreach (var node in diagram.Nodes!.Where(n => n.Row == target.Row && n.Column <= 8))
+        {
+            if (node == target && !targetVisible) continue;
+            using var source = archive.GetEntry(node.Sprite + ".webp")!.Open();
+            using var bytes = new MemoryStream();
+            source.CopyTo(bytes);
+            using var native = Cv2.ImDecode(bytes.ToArray(), ImreadModes.Unchanged);
+            using var sprite = native.Resize(default, .61, .61);
+            using var mask = sprite.ExtractChannel(3);
+            int x = 575 + node.Column * 128, y = node.Column switch { 0 => 496, 4 => 490, _ => 486 };
+            using var region = map[new Rect(x - sprite.Width / 2, y - sprite.Height / 2, sprite.Width, sprite.Height)];
+            sprite.CopyTo(region, mask);
+        }
+        using (var left = map[new Rect(400, 400, 375, 200)]) Cv2.GaussianBlur(left, left, new Size(0, 0), 2.4);
+        var frame = ImageCodec.DecodePng(map.ToBytes(".png"));
+        DevelopmentMapTests.DrawMinimap(frame, diagram);
+        var adb = new FakeAdbService(entry) { ScreenshotFailure = n => n > 2 ? new EndOfFrame() : null };
+        adb.EnqueueScreenshots(ImageCodec.EncodePng(frame.Bgra, 1920, 1080));
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        await Assert.ThrowsAsync<EndOfFrame>(() => new DevelopService(auto, log, true).OpenRequestUnitAsync(
+            "replay", offer, request, ConfigService.ResolvePath(offer.Template), title, default, diagram));
+        if (!targetVisible)
+        {
+            Assert.Empty(adb.Taps);
+            return;
+        }
+        Assert.Empty(adb.Swipes);
+        var tap = Assert.Single(adb.Taps);
+        Assert.InRange(tap.X, 570, 580);
+        Assert.InRange(tap.Y, 491, 501);
+    }
+
 #if DEBUG
     private sealed class TestClock : TimeProvider
     {
