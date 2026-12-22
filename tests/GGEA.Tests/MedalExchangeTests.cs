@@ -44,6 +44,7 @@ public sealed class MedalExchangeTests
     [Theory]
     [InlineData("medal-balance", 3327)]
     [InlineData("medal-balance-ld4775", 4775)]
+    [InlineData("medal-final-balance", 2060)]
     public void ReadMedalBalanceWithThousandsSeparator(string source, int expected)
     {
         using var ocr = new OnnxTextRecognizer();

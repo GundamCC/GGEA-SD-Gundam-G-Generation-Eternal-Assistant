@@ -35,6 +35,60 @@ public sealed class MedalExchangeReplayTests
     }
 
     [Fact]
+    public async Task ConnectionErrorTakesPriorityOverRewardAfterSubmission()
+    {
+        var error = ImageCodec.DecodePng(SortieTapToNextSamples.CreateFrame());
+        Paste(error, Load("resources/templates/entry/connection_error"), 860, 205);
+        var supply = Encode(Scene("supply"));
+        await CheckInterruptedExchange(supply, supply, Encode(error), 3327);
+    }
+
+    [Fact]
+    public async Task RecordedConnectionErrorStopsOnFirstDialogWithoutResubmitting()
+    {
+        var path = Environment.GetEnvironmentVariable("GGEA_TEST_MEDAL_CONNECTION_ZIP");
+        if (string.IsNullOrWhiteSpace(path)) return;
+        using var zip = System.IO.Compression.ZipFile.OpenRead(path);
+        byte[] Frame(string name)
+        {
+            using var source = zip.GetEntry(name)!.Open();
+            using var bytes = new MemoryStream();
+            source.CopyTo(bytes);
+            return bytes.ToArray();
+        }
+        await CheckInterruptedExchange(Frame("before-click.png"), Frame("after-click.png"), Frame("frame.png"), 4140);
+    }
+
+    private static async Task CheckInterruptedExchange(byte[] supply, byte[] transition, byte[] error, int balance)
+    {
+        var settings = Encode(Scene("settings"));
+        var pool = PoolFrame("reward-status-0", "reward-status-1", false);
+        var device = new FakeAdbService(supply);
+        // 发出兑换后先看到旧画面，下一帧才出现中断。禁止关闭弹窗、推进奖励或再次提交。
+        var receipt = new Queue<byte[]>([transition, error]);
+        device.ScreenshotProvider = () => device.Taps.Count switch
+        {
+            0 or 2 or 4 => supply, 1 => settings, 3 => pool, 5 => receipt.Dequeue(),
+            _ => throw new InvalidOperationException("提交后出现额外点击")
+        };
+        var log = new TestLog();
+        var matcher = new TemplateMatcher();
+        var detector = new ConnectionErrorDetector(device, matcher, log, ConfigService.ResolvePath("resources/templates/entry/connection_error.png"));
+        using var automation = new AutomationService(device, matcher, log, connectionErrorDetector: detector);
+        using var ocr = new OnnxTextRecognizer();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var service = new MedalExchangeService(automation, ocr, log, "replay");
+        var ex = await Assert.ThrowsAsync<ConnectionErrorException>(() => service.RunAsync(timeout.Token));
+        Assert.Contains("游戏连接错误", ex.Message);
+        Assert.Contains($"已提交 100 次兑换，提交前余额 {balance} 枚，到账未确认", ex.Message);
+        Assert.Empty(receipt);
+        Assert.Equal(5, device.Taps.Count);
+        Assert.InRange(device.Taps[4].X, 1510, 1830);
+        Assert.InRange(device.Taps[4].Y, 800, 920);
+        Assert.Empty(device.Swipes);
+    }
+
+    [Fact]
     public async Task SettingsButtonVisibleOnce_OpensOnThatFrame()
     {
         var visible = Encode(Scene("supply"));

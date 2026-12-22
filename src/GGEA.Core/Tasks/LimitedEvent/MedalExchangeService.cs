@@ -56,6 +56,7 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
     private bool readingPool;
     private readonly Dictionary<string,string> readings = new();
     private string submission = "尚未提交";
+    private (int Quantity, int Balance)? pendingBatch;
     private string Diagnostics => string.Join("，", readings.Select(p => $"{p.Key}={p.Value}"));
 
     public async Task<bool> RunAsync(CancellationToken ct)
@@ -63,9 +64,19 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
         readings.Clear();
         foreach (var key in new[] { "补给余额", "上一兑换结果页余额", "当前按钮报价", "关键报酬", "一般报酬" }) readings[key] = "尚未读取";
         submission = "尚未提交";
+        pendingBatch = null;
         lastFrame = null;
         readingPool = false;
         try { return await ExchangeAsync(ct); }
+        catch (ConnectionErrorException ex) when (pendingBatch is { } batch)
+        {
+            // 消费指令已经发出。即使随后恢复到主页，也不能按普通临时断线继续队列。
+            var reason = ex.Message == NetworkRecovery.Transient ? L.Text("游戏连接错误") : L.Text(ex.Message);
+            var message = L.Format($"{reason}。已提交 {batch.Quantity} 次兑换，提交前余额 {batch.Balance} 枚，到账未确认。已停止兑换，请重新登录后核对奖章余额和「目前获得状况」。");
+            if (evidence is not null && lastFrame is { } frame)
+                await evidence.SaveContextAsync("medal-exchange", serial, frame, new { reason = message, submission, readings });
+            throw new ConnectionErrorException(message);
+        }
         catch (MedalRecognitionException ex)
         {
             log.Warn(ex.Message);
@@ -194,6 +205,7 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
             lastSettledCost = MedalCost * gained;
             balance -= lastSettledCost.Value;
             if (balance < 0) throw Failure($"核对扣款，推算余额 {balance}");
+            pendingBatch = null;
             log.Info($"奖章机体补给：本批获得 {gained} 份，关键 {after.Key.Obtained}/{after.Key.Total}，一般 {after.General.Obtained}/{after.General.Total}。");
             submission = $"上一批已核对到账 {gained} 份，实际费用 {lastSettledCost} 枚，扣款后推算余额 {balance} 枚";
             pool = after;
@@ -256,6 +268,7 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
                 log.Info($"奖章机体补给：余额 {expectedBalance}，补给页本批 {quantity} 次。");
                 submission = $"已发出本批兑换指令（{quantity} 次，提交前余额 {expectedBalance}）";
                 await Tap(action!, ct);
+                pendingBatch = (quantity, expectedBalance);
                 return Math.Min(quantity, remaining);
             }
             await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
@@ -303,6 +316,8 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
         do
         {
             var frame = await Capture(ct);
+            // 结算等待短于全局停滞检查。先排除中断弹窗，避免点到弹窗下残留的状况或奖励按钮。
+            if (pendingBatch.HasValue) await automation.GlobalScreens.CheckAbnormalScreenAsync(frame, ct);
             if (await Match(frame, Status, ct) is not null) return;
 
             var visible = parent;
@@ -342,11 +357,11 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
                 await Tap(button, ct);
                 nextAttempt = Environment.TickCount64 + 3500;
             }
-            lastBalance = current;
+            lastBalance = current ?? lastBalance;
             await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
         } while (Environment.TickCount64 < deadline);
-        log.Warn($"奖章兑换：未确认目前获得状况，打开尝试 {attempts}/3，最后读取余额 {lastBalance}。");
-        throw Failure($"从 {parent.Key} 打开目前获得状况，按钮点击 {attempts}/3 次");
+        log.Warn($"奖章兑换：未确认目前获得状况，打开尝试 {attempts}/3，最后读取余额 {lastBalance?.ToString() ?? "未读到"}。");
+        throw Failure($"从{(parent == Results ? "交换结果页" : "补给页")}打开目前获得状况，按钮点击 {attempts}/3 次");
     }
 
     private async Task<Target> ResetPool(CancellationToken ct)
@@ -472,7 +487,11 @@ internal sealed class MedalExchangeService(AutomationService automation, OnnxTex
         {
             var frame = await Capture(ct);
             var hit = await Match(frame, page, ct);
-            if (hit is null) return null;
+            if (hit is null)
+            {
+                if (pendingBatch.HasValue) await automation.GlobalScreens.CheckAbnormalScreenAsync(frame, ct);
+                return null;
+            }
             if (control is not null) hit = await Match(frame, control, ct);
             return hit is null ? null : new MatchedFrame(frame, hit);
         }, GameTiming.RecognitionTimeoutMs, ct);

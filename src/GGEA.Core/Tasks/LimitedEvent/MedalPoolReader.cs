@@ -42,10 +42,10 @@ internal sealed class MedalPoolReader(OnnxTextRecognizer ocr)
     {
         var text = Read(frame, new(1762, 33, 147, 48), true, NumericFormat.GroupedInteger, ct, observe);
         if (ParseBalance(text) is int n) return n;
-        // 余额框右侧的背景粒子有时被读成句点。仅当框内复读与完整数字前缀一致时采信。
+        // 余额框右侧的多个光点可能被读成连续句点。仅当框内复读与完整数字前缀一致时采信。
         if (!text.EndsWith('.')) return null;
         var inside = Read(frame, new(1762, 33, 131, 48), true, NumericFormat.GroupedInteger, ct, observe);
-        return inside == text[..^1] ? ParseBalance(inside) : null;
+        return inside == text.TrimEnd('.') ? ParseBalance(inside) : null;
     }
 
     public bool SingleCostsFive(ScreenImage frame, TemplateMatchResult label, CancellationToken ct, Action<string> observe)

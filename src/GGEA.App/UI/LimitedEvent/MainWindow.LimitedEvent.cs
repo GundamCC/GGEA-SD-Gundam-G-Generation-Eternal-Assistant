@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using GGEA.App.Automation;
 using GGEA.App.Localization;
 using GGEA.App.Tasks;
 using GGEA.App.Config;
@@ -69,6 +70,11 @@ public partial class MainWindow
         }
         catch (OperationCanceledException) when (owner.IsCancellationRequested)
         { LimitedStatus.Text = L.Text("限时活动任务已中止。"); }
+        catch (ConnectionErrorException ex)
+        {
+            RecognitionEvidence.MarkFailure(serial);
+            LimitedStatus.Text = ReportConnectionError(L.Text("限时活动"), ex.Message);
+        }
         catch (Exception ex)
         {
             Vision.RecognitionEvidence.MarkFailure(serial);
