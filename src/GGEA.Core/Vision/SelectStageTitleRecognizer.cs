@@ -47,16 +47,20 @@ public sealed class SelectStageTitleRecognizer
     internal bool Recognize(ScreenImage screen, int width, int height, CancellationToken ct) =>
         Find(screen, new(0, 0, Math.Min(width, screen.Width), Math.Min(height, screen.Height)), ct) is not null;
 
-    internal TemplateMatchResult? Find(ScreenImage screen, Roi area, CancellationToken ct) =>
-        FindSingle(screen, area, ct) ?? _fallback?.Value.FindSingle(screen, area, ct);
+    internal TemplateMatchResult? Find(ScreenImage screen, Roi area, CancellationToken ct, bool allowFullGlyphFallback = false) =>
+        FindSingle(screen, area, ct, allowFullGlyphFallback) ?? _fallback?.Value.FindSingle(screen, area, ct, allowFullGlyphFallback);
 
-    private TemplateMatchResult? FindSingle(ScreenImage screen, Roi area, CancellationToken ct)
+    private TemplateMatchResult? FindSingle(ScreenImage screen, Roi area, CancellationToken ct, bool allowFullGlyphFallback)
     {
         ct.ThrowIfCancellationRequested();
         var width = area.Width;
         var height = area.Height;
         if (width < _template.Width || height < _template.Height) return null;
-        if (_transparentMatcher is not null) return _transparentMatcher.Match(screen, area, .90, ct);
+        if (_transparentMatcher is not null)
+        {
+            var match = _transparentMatcher.Match(screen, area, .90, ct);
+            if (match is not null || !allowFullGlyphFallback) return match;
+        }
         TemplateMatchResult Hit(int x, int y, double score) => new(new(area.X + x, area.Y + y, _template.Width, _template.Height), score);
         var pixels = WhiteGlyphs(screen, area);
         using var frame = Mat.FromPixelData(height, width, MatType.CV_8UC1, pixels);
@@ -66,6 +70,8 @@ public sealed class SelectStageTitleRecognizer
         ct.ThrowIfCancellationRequested();
         Cv2.MinMaxLoc(scores, out _, out double maximum, out _, out var best);
         if (double.IsFinite(maximum) && maximum >= .90) return Hit(best.X, best.Y, maximum);
+        // 透明标题补查必须包含完整字形和字间空隙，不再裁掉周围负空间。
+        if (_transparentMatcher is not null) return null;
         // ZZ 海报的亮光进入标题背景时，整块负空间会拉低评分。只排除远离笔画的背景，
         // 保留完整字形与三像素邻域的暗描边/空隙；仍用原阈值，不能仅凭一片白色判为标题。
         using var mask = Mat.FromPixelData(_template.Height, _template.Width, MatType.CV_8UC1, _glyphMask);

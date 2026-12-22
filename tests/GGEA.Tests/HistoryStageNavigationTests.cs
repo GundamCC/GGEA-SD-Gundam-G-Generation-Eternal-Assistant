@@ -1,4 +1,5 @@
 using System.IO;
+using System.IO.Compression;
 using GGEA.App.Automation;
 using GGEA.App.Config;
 using GGEA.App.Tasks;
@@ -12,6 +13,114 @@ public sealed class HistoryStageNavigationTests
     private static readonly string StageDirectory = Path.Combine(AppContext.BaseDirectory, "resources/common/templates/stage");
     private static HistoryStageCatalog Catalog() => HistoryStageCatalog.Load(
         Path.Combine(AppContext.BaseDirectory, "resources/common/history_stages.json"));
+
+    private sealed class EndOfHistoryFrames : Exception;
+
+    /// <summary>进入作品后左下标志更小。副标题缺失时不能用两部作品共用的主标题确认身份。</summary>
+    [Fact]
+    public void History720p_DetailRequiresTheDistinctSubtitle()
+    {
+        using var vision = new HistoryStageVision(Catalog(), StageDirectory);
+        var image = Frame("bandit-stage", new(100, 700, 550, 230), false, title: false);
+        PasteHistoryHeader(image);
+        Assert.Equal(9, Inspect720p(vision, image).DetailWorkId);
+        for (var y = 838; y < 874; y++)
+            Array.Clear(image.Bgra, (y * image.Width + 190) * 4, 330 * 4);
+        var missing = Inspect720p(vision, image);
+        Assert.True(missing.HistoryTitle);
+        Assert.Null(missing.DetailWorkId);
+    }
+
+    /// <summary>本机回放 720p 设备归一化后的历史列表。初始预览是 December Sky，不能直接点前往关卡。</summary>
+    [Theory]
+    [InlineData(1, 11, 140, 255)]
+    [InlineData(2, 9, 455, 565)]
+    public async Task History720p_EntersListAndSelectsOnlyTheRequestedCard(int report, int workId, int top, int bottom)
+    {
+        var path = Environment.GetEnvironmentVariable("GGEA_TEST_HISTORY_720P_ZIP");
+        if (string.IsNullOrWhiteSpace(path)) return;
+        using var bundle = ZipFile.OpenRead(path);
+        using var stream = bundle.Entries.Single(e => e.Name.StartsWith("recognition-", StringComparison.Ordinal) &&
+            e.Name.EndsWith($"-{report}.zip", StringComparison.Ordinal)).Open();
+        using var evidence = new ZipArchive(stream, ZipArchiveMode.Read);
+        var catalog = Catalog();
+        using var vision = new HistoryStageVision(catalog, StageDirectory);
+        HistoryStageObservation Inspect(string name)
+        {
+            using var file = evidence.GetEntry(name)!.Open();
+            using var bytes = new MemoryStream();
+            file.CopyTo(bytes);
+            return vision.Inspect(ImageCodec.DecodePng(bytes.ToArray()), workId, default);
+        }
+
+        var entry = Inspect("before-click.png");
+        Assert.True(entry.MainStageTitle);
+        Assert.False(entry.HistoryTitle);
+        Assert.NotNull(entry.Entry);
+        var after = Inspect("after-click.png");
+        var failure = Inspect("first-failure.png");
+        foreach (var frame in new[] { after, failure })
+        {
+            Assert.True(frame.HistoryTitle);
+            Assert.Equal(HistoryPageKind.List, frame.Page);
+            Assert.Equal(1, frame.SelectedWorkId);
+            Assert.Null(frame.DetailWorkId);
+            Assert.NotNull(frame.Go);
+            var card = Assert.IsType<Roi>(frame.Candidate);
+            Assert.InRange(card.CenterX, 50, 342);
+            Assert.InRange(card.CenterY, top, bottom);
+        }
+
+        // 原记录到点击作品前为止，耗尽就停止，不用重复的静态画面伪造选中或进入成功。
+        var frames = new Queue<HistoryStageObservation>([entry, after, failure]);
+        var taps = new List<(int X, int Y)>();
+        var service = new HistoryStageNavigationService((id, _) =>
+            {
+                Assert.Equal(workId, id);
+                return Task.FromResult(frames.TryDequeue(out var frame) ? frame : throw new EndOfHistoryFrames());
+            }, (x, y, _) => { taps.Add((x, y)); return Task.CompletedTask; },
+            (_, _) => throw new InvalidOperationException("目标作品已在当前列表中，不应滚动。"),
+            new TestLog(), (_, _) => Task.CompletedTask);
+        await Assert.ThrowsAsync<EndOfHistoryFrames>(() =>
+            service.OpenAsync(catalog.Works.Single(w => w.Id == workId), catalog.Works.Count));
+        Assert.Equal(2, taps.Count);
+        Assert.Equal((461, 861), taps[0]);
+        Assert.InRange(taps[1].X, 50, 342);
+        Assert.InRange(taps[1].Y, top, bottom);
+    }
+
+    /// <summary>常规回归使用仓库中的实机页首和选中作品裁剪，保留标题笔画周围的背景。缺字时不能靠前往按钮判定列表。</summary>
+    [Fact]
+    public void History720p_RecognizesResampledTitleButRejectsIncompleteText()
+    {
+        using var vision = new HistoryStageVision(Catalog(), StageDirectory);
+        var image = Frame("bandit-selected", HistoryStageVision.SelectedRegion, true, title: false);
+        PasteHistoryHeader(image);
+        var list = Inspect720p(vision, image);
+        Assert.True(list.HistoryTitle);
+        Assert.Equal(HistoryPageKind.List, list.Page);
+        Assert.NotNull(list.Go);
+        Assert.Equal(9, list.SelectedWorkId);
+
+        for (var y = 16; y < 89; y++)
+            Array.Clear(image.Bgra, (y * image.Width + 415) * 4, 70 * 4);
+        var missing = Inspect720p(vision, image);
+        Assert.False(missing.HistoryTitle);
+        Assert.Null(missing.Go);
+        Assert.Null(missing.SelectedWorkId);
+    }
+
+    private static void PasteHistoryHeader(ScreenImage image)
+    {
+        var header = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,
+            "Fixtures/Navigation/history-08th-overview.png")));
+        Assert.Equal(image.Width, header.Width);
+        Buffer.BlockCopy(header.Bgra, 0, image.Bgra, 0, image.Width * 120 * 4);
+    }
+
+    private static HistoryStageObservation Inspect720p(HistoryStageVision vision, ScreenImage image) =>
+        vision.Inspect(ResolutionReplay.Screen(
+            ImageCodec.EncodePng(image.Bgra, image.Width, image.Height), 1280, 720), 9, default);
 
     /// <summary>两个相似组的实机预览及左下 Logo 均确认正确作品，竞争作品不能借共用主标题通过。</summary>
     [Theory]

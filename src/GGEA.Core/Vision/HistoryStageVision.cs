@@ -83,7 +83,10 @@ public sealed class HistoryStageVision : IHistoryStageVision, IDisposable
             throw new InvalidOperationException("历史关卡导航仅支持 1920×1080 截图。");
         if (!_logos.ContainsKey(targetId)) throw new InvalidOperationException("历史作品未配置。");
         var titleRoi = RecognitionRegions.Resolve(RecognitionRegion.PageTitle, screen.Width, screen.Height);
-        var historyTitle = _historyTitle.Recognize(screen, ct) || (_historyNodeTitle?.Recognize(screen, ct) ?? false);
+        // 720p 放大后历史标题的笔画边缘变软，透明模板的纹理可能失配。
+        // 同帧补查整行白色字形；作品列表仍须另行确认蓝色按钮和作品身份。
+        var historyTitle = _historyTitle.Find(screen, titleRoi, ct, allowFullGlyphFallback: true) is not null ||
+            (_historyNodeTitle?.Recognize(screen, ct) ?? false);
         var bossTitle = !historyTitle && _bossTitle.Recognize(screen, ct);
         if (!historyTitle && !bossTitle)
         {
@@ -147,15 +150,15 @@ public sealed class HistoryStageVision : IHistoryStageVision, IDisposable
         return new(true, null, go, bounds, selected, null) { Page = HistoryPageKind.List };
     }
 
-    /// <summary>所有目录作品共同竞争，分数接近即拒绝；相似组还须独立通过底部副标题比较。</summary>
+    /// <summary>所有目录作品共同竞争。相似组须独立通过底部副标题比较，复核后仍有歧义则拒绝。</summary>
     private int? Confirm(Mat gray, Roi roi, double minScale, double maxScale, CancellationToken ct)
     {
         using var patch = new Mat(gray, Rect(roi)); using var descriptors = new Mat();
         _sift.DetectAndCompute(patch, null, out var points, descriptors);
-        var scores = new List<(int Id, double Whole, double Subtitle)>();
+        var scores = new List<LogoMatch>();
         foreach (var (id, variants) in _logos)
         {
-            (int Id, double Whole, double Subtitle)? observed = null;
+            LogoMatch? observed = null;
             foreach (var lazy in variants)
             {
                 ct.ThrowIfCancellationRequested();
@@ -165,22 +168,38 @@ public sealed class HistoryStageVision : IHistoryStageVision, IDisposable
                 var bounds = Bounds(transform, logo, new(0, 0, roi.Width, roi.Height));
                 if (bounds.X < 0 || bounds.Y < 0 || bounds.X + bounds.Width > roi.Width || bounds.Y + bounds.Height > roi.Height) continue;
                 var (whole, subtitle) = Correlations(patch, logo, transform);
+                var match = new LogoMatch(id, logo, transform, whole, subtitle);
                 // 同一作品只保留一个竞争分数；语言素材达到身份门槛后不再比较通用素材。
                 if (whole >= .80 && (_catalog.ConfusableWith(id).Count == 0 || subtitle >= .60))
-                { observed = (id, whole, subtitle); break; }
-                if (observed is null || whole > observed.Value.Whole) observed = (id, whole, subtitle);
+                { observed = match; break; }
+                if (observed is null || whole > observed.Whole) observed = match;
             }
             if (observed is { } score) scores.Add(score);
         }
         var ranked = scores.OrderByDescending(s => s.Whole).ToArray();
-        if (ranked.Length == 0 || ranked[0].Whole < .80 ||
-            (ranked.Length > 1 && ranked[0].Whole - ranked[1].Whole < .06)) return null;
+        if (ranked.Length == 0 || ranked[0].Whole < .80) return null;
         var winner = ranked[0];
         var family = _catalog.ConfusableWith(winner.Id);
-        if (family.Count > 0 && (winner.Subtitle < .60 || scores.Any(other => other.Id != winner.Id &&
-                family.Contains(other.Id) && winner.Subtitle - other.Subtitle < .15))) return null;
-        return winner.Id;
+        if (!SubtitleConfirmed(ranked)) return null;
+        if (ranked.Length == 1 || winner.Whole - ranked[1].Whole >= .06) return winner.Id;
+
+        // 同系列共用主标题，720p 的笔画边缘和透明区会一起重采样。仅在同组分差不足时，
+        // 用本帧原位置重算所有候选。两次首选必须相同，复核仍须通过整图分差和独立副标题门槛。
+        if (ranked.Skip(1).Any(other => winner.Whole - other.Whole < .06 && !family.Contains(other.Id))) return null;
+        var resampled = ranked.Select(hit =>
+        {
+            ct.ThrowIfCancellationRequested();
+            var (whole, subtitle) = Correlations(patch, hit.Logo, hit.Location, sample720p: true);
+            return hit with { Whole = whole, Subtitle = subtitle };
+        }).OrderByDescending(hit => hit.Whole).ToArray();
+        return resampled[0].Id == winner.Id && resampled[0].Whole >= .80 &&
+            resampled[0].Whole - resampled[1].Whole >= .06 && SubtitleConfirmed(resampled) ? winner.Id : null;
+
+        bool SubtitleConfirmed(LogoMatch[] matches) => family.Count == 0 || (matches[0].Subtitle >= .60 &&
+            !matches.Skip(1).Any(other => family.Contains(other.Id) && matches[0].Subtitle - other.Subtitle < .15));
     }
+
+    private sealed record LogoMatch(int Id, Logo Logo, Transform Location, double Whole, double Subtitle);
 
     /// <summary>成对特征枚举得到确定性相似变换，只接纳有限尺度与 ±4° 旋转，禁止透视猜测。</summary>
     private static Transform? Locate(Logo logo, KeyPoint[] points, Mat descriptors, int magnification,
@@ -236,22 +255,43 @@ public sealed class HistoryStageVision : IHistoryStageVision, IDisposable
     }
 
     /// <summary>相同缩放下复原纹理；忽略透明边缘，副标题只取底部 22%，排除 THUNDERBOLT 的共用主标题。</summary>
-    private static (double Whole, double Subtitle) Correlations(Mat patch, Logo logo, Transform t)
+    private static (double Whole, double Subtitle) Correlations(Mat patch, Logo logo, Transform t, bool sample720p = false)
     {
         using var transform = new Mat(2, 3, MatType.CV_64FC1);
         transform.Set(0, 0, t.A); transform.Set(0, 1, -t.B); transform.Set(0, 2, t.X);
         transform.Set(1, 0, t.B); transform.Set(1, 1, t.A); transform.Set(1, 2, t.Y);
         using var aligned = new Mat(); using var small = new Mat(); using var reference = new Mat();
         Cv2.WarpAffine(patch, aligned, transform, logo.Gray.Size(), InterpolationFlags.Linear | InterpolationFlags.WarpInverseMap);
-        Cv2.Resize(logo.Gray, small, new Size(Math.Max(1, (int)Math.Round(logo.Gray.Width * t.Scale)),
-            Math.Max(1, (int)Math.Round(logo.Gray.Height * t.Scale))), 0, 0, InterpolationFlags.Area);
-        Cv2.Resize(small, reference, logo.Gray.Size());
+        var size = new Size(Math.Max(1, (int)Math.Round(logo.Gray.Width * t.Scale)),
+            Math.Max(1, (int)Math.Round(logo.Gray.Height * t.Scale)));
+        Restore(logo.Gray);
         var width = logo.Gray.Width; var height = logo.Gray.Height;
         var observed = new byte[width * height]; var expected = new byte[observed.Length]; var mask = new byte[observed.Length];
         Marshal.Copy(aligned.Data, observed, 0, observed.Length);
         Marshal.Copy(reference.Data, expected, 0, expected.Length);
-        Marshal.Copy(logo.Mask.Data, mask, 0, mask.Length);
+        if (sample720p)
+        {
+            // 对齐后只比较原本足够不透明的像素，避免将海报背景计入副标题。
+            Restore(logo.Alpha);
+            Cv2.Threshold(reference, reference, 220, 255, ThresholdTypes.Binary);
+            Marshal.Copy(reference.Data, mask, 0, mask.Length);
+        }
+        else Marshal.Copy(logo.Mask.Data, mask, 0, mask.Length);
         return (Correlation(0), Correlation((int)(height * .78)));
+        void Restore(Mat source)
+        {
+            Cv2.Resize(source, small, size, interpolation: InterpolationFlags.Area);
+            if (sample720p)
+            {
+                using var low = new Mat();
+                var deviceSize = new Size(Math.Max(1, (int)Math.Round(size.Width * 2.0 / 3)),
+                    Math.Max(1, (int)Math.Round(size.Height * 2.0 / 3)));
+                Cv2.Resize(small, low, deviceSize, interpolation: InterpolationFlags.Area);
+                Cv2.Resize(low, small, size, interpolation: InterpolationFlags.Linear);
+            }
+            Cv2.Resize(small, reference, logo.Gray.Size());
+        }
+
         double Correlation(int top)
         {
             double sumX = 0, sumY = 0, xx = 0, yy = 0, xy = 0; var n = 0;
@@ -300,6 +340,7 @@ public sealed class HistoryStageVision : IHistoryStageVision, IDisposable
     private sealed class Logo : IDisposable
     {
         public Mat Gray { get; } = new();
+        public Mat Alpha { get; } = new();
         public Mat Mask { get; } = new();
         public Mat Descriptors { get; } = new();
         public KeyPoint[] Points { get; }
@@ -310,13 +351,13 @@ public sealed class HistoryStageVision : IHistoryStageVision, IDisposable
                 using var source = Cv2.ImRead(path, ImreadModes.Unchanged);
                 if (source.Empty() || source.Channels() != 4) throw new InvalidDataException($"历史 Logo 不是 RGBA 素材：{Path.GetFileName(path)}");
                 Cv2.CvtColor(source, Gray, ColorConversionCodes.BGRA2GRAY);
-                using var alpha = new Mat(); Cv2.ExtractChannel(source, alpha, 3);
-                Cv2.Threshold(alpha, Mask, 220, 255, ThresholdTypes.Binary);
+                Cv2.ExtractChannel(source, Alpha, 3);
+                Cv2.Threshold(Alpha, Mask, 220, 255, ThresholdTypes.Binary);
                 sift.DetectAndCompute(Gray, Mask, out var points, Descriptors); Points = points;
                 if (Descriptors.Rows < 12) throw new InvalidDataException($"历史 Logo 缺少可定位特征：{Path.GetFileName(path)}");
             }
             catch { Dispose(); throw; }
         }
-        public void Dispose() { Gray.Dispose(); Mask.Dispose(); Descriptors.Dispose(); }
+        public void Dispose() { Gray.Dispose(); Alpha.Dispose(); Mask.Dispose(); Descriptors.Dispose(); }
     }
 }
