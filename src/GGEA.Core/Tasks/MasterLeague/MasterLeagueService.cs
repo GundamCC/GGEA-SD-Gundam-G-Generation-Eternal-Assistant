@@ -22,8 +22,6 @@ public sealed partial class MasterLeagueService
     public const string ConfirmEmptyFormationTemplate = "resources/templates/stage/pvp/button_confirm_empty_formation.png";
     public const string SelectOpponentTemplate = "resources/templates/stage/pvp/button_select_opponent.png";
     internal const string RoundStageInfoTemplate = "resources/templates/stage/pvp/title_round_stage_info.png";
-    private static readonly WaitOptions RoundStageInfoOptions = new()
-    { Roi = new Roi(668, 148, 584, 79), Threshold = .90, AllowGlobalContinuation = false };
     public const string BattlePreparationTitleTemplate = "resources/templates/stage/pvp/title_battle_preparation.png";
     public const string ResultSelectOpponentTemplate = "resources/templates/stage/pvp/button_result_select_opponent.png";
     public const string SelectOpponentTitleTemplate = "resources/templates/stage/pvp/title_select_opponent.png";
@@ -47,7 +45,10 @@ public sealed partial class MasterLeagueService
     private readonly string _downloadHintPath;
     private readonly bool _allowDownload;
     // 每次窗口任务创建独立服务；入口重试和会话恢复共用同一次关闭记录。
-    private bool _roundStageInfoCloseSent;
+    private readonly Lazy<MasterLeagueRoundInfo> _roundInfo = new(() => new MasterLeagueRoundInfo());
+    private enum RoundInfoState { None, WaitingForButton, CloseSent }
+    private RoundInfoState _roundInfoState;
+    private long _roundInfoTitleAt;
 
     /// <summary>生产环境使用可取消的真实延时，测试通过内部构造器记录等待而不消耗十秒。</summary>
     public MasterLeagueService(AutomationService automation, IGgeaLog log, AppConfig? config = null)
@@ -87,8 +88,9 @@ public sealed partial class MasterLeagueService
     {
         var paths = autoFormation
             ? new[] { TitleTemplate, FormationButtonTemplate, FormationTitleTemplate, ConfirmFormationTemplate,
-                EmptyFormationHintTemplate, ConfirmEmptyFormationTemplate, SelectOpponentTemplate, RoundStageInfoTemplate }
-            : new[] { TitleTemplate, SelectOpponentTemplate, RoundStageInfoTemplate };
+                EmptyFormationHintTemplate, ConfirmEmptyFormationTemplate, SelectOpponentTemplate, MasterLeagueRoundInfo.ClosePath }
+            : new[] { TitleTemplate, SelectOpponentTemplate, MasterLeagueRoundInfo.ClosePath };
+        _ = _roundInfo.Value;
         foreach (var path in paths)
             ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath(path)));
         if (autoFormation) _formation.ValidateDialog();
@@ -129,7 +131,7 @@ public sealed partial class MasterLeagueService
         var skipSent = false;
         var transitionFrames = 0;
         var menuFrames = 0;
-        var infoFrames = 0;
+        var infoFrames = _roundInfoState == RoundInfoState.None ? 0 : 1;
         while (true)
         {
             if (await HandleRoundStageInfoAsync(serial, screen, ct))
@@ -141,9 +143,17 @@ public sealed partial class MasterLeagueService
             {
                 // 情报消失时立即复核首页；正常入口演出沿用第十次起复核联盟标题的节奏。
                 if ((centerTaps == 0 || centerTaps >= 10 || skipSent || infoFrames > 0) && await MatchTitleAsync(screen, ct) is not null)
+                {
+                    _roundInfoState = RoundInfoState.None;
                     break;
+                }
+                // 情报窗关闭后的过渡帧不是入场演出，不点击中心，也不因单帧漏识别重发关闭。
+                if (infoFrames > 0)
+                {
+                    if (++infoFrames >= 20) return Fail(L.Text("本回关卡情报消失后仍未确认大师联盟首页。"));
+                }
                 // 休赛期或切页延迟时可能仍在关卡菜单，此时演出用的中心点击会误入事件。
-                if (await IsStageMenuAsync(screen, ct))
+                else if (await IsStageMenuAsync(screen, ct))
                 {
                     if (++menuFrames >= 20) return Fail(L.Text("点击大师联盟后仍停留在关卡菜单，请确认赛季是否已开放。"));
                 }
@@ -165,7 +175,6 @@ public sealed partial class MasterLeagueService
                     await _automation.TapAsync(serial, screen.Width / 2, screen.Height / 2, ct);
                     centerTaps++;
                 }
-                infoFrames = 0;
                 await _delay(1200, ct);
             }
             screen = await CaptureAsync(serial, ct);
@@ -255,6 +264,7 @@ public sealed partial class MasterLeagueService
             }
             else if (await MatchTitleAsync(screen, ct) is not null)
             {
+                _roundInfoState = RoundInfoState.None;
                 var opponent = await _automation.MatchImageAsync(screen,
                     ConfigService.ResolvePath(SelectOpponentTemplate), OpponentOptions, ct);
                 if (opponent is not null)
@@ -389,26 +399,29 @@ public sealed partial class MasterLeagueService
     private Task<TemplateMatchResult?> MatchTitleAsync(ScreenImage screen, CancellationToken ct)
         => _automation.MatchImageAsync(screen, ConfigService.ResolvePath(TitleTemplate), TitleOptions, ct);
 
-    internal async Task<bool> IsRoundStageInfoAsync(ScreenImage screen, CancellationToken ct)
-        => screen.Width == GameResolution.BaseWidth && screen.Height == GameResolution.BaseHeight &&
-           await _automation.MatchImageAsync(screen, ConfigService.ResolvePath(RoundStageInfoTemplate), RoundStageInfoOptions, ct) is not null;
-
-    /// <summary>标题命中的整帧由弹窗独占。先记录输入意图，避免弹层残留或 ADB 回执丢失时再次点按。</summary>
-    private async Task<bool> HandleRoundStageInfoAsync(string serial, ScreenImage screen, CancellationToken ct)
+    /// <summary>启动、入场及恢复都使用命中当帧。先记录输入意图，避免弹层残留或 ADB 回执丢失时再次点按。</summary>
+    internal async Task<bool> HandleRoundStageInfoAsync(string serial, ScreenImage screen, CancellationToken ct)
     {
-        if (!await IsRoundStageInfoAsync(screen, ct))
+        // 断连或重试后的通用关闭按钮不能沿用之前的情报标题。
+        var awaitingButton = _roundInfoState == RoundInfoState.WaitingForButton &&
+            _time.GetElapsedTime(_roundInfoTitleAt).TotalMilliseconds <= GameTiming.RecognitionIntervalMs;
+        var info = await Task.Run(() => _roundInfo.Value.Observe(screen, awaitingButton, ct), ct);
+        if (!info.Visible)
         {
-            _roundStageInfoCloseSent = false;
+            if (_roundInfoState == RoundInfoState.WaitingForButton) _roundInfoState = RoundInfoState.None;
             return false;
         }
-        if (!_roundStageInfoCloseSent)
+        if (_roundInfoState == RoundInfoState.CloseSent) return true;
+        if (info.Close is not { } close)
         {
-            ct.ThrowIfCancellationRequested();
-            _roundStageInfoCloseSent = true;
-            // MuMu 1280×720 的关闭中心 (1031,125) 投影到任务的 1920×1080 基准坐标。
-            await _automation.TapAsync(serial, 1547, 188, ct);
-            _log.Info("已识别本回关卡情报＆增幅信息，已点击右上角关闭按钮。");
+            _roundInfoState = RoundInfoState.WaitingForButton;
+            _roundInfoTitleAt = _time.GetTimestamp();
+            return true;
         }
+        ct.ThrowIfCancellationRequested();
+        _roundInfoState = RoundInfoState.CloseSent;
+        await _automation.TapAsync(serial, close.X, close.Y, ct);
+        _log.Info(L.Format($"已识别本回关卡情报＆增幅信息，点击关闭（{close.X},{close.Y}），等待弹窗消失。"));
         return true;
     }
 

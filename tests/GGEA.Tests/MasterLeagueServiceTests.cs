@@ -4,6 +4,7 @@ using GGEA.App.Config;
 using GGEA.App.Tasks;
 using GGEA.App.UI;
 using GGEA.App.Vision;
+using OpenCvSharp;
 
 namespace GGEA.Tests;
 
@@ -376,6 +377,65 @@ public sealed class MasterLeagueServiceTests
         var result = await Service(adb, []).ConfirmAndEnterFormationAsync("serial", true);
         Assert.False(result.Success);
         Assert.Equal(new[] { (1547, 188) }, adb.Taps);
+    }
+
+    /// <summary>新版标题先出现，关闭按钮只出现一帧。入场动画中标题可能暂时消失，关闭后的残帧不能触发中心点击。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RoundStageInfo_FullScreen_UsesOnlyVisibleCloseThenWaitsForLeague(bool duringIntro)
+    {
+        var title = FullScreenInfo(close: false);
+        var adb = new FakeAdbService(duringIntro ? title : LeagueFrame());
+        if (!duringIntro) adb.EnqueueScreenshots(title);
+        adb.EnqueueScreenshots(FullScreenInfo(close: true, title: !duringIntro), title, Frame(), LeagueFrame());
+
+        var result = await Service(adb, []).ConfirmAndEnterFormationAsync("serial", false);
+
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(new[] { (972, 993), (1646, 893) }, adb.Taps);
+    }
+
+    /// <summary>启动时只处理当前确定的情报弹窗，通用关闭按钮本身不授权。过渡帧后旧弹窗重现也不能重发。</summary>
+    [Fact]
+    public async Task RoundStageInfo_Startup_ClosesCurrentFrameOnce()
+    {
+        var overlay = ImageCodec.DecodePng(FullScreenInfo(close: true));
+        var adb = new FakeAdbService(Frame());
+        var service = Service(adb, []);
+        Assert.False(await service.HandleRoundStageInfoAsync("serial",
+            ImageCodec.DecodePng(FullScreenInfo(close: true, title: false)), default));
+        Assert.Empty(adb.Taps);
+        Assert.True(await service.HandleRoundStageInfoAsync("serial", overlay, default));
+        Assert.Equal(new[] { (972, 993) }, adb.Taps);
+        Assert.Equal(0, adb.ScreenshotCount);
+        adb.EnqueueScreenshots(FullScreenInfo(close: true), LeagueFrame());
+        var result = await service.ConfirmAndEnterFormationAsync("serial", false);
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(new[] { (972, 993), (1646, 893) }, adb.Taps);
+    }
+
+    [Fact]
+    public async Task RoundStageInfo_FullScreen_MissingCloseNeverTaps()
+    {
+        var adb = new FakeAdbService(FullScreenInfo(close: false));
+        var result = await Service(adb, []).ConfirmAndEnterFormationAsync("serial", true);
+        Assert.False(result.Success);
+        Assert.Empty(adb.Taps);
+    }
+
+    /// <summary>按实测尺寸在内存拼接新版标题，故意偏移底部按钮，检查落点来自当帧。</summary>
+    private static byte[] FullScreenInfo(bool close, bool title = true)
+    {
+        var png = close ? Frame(("resources/templates/common/close.png", 791, 932)) : Frame();
+        if (!title) return png;
+        var frame = ImageCodec.DecodePng(png);
+        var text = ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath(MasterLeagueService.RoundStageInfoTemplate)));
+        using var source = Mat.FromPixelData(text.Height, text.Width, MatType.CV_8UC4, text.Bgra);
+        using var screen = Mat.FromPixelData(frame.Height, frame.Width, MatType.CV_8UC4, frame.Bgra);
+        using var area = screen[new Rect(709, 44, 500, 55)];
+        Cv2.Resize(source, area, area.Size(), interpolation: InterpolationFlags.Area);
+        return ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height);
     }
 
     /// <summary>对战编制页同时包含页面标题、自动编制和确定编制按钮。</summary>

@@ -61,7 +61,7 @@ public partial class MainWindow
                 try
                 {
                     var screen = await _automation.CaptureScreenAsync(serial, ct, retryOnFailure: false);
-                    if (await service.IsRoundStageInfoAsync(screen, ct))
+                    if (await service.HandleRoundStageInfoAsync(serial, screen, ct))
                     {
                         var entered = await service.ConfirmAndEnterFormationAsync(serial, autoFormation, ct);
                         if (entered.Success) break;

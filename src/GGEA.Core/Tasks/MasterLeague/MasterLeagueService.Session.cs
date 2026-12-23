@@ -289,6 +289,7 @@ public sealed partial class MasterLeagueService
             : vision.ReadOpponents(screen, ct), ct);
         if (page is not null && MasterLeagueProgress.IsConsistent(page))
         {
+            _roundInfoState = RoundInfoState.None;
             var previousPage = state.Previous;
             var allVictory = page.Opponents.All(o => o.Victory);
             // 动画会暂时遮住胜利文字。短窗口内两次完整五胜可相互印证，明确相反状态或新输入作废旧证据。
@@ -457,6 +458,7 @@ public sealed partial class MasterLeagueService
         {
             if (await MatchTitleAsync(screen, ct) is not null)
             {
+                _roundInfoState = RoundInfoState.None;
                 var select = await _automation.MatchImageAsync(screen, ConfigService.ResolvePath(SelectOpponentTemplate), OpponentOptions, ct);
                 if (select is not null)
                 {
