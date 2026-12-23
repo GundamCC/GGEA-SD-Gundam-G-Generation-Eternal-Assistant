@@ -38,10 +38,35 @@ public sealed class MasterLeagueResultTests
     [InlineData(" battle score ", .99, .98, true)]
     [InlineData("SCORE", .99, .98, false)]
     [InlineData("BATTLE SC0RE", .99, .98, false)]
+    [InlineData("BATTLE'SCORE", .99, .98, false)]
     [InlineData("BATTLE SCORE", .90, .90, false)]
     [InlineData("BATTLE SCORE", .99, .89, false)]
     public void Acceptance_RequiresCompleteReliableText(string text, double average, double minimum, bool expected)
         => Assert.Equal(expected, MasterLeagueResultRecognizer.IsAccepted(new(text, average, minimum)));
+
+    [Fact]
+    public void Acceptance_OnlySpacingMayHaveLowConfidence()
+    {
+        Assert.True(MasterLeagueResultRecognizer.IsAccepted(new("BATTLE SCORE", .97, .64, .99)));
+        Assert.False(MasterLeagueResultRecognizer.IsAccepted(new("BATTLE SCORE", .94, .64, .99)));
+        Assert.False(MasterLeagueResultRecognizer.IsAccepted(new("BATTLE SCORE", .97, .64, .89)));
+    }
+
+    /// <summary>在普通胜败标题的字间叠加浅色背景，确认同一帧可重新提取白字，仍需右下返回按钮。</summary>
+    [Theory]
+    [InlineData("win", true)]
+    [InlineData("lose", false)]
+    public void Battle_LightBehindTitleDoesNotHideTheResult(string outcome, bool button)
+    {
+        using var ocr = new OnnxTextRecognizer();
+        var frame = ImageCodec.DecodePng(Frame(outcome, button));
+        for (var y = 281; y < 341; y++)
+            for (var x = 961; x < 984; x++)
+                Array.Fill(frame.Bgra, (byte)212, (y * frame.Width + x) * 4, 3);
+        var battle = new MasterLeagueVision(ocr).ReadBattle(frame, default);
+        Assert.True(battle.ResultVisible);
+        Assert.Equal(button, battle.ReturnButton is not null);
+    }
 
     /// <summary>连续晋级和报酬页允许继续；提示一直存在也只能点击三次，不能宣称已返回。</summary>
     [Theory]

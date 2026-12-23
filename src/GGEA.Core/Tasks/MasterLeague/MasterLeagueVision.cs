@@ -107,8 +107,9 @@ public sealed class MasterLeagueVision : IMasterLeagueVision
         for (var i = 1; i <= 5; i++)
         {
             var roi = Region($"opponent{i}Result");
-            opponents.Add(new(null, Match(screen, Root + "result_victory.png", roi, .90, ct) is not null,
-                Match(screen, Root + "result_defeat.png", roi, .90, ct) is not null));
+            var victory = Match(screen, Root + "result_victory.png", roi, .90, ct) is not null ||
+                HasWinBanner(screen, roi, ct);
+            opponents.Add(new(null, victory, Match(screen, Root + "result_defeat.png", roi, .90, ct) is not null));
         }
         if (opponents.All(o => o.Victory && !o.Defeat)) return titled ? new(null, opponents) : null;
         // 继续选敌/刷新仍遵守原有按钮与数字门禁；缺少胜利标记不能通过本地挑战记录推断成功。
@@ -119,6 +120,29 @@ public sealed class MasterLeagueVision : IMasterLeagueVision
         if (!titled && target is int slot && !opponents[slot].Unchallenged) return null;
         var page = new MasterLeagueOpponentPage(remaining, opponents);
         return MasterLeagueProgress.IsConsistent(page) ? page : null;
+    }
+
+    /// <summary>部分赛季用红旗白字 WIN 表示已胜。只读原胜负区域内的旗面，避免角色、称号和积分参与判断。</summary>
+    private bool HasWinBanner(ScreenImage screen, Roi result, CancellationToken ct)
+    {
+        // 五列的文字有少量横向偏移，入场时还会纵向移动。裁剪保留字形两侧空隙，不越过布局边界。
+        var banner = new Roi(result.X + 8, result.Y + 8, 61, 42);
+        if (banner.X + banner.Width > result.X + result.Width ||
+            banner.Y + banner.Height > result.Y + result.Height) return false;
+        var red = 0;
+        for (var y = 0; y < banner.Height; y++)
+        for (var x = 0; x < banner.Width; x++)
+        {
+            var p = ((banner.Y + y) * screen.Width + banner.X + x) * 4;
+            var r = screen.Bgra[p + 2];
+            if (r >= 75 && r - screen.Bgra[p + 1] >= 45 && r - screen.Bgra[p] >= 35) red++;
+        }
+        // 先排除无红底的普通卡面，红底本身不能判胜，也不以积分反推胜利。
+        if (red < banner.Width * banner.Height / 3) return false;
+        var pixels = OnnxTextRecognizer.CreateWhiteMask(screen, banner, ct);
+        var text = _ocr.Recognize(pixels, banner.Width, new Roi(0, 0, banner.Width, banner.Height), ct);
+        return text.Text == "WIN" && text.Confidence is >= .95 and <= 1 &&
+            text.MinimumConfidence is >= .90 and <= 1;
     }
 
     /// <summary>同帧始终检查结算和 SKIP；SKIP 使用白字及邻接轮廓遮罩，排除半透明大背景。</summary>

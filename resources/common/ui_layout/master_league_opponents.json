@@ -22,10 +22,10 @@
     { "name": "opponent4Refresh", "x": 1038, "y": 870, "width": 86, "height": 86 },
     { "name": "opponent5Refresh", "x": 1324, "y": 870, "width": 86, "height": 86 },
     { "name": "refreshCount", "x": 1100, "y": 28, "width": 30, "height": 46 },
-    { "name": "opponent1Points", "x": 72, "y": 716, "width": 210, "height": 66 },
-    { "name": "opponent2Points", "x": 358, "y": 716, "width": 210, "height": 66 },
-    { "name": "opponent3Points", "x": 644, "y": 716, "width": 210, "height": 66 },
-    { "name": "opponent4Points", "x": 930, "y": 716, "width": 210, "height": 66 },
-    { "name": "opponent5Points", "x": 1216, "y": 716, "width": 210, "height": 66 }
+    { "name": "opponent1Points", "x": 56, "y": 716, "width": 226, "height": 66 },
+    { "name": "opponent2Points", "x": 342, "y": 716, "width": 226, "height": 66 },
+    { "name": "opponent3Points", "x": 628, "y": 716, "width": 226, "height": 66 },
+    { "name": "opponent4Points", "x": 914, "y": 716, "width": 226, "height": 66 },
+    { "name": "opponent5Points", "x": 1200, "y": 716, "width": 226, "height": 66 }
   ]
 }

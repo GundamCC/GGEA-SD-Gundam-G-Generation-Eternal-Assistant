@@ -1,6 +1,7 @@
 using System.IO;
 using GGEA.App.Tasks;
 using GGEA.App.Vision;
+using OpenCvSharp;
 
 namespace GGEA.Tests;
 
@@ -93,6 +94,40 @@ public sealed class MasterLeagueVisionTests
         }
     }
 
+    /// <summary>实机零分列表上只替换标记，检验计分开始前的 WIN、缺字和错误底色。</summary>
+    [Fact]
+    public void Opponents_SeasonVictoryRequiresCompleteWinOnRedBanner()
+    {
+        using var ocr = new OnnxTextRecognizer();
+        var vision = new MasterLeagueVision(ocr);
+        var frame = Fixture("opponents-silver");
+        using var mat = Mat.FromPixelData(frame.Height, frame.Width, MatType.CV_8UC4, frame.Bgra);
+        var red = new Scalar(32, 30, 130, 255);
+        void Draw(int x, string word, Scalar color)
+        {
+            using var banner = mat[new Rect(x, 574, 70, 60)];
+            banner.SetTo(color);
+            Cv2.PutText(banner, word, new Point(9, 35), HersheyFonts.HersheySimplex, .9, Scalar.White, 2);
+        }
+
+        Draw(4, "WIN", new Scalar(130, 30, 32, 255));
+        Draw(284, "WI", red);
+        Draw(570, "WIN", red);
+        Draw(856, "WIN", red);
+        Draw(1142, "WIN", red);
+        var mixed = vision.ReadOpponents(frame, default);
+        Assert.NotNull(mixed);
+        Assert.Equal(new[] { false, false, true, true, true }, mixed.Opponents.Select(o => o.Victory));
+        Assert.Equal(0, mixed.Opponents[2].Points);
+        Assert.Equal(1, MasterLeagueProgress.Choose(mixed, false).Index);
+
+        Draw(4, "WIN", red);
+        Draw(284, "WIN", red);
+        var complete = vision.ReadOpponents(frame, default);
+        Assert.NotNull(complete);
+        Assert.All(complete.Opponents, o => { Assert.True(o.Victory); Assert.False(o.Defeat); });
+    }
+
     /// <summary>全胜不依赖无关按钮与数字；缺少任何一列胜利或页面标题时仍不能直接确认完成。</summary>
     [Fact]
     public void Opponents_AllVictory_IsIndependentOfActionControls()
@@ -141,17 +176,23 @@ public sealed class MasterLeagueVisionTests
         else if (name is "silver" or "master") Assert.All(page.Opponents, o => Assert.True(o.Unchallenged));
     }
 
-    /// <summary>白金截图已胜利者的分数被区域裁切，也应继续选择后面的零分对手。</summary>
+    /// <summary>白金列表的五位数左沿曾被截断。完整时读全分数，遮挡分数时仍能根据胜利标记选敌。</summary>
     [Fact]
     public void Opponents_CompletedScoreUnknown_DoesNotBlockNextOpponent()
     {
         using var ocr = new OnnxTextRecognizer();
-        var page = new MasterLeagueVision(ocr).ReadOpponents(Fixture("opponents-platinum"), default);
+        var vision = new MasterLeagueVision(ocr);
+        var frame = Fixture("opponents-platinum");
+        var known = vision.ReadOpponents(frame, default);
+        Assert.NotNull(known);
+        Assert.Equal(22988, known.Opponents[0].Points);
+        // 保留真实胜利标记，仅遮住该列积分。
+        for (var y = 716; y < 782; y++) Array.Clear(frame.Bgra, (1920 * y + 56) * 4, 226 * 4);
+        var page = vision.ReadOpponents(frame, default);
         Assert.NotNull(page);
         Assert.True(page.Opponents[0].Victory);
         Assert.Null(page.Opponents[0].Points);
         Assert.Equal(2, MasterLeagueProgress.Choose(page, false).Index);
-        var known = page with { Opponents = new[] { page.Opponents[0] with { Points = 22988 } }.Concat(page.Opponents.Skip(1)).ToArray() };
         Assert.True(page.SameAs(known));
         var unknown = page with { Opponents = new[] { new MasterLeagueOpponent(null, false, false) }.Concat(page.Opponents.Skip(1)).ToArray() };
         Assert.True(MasterLeagueProgress.IsConsistent(unknown));

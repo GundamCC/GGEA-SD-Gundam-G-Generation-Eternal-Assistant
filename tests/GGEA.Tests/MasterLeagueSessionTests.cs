@@ -138,6 +138,132 @@ public sealed class MasterLeagueSessionTests
         Assert.Equal(new[] { (429, 400), (1646, 893), (1675, 1000), (1701, 989) }, adb.Taps);
     }
 
+    /// <summary>本地录制的第 4 位战斗。实际点击由 FakeAdbService 接收，玩家画面不随测试分发。</summary>
+    [Fact]
+    public async Task Session_RecordedSeasonResultReturnsOnceAndWaitsForFinalScore()
+    {
+        var dir = Environment.GetEnvironmentVariable("GGEA_TEST_LEAGUE_RESULTS_DIR");
+        if (string.IsNullOrWhiteSpace(dir)) return;
+        using var ocr = new OnnxTextRecognizer();
+        var vision = new MasterLeagueVision(ocr);
+        var results = Directory.GetFiles(dir, "result-*.png").Order().ToArray();
+        Assert.NotEmpty(results);
+        foreach (var path in results)
+        {
+            var result = vision.ReadBattle(ImageCodec.DecodePng(File.ReadAllBytes(path)), default);
+            Assert.True(result.ResultVisible, Path.GetFileName(path));
+            Assert.NotNull(result.ReturnButton);
+            Assert.Equal((1701, 989), (result.ReturnButton.CenterX, result.ReturnButton.CenterY));
+        }
+
+        var before = File.ReadAllBytes(Path.Combine(dir, "before.png"));
+        var after = Directory.GetFiles(dir, "after-*.png").Order().Select(File.ReadAllBytes).ToArray();
+        Assert.Equal(4, after.Length);
+        var preparation = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Navigation/master-league-preparation.png"));
+        var adb = new FakeAdbService(before);
+        adb.EnqueueScreenshots(before, before, preparation, File.ReadAllBytes(results[0]));
+        adb.EnqueueScreenshots(after);
+        GuardScreenshots(adb, 9);
+        using var cancel = new CancellationTokenSource();
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
+        var service = new MasterLeagueService(automation, log, (_, ct) =>
+        {
+            if (adb.Taps.Count == 5) cancel.Cancel();
+            ct.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.RunChallengesAsync("replay", vision, new(ocr), false, cancel.Token));
+        Assert.Equal(9, adb.ScreenshotCount);
+        Assert.Equal(new[] { (1001, 400), (1646, 893), (1675, 1000), (1701, 989), (143, 400) }, adb.Taps);
+        var entry = Assert.Single(log.Entries, e => e.Message.Contains("返回后 "));
+        Assert.Contains("返回后 无标记0 / 胜11616 / 胜14279 / 胜12368 / 无标记0", entry.Message);
+    }
+
+    /// <summary>旧列表和计分动画依次出现。只记录本场最后的分数，其他列变化不应拖住下一位。</summary>
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    public async Task Session_ReturnWaitsForTargetScoreOnly(bool resultPage, bool victory, bool obscured)
+    {
+        using var ocr = new OnnxTextRecognizer();
+        using var cancel = new CancellationTokenSource();
+        var won = new MasterLeagueOpponent(8159, true, false);
+        var zero = new MasterLeagueOpponent(0, false, false);
+        var initial = Page(5, zero, zero, won, zero, zero);
+        MasterLeagueOpponentPage Scoring(int? points, int other = 8159) =>
+            Page(5, zero, new(points, victory, false), won with { Points = other }, zero, zero);
+        var frames = Enumerable.Range(1, 8).ToDictionary(i => i, i => Frame((byte)i));
+        var adb = new FakeAdbService(frames[1]);
+        GuardScreenshots(adb, 14);
+        var sequence = new Queue<int>(obscured ? [1, 1, 4, 5, 8, 8, 6, 7] : [1, 1, 4, 5, 6, 7]);
+        adb.ScreenshotProvider = () => frames[adb.Taps.LastOrDefault() switch
+        {
+            (1646, 893) => 2,
+            (1675, 1000) when resultPage => 3,
+            (1675, 1000) or (1701, 989) => sequence.Dequeue(),
+            _ => 1
+        }];
+        var rolling = obscured ? 10733 : 5189;
+        var final = obscured ? 12368 : 6328;
+        var vision = new FakeVision(new Dictionary<byte, MasterLeagueOpponentPage>
+        {
+            [1] = initial, [4] = Scoring(0), [5] = Scoring(rolling), [6] = Scoring(final),
+            [7] = Scoring(final, 8160), [8] = Scoring(null)
+        }, null);
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
+        var service = new MasterLeagueService(automation, log, (_, ct) =>
+        {
+            if (adb.Taps.LastOrDefault() == (1001, 400)) cancel.Cancel();
+            ct.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.RunChallengesAsync("serial", vision, new(ocr), false, cancel.Token));
+        Assert.Empty(sequence);
+        Assert.Single(adb.Taps, t => t == (1675, 1000));
+        Assert.Equal(resultPage ? 1 : 0, adb.Taps.Count(t => t == (1701, 989)));
+        var entry = Assert.Single(log.Entries, e => e.Message.Contains("返回后 "));
+        Assert.Contains((victory ? "胜" : "无标记") + final, entry.Message);
+        Assert.DoesNotContain(rolling.ToString(), entry.Message);
+    }
+
+    /// <summary>胜利标记已确认，读不到积分或数值持续跳动时仍可完成，不能记录某一帧的动画分数。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Session_UnsettledScoreKeepsVictoryWithoutInventingPoints(bool unreadable)
+    {
+        using var ocr = new OnnxTextRecognizer();
+        var won = new MasterLeagueOpponent(8159, true, false);
+        var lost = new MasterLeagueOpponent(500, false, true);
+        MasterLeagueOpponentPage After(int points) =>
+            Page(5, won, new(unreadable ? null : points, true, false), won, won, lost);
+        var frames = Enumerable.Range(1, 6).ToDictionary(i => i, i => Frame((byte)i));
+        var adb = new FakeAdbService(frames[1]);
+        GuardScreenshots(adb, 24);
+        var reads = 0;
+        adb.ScreenshotProvider = () => frames[adb.Taps.LastOrDefault() switch
+        {
+            (1646, 893) => 2, (1675, 1000) => 3, (1701, 989) => ++reads % 2 == 0 ? 5 : 6, _ => 1
+        }];
+        var vision = new FakeVision(new Dictionary<byte, MasterLeagueOpponentPage>
+        {
+            [1] = Page(5, won, new(0, false, false), won, won, lost), [5] = After(5189), [6] = After(6328)
+        }, null);
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
+        var service = new MasterLeagueService(automation, log, (_, ct) => Task.CompletedTask);
+        Assert.True((await service.RunChallengesAsync("serial", vision, new(ocr), false)).Success);
+        Assert.Single(adb.Taps, t => t == (1675, 1000));
+        var entry = Assert.Single(log.Entries, e => e.Message.Contains("返回后 "));
+        Assert.Contains("返回后 胜8159 / 胜? /", entry.Message);
+    }
+
     /// <summary>准备次数识别不等待战斗观察完成；同帧各项只读检查并行，最终只发送一次挑战。</summary>
     [Fact]
     public async Task Session_PreparationReadsAttemptsAlongsideBattle()

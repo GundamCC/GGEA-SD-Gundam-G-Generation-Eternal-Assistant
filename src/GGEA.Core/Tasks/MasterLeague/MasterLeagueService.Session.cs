@@ -18,6 +18,7 @@ public sealed partial class MasterLeagueService
         public int ContinuePages;
         public int Idle;
         public int Battles;
+        public int PendingScoreChecks;
         public long? VictoryObservedAt;
         public bool StageBoostInfoDismissSent;
         public bool SkipSent;
@@ -182,6 +183,7 @@ public sealed partial class MasterLeagueService
         if (battle.ResultVisible)
         {
             state.Capacity = null;
+            state.Previous = null;
             state.Phase = LeaguePhase.Returning;
             if (battle.ReturnButton is not null && (!state.ReturnSent || state.Idle >= 5))
             {
@@ -312,15 +314,26 @@ public sealed partial class MasterLeagueService
             }
             if (state.Phase == LeaguePhase.Returning)
             {
+                var newRound = state.ContinuePages > 0 && page.Opponents.All(o => o.Unchallenged);
                 if (state.BeforeBattle is { } before)
                 {
-                    _log.Info($"大师联盟第 {state.Battles + 1} 场，已确认选中第 {state.Target + 1} 位；挑战前 {Describe(before)}；返回后 {Describe(page)}。");
+                    // 返回列表时胜负标记会先于积分滚动结束。只复核刚挑战的那一列，不要求按钮、其他列或变更次数稳定。
+                    var target = page.Opponents[state.Target];
+                    var previousScore = previousPage?.Opponents[state.Target].Points;
+                    var settled = target.Points > 0 && target.Points == previousScore;
+                    // 有读数后可能短暂消失，不能把这时的空值当成计分结束。始终缺分时仍按胜负标记处理。
+                    var scoring = target.Points.HasValue || previousScore.HasValue || state.PendingScoreChecks > 0;
+                    // 留出旧帧、滚动和短暂遮挡的窗口。超过上限只记未知，保留已挑战记录。
+                    if (scoring && !settled && !newRound && !allVictory && ++state.PendingScoreChecks < 8)
+                        return (null, false, "挑战结果尚未同步，保留本次操作并等待；不重复挑战。");
+                    var after = Describe(page, settled ? -1 : state.Target);
+                    _log.Info($"大师联盟第 {state.Battles + 1} 场，已确认选中第 {state.Target + 1} 位；挑战前 {Describe(before)}；返回后 {after}。");
                     state.BeforeBattle = null;
                     state.Battles++;
                     _log.Info($"大师联盟第 {state.Battles} 场已返回，重新读取对手状态。");
                 }
                 // 晋级继续之后，游戏会重置整组对手；据新列表开启下一轮，不再读取右侧任何分数。
-                if (state.ContinuePages > 0 && page.Opponents.All(o => o.Unchallenged))
+                if (newRound)
                 {
                     state.Attempted.Clear();
                     state.Target = -1;
@@ -369,6 +382,7 @@ public sealed partial class MasterLeagueService
                     if (button is not null)
                     {
                         state.BeforeBattle = page;
+                        state.PendingScoreChecks = 0;
                         state.Phase = LeaguePhase.Preparing;
                         await _automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
                         return (null, true, "已进入对战准备，持续等待挑战次数与页面就绪…");
@@ -473,8 +487,9 @@ public sealed partial class MasterLeagueService
         });
     }
 
-    private static string Describe(MasterLeagueOpponentPage page) => string.Join(" / ", page.Opponents.Select(o =>
-        $"{(o.Victory ? "胜" : o.Defeat ? "败" : "无标记")}{o.Points?.ToString() ?? "?"}"));
+    private static string Describe(MasterLeagueOpponentPage page, int unknownScoreIndex = -1)
+        => string.Join(" / ", page.Opponents.Select((o, i) =>
+            $"{(o.Victory ? "胜" : o.Defeat ? "败" : "无标记")}{(i == unknownScoreIndex ? "?" : o.Points?.ToString() ?? "?")}"));
 
     /// <summary>连续确认的是下一步决策，不要求无关列、总分末位或变更次数在两帧中完全相等。</summary>
     private static bool SameSessionDecision(MasterLeagueOpponentPage previous, MasterLeagueOpponentPage current,
