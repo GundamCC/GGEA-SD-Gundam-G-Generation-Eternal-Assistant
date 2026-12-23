@@ -159,7 +159,9 @@ public sealed class ShopConfirmationTests
             Resource("button_premium_free_buy.png"), Resource("free.png"), Resource("button_confirm_buy.png"),
             Path.Combine(AppContext.BaseDirectory, "resources/common/templates/common/close.png"), DiamondPath,
             stepDelayMs: 0, networkSettleDelayMs: 0, waitTimeoutMs: 3000));
-        Assert.Equal(success ? 6 : 3, adb.Taps.Count);
+        Assert.Equal(success ? 5 : 2, adb.Taps.Count);
+        Assert.Equal((114, 832), adb.Taps[0]);
+        Assert.Equal((580, 765), adb.Taps[1]);
         if (scenario is "always_expired" or "expired_last_single")
             Assert.Equal(8, adb.ScreenshotCount); // 两帧列表 + 最多六帧最终确认，不得无限重试。
         if (scenario == "expired_then_paid")
@@ -167,7 +169,7 @@ public sealed class ShopConfirmationTests
         // 未命中、取证失败和风险拦截只撤销本次购买，不能提前把每日任务链报告为 ERROR。
         Assert.DoesNotContain(log.Entries, entry => entry.Level == "ERROR");
         if (success)
-            Assert.Equal(new[] { (114, 832), (270, 495), (580, 765), (1149, 995), (431, 991), (184, 977) }, adb.Taps);
+            Assert.Equal(new[] { (114, 832), (580, 765), (1149, 995), (431, 991), (184, 977) }, adb.Taps);
         else
         {
             Assert.Contains(log.Entries, entry => entry.Level == "WARN" && entry.Message.Contains("最终确认已停止"));
@@ -222,8 +224,8 @@ public sealed class ShopConfirmationTests
             Resource("free.png"), Resource("button_confirm_buy.png"), closePath, DiamondPath, 0, 0, 2000);
         Assert.Equal(receiptArrives ? ShopService.ShopOutcome.Completed : ShopService.ShopOutcome.ReceiptUnconfirmed, result);
         Assert.Single(adb.Taps, tap => tap == (1149, 995));
-        Assert.Equal(receiptArrives ? 6 : 4, adb.Taps.Count);
-        if (receiptArrives) Assert.Equal((959, 991), adb.Taps[4]);
+        Assert.Equal(receiptArrives ? 5 : 3, adb.Taps.Count);
+        if (receiptArrives) Assert.Equal((959, 991), adb.Taps[3]);
     }
 
     /// <summary>缺少模板、布局越界、截图损坏和过期证据都不能授权。</summary>

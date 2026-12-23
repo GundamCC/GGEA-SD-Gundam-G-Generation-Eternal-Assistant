@@ -2,7 +2,7 @@
   "screenWidth": 1920,
   "screenHeight": 1080,
   "anchors": [
-    {"name": "premiumTab", "x": 180, "y": 440, "width": 180, "height": 110},
+    {"name": "premiumTab", "x": 44, "y": 130, "width": 74, "height": 780},
     {"name": "freeItemBuy", "x": 430, "y": 730, "width": 290, "height": 80},
     {"name": "freeItemPriceRegion", "x": 394, "y": 640, "width": 334, "height": 85},
     {"name": "confirmBuy", "x": 950, "y": 920, "width": 400, "height": 140},

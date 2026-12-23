@@ -25,7 +25,7 @@ public class ShopServiceTests
             Resource("button_confirm_buy.png"), Path.Combine(AppContext.BaseDirectory, "resources/common/templates/common/close.png"), "unused.png",
             stepDelayMs: 0, networkSettleDelayMs: 0));
         Assert.InRange(elapsed.ElapsedMilliseconds, 19500, 24000);
-        Assert.Equal(new[] { (114, 832), (270, 495), (184, 977) }, adb.Taps);
+        Assert.Equal(new[] { (114, 832), (184, 977) }, adb.Taps);
     }
 
     private static UiLayout CreateMainLayout() => new()
@@ -41,7 +41,7 @@ public class ShopServiceTests
     {
         Anchors = new List<UiAnchor>
         {
-            new() { Name = "premiumTab", X = 180, Y = 440, Width = 180, Height = 110 },
+            new() { Name = "premiumTab", X = 44, Y = 130, Width = 74, Height = 780 },
             new() { Name = "freeItemBuy", X = 430, Y = 730, Width = 290, Height = 80 },
             new() { Name = "freeItemPriceRegion", X = 394, Y = 640, Width = 334, Height = 85 },
             new() { Name = "confirmBuy", X = 1080, Y = 950, Width = 150, Height = 90 },
@@ -90,8 +90,8 @@ public class ShopServiceTests
             threshold: 0.9);
 
         Assert.True(ok);
-        // 只点击了商店入口与高级商店，绝未点击购买按钮
-        Assert.Equal(new[] { (114, 832), (270, 495), (184, 977) }, fakeAdb.Taps);
+        // 没有分类图标或免费价格，不盲点分类和购买。
+        Assert.Equal(new[] { (114, 832), (184, 977) }, fakeAdb.Taps);
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public class ShopServiceTests
             threshold: 0.9);
 
         Assert.True(ok);
-        Assert.Equal(new[] { (114, 832), (270, 495), (184, 977) }, fakeAdb.Taps);
+        Assert.Equal(new[] { (114, 832), (184, 977) }, fakeAdb.Taps);
     }
 
     [Fact]
@@ -188,8 +188,40 @@ public class ShopServiceTests
             threshold: 0.9);
 
         Assert.False(ok);
-        // 点击了商店入口、高级商店和免费商品购买，但绝未点击确认购买/关闭
-        Assert.Equal(new[] { (114, 832), (270, 495), (580, 770) }, fakeAdb.Taps);
+        // 进店直接看到免费商品，绝未切换分类或点击确认购买/关闭。
+        Assert.Equal(new[] { (114, 832), (580, 770) }, fakeAdb.Taps);
+    }
+
+    /// <summary>新旧排序的未选中图标位于不同的行。切页时可能仍显示旧帧，商品按钮仅在价格复核帧出现。</summary>
+    [Theory]
+    [InlineData(173, false)]
+    [InlineData(488, true)]
+    public async Task PremiumTab_FollowsDiamondOnceBeforeFreeList(int iconY, bool staleFrame)
+    {
+        var menu = TestImageFactory.CreateBgra(1920, 1080, 20);
+        Paste(menu, Resource("premium_tab_diamond.png"), 55, iconY);
+        var menuPng = ImageCodec.EncodePng(menu, 1920, 1080);
+        var adb = new FakeAdbService(menuPng);
+        if (staleFrame) adb.EnqueueScreenshots(menuPng);
+        var list = TestImageFactory.CreateBgra(1920, 1080, 20);
+        PasteFreePrice(list);
+        adb.EnqueueScreenshots(ImageCodec.EncodePng(list, 1920, 1080));
+        Paste(list, Resource("button_premium_free_buy.png"), 455, 730);
+        adb.EnqueueScreenshots(ImageCodec.EncodePng(list, 1920, 1080),
+            File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/Shop/paid_confirm.png")));
+
+        var log = new TestLog();
+        var layout = new UiLayoutService(log).Load(Path.Combine(AppContext.BaseDirectory, "resources/common/ui_layout/shop.json"));
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        var service = new ShopService(automation, new DiamondSafetyChecker(adb, new TemplateMatcher(), log), log);
+        var outcome = await service.BuyWithOutcomeAsync("serial", CreateMainLayout(), layout,
+            Resource("button_premium_free_buy.png"), Resource("free.png"), Resource("button_confirm_buy.png"),
+            Path.Combine(AppContext.BaseDirectory, "resources/common/templates/common/close.png"),
+            Path.Combine(AppContext.BaseDirectory, "resources/common/templates/safety/diamond_icon.png"),
+            stepDelayMs: 0, networkSettleDelayMs: 0);
+        Assert.Equal(ShopService.ShopOutcome.ConfirmationUnresolved, outcome);
+        Assert.Equal(new[] { (114, 832), (82, iconY + 21), (580, 765) }, adb.Taps);
+        Assert.Equal(staleFrame ? 5 : 4, adb.ScreenshotCount);
     }
 
     /// <summary>免费与钻石必须同帧出现；付费价格及其他位置的免费文字不能授权第一张卡片。</summary>
@@ -223,7 +255,7 @@ public class ShopServiceTests
             Resource("button_premium_free_buy.png"), Resource("free.png"),
             Resource("button_confirm_buy.png"), Path.Combine(AppContext.BaseDirectory, "resources/common/templates/common/close.png"), "unused.png",
             stepDelayMs: 0, networkSettleDelayMs: 0, waitTimeoutMs: 700));
-        Assert.Equal(new[] { (114, 832), (270, 495), (184, 977) }, adb.Taps);
+        Assert.Equal(new[] { (114, 832), (184, 977) }, adb.Taps);
     }
 
     /// <summary>第二帧原生截图越过检测截止时，仍评估已启动截图并要求两帧一致后才点购买。</summary>
@@ -248,7 +280,7 @@ public class ShopServiceTests
             stepDelayMs: 0, networkSettleDelayMs: 0, waitTimeoutMs: 5000);
 
         Assert.False(completed); // 模拟画面没有最终确认弹窗，安全停止于此。
-        Assert.Equal(new[] { (114, 832), (270, 495), (580, 765) }, adb.Taps);
+        Assert.Equal(new[] { (114, 832), (580, 765) }, adb.Taps);
         Assert.Contains(log.Entries, entry => entry.Message.Contains("已确认钻石价格为免费"));
         Assert.DoesNotContain(adb.Taps, tap => tap == (1155, 995));
     }

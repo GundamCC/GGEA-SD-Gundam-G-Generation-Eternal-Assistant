@@ -8,6 +8,12 @@
 | OK 按钮 | `resources/templates/dialog/button_ok.png` | 先确认弹窗标题及操作含义，再匹配 OK |
 | 仅在活动中出现的简体中文标题 | `resources/templates/stage/event/limited_time_event/medal_supply_title.png` | 采集到 `resources/zh-CN/templates/stage/event/limited_time_event/` |
 
+## 商店免费培育包
+
+进店先在首张商品卡片内核对完整免费价格栏。未识别到免费栏时，按 `shop.json` 的 `premiumTab` 区域 (44,130,74,780) 搜索未选中的「高级」钻石图标。分类选中后向右突出，完整图标会移出这列。图标只用于切换一次分类，购买仍须独立核对商品、价格和确认弹窗。
+
+通用模板 `shop/premium_tab_diamond.png` 裁自仓库内日文 1920×1080 样本 `Fixtures/Shop/ja_free_list.png` 的 (72,488,54,42)，避开上方限时标签。像素相似度至少 0.92，纹理相关性至少 0.90。简中 MuMu 1280×720 归一化回放中，G 商店页的第一行钻石得分 0.945，落点 (82,194)。已选中「高级」的简中第一行和日文第三行、主画面及购买确认弹窗均未命中。
+
 ## 限时活动入口与换期配置
 
 关卡菜单中的「事件」沿用原点击位置。新版「大师联盟」卡片在右侧，1920×1080 基准点击 (1650,600)，对应 MuMu 1280×720 的 (1100,400)。首次进入和从关卡菜单恢复时共用此位置。

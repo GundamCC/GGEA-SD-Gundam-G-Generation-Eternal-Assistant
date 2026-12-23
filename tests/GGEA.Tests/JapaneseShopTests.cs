@@ -58,6 +58,11 @@ public sealed class JapaneseShopTests : IDisposable
             Buffer.BlockCopy(screen.Bgra, (y * screen.Width + 782) * 4,
                 screen.Bgra, (y * screen.Width + 418) * 4, 303 * 4);
         Assert.Null(Find());
+        // 已选中的第三行钻石向右突出，即使免费商品消失也不能再次点分类。
+        var paid = recognizer.Observe(ImageCodec.EncodePng(screen.Bgra, screen.Width, screen.Height),
+            layout.Find("freeItemPriceRegion")!.Roi, layout.Find("freeItemBuy")!.Roi, .85, layout.Find("premiumTab")!.Roi);
+        Assert.False(paid.Free);
+        Assert.Null(paid.Tab);
     }
 
     /// <summary>使用生产共用布局，区域调整须同时受中日文回放约束。</summary>

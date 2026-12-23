@@ -6,6 +6,7 @@ namespace GGEA.App.Vision;
 public sealed class ShopFreePurchaseRecognizer
 {
     private readonly TemplateImages _prices, _buys;
+    private TemplateImages? _premiumTab;
     private readonly TemplateMatcher _matcher = new();
     private readonly Dictionary<ScreenImage, (ScreenImage Diamond, ScreenImage Free)> _features = new();
 
@@ -33,25 +34,33 @@ public sealed class ShopFreePurchaseRecognizer
         return Observe(png, priceRoi, buyRoi, threshold).Button;
     }
 
-    internal (bool Free, TemplateMatchResult? Button) Observe(byte[] png, Roi priceRoi, Roi buyRoi, double threshold)
+    /// <summary>优先核对当前商品。只有尚未找到免费栏时才定位未选中的高级分类，分类图标不能授权购买。</summary>
+    internal (bool Free, TemplateMatchResult? Button, TemplateMatchResult? Tab) Observe(
+        byte[] png, Roi priceRoi, Roi buyRoi, double threshold, Roi? premiumTabRoi = null)
     {
         var screen = ImageCodec.DecodePng(png);
         if (screen.Width != 1920 || screen.Height != 1080 || priceRoi.Width < 160 ||
             buyRoi.X < priceRoi.X || buyRoi.X + buyRoi.Width > priceRoi.X + priceRoi.Width ||
             buyRoi.Y < priceRoi.Y + priceRoi.Height)
-            return (false, null);
+            return (false, null, null);
+        var minimum = Math.Max(0.92, threshold);
         var price = _prices.Match(template =>
         {
             var (diamond, free) = Features(template);
-            var candidate = MatchPrice(screen, template, priceRoi, Math.Max(0.92, threshold));
+            var candidate = MatchWithTexture(screen, template, priceRoi, minimum);
             if (candidate is null) return null;
             // 左右证据必须属于当前完整价格栏，不能跨语言或跨卡片组合。
             var iconRoi = new Roi(candidate.X, candidate.Y, diamond.Width, diamond.Height);
             var textRoi = new Roi(candidate.X + template.Width - free.Width, candidate.Y, free.Width, free.Height);
-            return MatchPrice(screen, diamond, iconRoi, Math.Max(0.92, threshold)) is not null &&
-                MatchPrice(screen, free, textRoi, Math.Max(0.92, threshold)) is not null ? candidate : null;
+            return MatchWithTexture(screen, diamond, iconRoi, minimum) is not null &&
+                MatchWithTexture(screen, free, textRoi, minimum) is not null ? candidate : null;
         });
-        return price is null ? (false, null) : (true, _buys.Match(_matcher, screen, threshold, buyRoi));
+        if (price is not null) return (true, _buys.Match(_matcher, screen, threshold, buyRoi), null);
+        if (premiumTabRoi is not { } column) return (false, null, null);
+
+        // 选中的分类会向右突出，钻石右边缘已超出左侧未选中图标列。限定期间标记会遮住钻石顶部。
+        _premiumTab ??= new TemplateImages("resources/templates/shop/premium_tab_diamond.png");
+        return (false, null, _premiumTab.Match(icon => MatchWithTexture(screen, icon, column, minimum)));
     }
 
     /// <summary>从唯一的免费价格素材生成内存特征，不依赖已删除的文字模板或额外图片文件。</summary>
@@ -63,8 +72,8 @@ public sealed class ShopFreePurchaseRecognizer
         return ImageCodec.DecodePng(ImageCodec.EncodePng(pixels, width, height));
     }
 
-    /// <summary>价格校验同时要求像素和文字纹理相符，防止灰底数字价格误匹配灰底“免费”。</summary>
-    private TemplateMatchResult? MatchPrice(ScreenImage screen, ScreenImage template, Roi roi, double threshold)
+    /// <summary>同时核对像素和纹理，防止灰底数字误匹配“免费”或其他分类误匹配钻石。</summary>
+    private TemplateMatchResult? MatchWithTexture(ScreenImage screen, ScreenImage template, Roi roi, double threshold)
     {
         var match = _matcher.Match(screen.Bgra, screen.Width, screen.Height, template.Bgra,
             template.Width, template.Height, threshold, roi);

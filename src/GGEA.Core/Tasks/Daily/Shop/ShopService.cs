@@ -7,7 +7,7 @@ namespace GGEA.App.Tasks;
 
 /// <summary>
 /// 商店服务：目前实现“每日任务 - 于任一商店购物”。
-/// 流程：主界面 → 商店 → 高级商店（带红点入口）→ 购买免费培育包 → 确认购买 → 关闭结果弹窗。
+/// 流程：主界面 → 商店 → 按需切换到高级分类 → 购买免费培育包 → 确认购买 → 关闭结果弹窗。
 /// 商品价格与按钮在固定 ROI 内同帧确认，通过后才允许点击实际命中的购买位置。
 /// </summary>
 public sealed class ShopService
@@ -77,7 +77,7 @@ public sealed class ShopService
         CancellationToken ct = default)
     {
         var navShop = mainLayout.Require("navShop", "主界面布局缺少 navShop 锚点");
-        var premiumTab = shopLayout.Require("premiumTab", "商店布局缺少 premiumTab 锚点");
+        Roi? premiumTab = shopLayout.Require("premiumTab", "商店布局缺少 premiumTab 锚点").Roi;
         var freeBuy = shopLayout.Require("freeItemBuy", "商店布局缺少 freeItemBuy 锚点");
         var freePriceRegion = shopLayout.Require("freeItemPriceRegion", "商店布局缺少 freeItemPriceRegion 锚点");
         // 通用完整关闭按钮在底部搜索，旧文字锚点不再限制模板尺寸。
@@ -88,15 +88,11 @@ public sealed class ShopService
         await _automation.TapAsync(serial, navShop.CenterX, navShop.CenterY, ct);
         await Task.Delay(stepDelayMs, ct);
 
-        // 2. 点击“高级商店”入口（固定位置，通常带红点）
-        _log.Info($"点击高级商店: ({premiumTab.CenterX}, {premiumTab.CenterY})");
-        await _automation.TapAsync(serial, premiumTab.CenterX, premiumTab.CenterY, ct);
-        await Task.Delay(stepDelayMs, ct);
-
-        // 3. 价格和购买按钮共享截图；只用同帧的免费价格和对应商品按钮授权。
+        // 新版进店即展示高级商品，旧版可能需要切换分类。看到免费价格或已切换后不再点分类。
         var recognizer = new ShopFreePurchaseRecognizer(
             freeTextTemplatePath, freeBuyTemplatePath);
         bool previouslyFree = false;
+        var lastObservation = "尚未取得商店画面";
         TemplateMatchResult? authorizedBuy = null;
         // 商品列表等待加载。进入购买确认后改用独立的取证上限，价格和商品不符时立即停止。
         var detectionTimeoutMs = Math.Max(0, waitTimeoutMs);
@@ -105,20 +101,32 @@ public sealed class ShopService
         {
             ct.ThrowIfCancellationRequested();
             var png = await _automation.ScreenshotAsync(serial, ct);
-            var observed = await Task.Run(() => recognizer.Observe(png, freePriceRegion.Roi, freeBuy.Roi, threshold), ct);
+            var observed = await Task.Run(() => recognizer.Observe(png, freePriceRegion.Roi, freeBuy.Roi, threshold, premiumTab), ct);
             ct.ThrowIfCancellationRequested();
+            if (observed.Tab is { } tab)
+            {
+                premiumTab = null;
+                lastObservation = "已点击高级分类，等待商品列表";
+                _log.Info($"点击高级商店: ({tab.CenterX}, {tab.CenterY})");
+                await _automation.TapAsync(serial, tab.CenterX, tab.CenterY, ct);
+                await Task.Delay(stepDelayMs, ct);
+                continue;
+            }
+            if (observed.Free) premiumTab = null;
             if (previouslyFree && observed.Button is { } match)
             {
                 authorizedBuy = match;
                 break;
             }
+            lastObservation = !observed.Free ? "未识别到完整免费价格栏" :
+                observed.Button is null ? "已识别免费价格，未找到购买按钮" : "等待复核免费价格";
             previouslyFree = observed.Free;
             await Task.Delay((int)Math.Clamp(deadline - Environment.TickCount64, 0, previouslyFree ? GameTiming.ConfirmationIntervalMs : GameTiming.RecognitionIntervalMs), ct);
         }
         if (authorizedBuy is null)
         {
             // 免费礼包可能已经领取或当前没有上架；只要安全返回主界面，任务流程就算正常结束。
-            _log.Info($"{detectionTimeoutMs} ms 内没有可购买的免费商品，安全略过并继续后续任务");
+            _log.Info($"等待免费培育包的价格与购买按钮超时（{detectionTimeoutMs} ms），{lastObservation}，安全略过并继续后续任务");
             await ReturnToMainAsync(serial, mainLayout, networkSettleDelayMs, ct);
             return ShopOutcome.Completed;
         }
