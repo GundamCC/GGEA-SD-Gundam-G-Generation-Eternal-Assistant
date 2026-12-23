@@ -161,7 +161,7 @@ public sealed partial class StageSkipService
         }
         if (beforeExecute is not null && originalDialog is null)
             return StageSkipResult.Fail(L.Text("未确认略过数量和执行弹窗。"));
-        var executeX = originalDialog?.Execute.CenterX ?? execute.CenterX;
+        var executeX = originalDialog?.ExecuteTapX ?? execute.CenterX;
         var executeY = originalDialog?.Execute.CenterY ?? execute.CenterY;
         _log.Info($"点击执行: ({executeX},{executeY})");
         await _automation.TapAsync(serial, executeX, executeY, ct);

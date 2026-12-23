@@ -8,6 +8,21 @@ namespace GGEA.Tests;
 
 public partial class StageSkipServiceTests
 {
+    /// <summary>标准行中心压在奖励图标上，执行点应随实际按钮移动，留在按钮内且避开奖励区。</summary>
+    [Theory]
+    [InlineData(1280, 720, 955)]
+    [InlineData(1600, 900, 967)]
+    [InlineData(1920, 1080, 967)]
+    [InlineData(2560, 1440, 994)]
+    public void StandardSkip_ExecuteTapAvoidsStageRewardItems(int width, int height, int left)
+    {
+        var screen = ResolutionReplay.Screen(ExecutionDialogFrame(executeLeft: left), width, height);
+        var dialog = Assert.IsType<SkipExecutionDialog>(new SkipExecutionDialogRecognizer().Recognize(screen, default));
+        Assert.InRange(dialog.Execute.CenterX, 1066, 1320);
+        Assert.InRange(dialog.ExecuteTapX, left + 55, left + 65);
+        Assert.True(dialog.ExecuteTapX < 1066);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -30,10 +45,44 @@ public partial class StageSkipServiceTests
         Assert.Equal(appears ? 3 : 1, adb.Taps.Count);
         if (appears)
         {
-            Assert.InRange(adb.Taps[1].X, 1140, 1160);
+            Assert.InRange(adb.Taps[1].X, 1020, 1040);
             Assert.InRange(adb.Taps[1].Y, 840, 860);
             Assert.Equal((1676, 988), adb.Taps[2]);
         }
+    }
+
+    /// <summary>道具详情可能遮着已能识别的结果标题。关闭后的残帧不能重复点击，也不能作为结算凭据。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecutionRecovery_ItemDetailOverResult_ClosesOnceAndRequiresFreshReceipt(bool arrives)
+    {
+        var dialog = ExecutionDialogFrame();
+        var receipt = TestImageFactory.StageFrame("resources/templates/stage/skip/skip_result.png", 820, 30);
+        var frame = ImageCodec.DecodePng(receipt);
+        PasteTemplate(frame.Bgra, ConfigService.ResolvePath("resources/templates/dialog/item_detail_title.png"), 874, 215);
+        PasteTemplate(frame.Bgra, ConfigService.ResolvePath("resources/templates/common/close.png"), 779, 789);
+        var covered = ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height);
+        var blank = CreateBlankPng();
+        var adb = new FakeAdbService(dialog);
+        var log = new TestLog();
+        var afterClose = 0;
+        adb.ScreenshotProvider = () =>
+        {
+            if (adb.Taps.Count < 2) return dialog;
+            if (adb.Taps.Count == 2 || ++afterClose == 1) return covered;
+            return arrives && log.Entries.Any(x => x.Message.Contains("开始迟到结果恢复")) ? receipt : blank;
+        };
+
+        var result = await CreateService(adb, log, ExecutionRecoveryOptions()).SkipCurrentAsync("serial", CreateLayout());
+        Assert.Equal(arrives, result.Success);
+        Assert.True(afterClose >= 2);
+        Assert.Equal(arrives ? 4 : 3, adb.Taps.Count);
+        Assert.Equal((1674, 710), adb.Taps[0]);
+        Assert.InRange(adb.Taps[1].X, 1020, 1040);
+        Assert.Equal((960, 850), adb.Taps[2]);
+        if (arrives) Assert.Equal((1676, 988), adb.Taps[3]);
+        else Assert.Contains("等待 SKIP RESULT 超时", result.Message);
     }
 
     [Fact]
@@ -109,7 +158,8 @@ public partial class StageSkipServiceTests
         var result = await CreateService(adb, log, ExecutionRecoveryOptions()).SkipCurrentAsync("serial", CreateLayout());
         Assert.Equal(succeeds, result.Success);
         Assert.Equal(3, adb.Taps.Count);
-        Assert.InRange(adb.Taps[1].Item1, 1100, 1200);
+        Assert.InRange(adb.Taps[1].X, 1020, 1040);
+        Assert.InRange(adb.Taps[1].Y, 840, 860);
         Assert.Single(adb.Taps, tap => tap == adb.Taps[1]);
         if (succeeds) Assert.Equal((1676, 988), adb.Taps[2]);
         else Assert.InRange(adb.Taps[2].Item1, 700, 800);
@@ -173,10 +223,10 @@ public partial class StageSkipServiceTests
     };
 
     /// <summary>合成帧使用真实按钮与独立纹理模拟各块身份，不包含用户截图或私人数据。</summary>
-    private static byte[] ExecutionDialogFrame(int changedRegion = -1)
+    private static byte[] ExecutionDialogFrame(int changedRegion = -1, int executeLeft = 970)
     {
         var pixels = TestImageFactory.CreateBgra(1920, 1080, 200);
-        foreach (var (name, x, y) in new[] { ("execute", 970, 790), ("cancel", 590, 790) })
+        foreach (var (name, x, y) in new[] { ("execute", executeLeft, 790), ("cancel", 590, 790) })
         {
             var part = ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath($"resources/templates/dialog/{name}.png")));
             for (var row = 0; row < part.Height; row++)

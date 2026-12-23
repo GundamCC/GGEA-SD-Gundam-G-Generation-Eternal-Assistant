@@ -109,7 +109,7 @@ public sealed partial class StageSkipService
             await _automation.TapAsync(serial, current.Cancel.CenterX, current.Cancel.CenterY, ct);
             return StageSkipResult.Fail(L.Text("委托已刷新。"), isUnavailable: true);
         }
-        await _automation.TapAsync(serial, current.Execute.CenterX, current.Execute.CenterY, ct);
+        await _automation.TapAsync(serial, current.ExecuteTapX, current.Execute.CenterY, ct);
         // 未耗尽时按钮仍亮。确认扣减后的次数，读取结算后的实际体力以涵盖升级回复。
         int? remainingAp = null;
         bool Returned(ScreenImage f, CancellationToken token)

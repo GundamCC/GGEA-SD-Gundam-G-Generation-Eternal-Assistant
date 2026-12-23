@@ -1,4 +1,5 @@
 using GGEA.App.Device;
+using GGEA.App.Localization;
 using GGEA.App.Logging;
 using GGEA.App.Vision;
 
@@ -40,6 +41,7 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         budget.CancelAfter(timeout);
         var token = budget.Token;
         var path = new HomeRecoveryPath();
+        var itemDetail = activation is null ? null : new ItemDetailDialogRecognizer();
         var grace = strict ? Math.Min(timeout / 4, 10000) : 0;
         // 只给已确认切换的导航动作留出观察时间。重复帧、未知页和普通轮询均不能续期。
         void AllowTransition()
@@ -54,6 +56,24 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         var activationClicked = false;
         RecognitionFrame? lastFrame = null;
         MainScreenButtonState? lastState = null;
+        // 只在主动恢复中处理道具详情。公告探测可能换帧，返回前也要检查该帧是否出现遮罩。
+        async Task<bool> HandleItemDetailAsync(RecognitionFrame? frame)
+        {
+            if (itemDetail is null || activationClicked || frame is null ||
+                await Task.Run(() => itemDetail.Observe(frame.Screen, token), token) is not { } detail) return false;
+            await detector.CheckFailureAsync(frame.Screen, token);
+            if (detail.Close is { } close)
+            {
+                log.Info(L.Text("恢复主界面时发现道具详情，点击关闭后重新确认当前页面。"));
+                AllowTransition();
+                await adb.TapAsync(serial, close.CenterX, close.CenterY, token);
+                lastFrame = null;
+                await Task.Delay(Math.Max(0, settleDelayMs), token);
+            }
+            else await Task.Delay(Math.Max(1, pollIntervalMs), token);
+            return true;
+        }
+
         log.Info($"等待主界面…（最长 {(timeout + (long)grace) / 1000.0:F1} 秒）");
         try
         {
@@ -65,6 +85,7 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
                 lastFrame = observation.Frame;
                 lastState = observation.State;
                 token.ThrowIfCancellationRequested();
+                if (await HandleItemDetailAsync(lastFrame)) continue;
                 if (strict && lastFrame is not null && observation.State != MainScreenButtonState.NotFound)
                     await detector.CheckFailureAsync(lastFrame.Screen, token);
                 if (observation.State == MainScreenButtonState.Activated)
@@ -111,6 +132,7 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
                             observation = await detector.ObserveAsync(serial, includeBackButton: true, token);
                             lastFrame = observation.Frame;
                             lastState = observation.State;
+                            if (await HandleItemDetailAsync(lastFrame)) continue;
                         }
                         if (await Task.Run(() => path.Next(observation, strict, token), token) is { } back)
                         {

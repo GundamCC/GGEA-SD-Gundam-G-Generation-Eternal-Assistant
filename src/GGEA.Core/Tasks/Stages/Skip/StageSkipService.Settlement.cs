@@ -46,6 +46,9 @@ public sealed partial class StageSkipService
             var resultReady = false;
             var recoveringLateResult = false;
             var executionDialogDeparted = false;
+            var itemDetail = new ItemDetailDialogRecognizer();
+            long? checkStageAfter = null;
+            StageSkipBudget? stageReader = null;
             var deadline = _automation.ActiveTickCount + Math.Max(0, _options.SkipResultTimeoutMs);
             var nextProgressAt = _automation.ActiveTickCount + 15000;
             ScreenImage? lastScreen = null;
@@ -66,6 +69,23 @@ public sealed partial class StageSkipService
                 // 同帧比较结果与 AP 弹窗，避免每轮两次 ADB 截图把短暂结果帧只交给 AP 检测而丢掉。
                 var screen = await _automation.CaptureScreenAsync(serial, ct);
                 lastScreen = screen;
+
+                // 道具详情可能遮住结算标题或关卡页。关闭只解除遮罩，不能证明扣款，也不能重发执行。
+                if (await Task.Run(() => itemDetail.Observe(screen, ct), ct) is { } detail)
+                {
+                    await _automation.GlobalScreens.CheckAbnormalScreenAsync(screen, ct);
+                    executionDialogDeparted = true;
+                    capturedUnits = null;
+                    if (detail.Close is { } close)
+                    {
+                        _log.Info(L.Text("等待略过结算时发现道具详情，点击关闭后继续核对结果。"));
+                        await _automation.TapAsync(serial, close.CenterX, close.CenterY, ct);
+                        lastScreen = null;
+                        checkStageAfter = _automation.ActiveTickCount + GameTiming.MinimumRecognitionWindowMs;
+                    }
+                    await DelayWithinBudgetAsync(deadline, GameTiming.ConfirmationIntervalMs, ct);
+                    continue;
+                }
 
                 if (resultTitle is not null)
                 {
@@ -140,6 +160,14 @@ public sealed partial class StageSkipService
 
                 // 执行后没有结果或 AP 弹窗时，错误提示可能先于超时消失。用当前帧诊断，再决定是否推进或补点。
                 await _automation.GlobalScreens.CheckAbnormalScreenAsync(screen, ct);
+
+                // 留足切页时间后，只有重新看到选关标题、体力和关卡单价才提前结束。动画或未知页仍等迟到结果。
+                if (checkStageAfter is long earliest && _automation.ActiveTickCount >= earliest)
+                {
+                    stageReader ??= new StageSkipBudget(_automation.GlobalScreens.TextOcr, _automation.Resources);
+                    if (stageReader.ReadStage(screen, hard: false, ct) is not null)
+                        return StageSkipResult.Fail(L.Text("关闭道具详情后已回到选关页，未确认略过结果，已停止本批且不会重复执行。"));
+                }
 
                 // 获得单位展示可能先于 SKIP RESULT；结果和 AP 检查优先，不以继续提示代替成功证据。
                 if (continueUnits && acquisitionContinueCount < 6)

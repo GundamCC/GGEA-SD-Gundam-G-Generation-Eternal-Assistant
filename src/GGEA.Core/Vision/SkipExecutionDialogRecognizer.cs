@@ -3,7 +3,13 @@ using GGEA.App.Config;
 namespace GGEA.App.Vision;
 
 /// <summary>标准 HARD 略过确认页的当前证据；原始帧只在单次略过期间持有，不跨关卡复用。</summary>
-public sealed record SkipExecutionDialog(ScreenImage Screen, TemplateMatchResult Execute, TemplateMatchResult Cancel);
+public sealed record SkipExecutionDialog(ScreenImage Screen, TemplateMatchResult Execute, TemplateMatchResult Cancel)
+{
+    internal bool IsBottomRow { get; init; }
+
+    // 标准行的按钮中心与下层「首次」「SECRET」奖励重叠。点按钮内左侧，避免弹窗切换时打开道具详情。
+    internal int ExecuteTapX => IsBottomRow ? Execute.CenterX : Execute.X + Execute.Width / 6;
+}
 
 /// <summary>验证执行与取消双按钮，并复核原弹窗标题、次数和 AP 数值，防止恢复时发起另一笔略过。</summary>
 public sealed class SkipExecutionDialogRecognizer(bool eventLayout = false)
@@ -28,7 +34,7 @@ public sealed class SkipExecutionDialogRecognizer(bool eventLayout = false)
         var execute = _buttons.Match(screen, _execute, eventLayout ? new(945, 910, 445, 170) : ExecuteRegion, .90, ct);
         if (execute is null || !StageEntryButtonRecognizer.HasEnabledBlueFill(screen, execute)) return null;
         var cancel = FindCancel(screen, ct);
-        return cancel is null ? null : new(screen, execute, cancel);
+        return cancel is null ? null : new(screen, execute, cancel) { IsBottomRow = eventLayout };
     }
 
     // 已确认略过窗口但本批次数不可达时，只需定位取消，执行按钮的亮度不影响退出。

@@ -35,7 +35,8 @@ public class UpgradeStagesServiceTests
             adb.Taps.LastOrDefault() switch
             {
                 (1674, 710) => dialog,
-                (>= 1140 and <= 1160, >= 840) => receipt,
+                (>= 1020 and <= 1040, >= 840 and <= 860) => receipt,
+                (>= 1140 and <= 1160, >= 980 and <= 1010) => receipt,
                 _ => page
             };
         var log = new TestLog();

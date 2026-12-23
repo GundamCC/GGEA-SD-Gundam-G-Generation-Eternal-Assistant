@@ -329,6 +329,8 @@ public sealed class StageSkipBudgetTests
         Assert.True(batch.Success, batch.Message);
         Assert.Equal(3, adb.Taps.Count); // 打开、执行默认批次、结果 OK。
         Assert.Equal((1674, 710), adb.Taps[0]);
+        Assert.InRange(adb.Taps[1].X, 1020, 1040);
+        Assert.InRange(adb.Taps[1].Y, 840, 860);
         Assert.Equal((1676, 988), adb.Taps[2]);
     }
 
@@ -472,6 +474,8 @@ public sealed class StageSkipBudgetTests
         Assert.Equal(2, await task.RunAsync("replay", order, default));
         Assert.Equal(5, adb.Taps.Count); // 打开、从预选 3 次减到 2 次、执行、结果 OK、返回委托。
         Assert.Equal((759, 477), adb.Taps[1]);
+        Assert.InRange(adb.Taps[2].X, 1020, 1040);
+        Assert.InRange(adb.Taps[2].Y, 840, 860);
     }
 
     // 预览已显示不足时在原窗口减次；无法提前判明时关闭回复提示，在其下方继续。
