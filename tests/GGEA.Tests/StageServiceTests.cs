@@ -463,13 +463,64 @@ public class StageServiceTests
         Assert.Equal(1, service.Context.CurrentHardIndex);
     }
 
+    /// <summary>从末关按 AP 顺序逐关向前，已选中的末关只复核一次，其余关卡各点击一次。</summary>
+    [Theory]
+    [InlineData(16, 24, 0, 5)] // 高达 00
+    [InlineData(18, 23, 6, 5)] // 铁血
+    [InlineData(12, 18, 0, 4)] // 高达 X
+    public async Task SelectHardStageAsync_VerifiesLastStageWithoutRetappingThenMovesBack(
+        int workId, int normal, int sideStories, int hardCount)
+    {
+        var adb = new FakeAdbService(CreateStageMenuPng());
+        var titles = new FakeStageTitleRecognizer();
+        var service = CreateService(adb, new FakeStageWorkRecognizer(), new TestLog(), titles);
+        var work = new HardStageEntry { Id = workId, NormalCount = normal, SideStories = sideStories, HardCount = hardCount };
+        service.Context.SetWorkStageList("serial", StageMapMode.Main, workId, hardCount);
+        var layout = CreateStageLayout();
+
+        for (var target = hardCount; target >= 1; target--)
+        {
+            titles.EnqueueResults(CreateTitle(target));
+            var result = await service.SelectHardStageAsync("serial", layout, [work], workId, target);
+            Assert.True(result.Success, result.Message);
+            Assert.Equal(target, service.Context.CurrentHardIndex);
+            Assert.Equal(hardCount - target, adb.Taps.Count);
+        }
+
+        Assert.Equal(hardCount, titles.CallCount);
+        Assert.Equal(hardCount == 5
+            ? new[] { (600, 722), (415, 780), (220, 722), (38, 776) }
+            : new[] { (600, 722), (415, 780), (220, 722) }, adb.Taps);
+    }
+
+    /// <summary>缓存命中不能授权略过。新画面编号不符时不盲点，标题始终缺失时连返回坐标也失效。</summary>
+    [Theory]
+    [InlineData(4)]
+    [InlineData(null)]
+    public async Task SelectHardStageAsync_CachedTargetRequiresCurrentEvidence(int? observed)
+    {
+        var adb = new FakeAdbService(CreateStageMenuPng());
+        var titles = new FakeStageTitleRecognizer();
+        if (observed is int index) titles.EnqueueResults(CreateTitle(index));
+        var service = CreateService(adb, new FakeStageWorkRecognizer(), new TestLog(), titles);
+        var work = new HardStageEntry { Id = 16, NormalCount = 24, HardCount = 5 };
+        service.Context.SetWorkStageList("serial", StageMapMode.Main, work.Id, 5);
+
+        var result = await service.SelectHardStageAsync("serial", CreateStageLayout(), [work], work.Id, 5);
+
+        Assert.False(result.Success);
+        Assert.Empty(adb.Taps);
+        Assert.Equal(observed, service.Context.CurrentHardIndex);
+        Assert.Equal(observed.HasValue, service.Context.IsReliable);
+    }
+
     /// <summary>切换槽位后必须重新识别标题，防止点击未生效时继续略过错误关卡。</summary>
     [Fact]
     public async Task SelectHardStageAsync_ReconfirmsTitleAfterTap()
     {
         var adb = new FakeAdbService(CreateStageMenuPng());
         var titleRecognizer = new FakeStageTitleRecognizer();
-        titleRecognizer.EnqueueResults(CreateTitle(3));
+        titleRecognizer.EnqueueResults(CreateTitle(2));
         var service = CreateService(
             adb,
             new FakeStageWorkRecognizer(),
@@ -493,11 +544,11 @@ public class StageServiceTests
             CreateStageLayout(),
             works,
             workId: 7,
-            targetHardIndex: 3);
+            targetHardIndex: 2);
 
         Assert.True(result.Success, result.Message);
         Assert.Equal(1, titleRecognizer.CallCount);
-        Assert.Contains((790, 730), adb.Taps);
+        Assert.Equal([(600, 722)], adb.Taps);
     }
 
     /// <summary>标题未变化时应识别左侧选中节点，并按识别结果重新点击目标 HARD。</summary>

@@ -105,9 +105,8 @@ public sealed partial class StageService
     }
 
     /// <summary>
-    /// 根据五槽位映射点击指定 HARD 关卡。
-    /// 进入作品时已经识别过当前 HARD，后续切换不再重复识别标题，直接进入略过流程。
-    /// 目标必须位于当前视口的 5 个槽位内。
+    /// 主要关卡已选中目标时只核对实际编号，切关时按视口定位并复核点击结果。
+    /// 活动轨道停靠末端只决定槽位映射，不能据此认定已选中末关。
     /// </summary>
     public async Task<StageNavigationResult> SelectHardStageAsync(
         string serial,
@@ -171,15 +170,36 @@ public sealed partial class StageService
             await GameTiming.DelayIfPositiveAsync(_options.PageSettleMs, ct);
             currentHardIndex = work.HardCount;
         }
-        else if (currentHardIndex == 0)
+        else if (currentHardIndex == 0 || currentHardIndex == targetHardIndex)
         {
+            // 进场时游戏通常已选中末关。重复点第 5 槽可能切到前一关，缓存也不能直接授权略过。
+            if (currentHardIndex != 0 && (!Context.IsReliable || Context.Serial != serial ||
+                Context.CurrentWorkId != workId || Context.PageState != StagePageState.WorkStageList))
+            {
+                return StageNavigationResult.Fail(StageNavigationFailure.InvalidContext,
+                    L.Text("当前设备或作品与选关记录不一致，已停止选关。"));
+            }
+
             var titleResult = await ReadCurrentHardStageAsync(serial, stageLayout, work, ct);
             if (!titleResult.Success || titleResult.HardIndex is not int readHardIndex)
             {
+                Context.Invalidate();
                 return StageNavigationResult.Fail(
                     StageNavigationFailure.TitleNotRecognized,
                     titleResult.Message);
             }
+
+            Context.SetWorkStageList(serial, Context.Mode, workId, readHardIndex);
+            if (readHardIndex == targetHardIndex)
+            {
+                _log.Info(L.Format($"已确认选中 HARD {targetHardIndex}，无需重复点击。"));
+                return StageNavigationResult.Ok($"已选中 HARD {targetHardIndex}");
+            }
+
+            // 新帧与入场记录矛盾时保留实际编号，交给调用方安全返回，不能沿用旧槽位继续操作。
+            if (currentHardIndex == targetHardIndex)
+                return StageNavigationResult.Fail(StageNavigationFailure.TitleNotRecognized,
+                    L.Format($"复核时选中的是 HARD {readHardIndex}，预期 HARD {targetHardIndex}。"));
 
             currentHardIndex = readHardIndex;
         }

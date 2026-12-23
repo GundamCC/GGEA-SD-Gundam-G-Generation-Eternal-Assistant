@@ -110,8 +110,8 @@ public class ApConsumptionServiceTests
             CreateWorks((7, "F91", 5, 3, "f91.png")));
 
         Assert.True(result.Success, result.Message);
-        // HARD3 在槽位5，HARD1 在槽位3
-        Assert.Contains((790, 730), adb.Taps);
+        // 进场已选 HARD 3，只需点击槽位 3 切到 HARD 1。
+        Assert.DoesNotContain((790, 730), adb.Taps);
         Assert.Contains((415, 780), adb.Taps);
         // 每次略过都包含：略过、执行、结果 OK
         Assert.Equal(2, adb.Taps.Count(tap => tap == (1674, 710)));
@@ -304,7 +304,7 @@ public class ApConsumptionServiceTests
 
         Assert.True(result.Success, result.Message);
         Assert.Equal(1, adb.Taps.Count(tap => tap == (1674, 710)));
-        Assert.Contains((415, 780), adb.Taps);
+        Assert.DoesNotContain((415, 780), adb.Taps);
         Assert.Equal(3, titleRecognizer.CallCount);
     }
 
@@ -445,7 +445,7 @@ public class ApConsumptionServiceTests
             CreateWorks((7, "F91", 5, 3, "f91.png")));
 
         Assert.True(result.Success, result.Message);
-        Assert.Contains((790, 730), adb.Taps);
+        Assert.DoesNotContain((790, 730), adb.Taps);
         Assert.Contains((415, 780), adb.Taps);
         Assert.DoesNotContain((1674, 710), adb.Taps);
         Assert.Equal(3, titleRecognizer.CallCount);
@@ -682,7 +682,7 @@ public class ApConsumptionServiceTests
         Assert.Contains("AP不足", result.Message);
         Assert.Contains("成功 0，失败 0，未执行 1", result.Message);
         Assert.False(result.IsInterrupted);
-        Assert.Contains((790, 730), adb.Taps);
+        Assert.DoesNotContain((790, 730), adb.Taps);
         Assert.Contains((770, 850), adb.Taps);
         Assert.DoesNotContain((415, 780), adb.Taps);
         Assert.Equal(2, titleRecognizer.CallCount);
