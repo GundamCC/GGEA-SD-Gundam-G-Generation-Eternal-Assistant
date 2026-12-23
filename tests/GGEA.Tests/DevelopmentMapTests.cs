@@ -155,11 +155,9 @@ public class DevelopmentMapTests
         var title = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
         var firstCard = ConfigService.ResolvePath("resources/templates/develop/dev_0079.png");
         var map = DevelopmentMaps.Get(series);
-        bool ball = sprite == "ogk_g0010u00700";
         var list = series == "330" ? Canvas("thunderbolt_band_flower_card", 461, 440) : Canvas("ld-original-gundam-first-row", 100, 130);
         var header = ConfigService.ResolvePath("resources/templates/develop/series_list_header.png");
         Paste(list, ImageCodec.DecodePng(File.ReadAllBytes(header)), 700, 145);
-        if (ball) Paste(list, ImageCodec.DecodePng(File.ReadAllBytes(firstCard)), 488, 258);
         var workList = ImageCodec.EncodePng(list.Bgra, 1920, 1080);
         var idle = EmptyDiagram(map, title, tab == 1 ? 2 : 1);
         var selected = EmptyDiagram(map, title, tab);
@@ -191,6 +189,11 @@ public class DevelopmentMapTests
         Assert.Equal(1, appearances);
         Assert.Equal(2, adb.Swipes.Count);
         Assert.Equal(map.Diagrams.Length > 1 ? 4 : 3, adb.Taps.Count);
+        if (series == "10")
+        {
+            Assert.InRange(adb.Taps[1].X, 561, 575);
+            Assert.InRange(adb.Taps[1].Y, 335, 349);
+        }
         if (map.Diagrams.Length > 1)
             Assert.InRange(adb.Taps[2].Y, 225 + 155 * (tab - 1), 270 + 155 * (tab - 1));
         Assert.Equal((hit.CenterX, hit.CenterY), adb.Taps[^1]);

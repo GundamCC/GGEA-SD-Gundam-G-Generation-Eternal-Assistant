@@ -1,4 +1,6 @@
 using GGEA.App.Automation;
+using GGEA.App.Config;
+using GGEA.App.IO;
 using GGEA.App.Localization;
 using GGEA.App.Logging;
 using GGEA.App.Vision;
@@ -12,6 +14,10 @@ internal sealed class DevelopmentSeriesNavigator(AutomationService automation, I
     private readonly TemplateImages _unitCatalog = new("resources/templates/develop/unit_catalog_card.png");
     private readonly TemplateMatcher _matcher = new();
     private sealed record CatalogView(int Top, int End, Roi? Banner, bool FromUnitCatalog, byte[] Frame);
+
+    // 预检与实际导航共用入口判定，避免要求内置入口仍然提供旧版整卡截图。
+    internal static bool IsBuiltInEntry(string path) => FileSystemPaths.Comparer.Equals(
+        ConfigService.ResolvePath(path), ConfigService.ResolvePath(AppConfig.DefaultRoadmapFirstTemplate));
 
     internal async Task<bool> OpenAsync(string serial, string series, CancellationToken ct, Action<int, byte[]>? recordMissing = null)
     {

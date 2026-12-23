@@ -85,13 +85,22 @@ public sealed class BallFactoryServiceTests
         Assert.Empty(calls);
     }
 
-    /// <summary>将用户铁球素材合成到测试画布，走生产导航与两帧识别；两档比例均只点击开发、作品和铁球。</summary>
+    /// <summary>列表的 Logo 仅出现一帧，进入路线图后标题消失。两档比例均只点击开发、当帧作品和铁球。</summary>
     [Theory]
-    [InlineData(1.3)]
-    [InlineData(.832)]
-    public async Task Locate_RealBallArtwork_UsesProductionSearchAndStops(double scale)
+    [InlineData(1.3, 0)]
+    [InlineData(.832, 172)]
+    public async Task Locate_RealBallArtwork_UsesProductionSearchAndStops(double scale, int offsetY)
     {
-        var roadmap = ConfigService.ResolvePath("resources/templates/develop/dev_0079.png");
+        var list = DevelopmentMapTests.Canvas("ld-original-gundam-first-row", 100, 130);
+        // 遮住图鉴，移动实际卡片行，排除图鉴辅助定位和旧版固定落点。
+        TestImageFactory.PasteBlock(list.Bgra, list.Width, 335, 160, 120, 260, 20);
+        if (offsetY != 0)
+        {
+            var stride = list.Width * 4;
+            Buffer.BlockCopy(list.Bgra, 260 * stride, list.Bgra, (260 + offsetY) * stride, 170 * stride);
+            TestImageFactory.PasteBlock(list.Bgra, list.Width, list.Width, 170, 0, 260, 20);
+        }
+        var listPng = ImageCodec.EncodePng(list.Bgra, list.Width, list.Height);
         using var source = Cv2.ImRead(ConfigService.ResolvePath(BallFactoryService.UnitTemplate), ImreadModes.Unchanged);
         using var scaled = new Mat();
         Cv2.Resize(source, scaled, new Size((int)Math.Round(source.Width * scale), (int)Math.Round(source.Height * scale)));
@@ -102,30 +111,43 @@ public sealed class BallFactoryServiceTests
         using var screen = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(20, 20, 20));
         using (var region = new Mat(screen, new Rect(800, 400, scaled.Width, scaled.Height))) color.CopyTo(region, alpha);
         var ballWithoutTitle = screen.ToBytes(".png");
+        screen.SetTo(Scalar.Black);
         using var title = Cv2.ImRead(ConfigService.ResolvePath("resources/templates/develop/title_develop.png"));
         using (var region = new Mat(screen, new Rect(219, 19, title.Width, title.Height))) title.CopyTo(region);
-        using var list = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.Black);
-        using var card = Cv2.ImRead(roadmap);
-        using (var region = new Mat(list, new Rect(500, 250, card.Width, card.Height))) card.CopyTo(region);
-        var listPng = list.ToBytes(".png");
-        var mapPng = screen.ToBytes(".png");
+        var titleOnly = screen.ToBytes(".png");
         var adb = new FakeAdbService(listPng);
-        var mapFrames = 0;
-        adb.ScreenshotProvider = () => adb.Taps.Count < 2 ? listPng : ++mapFrames == 1 ? mapPng : ballWithoutTitle;
+        adb.EnqueueScreenshots(titleOnly, ballWithoutTitle, titleOnly);
         var log = new TestLog();
-        IDevelopService develop = new DevelopService(new AutomationService(adb, new TemplateMatcher(), log), log, true);
-        var factory = new BallFactoryService(develop, (_, _) => Task.FromResult(true));
-        var request = Request(roadmap);
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        var factory = new BallFactoryService(new DevelopService(automation, log, true), (_, _) => Task.FromResult(true));
+        var request = Request(ConfigService.ResolvePath(new AppConfig().RoadmapFirstTemplate)) with { DevelopLayout = new() };
 
-        var layout = new UiLayout { Anchors = [new() { Name = "firstRoadmap", X = 500, Y = 250, Width = card.Width, Height = card.Height }] };
-        Assert.Equal(BallFactoryLocateResult.TargetSelected, await factory.LocateAsync("selected-device",
-            request with { DevelopLayout = layout }, _ => { }));
+        Assert.Equal(BallFactoryLocateResult.TargetSelected, await factory.LocateAsync("selected-device", request, _ => { }));
         Assert.Equal(3, adb.Taps.Count);
         Assert.Equal((720, 970), adb.Taps[0]);
-        Assert.Equal((500 + card.Width / 2, 250 + card.Height / 2), adb.Taps[1]);
+        Assert.InRange(adb.Taps[1].X, 561, 575);
+        Assert.InRange(adb.Taps[1].Y, 335 + offsetY, 349 + offsetY);
         Assert.InRange(adb.Taps[2].X, 800, 800 + scaled.Width);
         Assert.InRange(adb.Taps[2].Y, 400, 400 + scaled.Height);
         Assert.True(adb.ScreenshotCount >= 3);
+        Assert.Empty(adb.Swipes);
+    }
+
+    /// <summary>已确认列表到达两端，但作品和图鉴均不可见。不能点击布局中心或旧恢复点。</summary>
+    [Fact]
+    public async Task Locate_MissingGundamAndCatalog_StopsAtWorkList()
+    {
+        var list = DevelopmentMapTests.Canvas("ld-original-gundam-first-row", 100, 130);
+        TestImageFactory.PasteBlock(list.Bgra, list.Width, 675, 170, 120, 260, 20);
+        TestImageFactory.PasteBlock(list.Bgra, list.Width, 4, 622, 1820, 264, 255);
+        var adb = new FakeAdbService(ImageCodec.EncodePng(list.Bgra, list.Width, list.Height));
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        var factory = new BallFactoryService(new DevelopService(automation, log, true), (_, _) => Task.FromResult(true));
+        var request = Request(ConfigService.ResolvePath(new AppConfig().RoadmapFirstTemplate));
+
+        Assert.Equal(BallFactoryLocateResult.TargetNotFound, await factory.LocateAsync("selected-device", request, _ => { }));
+        Assert.Equal((720, 970), Assert.Single(adb.Taps));
         Assert.Empty(adb.Swipes);
     }
 

@@ -4,7 +4,7 @@ namespace GGEA.App.Tasks;
 /// <summary>可复用的单次开发流程：从主界面进入开发、处理确认并返回主界面；取消和异常向调用方传播。</summary>
 public interface IDevelopService
 {
-    /// <summary>从已确认的主界面进入首个开发作品，搜索并点击目标后停止，不执行开发确认或返回主界面。</summary>
+    /// <summary>从已确认的主界面进入目标作品，搜索并点击机体后停止，不执行开发确认或返回主界面。</summary>
     Task<GGEA.App.Vision.TemplateMatchResult?> FindAndTapAsync(string serial, DevelopRequest request, CancellationToken ct = default);
 
     /// <summary>已选定数量后检测资源不足或执行两层确认并跳过立绘；不重新选目标、不返回主界面。</summary>

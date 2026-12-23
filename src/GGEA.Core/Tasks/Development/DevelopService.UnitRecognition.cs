@@ -12,8 +12,8 @@ public sealed partial class DevelopService
     /// </summary>
     /// <param name="serial">设备序列号。</param>
     /// <param name="mainLayout">主界面布局（用于开发入口 navDevelop）。</param>
-    /// <param name="developLayout">开发页布局（第一个路线图位置）。</param>
-    /// <param name="roadmapFirstTemplatePath">第一个路线图模板（用于确认已进入开发页）。</param>
+    /// <param name="developLayout">开发页布局，只有自定义入口需要首张卡片的位置。</param>
+    /// <param name="roadmapFirstTemplatePath">默认路径启用作品 Logo 识别，其他路径按自定义入口模板匹配。</param>
     /// <param name="msTemplatePath">目标机体模板。</param>
     /// <param name="msLargeTemplatePath">目标机体大图模板（与小图共同覆盖不同缩放比例）；为空表示不启用。</param>
     /// <param name="developTitleTemplatePath">开发页左上角页面标题模板；为空表示不识别标题。</param>
@@ -51,26 +51,21 @@ public sealed partial class DevelopService
         async Task<TemplateMatchResult?> SelectAsync(CancellationToken token)
         {
             var navDevelop = mainLayout.Require("navDevelop", "主界面布局缺少 navDevelop 锚点");
-            var firstRoadmap = developLayout.Require("firstRoadmap", "开发布局缺少 firstRoadmap 锚点");
+            var builtin = DevelopmentSeriesNavigator.IsBuiltInEntry(roadmapFirstTemplatePath);
+            var firstRoadmap = builtin ? null : developLayout.Require("firstRoadmap", "开发布局缺少 firstRoadmap 锚点");
 
             // 1. 从主界面进入开发页
             _log.Info($"进入开发页: ({navDevelop.CenterX}, {navDevelop.CenterY})");
             await _automation.TapAsync(serial, navDevelop.CenterX, navDevelop.CenterY, token);
             await Task.Delay(stepDelayMs, token);
 
-            // 2. 内置配置识别目标作品卡；自定义入口沿用配置的模板与布局。
-            var builtin = string.Equals(ConfigService.ResolvePath(roadmapFirstTemplatePath),
-                ConfigService.ResolvePath("resources/templates/develop/dev_0079.png"), GGEA.App.IO.FileSystemPaths.Comparison);
-            // 铁球固定在 0079 首张路线图。保留原入口点击后的切页等待，避免在过渡画面选分图。
-            var isBall = string.Equals(ConfigService.ResolvePath(msTemplatePath),
-                ConfigService.ResolvePath(BallFactoryService.UnitTemplate), GGEA.App.IO.FileSystemPaths.Comparison);
-            var useSeriesNavigation = builtin && !isBall;
-            if (builtin && string.IsNullOrWhiteSpace(developTitleTemplatePath))
-                developTitleTemplatePath = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
+            // 2. 铁球和每日开发按同一套作品 Logo 定位。只有自定义入口使用配置的卡片位置。
             var known = builtin ? DevelopmentRequestIndex.RouteForTemplate(msTemplatePath) : null;
             var seriesId = known?.SeriesId ?? "10";
-            if (useSeriesNavigation)
+            if (firstRoadmap is null)
             {
+                if (string.IsNullOrWhiteSpace(developTitleTemplatePath))
+                    developTitleTemplatePath = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
                 var navigator = new DevelopmentSeriesNavigator(_automation, _log);
                 if (!await navigator.OpenAsync(serial, seriesId, token)) return null;
             }
@@ -120,6 +115,9 @@ public sealed partial class DevelopService
                 return null;
             }
 
+            // 铁球仅在路线图内单独处理页签和标题，避免错过入场后短暂出现的机体。
+            var isBall = string.Equals(ConfigService.ResolvePath(msTemplatePath),
+                ConfigService.ResolvePath(BallFactoryService.UnitTemplate), GGEA.App.IO.FileSystemPaths.Comparison);
             TemplateMatchResult? match = null;
             if (builtin)
             {

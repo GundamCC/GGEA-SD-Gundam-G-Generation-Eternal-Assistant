@@ -99,7 +99,9 @@ public sealed class BallFactoryService(
             MsTemplatePath = ConfigService.ResolvePath(UnitTemplate),
             MsLargeTemplatePath = "",
         };
-        foreach (var path in new[] { target.RoadmapFirstTemplatePath, target.MsTemplatePath,
+        var entryTemplate = DevelopmentSeriesNavigator.IsBuiltInEntry(target.RoadmapFirstTemplatePath)
+            ? ConfigService.ResolvePath(DevelopmentMaps.Get("10").Logo) : target.RoadmapFirstTemplatePath;
+        foreach (var path in new[] { entryTemplate, target.MsTemplatePath,
                      target.DevelopTitleTemplatePath, target.RoadmapDisplaySettingsTitleTemplatePath,
                      target.DevelopAllTemplatePath })
         {
@@ -109,7 +111,7 @@ public sealed class BallFactoryService(
         report(L.Text("正在识别当前页面并返回主界面…"));
         if (!await ensureMainScreen(serial, ct)) return BallFactoryLocateResult.MainScreenUnavailable;
         ct.ThrowIfCancellationRequested();
-        report(L.Text("正在进入首个开发作品并搜索铁球…"));
+        report(L.Text("正在进入《机动战士高达》并搜索铁球…"));
         var match = await develop.FindAndTapAsync(serial, target, ct);
         ct.ThrowIfCancellationRequested();
         return match is null ? BallFactoryLocateResult.TargetNotFound : BallFactoryLocateResult.TargetSelected;

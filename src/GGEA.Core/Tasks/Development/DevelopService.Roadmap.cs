@@ -570,7 +570,7 @@ public sealed partial class DevelopService
         }
 
         await CaptureAsync(initialFrame);
-        // 铁球工厂沿用 0079 卡片入口。游戏若保留了另一个已选页签，在查找机体前切回目标分图。
+        // 打开《机动战士高达》后，游戏若保留了另一个已选页签，在查找铁球前切回目标分图。
         // 已在该分图或页签暂不可读时，继续使用这张截图，保留只出现一帧的机体命中。
         if (checkVisibleTab && diagram is not null &&
             DevelopmentTabNavigator.Read(ImageCodec.DecodePng(previous!), diagram, token) is { Selected: false })

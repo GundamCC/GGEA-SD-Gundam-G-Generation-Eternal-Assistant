@@ -324,9 +324,11 @@ public sealed class AppConfig
     [JsonPropertyName("developLayout")]
     public string DevelopLayout { get; set; } = "resources/ui_layout/develop.json";
 
-    /// <summary>开发路线图第一个路线图模板。</summary>
+    internal const string DefaultRoadmapFirstTemplate = "resources/templates/develop/dev_0079.png";
+
+    /// <summary>默认路径沿用旧配置，按作品 Logo 导航；自定义路径指定入口卡片模板。</summary>
     [JsonPropertyName("roadmapFirstTemplate")]
-    public string RoadmapFirstTemplate { get; set; } = "resources/templates/develop/dev_0079.png";
+    public string RoadmapFirstTemplate { get; set; } = DefaultRoadmapFirstTemplate;
 
     /// <summary>目标机体原生模板（开发&强化一次），同一来源覆盖大小两档比例。</summary>
     [JsonPropertyName("developMsTemplate")]
