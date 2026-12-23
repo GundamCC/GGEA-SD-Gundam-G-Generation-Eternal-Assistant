@@ -18,6 +18,70 @@ public sealed class MasterLeagueSessionTests
         public void Dispose() => Directory.Delete(Path, true);
     }
 
+    /// <summary>列表入场后标题暂时消失。唯一一张有选中框的新帧仍应直接使用当帧的对战按钮。</summary>
+    [Fact]
+    public async Task Session_OneSelectedFrameWithoutTitle_UsesCurrentBattleButton()
+    {
+        var screen = MasterLeagueVisionTests.Fixture("opponents-silver");
+        byte[] Encode() => ImageCodec.EncodePng(screen.Bgra, screen.Width, screen.Height);
+        var initial = Encode();
+        Array.Clear(screen.Bgra, 0, screen.Width * 100 * 4);
+        MasterLeagueVisionTests.DrawSelection(screen, 2);
+        using var ocr = new OnnxTextRecognizer();
+        var vision = new MasterLeagueVision(ocr);
+        Assert.Null(vision.ReadOpponents(screen, default));
+        Assert.Null(vision.ReadAfterSelection(screen, 1, default));
+        var button = vision.FindBattleButton(screen, default);
+        Assert.NotNull(button);
+        await CheckBattleEntry(vision, ocr, [initial, initial, Encode()], (button.CenterX, button.CenterY));
+        for (var y = 810; y < 970; y++) Array.Clear(screen.Bgra, (y * screen.Width + 1445) * 4, 400 * 4);
+        Assert.Null(vision.ReadAfterSelection(screen, 2, default));
+    }
+
+    /// <summary>用本机 MuMu 第三位选中时的原帧核对明暗变化，再回放到点击对战为止。</summary>
+    [Fact]
+    public async Task Session_MuMuSelectedThirdOpponent_OpensBattleWithoutReselecting()
+    {
+        var directory = Environment.GetEnvironmentVariable("GGEA_TEST_LEAGUE_SELECTION_DIR");
+        if (string.IsNullOrWhiteSpace(directory)) return;
+        var frames = Directory.GetFiles(directory, "*.png").Order().Select(File.ReadAllBytes).ToArray();
+        Assert.True(frames.Length >= 5);
+        using var ocr = new OnnxTextRecognizer();
+        var vision = new MasterLeagueVision(ocr);
+        foreach (var png in frames)
+        {
+            var screen = ImageCodec.DecodePng(png);
+            Assert.Equal(2, vision.ReadSelectedOpponent(screen));
+            var page = vision.ReadOpponents(screen, default);
+            Assert.NotNull(page);
+            Assert.True(page.Opponents[2].Unchallenged);
+            Assert.NotNull(vision.FindBattleButton(screen, default));
+        }
+        var button = vision.FindBattleButton(ImageCodec.DecodePng(frames[2]), default)!;
+        await CheckBattleEntry(vision, ocr, frames[..3], (button.CenterX, button.CenterY));
+    }
+
+    private static async Task CheckBattleEntry(MasterLeagueVision vision, OnnxTextRecognizer ocr,
+        byte[][] frames, (int, int) expectedButton)
+    {
+        var adb = new FakeAdbService(frames[0]);
+        adb.EnqueueScreenshots(frames[1..]);
+        GuardScreenshots(adb, frames.Length);
+        using var cancel = new CancellationTokenSource();
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
+        var service = new MasterLeagueService(automation, log, (_, ct) =>
+        {
+            if (adb.Taps.Count == 2) cancel.Cancel();
+            ct.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.RunChallengesAsync("replay", vision, new(ocr), false, cancel.Token));
+        Assert.Equal(3, adb.ScreenshotCount);
+        Assert.Equal(new[] { (715, 400), expectedButton }, adb.Taps);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

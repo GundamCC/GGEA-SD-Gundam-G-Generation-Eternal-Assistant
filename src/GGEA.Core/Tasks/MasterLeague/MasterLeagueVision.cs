@@ -18,6 +18,8 @@ public interface IMasterLeagueVision
     void Validate();
     TemplateMatchResult? FindStageBoostInfo(ScreenImage screen, CancellationToken ct);
     MasterLeagueOpponentPage? ReadOpponents(ScreenImage screen, CancellationToken ct);
+    MasterLeagueOpponentPage? ReadAfterSelection(ScreenImage screen, int target, CancellationToken ct)
+        => ReadOpponents(screen, ct);
     MasterLeagueBattleFrame ReadBattle(ScreenImage screen, CancellationToken ct);
     MasterLeagueRefreshDialog? ReadRefreshDialog(ScreenImage screen, CancellationToken ct);
     TemplateMatchResult? FindRefresh(ScreenImage screen, int opponent, CancellationToken ct);
@@ -87,10 +89,19 @@ public sealed class MasterLeagueVision : IMasterLeagueVision
 
     /// <summary>同帧读取选敌所需信息；已挑战者的具体积分可未知，未挑战者不可将未知当零分。</summary>
     public MasterLeagueOpponentPage? ReadOpponents(ScreenImage screen, CancellationToken ct)
+        => ReadPage(screen, null, ct);
+
+    /// <summary>仅在选位已发送后，允许同帧的目标选中框、零分和对战按钮证明仍在选敌页。</summary>
+    public MasterLeagueOpponentPage? ReadAfterSelection(ScreenImage screen, int target, CancellationToken ct)
+        => ReadPage(screen, target, ct);
+
+    private MasterLeagueOpponentPage? ReadPage(ScreenImage screen, int? target, CancellationToken ct)
     {
         Validate();
-        if (!Standard(screen) || FindStageBoostInfo(screen, ct) is not null || Match(screen, MasterLeagueService.SelectOpponentTitleTemplate,
-            Region("opponentSelectionTitle"), .90, ct) is null) return null;
+        if (!Standard(screen)) return null;
+        var titled = Match(screen, MasterLeagueService.SelectOpponentTitleTemplate, Region("opponentSelectionTitle"), .90, ct) is not null;
+        if (!titled && (target is null || ReadSelectedOpponent(screen) != target)) return null;
+        if (Match(screen, StageBoostInfoPath, Region("stageBoostInfoTitle"), .90, ct) is not null) return null;
         // 完成判断只需页面身份与五个明确胜利；不能被对战按钮动画、无关数字或刷新次数误读挡住。
         var opponents = new List<MasterLeagueOpponent>();
         for (var i = 1; i <= 5; i++)
@@ -99,12 +110,13 @@ public sealed class MasterLeagueVision : IMasterLeagueVision
             opponents.Add(new(null, Match(screen, Root + "result_victory.png", roi, .90, ct) is not null,
                 Match(screen, Root + "result_defeat.png", roi, .90, ct) is not null));
         }
-        if (opponents.All(o => o.Victory && !o.Defeat)) return new(null, opponents);
+        if (opponents.All(o => o.Victory && !o.Defeat)) return titled ? new(null, opponents) : null;
         // 继续选敌/刷新仍遵守原有按钮与数字门禁；缺少胜利标记不能通过本地挑战记录推断成功。
         if (FindBattleButton(screen, ct) is null) return null;
         var remaining = _numbers.Read(screen, Region("refreshCount"), ct: ct);
         for (var i = 0; i < opponents.Count; i++)
             opponents[i] = opponents[i] with { Points = _numbers.Read(screen, Region($"opponent{i + 1}Points"), ct: ct) };
+        if (!titled && target is int slot && !opponents[slot].Unchallenged) return null;
         var page = new MasterLeagueOpponentPage(remaining, opponents);
         return MasterLeagueProgress.IsConsistent(page) ? page : null;
     }
@@ -144,8 +156,7 @@ public sealed class MasterLeagueVision : IMasterLeagueVision
             ?? Match(screen, Root + "button_refresh_opponent_selected.png", roi, .90, ct);
     }
 
-    /// <summary>只观察按钮；调用方必须在同帧确认对手表。</summary>
-    /// <summary>标准画面中选中卡片两侧都有连续的青色描边。跨高度同时检查两侧，排除机体配色、文字和单侧邻卡高亮。</summary>
+    /// <summary>兼容连续青色描边和四角双线框。两种样式一起判定，出现不同选中列时不授权对战。</summary>
     public int? ReadSelectedOpponent(ScreenImage screen)
     {
         if (screen.Width != 1920 || screen.Height != 1080) return null;
@@ -166,13 +177,53 @@ public sealed class MasterLeagueVision : IMasterLeagueVision
             var matches = 0;
             for (var y = 260; y < 850; y += 30)
                 if (HasBorder(4 + 286 * i, y) && HasBorder(276 + 286 * i, y)) matches++;
-            if (matches < 15) continue;
+            if (matches < 15 && !HasSelectionCorners(screen, 4 + 286 * i)) continue;
             if (selected.HasValue) return null;
             selected = i;
         }
         return selected;
     }
 
+    // 选中框随动画内收，卡面蓝色蒙层和雪花亮度都不稳定。至少三个直角可同时覆盖上下和左右。
+    private static bool HasSelectionCorners(ScreenImage screen, int left)
+    {
+        bool Corner(int x, int y, int dx, int dy) =>
+            DoubleLine(x, y, dx, dy, true) && DoubleLine(x, y, dx, dy, false);
+
+        // 两道青线中心相距约 5 px，中间有暗缝。沿每条边检查同一位置的连续笔画，排除整片蓝色背景。
+        bool DoubleLine(int x, int y, int dx, int dy, bool horizontal)
+        {
+            var across = horizontal ? dy * screen.Width * 4 : dx * 4;
+            var along = horizontal ? dx * 4 : dy * screen.Width * 4;
+            var pixels = screen.Bgra;
+            // 底角会混入金色或橙色的积分底板，暗帧中蓝红差较小，仍必须有双线及其间的暗缝。
+            bool Cyan(int p) => dy > 0
+                ? pixels[p] >= 170 && pixels[p + 1] >= 160 && pixels[p] - pixels[p + 2] >= 30 && pixels[p + 1] - pixels[p + 2] >= 26
+                : pixels[p] >= 160 && pixels[p + 1] >= 155 && pixels[p] - pixels[p + 2] >= 8 && pixels[p + 1] - pixels[p + 2] >= 18;
+            for (var shift = -5; shift <= 5; shift++)
+            {
+                if (!horizontal && x + shift * dx < 0) continue;
+                var start = (y * screen.Width + x) * 4 + shift * across;
+                var hits = 0;
+                for (var i = 11; i < 27; i++)
+                {
+                    var outer = start + i * along;
+                    var inner = outer + 5 * across;
+                    if (!Cyan(outer) || !Cyan(inner)) continue;
+                    var gap = Math.Min(pixels[outer + 2 * across + 1], pixels[outer + 3 * across + 1]);
+                    if (Math.Min(pixels[outer + 1], pixels[inner + 1]) - gap >= 20 && ++hits >= 12) return true;
+                }
+            }
+            return false;
+        }
+
+        var right = left + 272;
+        var top = (Corner(left, 107, 1, 1) ? 1 : 0) + (Corner(right, 107, -1, 1) ? 1 : 0);
+        if (top == 0) return false;
+        return top + (Corner(left, 976, 1, -1) ? 1 : 0) + (Corner(right, 976, -1, -1) ? 1 : 0) >= 3;
+    }
+
+    /// <summary>只观察按钮；调用方必须在同帧确认对手表。</summary>
     public TemplateMatchResult? FindBattleButton(ScreenImage screen, CancellationToken ct)
     { Validate(); return Standard(screen) ? Match(screen, Root + "button_battle.png", Region("battleButton"), .85, ct) : null; }
 

@@ -281,7 +281,10 @@ public sealed partial class MasterLeagueService
             }
         }
 
-        var page = await Task.Run(() => vision.ReadOpponents(screen, ct), ct);
+        var awaitingSelection = state.Phase == LeaguePhase.Selecting && state.SelectionAcknowledged;
+        var page = await Task.Run(() => awaitingSelection
+            ? vision.ReadAfterSelection(screen, state.Target, ct)
+            : vision.ReadOpponents(screen, ct), ct);
         if (page is not null && MasterLeagueProgress.IsConsistent(page))
         {
             var previousPage = state.Previous;
@@ -292,7 +295,11 @@ public sealed partial class MasterLeagueService
                 _time.GetElapsedTime(first, now) <= TimeSpan.FromSeconds(45);
             if (allVictory) state.VictoryObservedAt = now;
             else if (page.Opponents.Any(o => o.Defeat || o.Unchallenged)) state.VictoryObservedAt = null;
-            var stable = allVictory ? verifiedVictory : state.Previous is not null && SameSessionDecision(state.Previous, page, state, retryDefeated);
+            // 选位前已核对目标。收到选位回执后，首张确认该列仍可挑战且唯一选中的新帧就能打开对战。
+            var confirmedSelection = awaitingSelection && page.Opponents[state.Target].Unchallenged
+                ? vision.ReadSelectedOpponent(screen) : null;
+            var stable = allVictory ? verifiedVictory : confirmedSelection == state.Target ||
+                state.Previous is not null && SameSessionDecision(state.Previous, page, state, retryDefeated);
             state.Previous = page;
             if (!stable) return (null, false, page.Opponents.All(o => o.Victory)
                 ? "已识别五名对手全胜，正在连续复核…" : "正在确认对手列表…");
@@ -345,7 +352,7 @@ public sealed partial class MasterLeagueService
                 }
                 else if (state.Phase == LeaguePhase.Selecting || state.Idle >= 5)
                 {
-                    var selected = vision.ReadSelectedOpponent(screen);
+                    var selected = awaitingSelection ? confirmedSelection : vision.ReadSelectedOpponent(screen);
                     if (selected != state.Target)
                     {
                         if (inspectRecovery)

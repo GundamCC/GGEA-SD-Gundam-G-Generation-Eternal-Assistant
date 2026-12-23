@@ -7,6 +7,92 @@ namespace GGEA.Tests;
 /// <summary>实机区域回放验证数值隔离和半透明 SKIP，复合图仅包含必要识别区域。</summary>
 public sealed class MasterLeagueVisionTests
 {
+    // 在已有实机区域上模拟入场动画中的双线角标，避免把玩家卡片和昵称带入仓库。
+    internal static void DrawSelection(ScreenImage screen, int slot, int inset = 0, int corners = 4, bool solid = false)
+    {
+        var left = 4 + slot * 286;
+        foreach (var (x, dx) in new[] { (left, 1), (left + 272, -1) })
+        foreach (var (y, dy) in new[] { (107, 1), (976, -1) })
+        {
+            if (corners-- <= 0) return;
+            for (var row = 0; row < 35; row++)
+            for (var col = 0; col < 35; col++)
+            {
+                if (!solid && Math.Min(row, col) is not (0 or 1 or 5 or 6)) continue;
+                var index = ((y + (row + inset) * dy) * screen.Width + x + (col + inset) * dx) * 4;
+                screen.Bgra[index] = 195;
+                screen.Bgra[index + 1] = 183;
+                screen.Bgra[index + 2] = dy > 0 ? (byte)110 : (byte)165;
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(0, -2)]
+    [InlineData(1, 0)]
+    [InlineData(2, 3)]
+    [InlineData(3, -3)]
+    [InlineData(4, 2)]
+    public void SelectedOpponent_DimCornersIdentifyOnlyOneCard(int slot, int inset)
+    {
+        using var ocr = new OnnxTextRecognizer();
+        var vision = new MasterLeagueVision(ocr);
+        var frame = Fixture("opponents-silver");
+        DrawSelection(frame, slot, inset, corners: 3);
+        Assert.Equal(slot, vision.ReadSelectedOpponent(frame));
+        DrawSelection(frame, (slot + 1) % 5);
+        Assert.Null(vision.ReadSelectedOpponent(frame));
+    }
+
+    [Fact]
+    public void SelectedOpponent_RejectsPartialCornersSolidHighlightsAndConflictingStyles()
+    {
+        using var ocr = new OnnxTextRecognizer();
+        var vision = new MasterLeagueVision(ocr);
+        var frame = Fixture("opponents-silver");
+        DrawSelection(frame, 2, corners: 2);
+        DrawSelection(frame, 4, solid: true);
+        Assert.Null(vision.ReadSelectedOpponent(frame));
+        // 旧样式的两条连续亮边仍要生效，也不能覆盖另一列的完整选中框。
+        for (var y = 260; y < 850; y++)
+        foreach (var x in new[] { 290, 562 })
+        {
+            var p = (y * frame.Width + x) * 4;
+            frame.Bgra[p] = 253;
+            frame.Bgra[p + 1] = 254;
+            frame.Bgra[p + 2] = 135;
+        }
+        Assert.Equal(1, vision.ReadSelectedOpponent(frame));
+        DrawSelection(frame, 2);
+        Assert.Null(vision.ReadSelectedOpponent(frame));
+    }
+
+    /// <summary>本地实机逐一选位的明暗帧。节日卡面变化不应影响五个积分位置、刷新次数及对战按钮。</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    public void SelectedOpponent_RecordedSeasonCardsAndScores(int slot)
+    {
+        var dir = Environment.GetEnvironmentVariable("GGEA_TEST_LEAGUE_SELECTION_DIR");
+        if (string.IsNullOrWhiteSpace(dir)) return;
+        using var ocr = new OnnxTextRecognizer();
+        var vision = new MasterLeagueVision(ocr);
+        foreach (var phase in new[] { "a", "b" })
+        {
+            var frame = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(dir, "slots", $"slot-{slot}-{phase}.png")));
+            Assert.Equal(slot - 1, vision.ReadSelectedOpponent(frame));
+            var page = vision.ReadAfterSelection(frame, slot - 1, default);
+            Assert.NotNull(page);
+            Assert.Equal(5, page.RefreshRemaining);
+            Assert.Equal(5, page.Opponents.Count);
+            Assert.All(page.Opponents, opponent => Assert.True(opponent.Unchallenged));
+            Assert.NotNull(vision.FindBattleButton(frame, default));
+        }
+    }
+
     /// <summary>全胜不依赖无关按钮与数字；缺少任何一列胜利或页面标题时仍不能直接确认完成。</summary>
     [Fact]
     public void Opponents_AllVictory_IsIndependentOfActionControls()
