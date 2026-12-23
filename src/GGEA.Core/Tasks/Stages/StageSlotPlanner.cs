@@ -67,8 +67,8 @@ public static class StageSlotPlanner
     }
 
     /// <summary>
-    /// 是否允许执行目标 HARD 关：只允许执行当前关及之前已解锁的关卡，
-    /// 当前关之后的关卡视为尚未解锁，不执行。
+    /// 旧坐标路径缺少轨道证据时的保守限制，只允许尝试当前关及之前的目标。
+    /// 选中编号不能证明通关进度，不可用本方法过滤 AP 计划或判定后续关卡未解锁。
     /// </summary>
     public static bool ShouldExecute(
         int normalCount,

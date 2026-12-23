@@ -1,0 +1,65 @@
+using GGEA.App.Config;
+using GGEA.App.Tasks;
+
+namespace GGEA.App.Vision;
+
+/// <summary>一张选关截图上的 HARD 编号范围与实际落点。未看清目标和确认未解锁必须分开。</summary>
+internal sealed record HardTrackObservation(int? Selected, int? First, int? Last, Roi? PassedTarget, bool Locked);
+
+internal interface IHardStageTrackReader : IStageNodeRecognizer
+{
+    HardTrackObservation ReadHardTrack(ScreenImage screen, HardStageEntry work, int target, CancellationToken ct);
+}
+
+public sealed partial class StageNodeRecognizer
+{
+    internal Task SaveHardTrackFailureAsync(string serial, byte[] png, ScreenImage screen) =>
+        _evidence?.SaveAsync("stage-hard-track", new RecognitionFrame(serial, png, screen, [])) ?? Task.CompletedTask;
+
+    /// <summary>读主线轨道上的实际编号。光圈只表示当前选择，不能据此推断最高已通关关卡。</summary>
+    HardTrackObservation IHardStageTrackReader.ReadHardTrack(ScreenImage screen, HardStageEntry work, int target,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var unknown = new HardTrackObservation(null, null, null, null, false);
+        if (screen.Width != 1920 || screen.Height != 1080 || _layout != StageNodeLayout.Main) return unknown;
+        var templates = LoadTemplates();
+        var halo = SelectUniqueHalo(FindSelectedHalos(screen, _layout.Nodes));
+        int? first = null, last = null, selected = null;
+        Roi? previous = null, destination = null;
+        foreach (var (number, digits) in VisibleNumbers(screen, ct))
+        {
+            if (number < 1 || number > work.HardCount ||
+                RecognizeKind(screen, CreateLabelRoi(digits.CenterX, digits.Y, screen), digits.CenterX, templates, ct)
+                    != WorkStageKind.Hard) continue;
+            // 相邻搜索窗可能读取同一字形。重复编号分属不同节点或同一节点读出不同编号时，放弃本帧。
+            if (previous is { } prior && Math.Abs(digits.CenterX - prior.CenterX) <= 8)
+            {
+                if (last != number) return unknown;
+                continue;
+            }
+            if (number <= last) return unknown;
+            first ??= number;
+            last = number;
+            previous = digits;
+            if (halo is { } ring && Math.Abs(ring.CenterX - digits.CenterX) <= 26) selected = number;
+            if (number == target) destination = digits;
+        }
+
+        if (destination is { } point)
+        {
+            // 通关标记约宽 168px，留出字形与台座的中心偏差，但不纳入相邻关卡的标记。
+            var top = point.Y + point.Height;
+            var state = RecognizeState(screen, new Roi(point.CenterX - 110, top, 220,
+                _layout.Nodes.Y + _layout.Nodes.Height - top), WorkStageKind.Hard, templates);
+            if (state is WorkStageNodeState.Completed or WorkStageNodeState.Cleared)
+                return new(selected, first, last, point, false);
+            if (state == WorkStageNodeState.Locked) return new(selected, first, last, null, true);
+        }
+
+        // 漏识别通关标记不能等同于未通关。只有唯一的 HARD NEXT 能正向证明它和后续关尚不可略过。
+        var locked = RecognizeNext(screen, work, ct) is { Position.Kind: WorkStageKind.Hard } next &&
+                     next.Position.Number <= target;
+        return new(selected, first, last, null, locked);
+    }
+}

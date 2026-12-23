@@ -251,9 +251,43 @@ public class ApConsumptionServiceTests
         Assert.DoesNotContain((415, 780), adb.Taps);
     }
 
-    /// <summary>当前 HARD1 时，只执行 HARD1，计划中的 HARD2/HARD3 不应执行。</summary>
-    [Fact]
-    public async Task ExecuteAsync_FiltersUnlockedTargets()
+    /// <summary>首次进入和结算回主页后重进都停在 HARD 1，已通关的高关仍按计划倒序执行一次。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EntryAtHard1_ProcessesHigherClearedTargetsWithoutReplayingSettledOnes(bool returnsHome)
+    {
+        var adb = new FakeAdbService(CreateStageMenuPng());
+        var log = new TestLog();
+        var work = new FakeStageWorkRecognizer();
+        var anchor = new StageWorkMatch("mobile_suit_gundam", .92, 734, 445, true);
+        work.EnqueueFindResults(anchor, anchor);
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        var track = new F91Track(adb, clearedThrough: 3);
+        var stage = new StageService(automation, work, log, CreateNavigationOptions(), track, track);
+        var sent = new List<int>();
+        var service = new ApConsumptionService(stage, (_, _, _) =>
+        {
+            Assert.Equal(track.Selected, stage.Context.CurrentHardIndex);
+            sent.Add(track.Selected);
+            return Task.FromResult(StageSkipResult.Ok("已结算") with { SettledAtHome = returnsHome && sent.Count == 1 });
+        }, log);
+
+        var result = await service.ExecuteAsync("serial",
+            new[] { new ApConsumptionWorkItem { WorkId = 7, Work = "F91", HardCount = 3, Hard1 = true, Hard2 = true, Hard3 = true } },
+            CreateMainLayout(), CreateStageLayout(), CreatePositions((7, 1000, 400)), CreateWorks((7, "F91", 5, 3, "f91.png")));
+
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(new[] { 3, 2, 1 }, sent);
+        Assert.Equal(returnsHome ? 2 : 1, adb.Taps.Count(t => t == (1675, 900)));
+        Assert.Equal(new[] { (788, 732), (598, 672), (408, 732) }, adb.Taps.Where(t => t.X is 788 or 598 or 408));
+    }
+
+    /// <summary>跳过尚未通关的 HARD 2/3。只有计划勾选了已通关的 HARD 1 才能发起略过。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_SkipsOnlyConfirmedUnclearedTargets(bool includeClearedTarget)
     {
         var menu = CreateStageMenuPng();
         var resultPath = ConfigService.ResolvePath("resources/templates/stage/skip/skip_result.png");
@@ -271,12 +305,11 @@ public class ApConsumptionServiceTests
             null,
             null,
             new StageWorkMatch("mobile_suit_gundam", 0.92, 734, 445, true));
-        var titleRecognizer = new FakeStageTitleRecognizer();
-        titleRecognizer.EnqueueResults(CreateTitle(1), CreateTitle(1), CreateTitle(1));
-
-        var stageService = CreateStageService(adb, workRecognizer, titleRecognizer, log);
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        var track = new F91Track(adb, clearedThrough: 1);
+        var stageService = new StageService(automation, workRecognizer, log, CreateNavigationOptions(), track, track);
         var skipService = new StageSkipService(
-            new AutomationService(adb, new TemplateMatcher(), log),
+            automation,
             log,
             new StageSkipOptions { SkipDialogWaitMs = 0, SettleAfterOkMs = 0, SkipResultTemplatePath = resultPath });
         var service = WithFixtureSettlement(stageService, skipService, log);
@@ -288,7 +321,7 @@ public class ApConsumptionServiceTests
                 WorkId = 7,
                 Work = "F91",
                 HardCount = 3,
-                Hard1 = true,
+                Hard1 = includeClearedTarget,
                 Hard2 = true,
                 Hard3 = true,
             },
@@ -303,9 +336,64 @@ public class ApConsumptionServiceTests
             CreateWorks((7, "F91", 5, 3, "f91.png")));
 
         Assert.True(result.Success, result.Message);
-        Assert.Equal(1, adb.Taps.Count(tap => tap == (1674, 710)));
+        var expectedSkips = includeClearedTarget ? 1 : 0;
+        Assert.Equal(expectedSkips, adb.Taps.Count(tap => tap == (1674, 710)));
+        Assert.Equal(expectedSkips, adb.Taps.Count(tap => tap == (1150, 850)));
         Assert.DoesNotContain((415, 780), adb.Taps);
-        Assert.Equal(3, titleRecognizer.CallCount);
+        Assert.DoesNotContain(adb.Taps, tap => tap.X is 788 or 598 or 408);
+        Assert.Equal(includeClearedTarget ? new[] { 3, 2, 1 } : new[] { 3, 2 }, track.Observations.Distinct());
+        Assert.Equal(2, log.Entries.Count(entry => entry.Message.Contains("尚未通关，跳过该关卡")));
+        Assert.Equal(expectedSkips, log.Entries.Count(entry => entry.Message.Contains("略过成功")));
+    }
+
+    /// <summary>旧路径读到 HARD 1 且没有目标台座证据，不能盲点 HARD 3 或把未确认的计划当作完成。</summary>
+    [Fact]
+    public async Task ExecuteAsync_WithoutTrackCannotCertifyHigherTarget()
+    {
+        var menu = CreateStageMenuPng();
+        var canvas = TestImageFactory.StageFrame();
+        var adb = new FakeAdbService(menu);
+        adb.ScreenshotProvider = () => adb.Taps.Contains((130, 50)) ? canvas : menu;
+        var work = new FakeStageWorkRecognizer();
+        work.EnqueueFindResults(new StageWorkMatch("mobile_suit_gundam", .92, 734, 445, true));
+        var titles = new FakeStageTitleRecognizer();
+        titles.EnqueueResults(CreateTitle(1));
+        var log = new TestLog();
+        var stages = CreateStageService(adb, work, titles, log);
+        var service = new ApConsumptionService(stages, (_, _, _) => throw new InvalidOperationException("未确认目标不能消费"), log);
+
+        var result = await service.ExecuteAsync("serial",
+            new[] { new ApConsumptionWorkItem { WorkId = 7, Work = "F91", HardCount = 3, Hard3 = true } },
+            CreateMainLayout(), CreateStageLayout(), CreatePositions((7, 1000, 400)), CreateWorks((7, "F91", 5, 3, "f91.png")));
+
+        Assert.False(result.Success);
+        Assert.DoesNotContain((790, 730), adb.Taps);
+        Assert.DoesNotContain(log.Entries, entry => entry.Message.Contains("尚未通关，跳过该关卡"));
+    }
+
+    /// <summary>标题和轨道响应实际落点。每次进入作品都会重新选中首关，不能用旧游标代替本次关卡。</summary>
+    private sealed class F91Track(FakeAdbService adb, int clearedThrough) : IHardStageTrackReader, IStageTitleRecognizer
+    {
+        public List<int> Observations { get; } = [];
+        public int Selected => adb.Taps.LastOrDefault(t => t == (1675, 900) || t.X is 788 or 598 or 408) switch
+        {
+            (788, 732) => 3,
+            (598, 672) => 2,
+            _ => 1
+        };
+
+        public HardTrackObservation ReadHardTrack(ScreenImage screen, HardStageEntry work, int target, CancellationToken ct)
+        {
+            Observations.Add(target);
+            var passed = target <= clearedThrough;
+            return new(Selected, 1, 3, passed ? new Roi(208 + target * 190, target == 2 ? 652 : 712, 20, 40) : null, !passed);
+        }
+
+        public Task<StageTitleMatch?> RecognizeAsync(string serial, Roi titleRoi, double threshold = .90,
+            CancellationToken ct = default) => Task.FromResult<StageTitleMatch?>(CreateTitle(Selected));
+
+        public Task<StageNodeRecognition?> RecognizeSelectedAsync(string serial, HardStageEntry work,
+            CancellationToken ct = default) => throw new InvalidOperationException("标题和轨道可识别，无需回退。");
     }
 
     /// <summary>选关重试仍失败时返回主要关卡画布、记录失败，并继续任务链中的下一作品。</summary>

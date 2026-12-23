@@ -12,7 +12,7 @@ public sealed partial class StageService
 
     /// <summary>
     /// 进入作品关卡页后优先识别当前 HARD STAGE 标题。
-    /// 普通用户通常已通关作品，游戏会自动落在最后一个 HARD；标题命中时可快速确认。
+    /// 首次进入可能停在 HARD 1，也可能选中末关；标题只代表当前选择。
     /// 标题未命中时改为具体关卡识别并向调用方报告，不再擅自返回或点击其他节点。
     /// </summary>
     internal async Task<HardStageObservation> ReadCurrentHardStageAsync(
@@ -82,7 +82,7 @@ public sealed partial class StageService
     }
 
     /// <summary>关卡识别授权关闭完整底部继续文字；复用会话冷却和安全规则，未知帧、略过按钮均不点击。</summary>
-    private async Task ClearStageContinuationsAsync(string serial, CancellationToken ct)
+    private async Task<byte[]> ClearStageContinuationsAsync(string serial, CancellationToken ct)
     {
         var deadline = Environment.TickCount64 + Math.Max(0, _options.TitleWaitTimeoutMs);
         while (true)
@@ -91,12 +91,12 @@ public sealed partial class StageService
             var png = await _automation.ScreenshotAsync(serial, ct);
             var result = await _automation.GlobalScreens.HandleContinuationAsync(serial, png, ct,
                 waitingMessage: "确认当前作品关卡", allowSkip: false);
-            if (result == GlobalScreenResult.None) return;
+            if (result == GlobalScreenResult.None) return png;
             // 动作发送或冷却阻塞都不能交给节点识别器；必须用新截图确认遮罩已经消失。
             if (Environment.TickCount64 >= deadline)
             {
                 var fresh = await _automation.ScreenshotAsync(serial, ct);
-                if (!await _automation.GlobalScreens.IsTapToNextVisibleAsync(fresh, ct)) return;
+                if (!await _automation.GlobalScreens.IsTapToNextVisibleAsync(fresh, ct)) return fresh;
                 Context.Invalidate();
                 throw new InvalidOperationException("关卡继续遮罩未在限定时间内关闭，停止当前关卡导航；请检查游戏画面。");
             }
@@ -124,8 +124,11 @@ public sealed partial class StageService
                 $"作品未配置: id={workId}");
         }
 
-        // 只有 1 个 HARD 关卡的作品（如 3+1 关卡）无法用五槽位映射，
-        // 进入后自动选中的就是唯一 HARD 关，直接确认即可。
+        // 主线只有一个 HARD 时也要检查是否已通关，不能凭入场编号授权略过。
+        if (!_endAligned && _nodeRecognizer is IHardStageTrackReader track)
+            return await SelectOnHardTrackAsync(serial, stageLayout, work, targetHardIndex, track, ct);
+
+        // 兼容无法使用五槽位映射的旧单关入口。
         if (work.HardCount == 1)
         {
             if (targetHardIndex != 1)
@@ -203,6 +206,11 @@ public sealed partial class StageService
 
             currentHardIndex = readHardIndex;
         }
+
+        // 兼容无轨道读取器的旧调用方，不能凭槽位推定后面的关卡已经通关。
+        if (!_endAligned && !StageSlotPlanner.ShouldExecute(work.NormalCount, currentHardIndex, targetHardIndex, work.SideStories))
+            return StageNavigationResult.Fail(StageNavigationFailure.InvalidContext,
+                L.Format($"无法确认 HARD {targetHardIndex} 已通关，已停止选关。"));
 
         var tapResult = await TapHardStageSlotAsync(
             serial,

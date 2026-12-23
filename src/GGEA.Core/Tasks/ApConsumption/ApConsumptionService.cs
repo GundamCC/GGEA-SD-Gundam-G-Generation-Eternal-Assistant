@@ -147,30 +147,16 @@ public sealed class ApConsumptionService
                 return Interrupt(L.Format($"作品配置缺失: id={item.WorkId}"));
             }
 
-            if (_stageService.Context.CurrentHardIndex is not int currentHardIndex)
+            if (_stageService.Context.CurrentHardIndex is null)
             {
                 var observed = await _stageService.ReadCurrentHardStageAsync(serial, stageLayout, work, ct);
                 if (!observed.Success || observed.HardIndex is not int confirmed)
                     return Interrupt(L.Format($"无法确定 {item.Work} 当前 HARD 关卡"));
-                currentHardIndex = confirmed;
                 _stageService.Context.SetWorkStageList(serial, _stageService.Context.Mode, work.Id, confirmed);
             }
 
-            var targets = item.SelectedHardStages
-                .Where(target => StageSlotPlanner.ShouldExecute(
-                    work.NormalCount,
-                    currentHardIndex,
-                    target,
-                    work.SideStories))
-                .OrderByDescending(target => target)
-                .ToList();
-            if (targets.Count == 0)
-            {
-                _log.Warn($"{item.Work} 没有可执行的已解锁 HARD 关卡，跳过");
-                chain.MarkCurrentCompleted();
-                continue;
-            }
-
+            // 入场时可能停在 HARD 1。保留计划中的所有目标，由选关流程逐关核对实际通关状态。
+            var targets = item.SelectedHardStages.OrderDescending().ToArray();
             foreach (var target in targets)
             {
                 ct.ThrowIfCancellationRequested();
@@ -181,7 +167,7 @@ public sealed class ApConsumptionService
                         positions, works, item.WorkId, ct: ct);
                     if (!reopened.Success)
                         return Interrupt(L.Format($"进入 {item.Work} 失败: {reopened.Message}"));
-                    if (_stageService.Context.CurrentHardIndex is not int current || current < target)
+                    if (_stageService.Context.CurrentHardIndex is null)
                         return Interrupt(L.Format($"无法确定 {item.Work} 当前 HARD 关卡"));
                     enterFromHome = false;
                 }
@@ -196,6 +182,13 @@ public sealed class ApConsumptionService
                     ct);
                 if (!selectResult.Success)
                 {
+                    // 已确认未通关的节点只跳过本关。识别不明仍按选关失败处理，不能静默略过整个作品。
+                    if (selectResult.Failure == StageNavigationFailure.WorkStageLocked)
+                    {
+                        _log.Info(L.Format($"{item.Work} HARD {target} 尚未通关，跳过该关卡。"));
+                        continue;
+                    }
+
                     var failureMessage = L.Format($"{item.Work} HARD {target} 选中失败: {selectResult.Message}");
                     var returnResult = await _stageService.ReturnCurrentWorkToCanvasAsync(
                         serial,

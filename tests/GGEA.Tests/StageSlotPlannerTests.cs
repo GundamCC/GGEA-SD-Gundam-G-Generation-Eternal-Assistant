@@ -5,9 +5,9 @@ namespace GGEA.Tests;
 /// <summary>关卡视口五槽位映射测试。</summary>
 public class StageSlotPlannerTests
 {
-    /// <summary>F91 当前 HARD1 时，视口显示最后五关，但 HARD2/3 尚未解锁不应执行。</summary>
+    /// <summary>F91 在 HARD 1 时能看见 HARD 3。旧坐标路径缺少台座证据，不能单凭推算点后续关卡。</summary>
     [Fact]
-    public void F91_CurrentHard1_ShowsLastFiveButSkipsLaterStages()
+    public void F91_CurrentHard1_ShowsLastFiveButLegacyCoordinatesCannotAuthorizeLaterStages()
     {
         Assert.Equal(4, StageSlotPlanner.GetViewportStart(
             normalCount: 5,

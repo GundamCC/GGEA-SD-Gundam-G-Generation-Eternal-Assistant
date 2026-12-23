@@ -7,7 +7,7 @@ public enum StageNavigationFailure
     UnsupportedMode,
     WorkNotConfigured,
     InitialLocationFailed,
-    /// <summary>作品详情页的“选择”按钮为暗态，表示该作品尚未解锁。</summary>
+    /// <summary>进入作品时表示“选择”按钮为暗态；选择 HARD 时表示该关有锁或 NEXT 证据，不可略过。</summary>
     WorkStageLocked,
     TitleNotRecognized,
     SkipNotConfirmed,

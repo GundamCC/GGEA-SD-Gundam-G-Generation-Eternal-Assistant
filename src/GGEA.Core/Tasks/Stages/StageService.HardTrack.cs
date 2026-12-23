@@ -1,0 +1,110 @@
+using GGEA.App.Automation;
+using GGEA.App.Config;
+using GGEA.App.Localization;
+using GGEA.App.UI;
+using GGEA.App.Vision;
+
+namespace GGEA.App.Tasks;
+
+public sealed partial class StageService
+{
+    /// <summary>主线的默认选择和轨道偏移相互独立。只点当帧已通关的目标，用操作后新帧确认实际选择。</summary>
+    private async Task<StageNavigationResult> SelectOnHardTrackAsync(string serial, UiLayout layout,
+        HardStageEntry work, int target, IHardStageTrackReader reader, CancellationToken ct)
+    {
+        if (target < 1 || target > work.HardCount || !Context.IsReliable || Context.Serial != serial ||
+            Context.CurrentWorkId != work.Id || Context.PageState != StagePageState.WorkStageList)
+            return StageNavigationResult.Fail(StageNavigationFailure.InvalidContext,
+                L.Text("当前设备或作品与选关记录不一致，已停止选关。"));
+
+        var titleRoi = layout.Require("stageTitle", "关卡布局缺少 stageTitle 锚点").Roi;
+        var window = Math.Max(0, _options.TitleWaitTimeoutMs);
+        var deadline = _automation.ActiveTickCount + window;
+        var passed = false;
+        var taps = 0;
+        var swipes = 0;
+        long retryAt = 0;
+        (int? First, int? Last) beforeSwipe = default;
+        long swipeRetryAt = 0;
+        while (true)
+        {
+            var png = await ClearStageContinuationsAsync(serial, ct);
+            var screen = ImageCodec.DecodePng(png);
+            var track = await Task.Run(() => reader.ReadHardTrack(screen, work, target, ct), ct);
+            var title = _titleRecognizer is OnnxStageTitleRecognizer ocr
+                ? await Task.Run(() => ocr.Recognize(screen, titleRoi, ct), ct)
+                : _titleRecognizer is null ? null : await _titleRecognizer.RecognizeAsync(serial, titleRoi, ct: ct);
+            var index = title?.HardIndex;
+            // 标题和光圈在切换动画中可能暂时不同。此时既不能确认已选中，也不能按旧位置补点。
+            var conflict = index.HasValue && (index < 1 || index > work.HardCount ||
+                track.Selected.HasValue && track.Selected != index);
+            var current = conflict ? null : index ?? track.Selected;
+            if (!conflict && (current.HasValue || track.First.HasValue || track.Locked))
+            {
+                Context.SetWorkStageList(serial, Context.Mode, work.Id, current);
+                if (track.Locked)
+                    return StageNavigationResult.Fail(StageNavigationFailure.WorkStageLocked,
+                        L.Format($"HARD {target} 尚未通关。"));
+
+                // 已确认通关后只核对当前编号，不要求通关标志、标题或光圈再次同框。
+                if (current == target && passed)
+                {
+                    if (taps == 0) _log.Info(L.Format($"已确认选中 HARD {target}，无需重复点击。"));
+                    return StageNavigationResult.Ok($"已选中 HARD {target}");
+                }
+
+                // 默认选中末关时，标题与光圈可能随入场动画一起转到其他关。未发出切关动作时
+                // 留出一次重绘机会再独立读编号；若已漂移，按新位置选关。
+                if (current == target && track.PassedTarget.HasValue)
+                {
+                    passed = true;
+                    await GameTiming.DelayIfPositiveAsync(Math.Min(_options.PageSettleMs, GameTiming.ConfirmationIntervalMs), ct);
+                    continue;
+                }
+
+                if (track.PassedTarget is { } point && taps < 2 &&
+                    (!passed || current.HasValue && _automation.ActiveTickCount >= retryAt))
+                {
+                    _log.Info(L.Format($"点击已通关的 HARD {target} 节点 ({point.CenterX},{point.CenterY})。"));
+                    await _automation.TapAsync(serial, point.CenterX, point.CenterY, ct);
+                    passed = true;
+                    taps++;
+                    retryAt = _automation.ActiveTickCount + GameTiming.RecognitionIntervalMs;
+                    await GameTiming.DelayIfPositiveAsync(_options.PageSettleMs, ct);
+                    deadline = _automation.ActiveTickCount + window;
+                    continue;
+                }
+
+                // 仅在可见编号范围之外拖动。范围内缺失的编号或通关标志需要等新帧，不能猜槽位。
+                if (swipes < StageSlotPlanner.SlotCount - 1 && _automation.ActiveTickCount >= retryAt &&
+                    (beforeSwipe != (track.First, track.Last) || _automation.ActiveTickCount >= swipeRetryAt) &&
+                    (target < track.First || target > track.Last))
+                {
+                    if (target < track.First)
+                        await RevealLeftStageAsync(serial, ct);
+                    else
+                    {
+                        _log.Info(L.Text("向左短拖关卡轨道，等待停稳后复核选中关卡。"));
+                        await _automation.SwipeAsync(serial, 420, 540, 180, 540, 650, ct);
+                        await GameTiming.DelayIfPositiveAsync(_options.PageSettleMs, ct);
+                    }
+                    swipes++;
+                    beforeSwipe = (track.First, track.Last);
+                    swipeRetryAt = _automation.ActiveTickCount + GameTiming.RecognitionIntervalMs;
+                    deadline = _automation.ActiveTickCount + window;
+                    continue;
+                }
+            }
+
+            if (await GameTiming.WaitForNextObservationAsync(deadline,
+                    Math.Min(_options.TitlePollIntervalMs, GameTiming.ConfirmationIntervalMs), ct, _automation.ActiveTickCount)) continue;
+
+            if (!current.HasValue && !track.First.HasValue) Context.Invalidate();
+            else Context.SetWorkStageList(serial, Context.Mode, work.Id, current);
+            await _automation.GlobalScreens.CheckAbnormalScreenAsync(screen, ct);
+            if (reader is StageNodeRecognizer nodes) await nodes.SaveHardTrackFailureAsync(serial, png, screen);
+            return StageNavigationResult.Fail(StageNavigationFailure.TitleNotRecognized,
+                L.Format($"等待选中已通关的 HARD {target} 超时，标题 {index?.ToString() ?? "?"}，光圈 {track.Selected?.ToString() ?? "?"}，可见 HARD {track.First?.ToString() ?? "?"}～{track.Last?.ToString() ?? "?"}。"));
+        }
+    }
+}

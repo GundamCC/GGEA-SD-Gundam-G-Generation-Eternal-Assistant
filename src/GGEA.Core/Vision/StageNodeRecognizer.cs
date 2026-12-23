@@ -62,7 +62,7 @@ public sealed record StageNodeLayout(Roi Nodes, Roi NextMarkers, int HaloTop)
 /// 黄色光圈在左下轨道确定选中节点，再读取其类型、数字和状态；
 /// NEXT 单独向上扩展搜索并关联下方节点，两者均排除右侧详情内容。
 /// </summary>
-public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRecognizer, IDisposable
+public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageNextNodeRecognizer, IDisposable
 {
     /// <summary>用户校准的关卡轨道区域。</summary>
     public static readonly Roi StageNodesRoi = new(0, 600, 1015, 380);
@@ -165,13 +165,8 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
         var track = _layout.Nodes;
         var templates = LoadTemplates();
         Roi? found = null;
-        // 编号识别器只接受距搜索中心 26px 以内的完整数字；相邻窗口重叠以覆盖拖动后的非整槽位置。
-        for (int x = track.X + 120; x < track.X + track.Width - 100; x += 48)
+        foreach (var (number, digits) in VisibleNumbers(frame, ct))
         {
-            var roi = new Roi(x - 85, track.Y, 170, _layout.HaloTop - track.Y + 20);
-            var hit = _numberRecognizer.Recognize(frame, roi, x, ct);
-            if (hit.Number is not int number || hit.Region is not Roi digits ||
-                !StageService.IsPedestalVisible(digits.CenterX)) continue;
             var kind = RecognizeKind(frame, CreateLabelRoi(digits.CenterX, digits.Y, frame), digits.CenterX, templates, ct);
             if (!WorkStageSequencePlanner.TryGetPosition(work.NormalCount, work.SideStories, work.HardCount,
                     kind, number, out var position, work.InferFinalBoss) || position?.OverallIndex != overall) continue;
@@ -182,6 +177,19 @@ public sealed class StageNodeRecognizer : IStageNodeRecognizer, IStageNextNodeRe
             found = digits;
         }
         return found;
+    }
+
+    // 编号识别器只接受距搜索中心 26px 以内的完整数字；相邻窗口重叠以覆盖拖动后的非整槽位置。
+    private IEnumerable<(int Number, Roi Digits)> VisibleNumbers(ScreenImage frame, CancellationToken ct)
+    {
+        var track = _layout.Nodes;
+        for (int x = track.X + 120; x < track.X + track.Width - 100; x += 48)
+        {
+            var roi = new Roi(x - 85, track.Y, 170, _layout.HaloTop - track.Y + 20);
+            var hit = _numberRecognizer.Recognize(frame, roi, x, ct);
+            if (hit.Number is int number && hit.Region is Roi digits && StageService.IsPedestalVisible(digits.CenterX))
+                yield return (number, digits);
+        }
     }
 
     /// <summary>由导航流程在需要诊断时取证；只保存同设备实际失败帧，不另行截图或写入成功帧。</summary>
