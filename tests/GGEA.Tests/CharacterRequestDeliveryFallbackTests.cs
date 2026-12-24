@@ -92,9 +92,10 @@ public partial class CharacterRequestPageTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task StrengthUpgrade_DirectReportAfterLevelUp_UsesFirstFrameOnce(bool adjustmentStalled)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task StrengthUpgrade_DirectReportAfterLevelUp_UsesFirstFrameOnce(bool adjustmentStalled, bool split)
     {
         var cards = CreateList(true, false, true);
         for (int y = 604; y < 678; y++) Array.Clear(cards.Bgra, (y * 1920 + 191) * 4, 166 * 4);
@@ -133,6 +134,14 @@ public partial class CharacterRequestPageTests
         var units = File.ReadAllBytes(Path.Combine(fixtures, "Upgrade/filtered_ld1080_lv1.png"));
         var levelUp = File.ReadAllBytes(Path.Combine(fixtures, "Upgrade/mumu-late-level-up.png"));
         var frames = new[] { list, challenge, units, info, UpgradeMaterialTests.FiveSilverPreview(), levelUp, info, report, reward, done };
+        byte[]? upper = null;
+        if (split)
+        {
+            // 四格特殊材料，金在首行末尾，银和铜在下一行。
+            var source = ImageCodec.DecodePng(frames[4]);
+            upper = UpgradeMaterialTests.MaterialPage(source, 4, false, title: true);
+            frames[4] = UpgradeMaterialTests.MaterialPage(source, 4, true, confirm: true);
+        }
         if (adjustmentStalled)
         {
             // 预览从 2 份补至 3 份后仍停在 2，不能再加一次、提交或报告。取消后直接返回原委托。
@@ -145,6 +154,7 @@ public partial class CharacterRequestPageTests
         adb.ScreenshotProvider = () =>
         {
             if (!adjustmentStalled && adb.Taps.Count == 7) Assert.Equal(1, ++reportReads);
+            if (upper is not null && adb.Taps.Count == 4 && adb.Swipes.Count % 2 == 0) return upper;
             return frames[adb.Taps.Count];
         };
         var log = new TestLog();
@@ -169,6 +179,7 @@ public partial class CharacterRequestPageTests
         Assert.Equal(1, result.Reported);
         Assert.Equal(1, reportReads);
         Assert.Equal(9, adb.Taps.Count);
+        if (split) Assert.Equal(3, adb.Swipes.Count);
         Assert.Equal((962, 410), adb.Taps[0]);
         Assert.Equal((428, 434), adb.Taps[2]);
         Assert.Equal(adb.Taps[4], Assert.Single(adb.Taps, p => p.X is >= 1030 and <= 1270 && p.Y >= 930));

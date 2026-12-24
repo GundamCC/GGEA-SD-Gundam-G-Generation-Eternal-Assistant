@@ -4,11 +4,11 @@ using GGEA.App.Vision;
 
 namespace GGEA.App.Tasks;
 
-/// <summary>库存、勾选数量和可用状态属于当前弹窗的一帧，不能跨单位复用。</summary>
-internal readonly record struct MaterialStack(int Selected, int Stock, bool Available, int RowOffset = 0);
+/// <summary>库存、已选数量和可用状态只在当前单位的材料预览中有效。</summary>
+internal readonly record struct MaterialStack(int Selected, int Stock, bool Available);
 
 /// <summary>按铜、银、金分配实际要消耗的材料份数，核实数量之后只提交一次。</summary>
-internal sealed class UpgradeMaterialService(AutomationService automation, OnnxTextRecognizer ocr, RecognitionEvidence? evidence = null)
+internal sealed partial class UpgradeMaterialService(AutomationService automation, OnnxTextRecognizer ocr, RecognitionEvidence? evidence = null)
 {
     private const string Root = "resources/templates/upgrade/";
     private readonly TemplateMatcher _matcher = new();
@@ -70,63 +70,124 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
     internal async Task<bool> ApplyAsync(string serial, int required, CancellationToken ct, Func<bool>? isCurrent = null)
     {
         var observed = new Observation(automation, serial, evidence, ct) { CanCancelPreview = true };
-        var stacks = await WaitStacksAsync(observed, null, ct);
-        var plan = Allocate(stacks, required);
-        if (plan is null)
+        // 标题只确认这一次预览的入口。后续按滑块、同一组图标和库存判断，避免标题淡出打断选材。
+        bool entered = false;
+        var entry = await observed.WaitAsync<ScrollPosition>("读取材料库存和预选份数", frame =>
         {
-            return await CancelAsync();
-        }
-
-        // 减号随预选状态出现或消失，逐次确认。增减份数都只改变本地预览。
-        for (var tier = 0; tier < plan.Length; tier++)
-        {
-            while (stacks[tier].Selected > plan[tier])
+            if (!entered && _title.Match(_matcher, frame, .90, PreviewTitleArea, ct) is null)
             {
-                await TapControlAsync("核对减少材料按钮", _minus, new(Center(tier) + stacks[tier].RowOffset + 20, 260, 74, 60), RecognitionRegions.MaximumButtonThreshold);
-                stacks[tier] = stacks[tier] with { Selected = stacks[tier].Selected - 1 };
-                stacks = await WaitStacksAsync(observed, stacks, ct);
+                observed.Page("未识别强化材料窗口");
+                return null;
             }
-        }
-
-        // 只在上一份材料的预览数量实际增加后点下一份。旧帧不会触发第二次输入。
-        for (var tier = 0; tier < plan.Length; tier++)
-        {
-            while (stacks[tier].Selected < plan[tier])
-            {
-                if (!stacks[tier].Available) throw await observed.FailureAsync("核对待选材料是否可用");
-                await automation.TapAsync(serial, Center(tier) + stacks[tier].RowOffset, 345, ct);
-                stacks[tier] = stacks[tier] with { Selected = stacks[tier].Selected + 1 };
-                stacks = await WaitStacksAsync(observed, stacks, ct);
-            }
-        }
-
-        var submit = await observed.WaitAsync("提交前核对材料份数和强化按钮", frame =>
-        {
-            if (ReadStacks(frame, ct, observed.Page, observed.Trace) is not { } seen || !SameAmounts(seen, stacks)) return null;
-            return _confirm.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new Roi(1030, 930, 240, 120), ct);
+            entered = true;
+            observed.Page("强化材料窗口");
+            var scroll = ReadScroll(frame);
+            // 标题可能先于卡片、滑块出现。无滑块时，三档必须已经同屏，才按单行预览处理。
+            return scroll is { Rows: 1 } && ReadRow(frame, 0, null, ct, observed.Trace) is null ? null : scroll;
         });
+        await MoveRowAsync(observed, serial, 0, entry, ct);
+
+        var rows = new List<MaterialRow>();
+        int? gold = null;
+        int current = 0;
+        for (var index = 0; index < entry.Rows; index++)
+        {
+            if (index > 0) await ScrollAsync(index);
+            var row = await WaitRowAsync(index, "读取材料库存和预选份数", useCurrent: true);
+            rows.Add(row);
+            gold = row.Gold;
+        }
+
+        // 只有三种通用材料都核实后才改预选。前面的 TAG 等特殊卡一律规划为零份，保留勾选开关。
+        var cards = rows.SelectMany(row => row.Cards).ToArray();
+        int bronze = cards.Length - 1;
+        var plan = Allocate(cards.TakeLast(3).Reverse().ToArray(), required);
+        if (plan is null) return await CancelAsync();
+        bool adjusted = false;
+        for (int i = bronze; i >= 0; i--)
+        {
+            int amount = bronze - i < 3 ? plan[bronze - i] : 0;
+            while (cards[i].Selected > amount) await AdjustAsync(i, decrease: true);
+        }
+        for (int tier = 0; tier < plan.Length; tier++)
+            while (cards[bronze - tier].Selected < plan[tier]) await AdjustAsync(bronze - tier, decrease: false);
+
+        // 跨行时回看被遮住的材料。发生过调整时，从首行起核对，防止游戏同时改动其他预选。
+        for (int i = adjusted ? 0 : (bronze - 2) / Columns; i < rows.Count; i++) await VisitAsync(i);
+        var submit = await FindControlAsync("提交前核对材料份数和强化按钮", _confirm, new(1030, 930, 240, 120));
         if (isCurrent?.Invoke() == false) return await CancelAsync();
         observed.CanCancelPreview = false;
         await automation.TapAsync(serial, submit.CenterX, submit.CenterY, ct);
         await WaitAfterSubmitAsync(observed, serial, ct);
         return true;
 
-        async Task<bool> CancelAsync()
+        MaterialRow? ReadChecked(ScreenImage frame, int index)
         {
-            await TapControlAsync("取消强化材料选择", _cancel, CancelArea, RecognitionRegions.MaximumButtonThreshold);
-            observed.CanCancelPreview = false;
-            await RequireUnitAsync(observed, "取消后返回单位资料页", ct);
-            return false;
+            observed.Page("强化材料窗口");
+            observed.Expected = index < rows.Count ? rows[index].Cards.Reverse().ToArray() : null;
+            observed.Seen = null;
+            var seen = ReadRow(frame, index, gold, ct, observed.Trace);
+            if (seen?.Count != entry.Rows) return null;
+            if (index >= rows.Count) return seen;
+            var expected = rows[index].Cards;
+            observed.Seen = seen.Cards.Reverse().ToArray();
+            return seen.Cards.SequenceEqual(expected) ? seen : null;
         }
 
-        async Task TapControlAsync(string step, TemplateImages template, Roi roi, double threshold)
+        Task<MaterialRow> WaitRowAsync(int index, string step, bool useCurrent) =>
+            observed.WaitAsync(step, frame => ReadChecked(frame, index), useCurrent);
+
+        async Task ScrollAsync(int index)
         {
-            var match = await observed.WaitAsync(step, frame =>
+            var position = ReadScroll(observed.Frame) ?? throw await observed.FailureAsync("定位强化材料行");
+            await MoveRowAsync(observed, serial, index, position, ct);
+            current = index;
+        }
+
+        async Task VisitAsync(int index)
+        {
+            while (current != index)
             {
-                if (ReadStacks(frame, ct, observed.Page, observed.Trace) is not { } seen || !seen.SequenceEqual(stacks)) return null;
-                return template.Match(_matcher, frame, threshold, roi, ct);
-            });
-            await automation.TapAsync(serial, match.CenterX, match.CenterY, ct);
+                await ScrollAsync(current + Math.Sign(index - current));
+                rows[current] = await WaitRowAsync(current, "复核强化材料行", useCurrent: true);
+            }
+        }
+
+        async Task AdjustAsync(int index, bool decrease)
+        {
+            await VisitAsync(index / Columns);
+            int column = index % Columns, x = ColumnX(column);
+            var card = cards[index];
+            if (decrease)
+            {
+                var minus = await FindControlAsync("核对减少材料按钮", _minus, new(x + 20, 260, 74, 60));
+                await automation.TapAsync(serial, minus.CenterX, minus.CenterY, ct);
+            }
+            else
+            {
+                if (!card.Available) throw await observed.FailureAsync("核对待选材料是否可用");
+                await automation.TapAsync(serial, x, 345 + rows[current].DeltaY, ct);
+            }
+            adjusted = true;
+            cards[index] = rows[current].Cards[column] = card with { Selected = card.Selected + (decrease ? -1 : 1) };
+            rows[current] = await WaitRowAsync(current, "核对调整后的材料份数", useCurrent: false);
+        }
+
+        Task<TemplateMatchResult> FindControlAsync(string step, TemplateImages template, Roi area) =>
+            observed.WaitAsync(step, frame =>
+            {
+                if (ReadChecked(frame, current) is not { } seen) return null;
+                var roi = template == _minus ? area with { Y = area.Y + seen.DeltaY } : area;
+                return template.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, roi, ct);
+            }, useCurrent: true);
+
+        async Task<bool> CancelAsync()
+        {
+            var cancel = await FindControlAsync("取消强化材料选择", _cancel, CancelArea);
+            observed.CanCancelPreview = false;
+            await automation.TapAsync(serial, cancel.CenterX, cancel.CenterY, ct);
+            await RequireUnitAsync(observed, "取消后返回单位资料页", ct);
+            return false;
         }
     }
 
@@ -213,7 +274,8 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
     private SubmissionPage? ReadSubmissionPage(ScreenImage frame, Observation observed, CancellationToken ct, out bool overlay)
     {
         overlay = true;
-        if (_title.Match(_matcher, frame, .90, PreviewTitleArea, ct) is not null)
+        if (_title.Match(_matcher, frame, .90, PreviewTitleArea, ct) is not null ||
+            _confirm.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(1030, 930, 240, 120), ct) is not null)
         {
             observed.Page("强化材料窗口");
             return null;
@@ -240,53 +302,11 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
         automation.Log.Info(L.Format($"强化：{L.Text(step)}，已确认"));
     }
 
-    private Task<MaterialStack[]> WaitStacksAsync(Observation observed, MaterialStack[]? expected, CancellationToken ct) =>
-        observed.WaitAsync(expected is null ? "读取材料库存和预选份数" : "核对调整后的材料份数", frame =>
-        {
-            var seen = ReadStacks(frame, ct, observed.Page, observed.Trace);
-            observed.Expected = expected;
-            observed.Seen = seen;
-            if (expected is null || seen is null) return seen;
-            return SameAmounts(seen, expected) ? seen : null;
-        });
-
-    private static bool SameAmounts(MaterialStack[] seen, MaterialStack[] expected) =>
-        seen.Select(s => (s.Stock, s.Selected)).SequenceEqual(expected.Select(s => (s.Stock, s.Selected)));
-
-    internal MaterialStack[]? ReadStacks(ScreenImage frame, CancellationToken ct, Action<string>? page = null,
-        Action<string>? trace = null)
-    {
-        if (_title.Match(_matcher, frame, .90, PreviewTitleArea, ct) is null)
-        {
-            page?.Invoke("未识别强化材料窗口");
-            return null;
-        }
-        page?.Invoke("强化材料窗口");
-        // 活动材料占据最左一格时，铜银金整体右移；只用三种普通材料共同确认布局。
-        bool MatchesRow(int offset) => IconAreas.Select((area, i) =>
-            TemplateMatcher.MatchesFixedTexture(frame, _icons[i], area with { X = area.X + offset }, .92)).All(hit => hit);
-        var offset = 0;
-        if (!MatchesRow(offset))
-        {
-            offset = 190;
-            if (!MatchesRow(offset)) return null;
-        }
-        var stacks = new MaterialStack[3];
-        for (var i = 0; i < 3; i++)
-        {
-            var line = new Roi(Center(i) + offset - 70, 384, 140, 29);
-            if (!UpgradeNumbers.TryReadMaterialPair(ocr, frame, line, ct,
-                out var selected, out var stock, out var contrast, trace)) return null;
-            if (contrast is > 60 and < 105) return null;
-            stacks[i] = new(selected, stock, contrast >= 105 && stock > 0, offset);
-        }
-        return stacks;
-    }
-
     // 每次强化单独保留本阶段的最后一帧；成功、取消和并发设备不会复用失败截图。
     private sealed class Observation(AutomationService automation, string serial, RecognitionEvidence? evidence, CancellationToken ct)
     {
         private ScreenImage? _frame;
+        internal ScreenImage Frame => _frame ?? throw new InvalidOperationException();
         private string? _page;
         private string _step = "";
         internal bool CanCancelPreview { get; set; }
@@ -303,17 +323,18 @@ internal sealed class UpgradeMaterialService(AutomationService automation, OnnxT
             automation.Log.Info(L.Format($"强化：{L.Text(_step)}；当前画面：{L.Text(page)}"));
         }
 
-        internal async Task<T> WaitAsync<T>(string step, Func<ScreenImage, T?> read) where T : class
+        internal async Task<T> WaitAsync<T>(string step, Func<ScreenImage, T?> read, bool useCurrent = false) where T : class
         {
             _step = step;
             Expected = Seen = null;
-            _frame = null;
+            if (!useCurrent) _frame = null;
             _page = null;
             async Task<T?> Read()
             {
-                _frame = await automation.CaptureScreenAsync(serial, ct);
+                if (!useCurrent) _frame = await automation.CaptureScreenAsync(serial, ct);
+                useCurrent = false;
                 _readings.Clear();
-                return read(_frame);
+                return read(Frame);
             }
             var value = await StableObservation.FirstAsync(Read, GameTiming.RecognitionTimeoutMs, ct);
             return value ?? throw await FailureAsync(step);
