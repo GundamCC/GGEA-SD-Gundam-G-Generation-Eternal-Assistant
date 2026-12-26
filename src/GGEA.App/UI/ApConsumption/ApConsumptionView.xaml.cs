@@ -28,8 +28,6 @@ public partial class ApConsumptionView : Grid
         InitializeComponent();
         ApQueueList.ItemsSource = _queue;
         QueueReorder = new(ApQueueList, Move);
-        ApOrderMode.Checked += (_, _) => ShowOrder(true);
-        ApSelectMode.Checked += (_, _) => ShowOrder(false);
         foreach (var scope in new[] { ApAllScope, ApMainScope, ApHistoryScope })
             scope.Checked += (_, _) => Filter();
         ApSearchBox.TextChanged += (_, _) => Filter();
@@ -99,12 +97,6 @@ public partial class ApConsumptionView : Grid
         _pending = null;
         PendingBar.Visibility = Visibility.Collapsed;
         ProfileBar.Visibility = Visibility.Visible;
-    }
-
-    private void ShowOrder(bool order)
-    {
-        ApSelectionPanel.Visibility = order ? Visibility.Collapsed : Visibility.Visible;
-        ApOrderPanel.Visibility = order ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void Filter()

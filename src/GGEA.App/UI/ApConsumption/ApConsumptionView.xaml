@@ -5,6 +5,7 @@
       xmlns:ui="clr-namespace:GGEA.App.UI"
       Margin="0,5,0,0">
     <Grid.Resources>
+        <BooleanToVisibilityConverter x:Key="ModeVisibility"/>
         <ui:ApQueueLabelConverter x:Key="QueueLabel"/>
         <ui:ApQueuePositionConverter x:Key="QueuePosition"/>
         <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource ButtonSecondary}">
@@ -347,8 +348,8 @@
         </Grid.ColumnDefinitions>
         <Border Background="{DynamicResource Brush.Input}" Padding="2" CornerRadius="6">
             <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="ApSelectMode" Style="{StaticResource Choice}" Content="{loc:Text Source='关卡选择'}" IsChecked="True"/>
-                <RadioButton x:Name="ApOrderMode" Style="{StaticResource Choice}" Content="{loc:Text Source='执行顺序'}"/>
+                <RadioButton x:Name="ApOrderMode" Style="{StaticResource Choice}" Content="{loc:Text Source='执行顺序'}" IsChecked="True"/>
+                <RadioButton x:Name="ApSelectMode" Style="{StaticResource Choice}" Content="{loc:Text Source='关卡选择'}"/>
             </StackPanel>
         </Border>
         <DockPanel Grid.Column="1" Margin="12,0,8,0">
@@ -362,7 +363,8 @@
             <Button x:Name="ApExpandButton" Style="{StaticResource Action}" Margin="6,0,0,0" Content="{loc:Text Source='展开编辑'}"/>
         </StackPanel>
     </Grid>
-    <Grid x:Name="ApSelectionPanel" Grid.Row="2">
+    <Grid x:Name="ApSelectionPanel" Grid.Row="2"
+          Visibility="{Binding IsChecked, ElementName=ApSelectMode, Converter={StaticResource ModeVisibility}}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -475,7 +477,8 @@
         <TextBlock Grid.Row="2" x:Name="ApNoMatches" Visibility="Collapsed" Text="{loc:Text Source='没有匹配的作品，请更换关键词或筛选范围。'}"
                    Style="{StaticResource InlineLabel}" HorizontalAlignment="Center"/>
     </Grid>
-    <Grid x:Name="ApOrderPanel" Grid.Row="2" Visibility="Collapsed">
+    <Grid x:Name="ApOrderPanel" Grid.Row="2"
+          Visibility="{Binding IsChecked, ElementName=ApOrderMode, Converter={StaticResource ModeVisibility}}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>

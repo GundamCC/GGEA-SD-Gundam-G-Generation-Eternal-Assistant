@@ -349,6 +349,12 @@ public sealed class ThemeTests
             typeof(MainWindow).GetMethod("LoadApWorkItems", flags)!.Invoke(window, null);
             window.ApConsumptionTab.IsSelected = true;
             var ap = window.ApConsumptionView;
+            RenderLocalizationPreview(window, 1064, 660, "ap-default-empty-ja");
+            Assert.True(ap.ApOrderMode.IsChecked);
+            Assert.Equal(Visibility.Visible, ap.ApOrderPanel.Visibility);
+            Assert.Empty(ap.ApQueueList.Items);
+            Assert.Equal(Visibility.Visible, ap.ApEmptyQueue.Visibility);
+            ap.ApSelectMode.IsChecked = true;
             Assert.Equal("ヒストリー", ap.ApHistoryScope.Content);
             ap.ApHistoryScope.IsChecked = true;
             Assert.Equal("解除", ap.ApClearLabel.Text);
@@ -874,6 +880,8 @@ public sealed class ThemeTests
         var controls = testWindow.ApConsumptionView;
         var preset = controls.ApProfileCombo.Items.Cast<ApConsumptionProfile>().Single(p => p.Name == "历史关卡");
         Assert.Equal("旧方案", ((ApConsumptionProfile)controls.ApProfileCombo.SelectedItem).Name);
+        Assert.True(controls.ApOrderMode.IsChecked);
+        controls.ApSelectMode.IsChecked = true;
         Click(controls.ApSelectAllButton);
         controls.ApOrderMode.IsChecked = true;
         Click(controls.ApExpandButton);
@@ -912,6 +920,9 @@ public sealed class ThemeTests
         Assert.True(main.Hard1);
         Assert.Equal(main.WorkId, history.WorkId);
         Assert.False(view.IsDirty);
+        view.ApSelectMode.IsChecked = true;
+        Assert.Equal(Visibility.Visible, view.ApSelectionPanel.Visibility);
+        Assert.Equal(Visibility.Collapsed, view.ApOrderPanel.Visibility);
         Assert.Equal(Visibility.Visible, view.ApHistoryScope.Visibility);
         view.ApHistoryScope.IsChecked = true;
         view.ApSearchBox.Text = "sEEd   astray";
@@ -1023,10 +1034,20 @@ public sealed class ThemeTests
 
         var restored = OpenAp();
         var editor = restored.ApConsumptionView;
+        RenderLocalizationPreview(restored, 1064, 660, "ap-default-order");
+        Assert.True(editor.ApOrderMode.IsChecked);
+        Assert.False(editor.ApSelectMode.IsChecked);
+        Assert.True(editor.ApOrderMode.TranslatePoint(new Point(editor.ApOrderMode.ActualWidth, 0), editor).X <=
+            editor.ApSelectMode.TranslatePoint(new Point(), editor).X);
+        Assert.Equal(Visibility.Visible, editor.ApOrderPanel.Visibility);
+        Assert.Equal(Visibility.Collapsed, editor.ApSelectionPanel.Visibility);
+        Assert.Equal(Visibility.Collapsed, editor.ApEmptyQueue.Visibility);
+        Assert.True(editor.ApQueueList.ActualHeight >= 74);
         var restoredItems = editor.ApQueueList.Items.Cast<ApConsumptionWorkItem>();
         Assert.Equal(new[] { (true, false, true), (false, true, false) },
             restoredItems.Select(item => (item.IsHistory, item.Hard1, item.Hard2)));
         Assert.False(((ApConsumptionWorkItem)editor.ApWorkList.Items[0]).IsHistory);
+        editor.ApSelectMode.IsChecked = true;
         RenderLocalizationPreview(restored, 1064, 660, "ap-edit-min");
         Assert.True(editor.ApWorkList.ActualHeight >= 74, $"中文 AP 作品列表高度 {editor.ApWorkList.ActualHeight}");
         Click(editor.ApClearButton);
@@ -1770,6 +1791,7 @@ public sealed class ThemeTests
     /// <summary>长短列表及不同窗口宽度下，表头与每一列的实际勾选框中心应保持一致。</summary>
     private static void VerifyHardColumnAlignment(MainWindow window)
     {
+        window.ApConsumptionView.ApSelectMode.IsChecked = true;
         var list = window.ApConsumptionView.ApWorkList;
         var originalItems = list.ItemsSource;
         var content = (FrameworkElement)window.Content;
