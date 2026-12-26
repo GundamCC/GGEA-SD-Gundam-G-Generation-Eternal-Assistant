@@ -129,6 +129,20 @@
             <Setter Property="Margin" Value="0"/>
             <Setter Property="Focusable" Value="False"/>
         </Style>
+        <Style x:Key="QueueSurface" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Brush.CardAlt}"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="5"/>
+            <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="Cursor" Value="SizeAll"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=(Panel.ZIndex)}" Value="1">
+                    <Setter Property="Background" Value="{DynamicResource Brush.Selection}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="Column" TargetType="Button" BasedOn="{StaticResource Action}">
             <Setter Property="MinHeight" Value="24"/>
             <Setter Property="Padding" Value="2,2"/>
@@ -475,11 +489,11 @@
         </DockPanel>
         <ListBox x:Name="ApQueueList" Grid.Row="1" Style="{StaticResource ApPlanList}" ItemContainerStyle="{StaticResource PlanRow}"
                  ScrollViewer.CanContentScroll="False"
-                 Background="Transparent" BorderThickness="0" Padding="5,0" AllowDrop="True"
+                 Background="Transparent" BorderThickness="0" Padding="5,0"
                  ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemTemplate>
                 <DataTemplate>
-                    <Border Background="{DynamicResource Brush.CardAlt}" CornerRadius="5" MinHeight="34" Cursor="SizeAll">
+                    <Border Style="{StaticResource QueueSurface}">
                         <DockPanel>
                             <Border Tag="ReorderHandle" Width="32" Cursor="SizeAll" Background="Transparent" ToolTip="{loc:Text Source='拖动排序'}">
                                 <Path Data="M2,1 h0.2 M8,1 h0.2 M2,6 h0.2 M8,6 h0.2 M2,11 h0.2 M8,11 h0.2" StrokeThickness="2.5"
@@ -492,6 +506,7 @@
                                     <MultiBinding Converter="{StaticResource QueuePosition}">
                                         <Binding/>
                                         <Binding RelativeSource="{RelativeSource AncestorType=ListBox}" Path="Tag"/>
+                                        <Binding RelativeSource="{RelativeSource AncestorType=ListBoxItem}" Path="Tag"/>
                                     </MultiBinding>
                                 </TextBlock.Text>
                             </TextBlock>

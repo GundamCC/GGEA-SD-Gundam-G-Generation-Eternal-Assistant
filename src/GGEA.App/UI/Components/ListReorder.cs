@@ -1,26 +1,21 @@
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Threading;
 using GGEA.App.Localization;
 
 namespace GGEA.App.UI;
 
-/// <summary>AP 与每日任务列表共用的排序行为和装饰。</summary>
+/// <summary>每日任务列表的排序行为和装饰。</summary>
 internal sealed class ListReorder<T> where T : class
 {
     private readonly ListBox _list;
-    private readonly Action<int, int> _move;
+    private readonly ObservableCollection<T> _items;
+    private readonly Func<T, string> _itemName;
+    private readonly Action<string> _report;
     private readonly bool _ignoreButtons;
-    private readonly bool _queueMode;
-    private readonly DispatcherTimer? _edgeTimer;
-    private T? _activeDrag;
-    private Point _pointer;
-    private ScrollViewer? _scroll;
     private Point _dragStart;
     private T? _draggedItem;
     private DragPreviewAdorner? _dragAdorner;
@@ -28,37 +23,15 @@ internal sealed class ListReorder<T> where T : class
 
     // 列表与排序组件同生共灭，每个列表单独持有本次手势的预览和插入位置。
     internal ListReorder(ListBox list, ObservableCollection<T> items, Func<T, string> itemName,
-        Action<string> report, bool ignoreButtons = false) : this(list, (from, to) =>
-    {
-        var dragged = items[from];
-        items.Move(from, to);
-        report(L.Format($"已调整顺序：{itemName(dragged)} 移动到第 {to + 1} 位。"));
-    }, ignoreButtons, queueMode: false) { }
-
-    /// <summary>执行顺序列表允许整行拖动。索引对应已选队列，由方案编辑器负责变更和撤销。</summary>
-    internal ListReorder(ListBox list, Action<int, int> move)
-        : this(list, move, ignoreButtons: true, queueMode: true) { }
-
-    private ListReorder(ListBox list, Action<int, int> move, bool ignoreButtons, bool queueMode)
+        Action<string> report, bool ignoreButtons = false)
     {
         _list = list;
-        _move = move;
-        _queueMode = queueMode;
+        _items = items;
+        _itemName = itemName;
+        _report = report;
         _ignoreButtons = ignoreButtons;
         list.PreviewMouseLeftButtonDown += OnMouseDown;
         list.PreviewMouseMove += OnMouseMove;
-        if (queueMode)
-        {
-            _edgeTimer = new DispatcherTimer(DispatcherPriority.Input, list.Dispatcher);
-            _edgeTimer.Tick += OnEdgeTick;
-            list.PreviewMouseLeftButtonUp += (_, _) => _draggedItem = null;
-            list.PreviewDragEnter += OnQueueDragOver;
-            list.PreviewDragOver += OnQueueDragOver;
-            list.PreviewDragLeave += OnDragLeave;
-            list.PreviewDrop += OnQueueDrop;
-            list.Unloaded += (_, _) => EndQueueDrag();
-            return;
-        }
         list.DragOver += OnDragOver;
         list.DragLeave += OnDragLeave;
         list.Drop += OnDrop;
@@ -66,27 +39,26 @@ internal sealed class ListReorder<T> where T : class
 
     internal bool DragStarted { get; private set; }
 
-    /// <summary>作品文字、手柄和行内留白都可起拖。按钮内的图形也要沿视觉树追溯到控件本身。</summary>
-    internal T? DragSource(DependencyObject? source)
-    {
-        if (!_list.IsEnabled || (_queueMode && _list.Items.Count < 2)) return null;
-        for (; source is not null && source != _list;
-             source = source is FrameworkContentElement content ? content.Parent : VisualTreeHelper.GetParent(source))
-        {
-            if ((_ignoreButtons && source is ButtonBase) || (_queueMode && source is ScrollBar)) return null;
-            if (source is ListBoxItem row && ItemsControl.ItemsControlFromItemContainer(row) == _list)
-                return row.DataContext as T;
-        }
-        return null;
-    }
-
     private void OnMouseDown(object sender, MouseButtonEventArgs e)
     {
         DragStarted = false;
+        if (_ignoreButtons)
+        {
+            for (var source = e.OriginalSource as DependencyObject; source is not null && source != _list;
+                source = source is FrameworkContentElement content ? content.Parent : VisualTreeHelper.GetParent(source))
+            {
+                if (source is System.Windows.Controls.Primitives.ButtonBase)
+                {
+                    _draggedItem = null;
+                    return;
+                }
+            }
+        }
         _dragStart = e.GetPosition(_list);
-        // 禁用的首尾移动按钮可能把鼠标事件交给父行。用实际命中的图形排除这块区域。
-        _draggedItem = DragSource(_queueMode ? VisualTreeHelper.HitTest(_list, _dragStart)?.VisualHit
-            : e.OriginalSource as DependencyObject);
+        var container = ItemsControl.ContainerFromElement(
+            _list,
+            e.OriginalSource as DependencyObject) as ListBoxItem;
+        _draggedItem = container?.DataContext as T;
     }
 
     /// <summary>鼠标移动超过系统拖拽阈值后启动列表项的移动排序操作。</summary>
@@ -119,23 +91,10 @@ internal sealed class ListReorder<T> where T : class
         try
         {
             DragStarted = true;
-            if (_queueMode)
-            {
-                _activeDrag = dragged;
-                for (DependencyObject? parent = draggedContainer; parent != null && parent != _list;
-                     parent = VisualTreeHelper.GetParent(parent))
-                {
-                    if (parent is not ScrollViewer scroll) continue;
-                    _scroll = scroll;
-                    _scroll.ScrollChanged += OnQueueScrollChanged;
-                    break;
-                }
-            }
             DragDrop.DoDragDrop(_list, dragged, DragDropEffects.Move);
         }
         finally
         {
-            if (_queueMode) EndQueueDrag();
             if (_dragAdorner is not null && adornerLayer is not null)
             {
                 adornerLayer.Remove(_dragAdorner);
@@ -224,8 +183,6 @@ internal sealed class ListReorder<T> where T : class
 
     private void OnDragLeave(object sender, DragEventArgs e)
     {
-        _edgeTimer?.Stop();
-        _pointer = new Point(-1, -1);
         _list.SelectedItem = null;
         RemoveDropIndicator();
     }
@@ -241,121 +198,16 @@ internal sealed class ListReorder<T> where T : class
             _list,
             e.OriginalSource as DependencyObject) as ListBoxItem;
         var target = targetContainer?.DataContext as T;
-        var oldIndex = _list.Items.IndexOf(dragged);
-        var newIndex = target is null ? _list.Items.Count - 1 : _list.Items.IndexOf(target);
+        var oldIndex = _items.IndexOf(dragged);
+        var newIndex = target is null ? _items.Count - 1 : _items.IndexOf(target);
         if (oldIndex >= 0 && newIndex >= 0 && oldIndex != newIndex)
-            _move(oldIndex, newIndex);
+        {
+            _items.Move(oldIndex, newIndex);
+            _report(L.Format($"已调整顺序：{_itemName(dragged)} 移动到第 {newIndex + 1} 位。"));
+        }
 
         _list.SelectedItem = null;
         e.Handled = true;
-    }
-
-    // 拖动预览和释放使用同一套几何规则。移除原项会使它后面的插入缝向前移动一位。
-    internal static int InsertionIndex(int from, int target, bool before)
-    {
-        var gap = before ? target : target + 1;
-        return gap > from ? gap - 1 : gap;
-    }
-
-    private (int From, int To, ListBoxItem Row, bool Before)? QueueTarget(T dragged, Point point)
-    {
-        if (!_list.IsEnabled || !new Rect(_list.RenderSize).Contains(point)) return null;
-        var from = _list.Items.IndexOf(dragged);
-        if (from < 0) return null;
-        // 行之间也可以松手。滚动后重新用可见行的位置判定，不能沿用滚动前的鼠标命中对象。
-        (int Index, ListBoxItem Row, bool Before)? target = null;
-        for (var i = 0; i < _list.Items.Count; i++)
-        {
-            if (_list.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem { ActualHeight: > 0 } row) continue;
-            var top = row.TranslatePoint(new Point(), _list).Y;
-            if (top >= _list.ActualHeight) break;
-            if (top + row.ActualHeight <= 0) continue;
-            target = (i, row, point.Y < top + row.ActualHeight / 2);
-            if (point.Y <= top + row.ActualHeight) break;
-        }
-        if (target is not { } hit) return null;
-        var to = InsertionIndex(from, hit.Index, hit.Before);
-        return to == from ? null : (from, to, hit.Row, hit.Before);
-    }
-
-    internal bool MoveAt(T dragged, Point point)
-    {
-        if (QueueTarget(dragged, point) is not { } hit) return false;
-        _move(hit.From, hit.To);
-        return true;
-    }
-
-    private void OnQueueDrop(object sender, DragEventArgs e)
-    {
-        var item = _activeDrag;
-        EndQueueDrag();
-        e.Effects = item != null && MoveAt(item, e.GetPosition(_list)) ? DragDropEffects.Move : DragDropEffects.None;
-        e.Handled = true;
-    }
-
-    private void EndQueueDrag()
-    {
-        _edgeTimer?.Stop();
-        if (_scroll is not null) _scroll.ScrollChanged -= OnQueueScrollChanged;
-        _scroll = null;
-        _activeDrag = null;
-        _draggedItem = null;
-        RemoveDropIndicator();
-    }
-
-    private void OnQueueDragOver(object sender, DragEventArgs e)
-    {
-        e.Handled = true;
-        e.Effects = DragDropEffects.None;
-        if (_activeDrag is null) return;
-        _pointer = e.GetPosition(_list);
-        _dragAdorner?.UpdatePosition(_pointer);
-        if (ShowQueueTarget()) e.Effects = DragDropEffects.Move;
-        if (_scroll is null || EdgeSpeed(_pointer, _list.RenderSize) == 0)
-            _edgeTimer!.Stop();
-        else if (!_edgeTimer!.IsEnabled)
-        {
-            // 自定义列表以像素滚动。逻辑滚动的模板一次只能移动一行，需降低频率。
-            _edgeTimer.Interval = TimeSpan.FromMilliseconds(ScrollByRow ? 120 : 24);
-            _edgeTimer.Start();
-        }
-    }
-
-    private void OnQueueScrollChanged(object sender, ScrollChangedEventArgs e) => ShowQueueTarget();
-
-    private bool ShowQueueTarget()
-    {
-        if (_activeDrag is not null && QueueTarget(_activeDrag, _pointer) is { } hit)
-        {
-            UpdateDropIndicator(hit.Row, hit.Before);
-            return true;
-        }
-        RemoveDropIndicator();
-        return false;
-    }
-
-    private bool ScrollByRow => _scroll?.CanContentScroll == true && VirtualizingPanel.GetScrollUnit(_list) == ScrollUnit.Item;
-
-    /// <summary>视口边缘越近滚得越快，小窗口保留中间至少一半高度作为静止放置区。</summary>
-    internal static double EdgeSpeed(Point point, Size size)
-    {
-        if (size.Height <= 0 || !new Rect(size).Contains(point)) return 0;
-        var band = Math.Min(36, size.Height / 4);
-        if (point.Y < band) return point.Y / band - 1;
-        return Math.Max(0, 1 - (size.Height - point.Y) / band);
-    }
-
-    private void OnEdgeTick(object? sender, EventArgs e)
-    {
-        var speed = EdgeSpeed(_pointer, _list.RenderSize);
-        if (_activeDrag is null || _scroll is null || !_list.IsVisible || !_list.IsEnabled || speed == 0 ||
-            (speed > 0 ? _scroll.VerticalOffset >= _scroll.ScrollableHeight : _scroll.VerticalOffset <= 0))
-        {
-            _edgeTimer!.Stop();
-            return;
-        }
-        var delta = ScrollByRow ? Math.Sign(speed) : Math.Sign(speed) * 2 + speed * 10;
-        _scroll.ScrollToVerticalOffset(_scroll.VerticalOffset + delta);
     }
 
     /// <summary>跟随鼠标显示的列表项半透明拖拽预览。</summary>

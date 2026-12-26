@@ -4,7 +4,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using GGEA.App.Tasks;
 using GGEA.App.UI;
-using Reorder = GGEA.App.UI.ListReorder<GGEA.App.Tasks.ApConsumptionWorkItem>;
+using Reorder = GGEA.App.UI.ApQueueDrag;
 
 namespace GGEA.Tests;
 
@@ -18,7 +18,7 @@ public sealed class ApPlanDragTests
     [InlineData(1, 2, true, 1)]
     [InlineData(1, 0, false, 1)]
     public void DropGapAccountsForRemovedRow(int from, int target, bool before, int expected)
-        => Assert.Equal(expected, Reorder.InsertionIndex(from, target, before));
+        => Assert.Equal(expected, Reorder.InsertionIndex(from, [0.5, 1.5, 2.5, 3.5], target + (before ? .25 : .75)));
 
     [Theory]
     [InlineData(80)]
@@ -43,7 +43,7 @@ public sealed class ApPlanDragTests
         Assert.True(initial.Length >= 2);
         var first = Assert.IsAssignableFrom<ListBoxItem>(list.ItemContainerGenerator.ContainerFromIndex(0));
         var second = Assert.IsAssignableFrom<ListBoxItem>(list.ItemContainerGenerator.ContainerFromIndex(1));
-        Assert.True(list.AllowDrop);
+        Assert.False(list.AllowDrop);
         var drag = view.QueueReorder;
         ApConsumptionWorkItem? Hit(FrameworkElement element, double x = .5, double y = .5)
         {
@@ -70,18 +70,82 @@ public sealed class ApPlanDragTests
         Assert.Null(drag.DragSource(view.ApWorkList));
         Point At(ListBoxItem row, double fraction) => row.TranslatePoint(new Point(28, row.ActualHeight * fraction), list);
 
-        Assert.False(drag.MoveAt(initial[1], new Point(-1, 1)));
-        Assert.False(drag.MoveAt(initial[0], new Point(28, list.ActualHeight + 1)));
-        Assert.False(drag.MoveAt(initial[0], At(second, .25)));
-        Assert.False(drag.MoveAt(initial[1], At(first, .75)));
+        bool Drop(ApConsumptionWorkItem item, Point destination)
+        {
+            var row = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(item);
+            Assert.True(drag.Begin(item, At(row, .5)));
+            drag.Preview(destination);
+            return drag.Release(destination);
+        }
+        Assert.False(Drop(initial[1], new Point(-1, 1)));
+        Assert.False(Drop(initial[0], new Point(28, list.ActualHeight + 1)));
+        Assert.False(Drop(initial[0], At(second, .25)));
+        Assert.False(Drop(initial[1], At(first, .75)));
         Assert.Equal(initial, list.Items.Cast<ApConsumptionWorkItem>());
 
-        Assert.True(drag.MoveAt(Hit(title)!, At(first, .25)));
+        Assert.True(Drop(Hit(title)!, At(first, .25)));
         Assert.Same(initial[1], list.Items[0]);
         Assert.Same(initial[0], list.Items[1]);
         Assert.True(view.ApUndoButton.IsEnabled);
         view.ApUndoButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(initial, list.Items.Cast<ApConsumptionWorkItem>());
+    }
+
+    /// <summary>复现长队列滚动后拖动第 16 行的场景。预览只改变原控件位置，松手才改方案。</summary>
+    internal static void VerifyLongQueue(ApConsumptionView view, Action<string> render)
+    {
+        var list = view.ApQueueList;
+        var drag = view.QueueReorder;
+        var original = list.Items.Cast<ApConsumptionWorkItem>().ToArray();
+        render("ap-drag-all");
+        var scroll = Children(list).OfType<ScrollViewer>().First();
+        var row = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(15);
+        var height = row.ActualHeight;
+        scroll.ScrollToVerticalOffset(12 * height);
+        render("ap-drag-ready");
+        Assert.True(scroll.VerticalOffset > 0);
+        var pointer = row.TranslatePoint(new Point(120, height / 2), list);
+        var bottom = new Point(pointer.X, pointer.Y + height * 2.13);
+        Assert.True(drag.Begin(original[15], pointer));
+        drag.Preview(bottom);
+        render("ap-drag-dark");
+        Assert.Same(row, list.ItemContainerGenerator.ContainerFromIndex(15));
+        Assert.Equal(1, Panel.GetZIndex(row));
+        Assert.Equal(1, row.Opacity);
+        Assert.InRange(((TranslateTransform)row.RenderTransform).Y, 2.1 * height, 2.2 * height);
+        Assert.Contains(Children(row).OfType<TextBlock>(), text => text.Text == "18");
+        Assert.Equal(original, list.Items.Cast<ApConsumptionWorkItem>());
+        drag.Cancel();
+        Assert.Equal(0, Panel.GetZIndex(row));
+        Assert.True(row.RenderTransform.Value.IsIdentity);
+        Assert.Null(row.Tag);
+        Assert.Equal(original, list.Items.Cast<ApConsumptionWorkItem>());
+
+        // 预览时继续滚动，指针停在原处，松手时应使用滚动后的落点。
+        Assert.True(drag.Begin(original[15], pointer));
+        drag.Preview(bottom);
+        scroll.ScrollToVerticalOffset(scroll.VerticalOffset + height * 2);
+        var app = (GGEA.App.App)Application.Current;
+        app.SetTheme(false);
+        render("ap-drag-light");
+        app.SetTheme(true);
+        Assert.Contains(Children(row).OfType<TextBlock>(), text => text.Text == "20");
+        for (var index = 16; index <= 19; index++)
+        {
+            var shifted = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(index);
+            Assert.Contains(Children(shifted).OfType<TextBlock>(), text => text.Text == index.ToString());
+            Assert.InRange(((TranslateTransform)shifted.RenderTransform).Y, -height - 1, -height + 1);
+        }
+        int changes = 0;
+        var items = (System.Collections.Specialized.INotifyCollectionChanged)list.ItemsSource;
+        void Changed(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs args) => changes++;
+        items.CollectionChanged += Changed;
+        Assert.True(drag.Release(bottom));
+        items.CollectionChanged -= Changed;
+        Assert.Equal(1, changes);
+        Assert.Same(original[15], list.Items[19]);
+        view.ApUndoButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(original, list.Items.Cast<ApConsumptionWorkItem>());
     }
 
     private static IEnumerable<DependencyObject> Children(DependencyObject parent)

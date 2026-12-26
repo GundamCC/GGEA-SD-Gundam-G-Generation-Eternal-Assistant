@@ -153,6 +153,11 @@ public sealed class ThemeTests
             {
                 failure = exception;
             }
+            finally
+            {
+                // 在 STA 退出前释放 WPF 的消息窗口，避免原生回调落到已经结束的测试线程。
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
@@ -865,6 +870,31 @@ public sealed class ThemeTests
         var path = System.IO.Path.Combine(directory, "config", "ap_consumption_profiles.json");
         System.IO.File.WriteAllText(path,
             """{"lastSelectedProfile":"旧方案","profiles":[{"name":"旧方案","works":[{"workId":1,"hardStages":[1]}]}]}""");
+        var testWindow = OpenAp();
+        var controls = testWindow.ApConsumptionView;
+        var preset = controls.ApProfileCombo.Items.Cast<ApConsumptionProfile>().Single(p => p.Name == "历史关卡");
+        Assert.Equal("旧方案", ((ApConsumptionProfile)controls.ApProfileCombo.SelectedItem).Name);
+        Click(controls.ApSelectAllButton);
+        controls.ApOrderMode.IsChecked = true;
+        Click(controls.ApExpandButton);
+        ApPlanDragTests.VerifyLongQueue(controls, name => RenderLocalizationPreview(testWindow, 1280, 820, name));
+        Click(controls.ApUndoButton);
+        Assert.False(controls.IsDirty);
+        var original = System.IO.File.ReadAllText(path);
+        controls.ApProfileCombo.SelectedItem = preset;
+        var expected = HistoryStageCatalog.Load(ConfigService.ResolvePath("resources/history_stages.json")).Works
+            .Where(work => work.HardCount > 0);
+        Assert.Equal(expected.Select(work => work.Id), controls.ApQueueList.Items.Cast<ApConsumptionWorkItem>().Select(row => row.WorkId));
+        Assert.All(controls.ApQueueList.Items.Cast<ApConsumptionWorkItem>(), work =>
+        {
+            Assert.True(work.IsHistory);
+            Assert.Equal(Enumerable.Range(1, work.HardCount), work.SelectedHardStages);
+        });
+        Assert.Equal("历史关卡", controls.ApProfileNameBox.Text);
+        RenderLocalizationPreview(testWindow, 1280, 820, "ap-history-preset");
+        // 后续用例从只有旧方案的原始配置开始。
+        System.IO.File.WriteAllText(path, original);
+
         var window = OpenAp();
         var view = window.ApConsumptionView;
         static void Click(Button button)

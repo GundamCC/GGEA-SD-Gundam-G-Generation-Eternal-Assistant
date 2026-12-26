@@ -118,7 +118,7 @@ public partial class MainWindow
         if (_busy || _windowTasks.IsStopping || _apProfileService is null) return;
         try
         {
-            _apProfiles = _apProfileService.Edit(ConfigService.ResolvePath(_config.ApConsumptionProfilesFile), latest =>
+            _apProfiles = _apProfileService.EditProfile(ConfigService.ResolvePath(_config.ApConsumptionProfilesFile), profile.Name, latest =>
             {
                 if (ApConsumptionProfileService.Find(latest, profile.Name) is null)
                     throw new IOException(L.Text("此设置已被其他窗口修改，请重新打开后再保存。"));
@@ -164,7 +164,7 @@ public partial class MainWindow
         try
         {
             var profile = ApConsumptionPlanner.CreateProfile(name, _apWorkItems);
-            _apProfiles = _apProfileService.Edit(ConfigService.ResolvePath(_config.ApConsumptionProfilesFile), latest =>
+            _apProfiles = _apProfileService.EditProfile(ConfigService.ResolvePath(_config.ApConsumptionProfilesFile), name, latest =>
             {
                 ApConsumptionProfileService.CheckProfile(previous, ApConsumptionProfileService.Find(latest, name));
                 _apProfileService.Upsert(latest, profile);
@@ -202,7 +202,7 @@ public partial class MainWindow
         if (_busy || _windowTasks.IsStopping || _apProfileService is null) return;
         try
         {
-            _apProfileService.Edit(ConfigService.ResolvePath(_config.ApConsumptionProfilesFile), latest =>
+            _apProfileService.EditProfile(ConfigService.ResolvePath(_config.ApConsumptionProfilesFile), profile.Name, latest =>
             {
                 var current = ApConsumptionProfileService.Find(latest, profile.Name);
                 if (current is null) return;
@@ -270,15 +270,18 @@ public partial class MainWindow
 
         _apWorkItems.Clear();
         foreach (var work in _hardStages) AddWork(work, false);
+        IReadOnlyList<HardStageEntry> historyWorks = [];
         try
         {
-            foreach (var work in LoadHistoryCatalog().Works.Where(work => work.HardCount > 0)) AddWork(work, true);
+            historyWorks = LoadHistoryCatalog().Works;
+            foreach (var work in historyWorks.Where(work => work.HardCount > 0)) AddWork(work, true);
         }
         catch (Exception ex)
         {
             _logger?.Warn(L.Format($"无法加载 AP 消耗的历史作品目录：{ex.Message}"));
         }
 
+        if (_apProfileService is not null) _apProfileService.HistoryWorks = historyWorks;
         var historyCount = _apWorkItems.Count - _hardStages.Count;
         ApConsumptionView.SetCatalog(_apWorkItems);
         ApConsumptionView.ApPlanStatusText.Text = historyCount > 0

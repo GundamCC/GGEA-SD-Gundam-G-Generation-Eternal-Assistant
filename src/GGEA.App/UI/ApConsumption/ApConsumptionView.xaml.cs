@@ -19,7 +19,7 @@ public partial class ApConsumptionView : Grid
     private string _savedName = string.Empty;
     private Action? _pending;
 
-    internal ListReorder<ApConsumptionWorkItem> QueueReorder { get; }
+    internal ApQueueDrag QueueReorder { get; }
     internal bool IsDirty => _editor?.IsDirty == true || ApProfileNameBox.Text.Trim() != _savedName;
     internal event RoutedEventHandler? DeleteProfileRequested;
 
@@ -206,7 +206,10 @@ public partial class ApConsumptionView : Grid
     private void Move(int from, int to)
     {
         if (!IsEnabled || _editor?.Move(from, to) != true) return;
-        Refresh(L.Format($"已调整顺序：{_queue[from].Work} 移动到第 {to + 1} 位。"));
+        var work = _queue[from].Work;
+        // 与执行集合做同一次移动，避免从首行拖到末行时，逐个移动中间的所有控件。
+        _queue.Move(from, to);
+        Refresh(L.Format($"已调整顺序：{work} 移动到第 {to + 1} 位。"));
         ApQueueList.ScrollIntoView(_queue[to]);
     }
 
@@ -253,7 +256,11 @@ public sealed class ApQueuePositionConverter : IMultiValueConverter
     {
         if (values is not [ApConsumptionWorkItem row, ApConsumptionWorkItem[] order, ..]) return DependencyProperty.UnsetValue;
         var index = Array.IndexOf(order, row);
-        if (values.Length == 2) return index < 0 ? string.Empty : (index + 1).ToString(culture);
+        if (targetType == typeof(string))
+        {
+            if (values[2] is int preview) return preview.ToString(culture);
+            return index < 0 ? string.Empty : (index + 1).ToString(culture);
+        }
         return index >= 0 && (values[2] is "-1" ? index > 0 : index + 1 < order.Length);
     }
 

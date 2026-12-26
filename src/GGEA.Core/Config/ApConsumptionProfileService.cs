@@ -13,6 +13,11 @@ public sealed class ApConsumptionProfilesData
 
     [JsonPropertyName("profiles")]
     public List<ApConsumptionProfile> Profiles { get; set; } = new();
+
+    // 升级前没有这一方案，与用户主动删除后的空位要分开处理。
+    [JsonPropertyName("historyPresetRemoved")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HistoryPresetRemoved { get; set; }
 }
 
 /// <summary>一个可命名的 AP 消耗方案，作品列表顺序就是执行顺序。</summary>
@@ -47,6 +52,8 @@ public sealed class ApConsumptionProfileWork
 /// <summary>读取、更新和保存 AP 消耗命名配置。</summary>
 public sealed class ApConsumptionProfileService
 {
+    internal const string HistoryPresetName = "历史关卡";
+    internal IReadOnlyList<HardStageEntry> HistoryWorks { private get; set; } = [];
     private readonly IGgeaLog _log;
 
     public ApConsumptionProfileService(IGgeaLog log)
@@ -54,20 +61,39 @@ public sealed class ApConsumptionProfileService
         _log = log;
     }
 
-    /// <summary>加载配置；文件不存在或损坏时返回空集合。</summary>
+    /// <summary>在线更新会保留用户方案文件，旧配置只在内存中补齐预设，不改变当前选择。</summary>
+    private ApConsumptionProfilesData WithHistoryPreset(ApConsumptionProfilesData data)
+    {
+        if (data.HistoryPresetRemoved || HistoryWorks.Count == 0 || Find(data, HistoryPresetName) is not null)
+            return data;
+
+        var works = HistoryWorks.Where(work => work.HardCount is >= 1 and <= 5)
+            .Select(work => new ApConsumptionProfileWork
+            {
+                HistoryWorkId = work.Id,
+                HardStages = Enumerable.Range(1, work.HardCount).ToList()
+            }).ToList();
+        if (works.Count == 0) return data;
+        // 旧文件可能引用一个已不存在的同名方案，不能因此自动启用新预设。
+        if (data.LastSelectedProfile == HistoryPresetName) data.LastSelectedProfile = string.Empty;
+        data.Profiles.Add(new ApConsumptionProfile { Name = HistoryPresetName, Works = works });
+        return data;
+    }
+
+    /// <summary>加载方案和可用的历史预设，损坏的文件仍保留原有回退行为。</summary>
     public ApConsumptionProfilesData Load(string path)
     {
         try
         {
             if (!File.Exists(path))
             {
-                return new ApConsumptionProfilesData();
+                return WithHistoryPreset(new());
             }
 
             string json;
             using (var file = new SharedConfigFile(path)) json = file.Read();
-            return JsonSerializer.Deserialize<ApConsumptionProfilesData>(json)
-                ?? new ApConsumptionProfilesData();
+            var data = JsonSerializer.Deserialize<ApConsumptionProfilesData>(json);
+            return data is null ? new() : WithHistoryPreset(data);
         }
         catch (Exception ex)
         {
@@ -93,6 +119,18 @@ public sealed class ApConsumptionProfileService
         }
 
         data.LastSelectedProfile = profile.Name;
+    }
+
+    /// <summary>只有用户操作历史预设本身时才落盘。文件锁内重新检查同名方案和删除记录。</summary>
+    internal ApConsumptionProfilesData EditProfile(string path, string name, Action<ApConsumptionProfilesData> change)
+    {
+        var result = Edit(path, data =>
+        {
+            if (name == HistoryPresetName) WithHistoryPreset(data);
+            change(data);
+            if (name == HistoryPresetName) data.HistoryPresetRemoved = Find(data, name) is null;
+        });
+        return WithHistoryPreset(result);
     }
 
     // 操作以方案名称为单位，在文件锁内读取最新列表。切换选中项不会改写方案内容。
