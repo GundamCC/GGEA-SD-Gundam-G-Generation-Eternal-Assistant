@@ -20,6 +20,7 @@ public sealed partial class SortieFlowService
         internal bool AllowTerrain { get; } = allowTerrain;
         internal bool ForAutoProgress { get; } = forAutoProgress;
         internal ChallengeHiddenBattle? HiddenBattle { get; init; }
+        internal StoryPlaybackDialog? StoryPlayback { get; init; }
         internal string SortieTemplate { get; } = sortieTemplate ?? ConfigService.ResolvePath(new AppConfig().SortieTemplate);
         private AutoButtonRecognizer? _auto;
 

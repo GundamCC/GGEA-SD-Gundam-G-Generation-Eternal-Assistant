@@ -41,6 +41,7 @@ public sealed partial class SortieFlowService
             if (await HandleTerminalStateAsync(serial, screen, ct) is { } terminal) return terminal;
 
             await capacity.CheckAsync(serial, screen, ct);
+            if (await HandleStoryPlaybackAsync(serial, screen, recovery.StoryPlayback, tapToNextPollIntervalMs, ct)) continue;
             if (await HandleEventAttemptAsync(serial, screen, attemptDialog, ct)) continue;
             // 专属开场目标由本流程点击；全局恢复不能抢先吃掉文字，绕过 AUTO/速度配置。
             // 首张下载后截图也参与识别，避免丢掉短暂出现的开场帧。

@@ -144,7 +144,8 @@ public sealed partial class SortieFlowService
         var recovery = new FarmRecoverySession(allowDownload, allowEmptySlotSortie, allowTerrainUnsuitableSortie,
             recoverySortieTemplate, recoveryTimeProvider, forAutoProgress)
         {
-            HiddenBattle = ChallengeHiddenBattle.CreateForSkip(forAutoProgress && challenge, challengeHiddenBattle)
+            HiddenBattle = ChallengeHiddenBattle.CreateForSkip(forAutoProgress && challenge, challengeHiddenBattle),
+            StoryPlayback = StoryPlaybackDialog.Create(forAutoProgress && challenge)
         };
         if (forAutoProgress && challenge)
         {
@@ -182,7 +183,8 @@ public sealed partial class SortieFlowService
                 screen.Width == last.Width && screen.Height == last.Height && screen.Bgra.AsSpan().SequenceEqual(last.Bgra);
             last = screen;
             if (await HandleTerminalStateAsync(serial, screen, ct) is { } initialTerminal) return initialTerminal;
-            if (await HandleEventAttemptAsync(serial, screen, attemptDialog, ct))
+            if (await HandleStoryPlaybackAsync(serial, screen, recovery.StoryPlayback, pollIntervalMs, ct) ||
+                await HandleEventAttemptAsync(serial, screen, attemptDialog, ct))
             {
                 delay = 1; // 弹窗处理已等待过一次，下一次观察仍受总预算限制。
                 openingFrames = 0;
@@ -339,6 +341,7 @@ public sealed partial class SortieFlowService
 
         ct.ThrowIfCancellationRequested();
         if (attemptDialog.Visible) pendingDialog = "活动次数确认";
+        if (recovery.StoryPlayback is { Deadline: not null, Closed: false }) pendingDialog = "故事播放设定";
         // 已确认仍在准备页或弹窗时，HARD 也不能用战斗中的中央点击来兜底。
         var stillPreparing = pendingDialog is null && !controls && last is not null && IsFarmPreparation(last, recovery, ct);
         if (!forAutoProgress || pendingDialog is not null || stillPreparing)

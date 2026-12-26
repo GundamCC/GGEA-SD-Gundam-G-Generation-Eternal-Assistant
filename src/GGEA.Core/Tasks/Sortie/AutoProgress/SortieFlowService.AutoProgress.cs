@@ -37,6 +37,7 @@ public sealed partial class SortieFlowService
         if (watchEntry) _progressButtons.Validate(WatchExecuteTemplate, WatchSkipExecuteRoi);
         var attemptDialog = new EventAttemptDialog(watchEntry ? null : templates.EventAttemptHint);
         var hiddenBattle = ChallengeHiddenBattle.CreateForSkip(templates.Challenge, templates.ChallengeHiddenBattle);
+        var storyPlayback = StoryPlaybackDialog.Create(templates.Challenge);
         var autoRecognizer = new AutoButtonRecognizer(_matcher, templates.AutoAll, templates.AutoEnemy, templates.AutoClose);
         var deadline = Environment.TickCount64 + Math.Max(0, timeoutMs);
         var waitingForStageReturn = false;
@@ -90,6 +91,7 @@ public sealed partial class SortieFlowService
             pendingFrame = null;
             // 共享截图保留网络错误保护；失败/AP 不足优先于故事、菜单及自动按钮。
             if (await HandleTerminalStateAsync(serial, screen, ct) is { } terminal) return terminal;
+            if (await HandleStoryPlaybackAsync(serial, screen, storyPlayback, pollIntervalMs, ct)) continue;
             if (await DeclineHiddenBattleAsync(serial, screen, hiddenBattle, ct)) continue;
 
             if (await HandleEventAttemptAsync(serial, screen, attemptDialog, ct)) continue;
