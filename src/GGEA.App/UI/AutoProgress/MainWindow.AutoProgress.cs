@@ -246,7 +246,7 @@ public partial class MainWindow
             _executionMonitor?.ResetTapHistory(serial);
             string? networkError = null;
             AutoProgressResult current;
-            var name = target.IsChallenge ? $"{L.Text("挑战模式")} · {target.Work}" : target.Work;
+            var name = target.IsChallenge ? $"{L.Text("主线挑战")} · {target.Work}" : target.Work;
             try { current = await RunTargetAsync(target); }
             catch (HomeNavigationTimeoutException ex)
             {
@@ -301,24 +301,25 @@ public partial class MainWindow
     {
         if (AutoProgressView.AutoProgressWorkCombo is null) return;
         RefreshChallengeTeamsHint();
-        if (!FierceEnemyAvailable && AutoProgressView.AutoProgressTypeCombo.SelectedIndex == 2)
-            AutoProgressView.AutoProgressTypeCombo.SelectedIndex = 0;
+        var type = AutoProgressView.AutoProgressTypeCombo;
+        if (!FierceEnemyAvailable && type.SelectedItem == AutoProgressView.AutoProgressFierceEnemyTypeItem)
+            type.SelectedItem = AutoProgressView.AutoProgressMainTypeItem;
         try
         {
-            var history = AutoProgressView.AutoProgressTypeCombo.SelectedIndex == 1;
+            var history = type.SelectedItem == AutoProgressView.AutoProgressHistoryTypeItem;
             AutoProgressView.AutoProgressStartButton.IsEnabled = !_busy;
             AutoProgressView.AutoProgressOptionsPanel.IsEnabled = !_busy;
             AutoProgressView.AutoProgressAddButton.Content = L.Text("添加目标");
             AutoProgressView.AutoProgressHistoryBossCheck.Visibility = history ? Visibility.Visible : Visibility.Collapsed;
             AutoProgressView.AutoProgressAddButton.ToolTip = history ? L.Text("添加历史作品至队列；攻略 BOSS 的勾选状态随目标保存，已有目标需移除后重新添加才能更改。") : null;
-            var isEvent = AutoProgressView.AutoProgressTypeCombo.SelectedItem == AutoProgressView.AutoProgressEventTypeItem;
-            var challenge = AutoProgressView.AutoProgressTypeCombo.SelectedItem == AutoProgressView.AutoProgressChallengeTypeItem;
+            var isEvent = type.SelectedItem == AutoProgressView.AutoProgressEventTypeItem;
+            var challenge = type.SelectedItem == AutoProgressView.AutoProgressChallengeTypeItem;
             // 按挑战地图的顺序展示，保留初代作品，不改动主线和 AP 共用的目录。
-            var targets = challenge ? StageService.ChallengeWorkIds.Join(_hardStages, id => id, work => work.Id,
-                    (_, work) => new AutoProgressTarget(work, null) { IsChallenge = true }).ToArray()
+            var targets = challenge ? ChallengeStageCatalog.Load().CreateWorks(_hardStages)
+                    .Select(work => new AutoProgressTarget(work, null) { IsChallenge = true }).ToArray()
                 : isEvent ? _limitedActivities.Select(activity => new AutoProgressTarget(null, null) { Activity = activity }).ToArray()
                 : history ? LoadHistoryCatalog().Works.AsEnumerable().Reverse().Select(work => new AutoProgressTarget(null, null, work)).ToArray()
-                : AutoProgressView.AutoProgressTypeCombo.SelectedIndex == 2
+                : type.SelectedItem == AutoProgressView.AutoProgressFierceEnemyTypeItem
                 ? new[] { FierceEnemyUnit.Latest }.Concat(FierceEnemyUnit.Load())
                     .Select(unit => new AutoProgressTarget(null, unit)).ToArray()
                 : _hardStages.Where(work => work.Id != 1).Select(work => new AutoProgressTarget(work, null)).ToArray();

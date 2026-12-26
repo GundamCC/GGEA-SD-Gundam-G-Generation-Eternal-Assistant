@@ -237,7 +237,7 @@ public sealed partial class DevelopService : IDevelopService
 
     // 返回值表示停止原因。只有第二层执行已发出才返回 null，结算由各入口单独确认。
     private async Task<DevelopResult?> SubmitDevelopmentAsync(string serial, DevelopRequest request,
-        CancellationToken ct, Roi? directButton)
+        CancellationToken ct, Roi? directButton, LockedPrototypeWarning? warning = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
@@ -285,10 +285,10 @@ public sealed partial class DevelopService : IDevelopService
         await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
 
         // 4. 第二层确认弹窗“确认执行开发”中的“执行”按钮
-        var executeConfirmMatch = await DevelopConfirmationWait.WaitAsync(_automation, serial,
+        var confirmation = await DevelopConfirmationWait.WaitForFrameAsync(_automation, serial,
             executeDevelopTemplatePath, executeConfirmTemplatePath, developWaitTimeoutMs, _log.Info, ct,
             allowFirstRetry: directButton is null, matchesUnit: request.MatchesPreviewUnit);
-        if (executeConfirmMatch is null)
+        if (confirmation is not { } confirmed)
         {
             _log.Warn("未检测到第二层确认的执行按钮，流程中断");
             await RecognizePageTitleOnceAsync(serial, developTitleTemplatePath, titleThreshold, ct);
@@ -301,6 +301,16 @@ public sealed partial class DevelopService : IDevelopService
             return await DevelopmentResourceRecovery.CancelLayersAsync(_automation, serial, 1, _log.Info, ct)
                 ? DevelopResult.Unavailable : DevelopResult.Failed;
         }
+        if (warning is not null && request.ProtectLockedDevelopment)
+        {
+            var frame = ImageCodec.DecodePng(confirmed.Png);
+            if (warning.HasLockedSource(frame, ct))
+            {
+                _log.Info(L.Text("确认页的前置机体已上锁，正在取消直接开发。"));
+                return await warning.CancelConfirmationAsync(_automation, serial, request.DevelopWaitTimeoutMs, ct, frame);
+            }
+        }
+        var executeConfirmMatch = confirmed.Execute;
         await _automation.TapAsync(serial, executeConfirmMatch.CenterX, executeConfirmMatch.CenterY, ct);
         _log.Info($"已点击第二层确认执行: ({executeConfirmMatch.CenterX},{executeConfirmMatch.CenterY})");
         return null;
@@ -309,7 +319,8 @@ public sealed partial class DevelopService : IDevelopService
     internal async Task<DevelopResult> ConfirmAsync(string serial, DevelopRequest request,
         CancellationToken ct, Roi? directButton)
     {
-        if (await SubmitDevelopmentAsync(serial, request, ct, directButton) is { } blocked) return blocked;
+        var warning = directButton is null ? null : new LockedPrototypeWarning(request.ExecuteConfirmTemplatePath);
+        if (await SubmitDevelopmentAsync(serial, request, ct, directButton, warning) is { } blocked) return blocked;
         var networkSettleDelayMs = request.NetworkSettleDelayMs;
         await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);
 
@@ -326,17 +337,20 @@ public sealed partial class DevelopService : IDevelopService
         try
         {
             TemplateMatchResult? showcaseMatch;
-            if (directButton is not null)
+            if (warning is not null)
             {
-                var warning = new LockedPrototypeWarning(request.ExecuteConfirmTemplatePath);
-                var sawWarning = false;
+                ScreenImage? warningFrame = null;
                 var observed = await _automation.WaitForImageOrTapToNextAsync(serial, "开发结果", showcaseWait, ct,
-                    stopWhen: (frame, token) => Task.FromResult(sawWarning = warning.Visible(frame, token)),
+                    stopWhen: (frame, token) =>
+                    {
+                        if (warning.Visible(frame, token)) warningFrame = frame;
+                        return Task.FromResult(warningFrame is not null);
+                    },
                     matchTarget: (frame, token) => Task.Run(() => _automation.TapToNext.Recognize(frame, token), token));
                 showcaseMatch = observed.Match;
-                if (sawWarning)
+                if (warningFrame is not null)
                 {
-                    var outcome = await warning.HandleAsync(_automation, serial, request, _log.Info, ct);
+                    var outcome = await warning.HandleAsync(_automation, serial, request, _log.Info, ct, warningFrame);
                     if (outcome is { } result) return result;
                     _log.Info("已点击上锁警告的执行按钮，正在核对开发结果。");
                     showcaseMatch = await _automation.WaitForTapToNextAsync(serial, showcaseWait, ct);

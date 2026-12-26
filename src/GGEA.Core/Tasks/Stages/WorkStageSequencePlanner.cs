@@ -1,3 +1,5 @@
+using GGEA.App.Config;
+
 namespace GGEA.App.Tasks;
 
 /// <summary>
@@ -7,6 +9,19 @@ namespace GGEA.App.Tasks;
 /// </summary>
 public static class WorkStageSequencePlanner
 {
+    /// <summary>部分挑战在普通关途中开放 HARD 1。按目录顺序比较进度，是否可出击仍以当前选中节点为准。</summary>
+    internal static bool TryGetPosition(HardStageEntry work, WorkStageKind kind, int number, out WorkStagePosition? position)
+    {
+        if (!TryGetPosition(work.NormalCount, work.SideStories, work.HardCount, kind, number,
+                out position, work.InferFinalBoss) || position is null) return false;
+        if (work.Hard1AfterNormal is not int after) return true;
+        if (kind == WorkStageKind.Hard && number == 1)
+            position = position with { OverallIndex = after + 1 };
+        else if (kind is WorkStageKind.Normal or WorkStageKind.Boss && number > after)
+            position = position with { OverallIndex = number + 1 };
+        return true;
+    }
+
     /// <summary>返回作品内全部节点数。</summary>
     public static int GetTotalCount(int normalCount, int sideStories, int hardCount)
         => Math.Max(0, normalCount) + Math.Max(0, sideStories) + Math.Max(0, hardCount);

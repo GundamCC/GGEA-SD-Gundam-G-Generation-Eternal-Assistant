@@ -30,6 +30,10 @@ public sealed class HardStageEntry
     [JsonIgnore]
     public bool InferFinalBoss { get; init; } = true;
 
+    /// <summary>挑战地图上提前开放的 HARD 1，仅用于排序，不改变普通主线的配置与编号。</summary>
+    [JsonIgnore]
+    internal int? Hard1AfterNormal { get; init; }
+
     [JsonPropertyName("normalCount")]
     public int NormalCount { get; set; }
 

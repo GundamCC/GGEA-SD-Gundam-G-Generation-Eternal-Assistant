@@ -11,6 +11,15 @@ public static class DevelopConfirmationWait
         string firstTemplate, string secondTemplate, int timeoutMs, Action<string> report,
         CancellationToken ct = default, int retryAfterMs = GameTiming.AnimationSettleMs, int pollMs = GameTiming.RecognitionIntervalMs,
         bool allowFirstRetry = true, Func<ScreenImage, CancellationToken, bool>? matchesUnit = null)
+        => (await WaitForFrameAsync(automation, serial, firstTemplate, secondTemplate, timeoutMs, report,
+            ct, retryAfterMs, pollMs, allowFirstRetry, matchesUnit))?.Execute;
+
+    // 将第二层按钮和它所在的画面一起交给调用方，确保用同一帧决定是否保护前置机体。
+    internal static async Task<(TemplateMatchResult Execute, byte[] Png)?> WaitForFrameAsync(
+        AutomationService automation, string serial, string firstTemplate, string secondTemplate,
+        int timeoutMs, Action<string> report, CancellationToken ct,
+        int retryAfterMs = GameTiming.AnimationSettleMs, int pollMs = GameTiming.RecognitionIntervalMs,
+        bool allowFirstRetry = true, Func<ScreenImage, CancellationToken, bool>? matchesUnit = null)
     {
         var start = Environment.TickCount64;
         var retryAllowed = allowFirstRetry;
@@ -23,7 +32,7 @@ public static class DevelopConfirmationWait
             if (second is not null)
             {
                 report($"已识别第二层执行按钮: {second}");
-                return second;
+                return (second, png);
             }
             if (retryAllowed)
             {

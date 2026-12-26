@@ -33,9 +33,9 @@ public partial class MainWindow
         AutoProgressView.AutoProgressFierceEnemyTypeItem.IsEnabled = available;
         if (!available && MainTabControl.SelectedItem == FierceEnemyAssaultTab)
             MainTabControl.SelectedItem = AutoProgressTab;
-        if (!available && AutoProgressView.AutoProgressTypeCombo.SelectedIndex == 2)
+        if (!available && AutoProgressView.AutoProgressTypeCombo.SelectedItem == AutoProgressView.AutoProgressFierceEnemyTypeItem)
         {
-            AutoProgressView.AutoProgressTypeCombo.SelectedIndex = 0;
+            AutoProgressView.AutoProgressTypeCombo.SelectedItem = AutoProgressView.AutoProgressMainTypeItem;
             RefreshAutoProgressTargets();
         }
         var dailyView = CollectionViewSource.GetDefaultView(_dailyTasks);

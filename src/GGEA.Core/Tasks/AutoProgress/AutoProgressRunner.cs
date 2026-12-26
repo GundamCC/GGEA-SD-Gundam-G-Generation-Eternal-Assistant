@@ -71,8 +71,7 @@ public sealed class AutoProgressRunner
                 var position = node.Position;
                 var known = node.State is WorkStageNodeState.Incomplete or WorkStageNodeState.Completed or WorkStageNodeState.Cleared &&
                     position is not null && node.Number is int value &&
-                    WorkStageSequencePlanner.TryGetPosition(work.NormalCount, work.SideStories, work.HardCount,
-                        node.Kind, value, out var expected, work.InferFinalBoss) && expected == position;
+                    WorkStageSequencePlanner.TryGetPosition(work, node.Kind, value, out var expected) && expected == position;
                 // 返回选关页只结束本场流程。游戏已推进，或原节点已有通关标记，才核销上一关。
                 if (lastBattlePosition is { } previous && known &&
                     (position!.OverallIndex > previous.OverallIndex || position == previous && node.HasPassed) &&

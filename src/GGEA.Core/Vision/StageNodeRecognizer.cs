@@ -172,8 +172,8 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         foreach (var (number, digits) in VisibleNumbers(frame, ct))
         {
             var kind = RecognizeKind(frame, CreateLabelRoi(digits.CenterX, digits.Y, frame), digits.CenterX, templates, ct);
-            if (!WorkStageSequencePlanner.TryGetPosition(work.NormalCount, work.SideStories, work.HardCount,
-                    kind, number, out var position, work.InferFinalBoss) || position?.OverallIndex != overall) continue;
+            if (!WorkStageSequencePlanner.TryGetPosition(work, kind, number, out var position) ||
+                position?.OverallIndex != overall) continue;
             if (requirePassed && RecognizeState(frame, new Roi(digits.CenterX - 86, digits.Y + digits.Height,
                     172, track.Y + track.Height - digits.Y - digits.Height), kind, templates)
                     is not (WorkStageNodeState.Completed or WorkStageNodeState.Cleared)) continue;
@@ -246,8 +246,8 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         if (work.InferFinalBoss && kind == WorkStageKind.Normal && value == work.NormalCount) kind = WorkStageKind.Boss;
         var state = RecognizeState(screen, Clip(new Roi(marker.CenterX - 110, digits.Y + digits.Height + 8,
             220, _layout.Nodes.Y + _layout.Nodes.Height - digits.Y - digits.Height - 8), screen.Width, screen.Height), kind, templates);
-        if (state != WorkStageNodeState.Incomplete || !WorkStageSequencePlanner.TryGetPosition(
-            work.NormalCount, work.SideStories, work.HardCount, kind, value, out var position, work.InferFinalBoss) || position is null)
+        if (state != WorkStageNodeState.Incomplete ||
+            !WorkStageSequencePlanner.TryGetPosition(work, kind, value, out var position) || position is null)
             return null;
         return new(digits.CenterX, digits.CenterY, position, region, digits);
     }
@@ -297,13 +297,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
 
         WorkStagePosition? position = null;
         if (number is int stageNumber &&
-            !WorkStageSequencePlanner.TryGetPosition(
-                work.NormalCount,
-                work.SideStories,
-                work.HardCount,
-                kind,
-                stageNumber,
-                out position, work.InferFinalBoss))
+            !WorkStageSequencePlanner.TryGetPosition(work, kind, stageNumber, out position))
         {
             _log.Warn($"关卡编号与作品配置不一致：{work.Work} {kind} {stageNumber}");
         }

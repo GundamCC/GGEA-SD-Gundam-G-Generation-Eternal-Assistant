@@ -7,16 +7,9 @@ namespace GGEA.App.Tasks;
 
 public sealed partial class StageService
 {
-    // 1920×1080 挑战地图的作品中心，按从左到右排列。坐标只用于规划拖动，点击仍取实际 Logo。
-    private static readonly (int Id, int X, int Y)[] ChallengeMap =
-    [
-        (1, 782, 533), (2, 1408, 533), (13, 1665, 238), (10, 2314, 833),
-        (3, 2658, 532), (16, 3530, 822), (4, 3905, 532)
-    ];
-
     /// <summary>与作品配置共用 ID，不按普通画布的顺序或坐标选关。</summary>
-    public static IReadOnlyList<int> ChallengeWorkIds { get; } =
-        Array.AsReadOnly(ChallengeMap.Select(point => point.Id).ToArray());
+    public static IReadOnlyList<int> ChallengeWorkIds =>
+        ChallengeStageCatalog.Load().CreatePositions().Positions.Select(point => point.Id).ToArray();
 
     /// <summary>从主页或已打开的主要关卡地图进入挑战轨道。始终清除 AP 导航上下文，由挑战流程读取关卡。</summary>
     public async Task<StageNavigationResult> OpenChallengeTrackAsync(string serial, UiLayout mainLayout,
@@ -29,15 +22,12 @@ public sealed partial class StageService
         if (_logoNavigator is null)
             return StageNavigationResult.Fail(StageNavigationFailure.UnsupportedMode, "挑战模式需要作品 Logo 导航");
 
-        var available = works.Where(item => ChallengeWorkIds.Contains(item.Id)).ToArray();
+        // 坐标只用于规划拖动，点击仍取实际 Logo。目录和位置必须来自同一次加载。
+        var positions = ChallengeStageCatalog.Load().CreatePositions();
+        var available = positions.Positions.Join(works, p => p.Id, w => w.Id, (_, w) => w).ToArray();
         var target = available.FirstOrDefault(item => item.Id == work.Id);
         if (target is null || string.IsNullOrWhiteSpace(target.Screenshot))
             return StageNavigationResult.Fail(StageNavigationFailure.WorkNotConfigured, $"挑战地图未配置作品 {work.Id} 或其 Logo");
-        var positions = new StageWorkPositionsData
-        {
-            Positions = ChallengeMap.Select(point => new StageWorkPosition
-                { Id = point.Id, CanvasX = point.X, CanvasY = point.Y }).ToList()
-        };
         var track = new TemplateImages("resources/templates/stage/challenge_track.png");
         if (!fromMap)
         {

@@ -48,6 +48,8 @@ internal static class ReleaseVerification
                 string.IsNullOrWhiteSpace(w.Work) || w.HardCount is < 1 or > 5 || w.SideStories < 0) ||
                 main.HardStages.Select(w => w.Id).Distinct().Count() != main.HardStages.Count)
                 throw new InvalidDataException("主线作品目录无效。");
+            // 挑战目录引用主线 Logo，另行检查挑战的作品映射、关卡数与地图坐标。
+            _ = ChallengeStageCatalog.Load().CreateWorks(main.HardStages);
             foreach (var name in main.HardStages.Concat(history.Works).Select(w => w.Screenshot).Distinct())
             {
                 if (string.IsNullOrWhiteSpace(name) || Path.GetFileName(name) != name)

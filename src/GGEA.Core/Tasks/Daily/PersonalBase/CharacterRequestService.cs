@@ -670,6 +670,11 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     unlockDismissed = true;
                 }
             }
+            else if (!returned && !canceled && develop?.ReadConfirmation(frame, ct) is { } confirmation)
+            {
+                page = confirmation.Page;
+                exit = confirmation.Button;
+            }
             // 弹窗下方可能透出单位资料。只有本栏提交前的材料核对失败才允许取消，旧帧不能再次点击。
             else if (_upgrade is not null && !unitBackSent && !upgradeListBackSent && !returned && !canceled &&
                 _upgrade.TryReadPreview(frame, ct, out var cancelPreview))

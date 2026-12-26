@@ -5,12 +5,13 @@ using GGEA.App.Vision;
 
 namespace GGEA.App.Tasks;
 
-/// <summary>委托超时或跨刷新后，只允许沿预览、详情、路线图向外退。每层的旧帧不能再次授权退出。</summary>
+/// <summary>委托超时或跨刷新后，只允许沿开发弹窗、详情、路线图向外退。每层的旧帧不能再次授权退出。</summary>
 internal sealed class RequestDevelopmentExit(AutomationService automation, IGgeaLog log, DevelopRequest request)
 {
     internal sealed record Layer(string Page, Roi? Button, bool SeriesList = false, bool Roadmap = false);
-    private enum Stage { None, UnitInfo, Preview, Detail, Roadmap }
+    private enum Stage { None, LockedWarning, Confirm, UnitInfo, Preview, Detail, Roadmap }
     private Stage _sent;
+    private LockedPrototypeWarning? _warning;
     private readonly DevelopService _develop = new(automation, log);
     private readonly DevelopmentSeriesNavigator _series = new(automation, log);
     private readonly TemplateMatcher _matcher = new();
@@ -18,6 +19,17 @@ internal sealed class RequestDevelopmentExit(AutomationService automation, IGgea
     private readonly TemplateImages _preview = new("resources/templates/develop/delivery/preview.png");
     private readonly TemplateImages _detail = new("resources/templates/develop/delivery/unit_detail.png");
     private readonly TemplateImages _cancel = new("resources/templates/develop/delivery/cancel.png");
+
+    // 恢复时即使允许使用上锁机体，也只能逐层取消。已识别的警告须挡住下层页面，不能穿透点击。
+    internal Layer? ReadConfirmation(ScreenImage frame, CancellationToken ct)
+    {
+        if (frame.Width != 1920 || frame.Height != 1080 || string.IsNullOrWhiteSpace(request.ExecuteConfirmTemplatePath)) return null;
+        _warning ??= new(request.ExecuteConfirmTemplatePath);
+        if (_warning.Visible(frame, ct))
+            return Exit(Stage.LockedWarning, "上锁机体开发警告", _warning.ReadCancel(frame, true, ct));
+        return _warning.ReadCancel(frame, false, ct) is { } cancel
+            ? Exit(Stage.Confirm, "确认执行开发", cancel) : null;
+    }
 
     internal async Task<Layer?> ReadAsync(ScreenImage frame, CancellationToken ct, bool roadmapConfirmed = false)
     {

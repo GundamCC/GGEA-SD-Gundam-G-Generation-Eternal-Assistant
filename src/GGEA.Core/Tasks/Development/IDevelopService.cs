@@ -27,7 +27,7 @@ public enum DevelopResult
     UnitLimitReached,
     /// <summary>同帧暗态执行按钮与金币行红字共同确认金币不足。</summary>
     InsufficientCoins,
-    /// <summary>已退出上锁警告及直接开发确认层，本次尝试可改走批量开发。</summary>
+    /// <summary>已对上锁的前置机体取消直接开发，重新确认目标详情后可改走全部开发。</summary>
     LockedPrototypeCanceled,
 }
 

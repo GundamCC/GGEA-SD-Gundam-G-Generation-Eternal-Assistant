@@ -404,7 +404,7 @@ public sealed class ThemeTests
         var type = window.AutoProgressView.AutoProgressTypeCombo;
         var enemyType = window.AutoProgressView.AutoProgressFierceEnemyTypeItem;
         tabs.SelectedItem = enemyTab;
-        type.SelectedIndex = 2;
+        type.SelectedItem = enemyType;
         config.GameServer = "japan";
         config.GameLanguage = "ja";
         Invoke("UpdateFooterText");
@@ -550,6 +550,29 @@ public sealed class ThemeTests
         host.Show();
         host.UpdateLayout();
         VerifyAutoProgressOptions(window);
+        // 实际展开类型菜单，核对模板呈现的顺序和选项可见性。
+        var types = window.AutoProgressView.AutoProgressTypeCombo;
+        types.IsDropDownOpen = true;
+        var menu = (System.Windows.Controls.Primitives.Popup)types.Template.FindName("PART_Popup", types);
+        Assert.True(menu.IsOpen);
+        var list = (FrameworkElement)menu.Child;
+        list.UpdateLayout();
+        Assert.Equal(new[] { "主线关卡", "主线挑战", "历史关卡", "强敌来袭", "限时活动" },
+            types.Items.Cast<ComboBoxItem>().Select(item => item.Content?.ToString()));
+        Assert.All(types.Items.Cast<ComboBoxItem>(), item => Assert.True(item.IsVisible && item.ActualHeight > 0));
+        if (((GGEA.App.App)Application.Current).IsDarkMode &&
+            Environment.GetEnvironmentVariable("GGEA_UI_PREVIEW_DIR") is { Length: > 0 } directory)
+        {
+            System.IO.Directory.CreateDirectory(directory);
+            var preview = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(list.ActualWidth),
+                (int)Math.Ceiling(list.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+            preview.Render(list);
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(preview));
+            using var file = System.IO.File.Create(System.IO.Path.Combine(directory, "progress-types.png"));
+            encoder.Save(file);
+        }
+        types.IsDropDownOpen = false;
         var toggle = (System.Windows.Controls.Primitives.ToggleButton)combo.Template.FindName("ToggleButton", combo);
         toggle.IsChecked = true;
         Assert.True(combo.IsDropDownOpen);
@@ -612,14 +635,22 @@ public sealed class ThemeTests
         const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
         typeof(MainWindow).GetField("_hardStages", flags)!.SetValue(window, catalog.HardStages);
         Assert.Equal(Visibility.Collapsed, view.AutoProgressChallengeTeamsHint.Visibility);
+        view.AutoProgressTypeCombo.SelectedItem = view.AutoProgressHistoryTypeItem;
+        var history = view.AutoProgressWorkCombo.Items.Cast<AutoProgressTarget>().ToArray();
+        view.AutoProgressWorkCombo.SelectedItem = history.First(item => item.HistoryWork!.AnotherCount > 0);
+        Assert.Equal(Visibility.Collapsed, view.AutoProgressHistoryBossCheck.Visibility);
+        view.AutoProgressWorkCombo.SelectedItem = history.First(item => item.HistoryWork!.AnotherCount == 0);
+        Assert.Equal(Visibility.Visible, view.AutoProgressHistoryBossCheck.Visibility);
         view.AutoProgressTypeCombo.SelectedItem = view.AutoProgressChallengeTypeItem;
+        Assert.Equal(Visibility.Collapsed, view.AutoProgressHistoryBossCheck.Visibility);
         Assert.Equal(Visibility.Visible, view.AutoProgressChallengeTeamsHint.Visibility);
         var targets = view.AutoProgressWorkCombo.Items.Cast<AutoProgressTarget>().ToArray();
         Assert.Equal(new[] { 1, 2, 13, 10, 3, 16, 4 }, targets.Select(t => t.MainWork!.Id));
         Assert.All(targets, t => Assert.True(t.IsChallenge));
         Assert.Same(targets[0], view.AutoProgressWorkCombo.SelectedItem);
         var zeta = targets[1];
-        Assert.Equal("挑战模式 · 推进至 HARD 3", zeta.Summary);
+        Assert.Equal("主线挑战 · 推进至 HARD 3", zeta.Summary);
+        Assert.Equal(13, targets[0].MainWork!.NormalCount);
         view.AutoProgressWorkCombo.SelectedItem = zeta;
         var add = view.AutoProgressAddButton;
         add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -627,7 +658,7 @@ public sealed class ThemeTests
         Assert.Same(zeta, Assert.Single(view.AutoProgressQueueList.Items.Cast<AutoProgressTarget>()));
         view.AutoProgressTypeCombo.SelectedIndex = 0;
         Assert.Equal(Visibility.Visible, view.AutoProgressChallengeTeamsHint.Visibility);
-        var main = view.AutoProgressWorkCombo.Items.Cast<AutoProgressTarget>().Single(t => t.MainWork == zeta.MainWork);
+        var main = view.AutoProgressWorkCombo.Items.Cast<AutoProgressTarget>().Single(t => t.MainWork?.Id == zeta.MainWork!.Id);
         Assert.False(main.IsChallenge);
         view.AutoProgressWorkCombo.SelectedItem = main;
         add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

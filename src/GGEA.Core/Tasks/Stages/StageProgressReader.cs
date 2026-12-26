@@ -111,8 +111,8 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                 if ((Challenge || first is not null && first.Position == next.Position &&
                     Math.Abs(first.NumberRegion.CenterX - next.NumberRegion.CenterX) <= 8 &&
                     Math.Abs(first.NumberRegion.CenterY - next.NumberRegion.CenterY) <= 12) &&
-                    WorkStageSequencePlanner.TryGetPosition(work.NormalCount, work.SideStories, work.HardCount,
-                        next.Position.Kind, next.Position.Number, out var expected, work.InferFinalBoss) && expected == next.Position)
+                    WorkStageSequencePlanner.TryGetPosition(work, next.Position.Kind, next.Position.Number,
+                        out var expected) && expected == next.Position)
                 {
                     ct.ThrowIfCancellationRequested();
                     if (next.Position == current.Position)
