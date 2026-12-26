@@ -60,6 +60,7 @@ public sealed partial class SortieFlowService
 
         var screen = ImageCodec.DecodePng(await _automation.ScreenshotAsync(serial, ct));
         if (await HandleTerminalStateAsync(serial, screen, ct) is { } initialTerminal) return initialTerminal;
+        await DeclineHiddenBattleAsync(serial, screen, recovery.HiddenBattle, ct);
         var waitBudget = TimeSpan.FromMilliseconds(Math.Max(0, continueWaitTimeoutMs));
         var lastBattleProgress = recovery.Clock.GetTimestamp();
         ScreenImage? previousAutoBattle = null;
@@ -70,6 +71,7 @@ public sealed partial class SortieFlowService
 
             var fresh = ImageCodec.DecodePng(await _automation.ScreenshotAsync(serial, ct));
             if (await HandleTerminalStateAsync(serial, fresh, ct) is { } terminal) return terminal;
+            if (await DeclineHiddenBattleAsync(serial, fresh, recovery.HiddenBattle, ct)) continue;
 
             if (await HandleSettlementContinuationAsync(serial, fresh, ct, recovery.ForAutoProgress,
                 sortieOpening: !recovery.ForAutoProgress)) continue;
@@ -124,6 +126,16 @@ public sealed partial class SortieFlowService
 
         _log.Warn($"等待继续按钮超时（{continueWaitTimeoutMs}ms）");
         return SortieFlowResult.ContinueTimeout;
+    }
+
+    /// <summary>只在提示与蓝色“不挑战”同帧命中时点击。后续必须重新观察真实结算。</summary>
+    private async Task<bool> DeclineHiddenBattleAsync(string serial, ScreenImage screen,
+        ChallengeHiddenBattle? hiddenBattle, CancellationToken ct)
+    {
+        if (hiddenBattle?.TakeDecline(_matcher, screen, ct) is not { } button) return false;
+        await _automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
+        _log.Info("挑战模式已选择不挑战隐藏战斗，等待本关结算。");
+        return true;
     }
 
     /// <summary>

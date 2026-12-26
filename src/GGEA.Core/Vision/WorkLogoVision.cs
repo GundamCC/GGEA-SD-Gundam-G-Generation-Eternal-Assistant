@@ -13,6 +13,9 @@ public sealed class WorkLogoVision : IWorkLogoVision
     public static readonly Roi OverviewTitleRoi = new(123, 120, 510, 180);
     public static readonly Roi MainStageTitleRoi = new(0, 0, 737, 104);
     public static readonly Roi SelectRoi = new(1484, 816, 436, 144);
+    public static readonly Roi ChallengeTrackRoi = new(450, 90, 358, 100);
+    private static readonly Roi ModeSwitchRoi = new(0, 830, 360, 140);
+    private static readonly Roi ChallengeOverviewRoi = new(30, 760, 305, 70);
     private static readonly double[] CanvasScales = [0.414, 0.417, 0.420, 0.423];
     private static readonly double[] OverviewScales = [0.417, 0.43, 0.44, 0.445, 0.45, 0.46, 0.48, 0.50, 0.55];
     private readonly IAdbService _adb;
@@ -36,29 +39,46 @@ public sealed class WorkLogoVision : IWorkLogoVision
     }
 
     /// <summary>标题、按钮和页面标识共享同一帧，只有验证失败时才扫描画布作品。</summary>
-    public async Task<WorkLogoObservation> ObserveAsync(string serial, HardStageEntry target,
+    public Task<WorkLogoObservation> ObserveAsync(string serial, HardStageEntry target,
         IReadOnlyList<HardStageEntry> works, CancellationToken ct)
+        => ObserveMapAsync(serial, target, works, StageMapMode.Main, ct);
+
+    public Task<WorkLogoObservation> ObserveChallengeAsync(string serial, HardStageEntry target,
+        IReadOnlyList<HardStageEntry> works, CancellationToken ct)
+        => ObserveMapAsync(serial, target, works, StageMapMode.Challenge, ct);
+
+    private async Task<WorkLogoObservation> ObserveMapAsync(string serial, HardStageEntry target,
+        IReadOnlyList<HardStageEntry> works, StageMapMode mode, CancellationToken ct)
     {
         var png = await _adb.ScreenshotAsync(serial, ct);
-        return (await Task.Run(() => Inspect(png, target, works, ct), ct)) with { ScreenshotPng = png };
+        return (await Task.Run(() => Inspect(png, target, works, ct, mode), ct)) with { ScreenshotPng = png };
     }
 
     /// <summary>可对已采集的真实截图执行相同识别流程，供离线回归验证使用。</summary>
     public WorkLogoObservation Inspect(byte[] png, HardStageEntry target,
-        IReadOnlyList<HardStageEntry> works, CancellationToken ct = default)
+        IReadOnlyList<HardStageEntry> works, CancellationToken ct = default, StageMapMode mode = StageMapMode.Main)
     {
         var screen = ImageCodec.DecodePng(png);
         if (screen.Width != 1920 || screen.Height != 1080)
             throw new InvalidOperationException("作品 Logo 导航仅支持已校准的 1920×1080 截图");
-        using var gray = Cv2.ImDecode(png, ImreadModes.Grayscale);
-        // 挑战地图也使用“主要关卡”标题及作品 Logo；左下 STORY 入口证明当前不是普通地图。
-        // 将其作为错误页面交给主界面恢复，禁止使用挑战地图的位置推算普通作品坐标。
-        var story = Path.Combine(Path.GetDirectoryName(_mainStageTemplate)!, "challenge_story.png");
-        if (MatchControl(screen, story, new Roi(0, 830, 360, 140)) is not null)
+        // 两个模式共用标题和作品 Logo，依据左下反向入口区分地图，详情则另看作品名上方的红色标记。
+        var stage = Path.GetDirectoryName(_mainStageTemplate)!;
+        // 挑战选关页的“出击准备”与详情页“选择”共用底纹，不能用按钮外观将选关页当成作品详情。
+        if (MatchControl(screen, Path.Combine(stage, "challenge_track.png"), ChallengeTrackRoi) is not null)
+            return new(false, null, false, false, []) { Diagnostic = "已处于挑战选关页" };
+        var story = MatchControl(screen, Path.Combine(stage, "challenge_story.png"), ModeSwitchRoi) is not null;
+        if (story && mode == StageMapMode.Main)
             return new(false, null, false, false, []) { Diagnostic = "已识别挑战地图 STORY 入口" };
+        var main = MatchControl(screen, _mainStageTemplate, MainStageTitleRoi) is not null;
+        if (mode == StageMapMode.Challenge &&
+            MatchControl(screen, Path.Combine(stage, "challenge_mode.png"), ModeSwitchRoi) is { } challenge)
+            return new(false, null, false, main, []) { ChallengeButton = challenge, StoryVisible = story };
+        var challengeOverview = MatchControl(screen, Path.Combine(stage, "challenge_overview.png"), ChallengeOverviewRoi) is not null;
+        if (challengeOverview && mode == StageMapMode.Main)
+            return new(false, null, false, false, []) { Diagnostic = "已识别挑战作品详情，拒绝普通关卡导航" };
         var select = MatchControl(screen, _options.WorkSelectTemplatePath, SelectRoi);
         var closed = MatchControl(screen, _options.WorkSelectClosedTemplatePath, SelectRoi) is not null;
-        var main = MatchControl(screen, _mainStageTemplate, MainStageTitleRoi) is not null;
+        using var gray = Cv2.ImDecode(png, ImreadModes.Grayscale);
         var title = MatchLogo(gray, target, OverviewTitleRoi, OverviewScales, false, ct);
         var titleVisible = title is not null && title.Confidence >= 0.80;
         // SEED 与 Recollection 的主体极相似，标题必须胜过同族模板，不能只命中共同文字。
@@ -73,7 +93,7 @@ public sealed class WorkLogoVision : IWorkLogoVision
             }
         }
         if (titleVisible && (select is not null || closed))
-            return new(true, select, closed, main, []);
+            return new(true, select, closed, main, []) { ChallengeOverviewVisible = challengeOverview };
 
         var matches = new List<WorkLogoMatch>();
         var candidates = new List<WorkLogoMatch>();
@@ -111,6 +131,8 @@ public sealed class WorkLogoVision : IWorkLogoVision
             $"分数={targetCandidate.Confidence:F3},位置=({targetCandidate.X},{targetCandidate.Y}),通过={unambiguous.Any(match => match.WorkId == target.Id)}";
         return new(titleVisible, select, closed, main, unambiguous)
         {
+            StoryVisible = story,
+            ChallengeOverviewVisible = challengeOverview,
             Diagnostic = $"目标作品 {target.Id}=[{targetDiagnostic}]，同位置候选=[{competitors}]，Logo最佳候选=[{best}]，缺失素材作品=[{string.Join(",", missing)}]"
         };
     }

@@ -9,6 +9,54 @@ namespace GGEA.Tests;
 /// <summary>Logo 导航与原 HARD 确认、连续作品上下文的集成边界。</summary>
 public sealed class StageLogoIntegrationTests
 {
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Challenge_UsesOwnPositionsAndChecksTrackBeforeSuccess(bool fromMap, bool challengeTrack)
+    {
+        var frame = challengeTrack
+            ? TestImageFactory.StageFrame("resources/templates/stage/challenge_track.png", 521, 109)
+            : TestImageFactory.StageFrame();
+        var adb = new FakeAdbService(fromMap ? frame : TestImageFactory.CreateStageMenuPng());
+        if (!fromMap) adb.EnqueueScreenshots(frame);
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log, textOcr: TapToNextOcrSamples.SharedOcr);
+        var navigator = new Navigator();
+        var service = new StageService(automation, new FakeStageWorkRecognizer(), log,
+            new() { PageSettleMs = 0, TitleWaitTimeoutMs = 0 }, logoNavigator: navigator);
+        var (main, stage, positions, works) = Data();
+        service.Context.SetWorkStageList("test", StageMapMode.Main, 1, 3);
+        var result = fromMap
+            ? await service.OpenChallengeTrackAsync("test", main, stage, works, works[1], fromMap: true)
+            : await service.EnterWorkPageAsync("test", main, stage, positions, works, 2, StageMapMode.Challenge);
+
+        Assert.Equal(challengeTrack, result.Success);
+        if (!challengeTrack) Assert.Equal(StageNavigationFailure.TitleNotRecognized, result.Failure);
+        Assert.False(service.Context.IsReliable);
+        Assert.Equal(fromMap ? 0 : 2, adb.Taps.Count);
+        Assert.Empty(navigator.Requests);
+        Assert.Equal((2, 1408, 533), navigator.ChallengeTarget);
+        Assert.Equal(new[] { 1, 2, 13, 10, 3, 16, 4 }, StageService.ChallengeWorkIds);
+    }
+
+    [Fact]
+    public async Task Challenge_UnsupportedWorkStopsBeforeOpeningStage()
+    {
+        var adb = new FakeAdbService(TestImageFactory.CreateStageMenuPng());
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        var navigator = new Navigator();
+        var service = new StageService(automation, new FakeStageWorkRecognizer(), log, Options(), logoNavigator: navigator);
+        var (main, stage, _, _) = Data();
+        var unsupported = new HardStageEntry { Id = 20, Screenshot = "logo_l_series_1750.webp" };
+        var result = await service.OpenChallengeTrackAsync("test", main, stage, [unsupported], unsupported);
+        Assert.Equal(StageNavigationFailure.WorkNotConfigured, result.Failure);
+        Assert.Empty(adb.Taps);
+        Assert.Empty(adb.Swipes);
+        Assert.Null(navigator.ChallengeTarget);
+    }
+
     /// <summary>Logo 导航入口同样必须确认关卡标题，不能将卡住的主界面交给作品恢复流程。</summary>
     [Fact]
     public async Task MenuTitleMissing_DoesNotStartLogoNavigation()
@@ -132,6 +180,15 @@ public sealed class StageLogoIntegrationTests
     private sealed class Navigator : IWorkLogoNavigator
     {
         public List<int> Requests { get; } = [];
+        public (int Id, int X, int Y)? ChallengeTarget { get; private set; }
+        public Task<WorkLogoNavigationResult> OpenChallengeAsync(string serial, UiLayout mainLayout, UiLayout stageLayout,
+            StageWorkPositionsData positions, IReadOnlyList<HardStageEntry> works, HardStageEntry target, CancellationToken ct)
+        {
+            var point = positions.Find(target.Id)!;
+            ChallengeTarget = (target.Id, point.CanvasX, point.CanvasY);
+            return Task.FromResult(Response);
+        }
+
         public WorkLogoNavigationResult Response { get; init; } = new(StageNavigationResult.Ok("confirmed"), 100);
         public Task<WorkLogoNavigationResult> OpenAsync(string serial, UiLayout mainLayout, UiLayout stageLayout,
             StageWorkPositionsData positions, IReadOnlyList<HardStageEntry> works, HardStageEntry target, CancellationToken ct)

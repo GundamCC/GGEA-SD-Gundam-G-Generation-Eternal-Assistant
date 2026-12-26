@@ -46,7 +46,7 @@ public partial class MainWindow
         queueView.Refresh();
         AutoProgressView.AutoProgressEmptyText.Visibility = AvailableAutoProgressTargets().Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (!available)
-            AutoProgressView.AutoProgressStatusText.Text = L.Text("主线推进至最终 HARD；历史复核双 100%。出击会消耗 AP。");
+            AutoProgressView.AutoProgressStatusText.Text = L.Text("主线和挑战推进至最终 HARD，历史可选攻略 BOSS。所需 AP 以游戏显示为准。");
         UpdateDailySelectAllState();
     }
 }

@@ -185,6 +185,128 @@ public sealed class WorkLogoNavigatorTests
     private static WorkLogoMatch Match(int id = 1, int x = 1000, int y = 500, double score = 0.95)
         => new(id, score, new Roi(x - 50, y - 30, 100, 60));
     private static WorkLogoObservation Canvas(params WorkLogoMatch[] matches) => new(false, null, false, true, matches);
+    private static WorkLogoObservation OrdinaryMap => Canvas(Match()) with
+        { ChallengeButton = new TemplateMatchResult(new Roi(50, 849, 219, 32), .99) };
+    private static WorkLogoObservation ChallengeMap => Canvas(Match()) with { StoryVisible = true };
+    private static WorkLogoObservation ChallengeDetail => Confirmed with { ChallengeOverviewVisible = true };
+
+    /// <summary>切换只发一次，忽略旧帧；一帧解放提示优先于背景，标题淡出后仍可选择实际作品。</summary>
+    [Fact]
+    public async Task Challenge_SwitchOnceHandlesUnlockAndUsesOneFrameTarget()
+    {
+        var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+        TapToNextOcrSamples.Paste(pixels, 1920, 320, 80, 800, 950);
+        var prompt = ChallengeMap with { ScreenshotPng = ImageCodec.EncodePng(pixels, 1920, 1080) };
+        var test = new Scenario(OrdinaryMap, OrdinaryMap, prompt,
+            ChallengeMap with { MainStageVisible = false, Works = [] },
+            Canvas(Match()) with { MainStageVisible = false }, ChallengeDetail)
+            { Challenge = true, ObservationWaitMs = 15000 };
+
+        var result = await test.Run();
+
+        Assert.True(result.Result.Success, result.Result.Message);
+        Assert.Equal(4, test.Adb.Taps.Count);
+        Assert.Equal((174, 883), test.Adb.Taps[0]);
+        Assert.InRange(test.Adb.Taps[1].Y, 920, 1079);
+        Assert.Equal(new[] { (1000, 500), (Select.CenterX, Select.CenterY) }, test.Adb.Taps.Skip(2));
+        Assert.Equal(0, test.HomeCalls);
+    }
+
+    /// <summary>已经在挑战地图时不碰 STORY；普通作品详情即使标题和选择按钮齐全也不能授权。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Challenge_AlreadyOnMapRequiresChallengeDetail(bool correctMode)
+    {
+        var test = new Scenario(ChallengeMap, correctMode ? ChallengeDetail : Confirmed)
+            { Challenge = true, ObservationCostMs = 1000, ObservationWaitMs = 1000 };
+        var result = await test.Run();
+        Assert.Equal(correctMode, result.Result.Success);
+        Assert.Equal((1000, 500), test.Adb.Taps[0]);
+        Assert.Equal(correctMode ? 2 : 1, test.Adb.Taps.Count);
+        if (correctMode) Assert.Equal((Select.CenterX, Select.CenterY), test.Adb.Taps[1]);
+    }
+
+    /// <summary>缺少页面标题不能切换，切换后缺少 STORY 不能点击普通作品或重发切换。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Challenge_MissingMapProofNeverUsesBackground(bool mainVisible)
+    {
+        var test = new Scenario(OrdinaryMap with { MainStageVisible = mainVisible })
+            { Challenge = true, ObservationCostMs = 1000, ObservationWaitMs = 1000 };
+        Assert.False((await test.Run()).Result.Success);
+        if (mainVisible) Assert.Equal((174, 883), Assert.Single(test.Adb.Taps));
+        else Assert.Empty(test.Adb.Taps);
+        Assert.Empty(test.Adb.Swipes);
+    }
+
+    /// <summary>挑战地图最右端没有完整作品时仅右拖查找，等待惯性结束后按新位置进入作品。</summary>
+    [Fact]
+    public async Task Challenge_EmptyRightEndSearchesLeftAndReacquiresPosition()
+    {
+        var empty = ChallengeMap with { Works = [] };
+        var test = new Scenario(empty, empty, Canvas(Match(x: 890)), ChallengeMap, ChallengeMap, ChallengeDetail)
+            { Challenge = true, ObservationCostMs = 1000, ObservationWaitMs = 1000 };
+        Assert.True((await test.Run()).Result.Success);
+        var swipe = Assert.Single(test.Adb.Swipes);
+        Assert.True(swipe.X2 > swipe.X1);
+        Assert.Equal(new[] { (1000, 500), (Select.CenterX, Select.CenterY) }, test.Adb.Taps);
+    }
+
+    /// <summary>首段拖动后的旧帧不重发手势，迟到的实际位移仍能授权下一段。</summary>
+    [Fact]
+    public async Task Challenge_DelayedSwipeContinuesAcrossScreens()
+    {
+        var first = Canvas(Match(2, 500)) with { StoryVisible = true };
+        var test = new Scenario(first, first, first, Canvas(Match(2, 1200)), ChallengeMap, ChallengeMap, ChallengeDetail)
+            { Challenge = true, ObservationWaitMs = 15000 };
+        Assert.True((await test.Run()).Result.Success);
+        Assert.Equal(2, test.Adb.Swipes.Count);
+        Assert.All(test.Adb.Swipes, swipe => Assert.True(swipe.X2 > swipe.X1));
+        Assert.Equal(0, test.HomeCalls);
+        Assert.Equal(new[] { (1000, 500), (Select.CenterX, Select.CenterY) }, test.Adb.Taps);
+    }
+
+    /// <summary>普通入口重现后又消失，不能用随后出现的普通 Logo 继续操作，也不能反复切换。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Challenge_OrdinaryMapRevokesPreviousStoryConfirmation(bool startOnOrdinary)
+    {
+        var empty = ChallengeMap with { Works = [] };
+        var test = new Scenario(startOnOrdinary ? OrdinaryMap : empty, empty, OrdinaryMap, OrdinaryMap,
+            Canvas(Match(x: 760)), ChallengeMap, ChallengeDetail)
+            { Challenge = true, ObservationWaitMs = 15000 };
+        Assert.True((await test.Run()).Result.Success);
+        Assert.Equal(startOnOrdinary ? 1 : 0, test.Adb.Taps.Count(tap => tap == (174, 883)));
+        Assert.DoesNotContain((760, 500), test.Adb.Taps);
+        Assert.Equal(new[] { (1000, 500), (Select.CenterX, Select.CenterY) }, test.Adb.Taps.TakeLast(2));
+    }
+
+    /// <summary>即使冷却期间反复看到同一帧解锁提示，挑战导航也必须耗尽观察预算并停止。</summary>
+    [Fact]
+    public async Task Challenge_RepeatedUnlockCannotExtendObservationBudget()
+    {
+        var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+        TapToNextOcrSamples.Paste(pixels, 1920, 320, 80, 800, 950);
+        var prompt = ChallengeMap with { ScreenshotPng = ImageCodec.EncodePng(pixels, 1920, 1080) };
+        var directory = Path.Combine(Path.GetTempPath(), "ggea-challenge-" + Guid.NewGuid());
+        var test = new Scenario(prompt, prompt, ChallengeMap, ChallengeDetail)
+        {
+            Challenge = true, MaxAttempts = 2, Evidence = new RecognitionEvidence(directory, new TestLog())
+        };
+        try
+        {
+            var result = await test.Run();
+            Assert.False(result.Result.Success);
+            Assert.Contains("超过最大观察次数", result.Result.Message);
+            Assert.Equal(2, test.Observations);
+            Assert.InRange(Assert.Single(test.Adb.Taps).Y, 920, 1079);
+            Assert.Empty(test.Adb.Swipes);
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
 
     /// <summary>同帧两项成立才点击选择，且使用按钮实际位置。</summary>
     [Fact]
@@ -456,6 +578,7 @@ public sealed class WorkLogoNavigatorTests
         public RecognitionEvidence? Evidence { get; init; }
         public bool EnableDownload { get; init; }
         public bool AllowDownload { get; init; }
+        public bool Challenge { get; init; }
         private readonly ObservationClock _clock = new();
 
         public Scenario(params WorkLogoObservation[] states)
@@ -463,6 +586,10 @@ public sealed class WorkLogoNavigatorTests
             _states = new(states);
             _last = states[^1];
         }
+
+        public Task<WorkLogoObservation> ObserveChallengeAsync(string serial, HardStageEntry target,
+            IReadOnlyList<HardStageEntry> works, CancellationToken ct)
+            => ObserveAsync(serial, target, works, ct);
 
         public async Task<WorkLogoObservation> ObserveAsync(string serial, HardStageEntry target,
             IReadOnlyList<HardStageEntry> works, CancellationToken ct)
@@ -494,11 +621,12 @@ public sealed class WorkLogoNavigatorTests
                     Path.Combine(AppContext.BaseDirectory, "resources/ja/templates/dialog/download.png"),
                     Path.Combine(AppContext.BaseDirectory, "resources/ja/templates/dialog/cancel.png"), .85) : null,
                 AllowDownload);
-            return await navigator.OpenAsync("test",
-                new() { Anchors = [new() { Name = "navStage", X = 1000, Y = 977 }] },
-                new() { Anchors = [new() { Name = "mainStage", X = 430, Y = 770 }, new() { Name = "stageBack", X = 130, Y = 52 }] },
-                new() { Positions = [new() { Id = 1, CanvasX = TargetCanvasX, CanvasY = TargetCanvasY }, new() { Id = 2, CanvasX = OtherCanvasX }, new() { Id = 3, CanvasX = 0 }] },
-                [Target, Other], Target, ct);
+            var main = new UiLayout { Anchors = [new() { Name = "navStage", X = 1000, Y = 977 }] };
+            var stage = new UiLayout { Anchors = [new() { Name = "mainStage", X = 430, Y = 770 }, new() { Name = "stageBack", X = 130, Y = 52 }] };
+            var positions = new StageWorkPositionsData { Positions = [new() { Id = 1, CanvasX = TargetCanvasX, CanvasY = TargetCanvasY }, new() { Id = 2, CanvasX = OtherCanvasX }, new() { Id = 3, CanvasX = 0 }] };
+            return Challenge
+                ? await navigator.OpenChallengeAsync("test", main, stage, positions, [Target, Other], Target, ct)
+                : await navigator.OpenAsync("test", main, stage, positions, [Target, Other], Target, ct);
         }
     }
 

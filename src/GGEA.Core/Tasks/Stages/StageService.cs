@@ -126,12 +126,15 @@ public sealed partial class StageService
         StageMapMode mode = StageMapMode.Main,
         CancellationToken ct = default)
     {
-        if (mode != StageMapMode.Main)
+        if (mode == StageMapMode.Challenge)
         {
-            return StageNavigationResult.Fail(
-                StageNavigationFailure.UnsupportedMode,
-                "挑战模式尚未启用，已保留独立导航模式入口");
+            var challengeWork = works.FirstOrDefault(work => work.Id == workId);
+            return challengeWork is null
+                ? StageNavigationResult.Fail(StageNavigationFailure.WorkNotConfigured, $"未配置挑战作品 {workId}")
+                : await OpenChallengeTrackAsync(serial, mainLayout, stageLayout, works, challengeWork, ct);
         }
+        if (mode != StageMapMode.Main)
+            return StageNavigationResult.Fail(StageNavigationFailure.UnsupportedMode, "未知关卡导航模式");
 
         var target = positions.Find(workId);
         var targetWork = works.FirstOrDefault(work => work.Id == workId);

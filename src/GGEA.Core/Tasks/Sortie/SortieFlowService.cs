@@ -138,11 +138,20 @@ public sealed partial class SortieFlowService
         int againPollIntervalMs = 5000,
         int againWaitTimeoutMs = 600000,
         CancellationToken ct = default, TimeProvider? recoveryTimeProvider = null, string? recoverySortieTemplate = null,
-        bool forAutoProgress = false, string? eventAttemptHint = null)
+        bool forAutoProgress = false, string? eventAttemptHint = null, bool challenge = false)
     {
         var attemptDialog = new EventAttemptDialog(eventAttemptHint);
         var recovery = new FarmRecoverySession(allowDownload, allowEmptySlotSortie, allowTerrainUnsuitableSortie,
-            recoverySortieTemplate, recoveryTimeProvider, forAutoProgress);
+            recoverySortieTemplate, recoveryTimeProvider, forAutoProgress)
+        {
+            HiddenBattle = forAutoProgress && challenge ? ChallengeHiddenBattle.Create() : null
+        };
+        if (recovery.HiddenBattle is not null)
+        {
+            // 倒计时可能在战斗中途开始，短关也要从战斗开始观察。普通主线与刷本沿用各自的间隔。
+            continueStartDelayMs = 0;
+            continuePollIntervalMs = Math.Min(1000, continuePollIntervalMs);
+        }
         if (!forAutoProgress) _log.Info("已点击首轮出击，开始检查编制、下载、开场、战斗和结算页面。");
         // 首轮刷本和 HARD 推图共用一次加载预算，处理弹窗或重复看到准备页都不重新计时。
         var startedAt = recovery.Clock.GetTimestamp();

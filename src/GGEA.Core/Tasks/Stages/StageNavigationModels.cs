@@ -1,8 +1,7 @@
 namespace GGEA.App.Tasks;
 
 /// <summary>
-/// 主要关卡画布模式。挑战模式暂未启用，但从导航模型层保留独立模式，
-/// 便于后续复用相同的作品绝对坐标。
+/// 主要关卡的两种画布共用作品 ID 和 Logo，位置与进入后的关卡语义各自独立。
 /// </summary>
 public enum StageMapMode
 {

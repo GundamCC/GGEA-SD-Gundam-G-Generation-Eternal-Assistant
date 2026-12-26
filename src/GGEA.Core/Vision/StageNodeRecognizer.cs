@@ -7,7 +7,7 @@ using GGEA.App.Tasks;
 
 namespace GGEA.App.Vision;
 
-/// <summary>关卡节点识别结果。只有黄色选中效果、类型和编号都可信时 Position 才非空。</summary>
+/// <summary>关卡节点识别结果。只有选中效果、类型和编号都可信时 Position 才非空。</summary>
 public sealed record StageNodeRecognition(
     int CenterX,
     int CenterY,
@@ -32,7 +32,7 @@ public sealed record StageNodeRecognition(
 /// <summary>左侧具体关卡节点识别接口，便于导航流程在标题识别失败时安全回退。</summary>
 public interface IStageNodeRecognizer
 {
-    /// <summary>识别当前黄色光圈选中的关卡节点。</summary>
+    /// <summary>识别当前轨道光圈选中的关卡节点。</summary>
     Task<StageNodeRecognition?> RecognizeSelectedAsync(
         string serial,
         HardStageEntry work,
@@ -54,12 +54,15 @@ public interface IStageNextNodeRecognizer
 public sealed record StageNodeLayout(Roi Nodes, Roi NextMarkers, int HaloTop)
 {
     public static StageNodeLayout Main { get; } = new(new(0, 600, 1015, 380), new(0, 400, 1015, 380), 800);
+    // 挑战和故事共用轨道几何，只有经挑战导航确认的会话使用红色光圈。
+    public static StageNodeLayout Challenge { get; } = Main with { RedHalo = true };
+    internal bool RedHalo { get; private init; }
     public static StageNodeLayout History { get; } = new(new(0, 300, 1015, 400), new(0, 160, 1015, 440), 480);
 }
 
 /// <summary>
 /// 作品具体关卡识别器。
-/// 黄色光圈在左下轨道确定选中节点，再读取其类型、数字和状态；
+/// 依据轨道模式的选中光圈确定节点，再读取其类型、数字和状态；
 /// NEXT 单独向上扩展搜索并关联下方节点，两者均排除右侧详情内容。
 /// </summary>
 public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageNextNodeRecognizer, IDisposable
@@ -89,6 +92,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
     private readonly Func<int, CancellationToken, Task> _delay;
     private readonly RecognitionEvidence? _evidence;
     private readonly StageNodeLayout _layout;
+    internal bool IsChallenge => _layout.RedHalo;
     // 同一识别器由设备任务串行调用；只保留本次观察的失败帧，成功或下一次观察时清除。
     private RecognitionFrame? _lastFailure;
 
@@ -123,7 +127,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         _numberRecognizer.Validate();
     }
 
-    /// <summary>截取当前页面并识别被黄色光圈选中的具体关卡。</summary>
+    /// <summary>截取当前页面并识别被光圈选中的具体关卡。</summary>
     public async Task<StageNodeRecognition?> RecognizeSelectedAsync(
         string serial,
         HardStageEntry work,
@@ -269,8 +273,8 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         if (selected is null)
         {
             _log.Info(candidates.Count == 0
-                ? "关卡轨道暂未找到完整黄色选中效果，等待新截图。"
-                : "关卡轨道存在多个黄色选中候选，等待唯一目标。");
+                ? (_layout.RedHalo ? "挑战轨道暂未找到红色选中光圈，等待新截图。" : "关卡轨道暂未找到完整黄色选中效果，等待新截图。")
+                : "关卡轨道存在多个选中候选，等待唯一目标。");
             return null;
         }
 
@@ -338,6 +342,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
     /// </summary>
     private List<Roi> FindSelectedHalos(ScreenImage screen, Roi roi)
     {
+        if (_layout.RedHalo) return FindChallengeHalos(screen, roi);
         var width = roi.Width;
         var height = roi.Height;
         var pixels = new bool[width * height];

@@ -43,6 +43,25 @@ public sealed class StageNextNodeTests
     }
 
     [Fact]
+    public async Task Challenge_OneFrameNextSelectsAndConfirmsActualNewNode()
+    {
+        using var scene = new Scene("intermittent", afterBattleState: WorkStageNodeState.Cleared);
+        var selected = await scene.ReadChallenge();
+        Assert.Equal(2, selected.Number);
+        Assert.Equal(1, scene.NextCalls);
+        Assert.Single(scene.Adb.Taps);
+        Assert.True(scene.SelectedCalls >= 2);
+    }
+
+    [Fact]
+    public async Task Challenge_MissingNextStopsWithoutRepeatingClearedStage()
+    {
+        using var scene = new Scene("missing", afterBattleState: WorkStageNodeState.Cleared);
+        await Assert.ThrowsAsync<TimeoutException>(scene.ReadChallenge);
+        Assert.Empty(scene.Adb.Taps);
+    }
+
+    [Fact]
     public async Task IntermittentNext_ClicksOnceAndVerifiesSelectedNode()
     {
         using var scene = new Scene("intermittent", afterBattleState: WorkStageNodeState.Completed);
@@ -369,6 +388,12 @@ public sealed class StageNextNodeTests
 
         /// <summary>使用真实原页业务入口，不以直接调用候选识别代替流程验证。</summary>
         public Task<StageNodeRecognition> Read() => _stage.ReadCurrentWorkForProgressAsync("test", Work, _cts.Token);
+
+        public Task<StageNodeRecognition> ReadChallenge() =>
+            new StageProgressReader(_automation, this, new TestLog(),
+                new StageNavigationOptions { PageSettleMs = 0, TitlePollIntervalMs = 1, TitleWaitTimeoutMs = 100 },
+                (_, _) => Task.CompletedTask) { Challenge = true }
+            .ReadCurrentWorkForProgressAsync("test", Work, _cts.Token);
 
         /// <summary>先保留候选，再模拟流程异常后的新帧诊断；诊断不能授权消费候选。</summary>
         public async Task CheckAbnormalNextFrame()

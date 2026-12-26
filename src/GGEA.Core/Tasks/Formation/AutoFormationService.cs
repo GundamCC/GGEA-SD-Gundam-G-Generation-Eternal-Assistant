@@ -30,6 +30,9 @@ public sealed record AutoFormationTemplates(
     string Sortie, string EmptyUnit, string EmptyPilot, string UnableToSortie,
     string AutoFormButton, string AutoFormTitle, string Confirm, string LockedUnit)
 {
+    /// <summary>挑战准备页的两栏都是系列部队，调整权限仍按原有栏位分别生效。</summary>
+    public bool Challenge { get; init; }
+
     /// <summary>按当前仓库的单位/驾驶员拆分素材构造路径，不依赖已移除的旧单位文件名。</summary>
     public static AutoFormationTemplates FromConfig(AppConfig config) => new(
         ConfigService.ResolvePath(config.SortieTemplate),
@@ -267,7 +270,7 @@ public sealed class AutoFormationService
     }
 
     /// <summary>剩余空位是编制资源有限时的正常回退，只说明将依旧出击，不伪报阵容已补齐。</summary>
-    private static void ReportRemainingSlots(FormationTeam team, Action<string> report)
+    private void ReportRemainingSlots(FormationTeam team, Action<string> report)
         => report($"{TeamName(team)}自动编制后仍存在单位或驾驶员空位，将依旧出击；出击前仍须通过至少一个单位的检查。");
 
     /// <summary>空槽修复共用部队权限判断；最低出击条件的只读查看不授予编制权限。</summary>
@@ -328,7 +331,9 @@ public sealed class AutoFormationService
     }
 
     /// <summary>日志与界面共用部队显示名称。</summary>
-    private static string TeamName(FormationTeam team) => team == FormationTeam.Series ? "系列部队" : "自由部队";
+    private string TeamName(FormationTeam team) => _paths.Challenge
+        ? (team == FormationTeam.Series ? "系列部队 1" : "系列部队 2")
+        : (team == FormationTeam.Series ? "系列部队" : "自由部队");
     /// <summary>报告实际检测特征，不把未命中描述成异常。</summary>
     private static string IssueName(FormationIssue issue) => issue == FormationIssue.EmptySlot ? "单位或驾驶员空槽" : "不可出击标记";
 }

@@ -9,6 +9,7 @@ public sealed record AutoProgressFlowTemplates(
     string SeriesCompleteTitle)
 {
     public string? EventAttemptHint { get; init; }
+    public bool Challenge { get; init; }
 
     /// <summary>统一解析随包资源路径，测试可注入隔离素材。</summary>
     public static AutoProgressFlowTemplates FromDefaults()

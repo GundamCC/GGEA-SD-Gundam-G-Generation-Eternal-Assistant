@@ -3,14 +3,17 @@ using GGEA.App.Config;
 
 namespace GGEA.App.Tasks;
 
-/// <summary>队列项冻结类别与目标；主线和强敌编号分别去重，不污染共享作品配置。</summary>
+/// <summary>队列项冻结类别与目标。挑战与主线复用作品配置，按模式分别去重。</summary>
 public sealed record AutoProgressTarget(HardStageEntry? MainWork, FierceEnemyUnit? Enemy, HardStageEntry? HistoryWork = null, bool AttackHistoryBoss = true)
 {
     internal LimitedEventDefinition? Activity { get; init; }
-    public string Key => Activity is { } activity ? $"event:{activity.Id}" : HistoryWork is { AnotherCount: > 0 } split
+    public bool IsChallenge { get; init; }
+    public string Key => IsChallenge && MainWork is { } challenge ? $"challenge:{challenge.Id}"
+        : Activity is { } activity ? $"event:{activity.Id}" : HistoryWork is { AnotherCount: > 0 } split
         ? L.Format($"历史 · NORMAL {split.NormalCount} 关 → ANOTHER {split.AnotherCount} 关") : HistoryWork is { } history ? $"history:{history.Id}" : MainWork is { } work ? $"main:{work.Id}" : $"enemy:{Enemy!.Id}";
     public string Work => Activity?.Work ?? HistoryWork?.Work ?? MainWork?.Work ?? Enemy!.Name;
-    public string Summary => Activity is not null ? L.Text("限时活动 · 事件关卡推图") : HistoryWork is { } history
+    public string Summary => IsChallenge && MainWork is { } challenge ? L.Format($"挑战模式 · 推进至 HARD {challenge.HardCount}")
+        : Activity is not null ? L.Text("限时活动 · 事件关卡推图") : HistoryWork is { } history
         ? AttackHistoryBoss ? L.Format($"历史 · 关卡至 HARD {history.HardCount} → BOSS 六关 → 双 100% 复核")
             : L.Format($"历史 · 仅关卡至 HARD {history.HardCount} → 关卡 100% 复核")
         : MainWork is { } work

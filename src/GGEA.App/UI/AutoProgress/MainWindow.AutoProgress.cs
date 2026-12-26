@@ -15,6 +15,7 @@ public partial class MainWindow
     private void ConnectAutoProgressView()
     {
         AutoProgressView.AutoProgressTypeCombo.SelectionChanged += AutoProgressTypeChanged;
+        _autoProgressQueue.CollectionChanged += (_, _) => RefreshChallengeTeamsHint();
         AutoProgressView.AutoProgressWorkCombo.SelectionChanged += (_, _) =>
             AutoProgressView.AutoProgressHistoryBossCheck.Visibility =
                 AutoProgressView.AutoProgressWorkCombo.SelectedItem is AutoProgressTarget { HistoryWork.AnotherCount: 0 }
@@ -187,7 +188,7 @@ public partial class MainWindow
         using var returnHistoryNodes = new StageNodeRecognizer(_adb!, _matcher, log,
             ConfigService.ResolvePath(_config.StageNodeTemplateDirectory), numberRecognizer: new OnnxStageNumberRecognizer(GetTextOcr()),
             layout: StageNodeLayout.History);
-        // 三种页面共享战斗执行，返回标题按任务绑定；历史 NORMAL 终点不强制等待主线专属奖励包。
+        // 各类页面共享战斗执行，返回标题按任务绑定；历史 NORMAL 终点不强制等待主线专属奖励包。
         AutoProgressBattleService CreateBattle(AutoProgressFlowTemplates templates, bool requireSeriesReward,
             Func<ScreenImage, CancellationToken, bool>? confirmStageNodes = null)
             => CreateProgressBattle(serial, templates, requireSeriesReward, confirmStageNodes ?? returnMainNodes.HasSelectedNode);
@@ -216,7 +217,11 @@ public partial class MainWindow
                     confirmBoss => CreateBattle(bossTemplates, false, confirmBoss), report, ct, target.AttackHistoryBoss);
             }
             else if (target.MainWork is { } mainWork)
+            {
+                if (target.IsChallenge)
+                    return await RunChallengeProgressAsync(serial, mainWork, settings, report, ct);
                 return await runner.RunAsync(new[] { mainWork }, report, ct);
+            }
             else
             {
                 await RequireQueueHomeAsync(serial, ct, L.Text("未确认主界面，停止强敌导航。"));
@@ -241,11 +246,12 @@ public partial class MainWindow
             _executionMonitor?.ResetTapHistory(serial);
             string? networkError = null;
             AutoProgressResult current;
+            var name = target.IsChallenge ? $"{L.Text("挑战模式")} · {target.Work}" : target.Work;
             try { current = await RunTargetAsync(target); }
             catch (HomeNavigationTimeoutException ex)
             {
                 RecognitionEvidence.MarkFailure(serial);
-                failures.Add($"{target.Work}：{ex.Message}");
+                failures.Add($"{name}：{ex.Message}");
                 report(failures[^1]);
                 break;
             }
@@ -261,7 +267,7 @@ public partial class MainWindow
             works += current.CompletedWorks;
             stages += current.CompletedStages;
             if (current.Completed) continue;
-            var reason = $"{target.Work}：{current.Message}";
+            var reason = $"{name}：{current.Message}";
             failures.Add(reason);
             report(reason);
             var recovery = await RecoverQueueHomeAsync(serial, ct, networkError);
@@ -275,17 +281,26 @@ public partial class MainWindow
         return new(failures.Count == 0, works, stages, string.Join("；", failures));
     }
 
-    /// <summary>切换目录不改变已有混合队列；主线、历史与强敌使用独立目标键。</summary>
+    /// <summary>切换目录不改变已添加目标的类型或队列顺序。</summary>
     private void AutoProgressTypeChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_autoProgressUiReady || _busy) return;
         RefreshAutoProgressTargets();
     }
 
+    /// <summary>编制权限由整个队列共用，切换目录后仍需显示队列中挑战目标的两栏含义。</summary>
+    private void RefreshChallengeTeamsHint()
+    {
+        var challenge = AutoProgressView.AutoProgressTypeCombo.SelectedItem == AutoProgressView.AutoProgressChallengeTypeItem;
+        AutoProgressView.AutoProgressChallengeTeamsHint.Visibility = challenge || _autoProgressQueue.Any(target => target.IsChallenge)
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     /// <summary>统一候选显示模型，编号按类别隔离；目录失败时清空候选并给出原因。</summary>
     private void RefreshAutoProgressTargets()
     {
         if (AutoProgressView.AutoProgressWorkCombo is null) return;
+        RefreshChallengeTeamsHint();
         if (!FierceEnemyAvailable && AutoProgressView.AutoProgressTypeCombo.SelectedIndex == 2)
             AutoProgressView.AutoProgressTypeCombo.SelectedIndex = 0;
         try
@@ -297,7 +312,11 @@ public partial class MainWindow
             AutoProgressView.AutoProgressHistoryBossCheck.Visibility = history ? Visibility.Visible : Visibility.Collapsed;
             AutoProgressView.AutoProgressAddButton.ToolTip = history ? L.Text("添加历史作品至队列；攻略 BOSS 的勾选状态随目标保存，已有目标需移除后重新添加才能更改。") : null;
             var isEvent = AutoProgressView.AutoProgressTypeCombo.SelectedItem == AutoProgressView.AutoProgressEventTypeItem;
-            var targets = isEvent ? _limitedActivities.Select(activity => new AutoProgressTarget(null, null) { Activity = activity }).ToArray()
+            var challenge = AutoProgressView.AutoProgressTypeCombo.SelectedItem == AutoProgressView.AutoProgressChallengeTypeItem;
+            // 按挑战地图的顺序展示，保留初代作品，不改动主线和 AP 共用的目录。
+            var targets = challenge ? StageService.ChallengeWorkIds.Join(_hardStages, id => id, work => work.Id,
+                    (_, work) => new AutoProgressTarget(work, null) { IsChallenge = true }).ToArray()
+                : isEvent ? _limitedActivities.Select(activity => new AutoProgressTarget(null, null) { Activity = activity }).ToArray()
                 : history ? LoadHistoryCatalog().Works.AsEnumerable().Reverse().Select(work => new AutoProgressTarget(null, null, work)).ToArray()
                 : AutoProgressView.AutoProgressTypeCombo.SelectedIndex == 2
                 ? new[] { FierceEnemyUnit.Latest }.Concat(FierceEnemyUnit.Load())
@@ -306,9 +325,10 @@ public partial class MainWindow
             var selectedKey = (AutoProgressView.AutoProgressWorkCombo.SelectedItem as AutoProgressTarget)?.Key;
             AutoProgressView.AutoProgressWorkCombo.ItemsSource = targets;
             AutoProgressView.AutoProgressWorkCombo.SelectedItem = targets.FirstOrDefault(item => item.Key == selectedKey)
-                ?? (history || isEvent ? targets.FirstOrDefault() : targets.MaxBy(item => item.MainWork?.Id ?? item.Enemy!.Id));
+                ?? (history || isEvent || challenge ? targets.FirstOrDefault() : targets.MaxBy(item => item.MainWork?.Id ?? item.Enemy!.Id));
             AutoProgressView.AutoProgressAddButton.IsEnabled = !_busy && targets.Length > 0;
-            AutoProgressView.AutoProgressStatusText.Text = history ? L.Text("历史作品先推进关卡；勾选攻略 BOSS 时继续六关并复核双 100%。") : L.Text("添加目标后点击开始推图。");
+            AutoProgressView.AutoProgressStatusText.Text = challenge ? L.Text("推进至最终 HARD，跳过 CLEAR 和 COMPLETE。识别到「不挑战」时会跳过隐藏战，放弃本次隐藏奖励。")
+                : history ? L.Text("历史作品先推进关卡；勾选攻略 BOSS 时继续六关并复核双 100%。") : L.Text("添加目标后点击开始推图。");
         }
         catch (Exception ex)
         {
@@ -318,7 +338,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>将选中的作品追加至队尾；同一作品只保留一项，重复添加时定位已有项。</summary>
+    /// <summary>将选中的作品追加至队尾；同一模式下重复添加时定位已有项。</summary>
     private void AutoProgressAddButton_Click(object sender, RoutedEventArgs e)
     {
         if (_busy) return;
@@ -346,13 +366,47 @@ public partial class MainWindow
         AutoProgressView.AutoProgressEmptyText.Visibility = AvailableAutoProgressTargets().Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    /// <summary>挑战使用独立地图与红色台座。战斗、编制策略和通关判定仍由原推图会话持有。</summary>
+    private async Task<AutoProgressResult> RunChallengeProgressAsync(string serial, HardStageEntry selected,
+        AutoProgressSettings settings, Action<string> report, CancellationToken ct)
+    {
+        var stage = _stageService!;
+        using var nodes = new StageNodeRecognizer(_adb!, _matcher, _logger!,
+            ConfigService.ResolvePath(_config.StageNodeTemplateDirectory),
+            numberRecognizer: new OnnxStageNumberRecognizer(GetTextOcr()), evidence: GetRecognitionEvidence(),
+            layout: StageNodeLayout.Challenge);
+        nodes.ValidateForProgress();
+        var battle = CreateProgressBattle(serial, AutoProgressFlowTemplates.FromDefaults() with { Challenge = true },
+            false, nodes.HasSelectedNode);
+        battle.Validate(settings);
+        var runner = new StageProgressSession(serial, stage.CreateProgressReader(nodes),
+            async (work, token) =>
+            {
+                await RequireQueueHomeAsync(serial, token, L.Text("未确认主界面，停止作品导航。"));
+                var opened = await stage.OpenChallengeTrackAsync(serial, _mainLayout, _stageLayout, _hardStages, work, token);
+                if (!opened.Success) throw new InvalidOperationException(opened.Message);
+            },
+            // 普通与挑战共用出击入口。身份不明时禁止沿用普通主线的盲进准备页回退。
+            (node, token) => node.Position is not null && node.State == WorkStageNodeState.Incomplete
+                ? battle.RunAsync(serial, settings, node.Kind, report, token)
+                : Task.FromResult(new AutoProgressBattleResult(false, L.Text("未确认挑战模式的待通关节点，停止出击。"))));
+        return await runner.RunAsync([selected], report, ct);
+    }
+
     private AutoProgressBattleService CreateProgressBattle(string serial, AutoProgressFlowTemplates templates,
         bool requireSeriesReward, Func<ScreenImage, CancellationToken, bool> confirmStageNodes)
     {
         var automation = _automation!;
         var sortieFlow = _sortieFlowService!;
         var homeDetector = CreateMainScreenDetector();
-        var formation = new AutoFormationService(automation, _matcher, _logger!, AutoFormationTemplates.FromConfig(_config));
+        var paths = AutoFormationTemplates.FromConfig(_config);
+        // 0 AP 的出击按钮没有普通主线的扣费字样，准备页和恢复流程须使用同一模板。
+        if (templates.Challenge) paths = paths with
+        {
+            Sortie = ConfigService.ResolvePath("resources/templates/stage/sortie/button_sortie.png"),
+            Challenge = true
+        };
+        var formation = new AutoFormationService(automation, _matcher, _logger!, paths);
         return new(automation, formation,
                 ConfigService.ResolvePath("resources/templates/stage/sortie/button_sortie_preparations.png"),
                 async (kind, allowEmpty, allowTerrain, watchEntry, token) => kind == WorkStageKind.Hard && !watchEntry
@@ -360,7 +414,8 @@ public partial class MainWindow
                         await sortieFlow.ExecuteAfterSortieAsync(serial,
                             allowDownload: _config.AllowGgeaDownload, allowEmptySlotSortie: allowEmpty,
                             moreRoundsRemaining: false, allowTerrainUnsuitableSortie: allowTerrain, ct: token,
-                            recoverySortieTemplate: ConfigService.ResolvePath(_config.SortieTemplate), forAutoProgress: true, eventAttemptHint: templates.EventAttemptHint),
+                            recoverySortieTemplate: paths.Sortie, forAutoProgress: true, eventAttemptHint: templates.EventAttemptHint,
+                            challenge: templates.Challenge),
                         templates.SelectStageTitle, token, confirmSelectedNode: confirmStageNodes,
                         confirmPreparation: formation.IsPreparationPageAsync)
                     // 正常 HARD 仍走原结算流程；两条路径均在两分钟无进展后才启用恢复。

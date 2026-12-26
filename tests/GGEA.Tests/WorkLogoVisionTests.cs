@@ -222,6 +222,51 @@ public sealed class WorkLogoVisionTests
         Assert.Contains("挑战地图", observation.Diagnostic);
     }
 
+    /// <summary>普通画布的切换入口不能证明已进入挑战；STORY 出现后才能从同一画面取作品坐标。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Challenge_MapDistinguishesReverseEntry(bool story)
+    {
+        var (vision, works, resources) = CreateVision();
+        var target = works.Single(work => work.Id == 2);
+        var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+        Paste(pixels, Path.Combine(resources, "templates/stage/main_stage.png"), 210, 20);
+        PasteRenderedLogo(pixels, ConfigService.ResolvePath(Path.Combine(resources, "templates/logo", target.Screenshot)),
+            850, 400, .417);
+        if (story) Paste(pixels, Path.Combine(resources, "templates/stage/challenge_story.png"), 48, 838);
+        else Paste(pixels, Path.Combine(resources, "templates/stage/challenge_mode.png"), 50, 849);
+        var state = vision.Inspect(ImageCodec.EncodePng(pixels, 1920, 1080), target, [target], mode: StageMapMode.Challenge);
+
+        Assert.True(state.MainStageVisible);
+        Assert.Equal(story, state.StoryVisible);
+        Assert.Equal(!story, state.ChallengeButton is not null);
+        if (story) Assert.Contains(state.Works, work => work.WorkId == target.Id);
+        else Assert.Empty(state.Works);
+    }
+
+    [Fact]
+    public void Challenge_OverviewCannotAuthorizeOrdinarySelection()
+    {
+        var (vision, works, resources) = CreateVision();
+        var target = works.Single(work => work.Id == 3);
+        var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+        Paste(pixels, Fixture("zz_overview_ld.png"), 123, 120);
+        Paste(pixels, Path.Combine(resources, "templates/stage/challenge_overview.png"), 90, 781);
+        Paste(pixels, Path.Combine(resources, "templates/stage/select.png"), 1494, 831);
+        var png = ImageCodec.EncodePng(pixels, 1920, 1080);
+        var challenge = vision.Inspect(png, target, [target], mode: StageMapMode.Challenge);
+        Assert.True(challenge.ChallengeOverviewVisible);
+        Assert.True(challenge.TargetTitleVisible);
+        Assert.NotNull(challenge.SelectButton);
+        Assert.Null(vision.Inspect(png, target, [target]).SelectButton);
+        // 选关页的“出击准备”也会命中选择按钮的底纹，轨道标识须优先阻断。
+        Paste(pixels, Path.Combine(resources, "templates/stage/challenge_track.png"), 521, 109);
+        var track = vision.Inspect(ImageCodec.EncodePng(pixels, 1920, 1080), target, [target], mode: StageMapMode.Challenge);
+        Assert.Null(track.SelectButton);
+        Assert.Empty(track.Works);
+    }
+
     /// <summary>半透明光晕的详情标题必须命中，同时标题移出 ROI 后不得沿用旧结果。</summary>
     [Theory]
     [InlineData(123, 120, true)]

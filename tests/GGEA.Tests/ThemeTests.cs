@@ -98,6 +98,7 @@ public sealed class ThemeTests
                 VerifyDailyListRestart();
                 VerifyFierceEnemyTasks(window);
                 VerifyAutoProgressSelector(window);
+                VerifyChallengeQueue();
                 VerifyBallFactoryTab(window);
                 VerifyMasterLeagueTab(window);
                 VerifyHardColumnAlignment(window);
@@ -597,6 +598,47 @@ public sealed class ThemeTests
         host.Close();
         tab.Content = page;
         tabs.SelectedItem = previous;
+    }
+
+    /// <summary>使用随包作品目录切换模式，确认同一作品可在主线与挑战各入队一次。</summary>
+    private static void VerifyChallengeQueue()
+    {
+        var window = new MainWindow();
+        window.AutoProgressTab.IsSelected = true;
+        var view = window.AutoProgressView;
+        var catalog = new HardStagesService(new TestLog()).Load(
+            System.IO.Path.Combine(AppContext.BaseDirectory, "resources", "common", "hard_stages.json"));
+        // 离屏窗口不触发 Loaded，直接注入作品目录，避免启动模拟器探测。
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        typeof(MainWindow).GetField("_hardStages", flags)!.SetValue(window, catalog.HardStages);
+        Assert.Equal(Visibility.Collapsed, view.AutoProgressChallengeTeamsHint.Visibility);
+        view.AutoProgressTypeCombo.SelectedItem = view.AutoProgressChallengeTypeItem;
+        Assert.Equal(Visibility.Visible, view.AutoProgressChallengeTeamsHint.Visibility);
+        var targets = view.AutoProgressWorkCombo.Items.Cast<AutoProgressTarget>().ToArray();
+        Assert.Equal(new[] { 1, 2, 13, 10, 3, 16, 4 }, targets.Select(t => t.MainWork!.Id));
+        Assert.All(targets, t => Assert.True(t.IsChallenge));
+        Assert.Same(targets[0], view.AutoProgressWorkCombo.SelectedItem);
+        var zeta = targets[1];
+        Assert.Equal("挑战模式 · 推进至 HARD 3", zeta.Summary);
+        view.AutoProgressWorkCombo.SelectedItem = zeta;
+        var add = view.AutoProgressAddButton;
+        add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Same(zeta, Assert.Single(view.AutoProgressQueueList.Items.Cast<AutoProgressTarget>()));
+        view.AutoProgressTypeCombo.SelectedIndex = 0;
+        Assert.Equal(Visibility.Visible, view.AutoProgressChallengeTeamsHint.Visibility);
+        var main = view.AutoProgressWorkCombo.Items.Cast<AutoProgressTarget>().Single(t => t.MainWork == zeta.MainWork);
+        Assert.False(main.IsChallenge);
+        view.AutoProgressWorkCombo.SelectedItem = main;
+        add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(new[] { zeta, main }, view.AutoProgressQueueList.Items.Cast<AutoProgressTarget>());
+        view.AutoProgressTypeCombo.SelectedItem = view.AutoProgressChallengeTypeItem;
+        view.AutoProgressWorkCombo.SelectedIndex = 1;
+        RenderLocalizationPreview(window, 1280, 1024, "challenge-queue-offscreen");
+        view.AutoProgressTypeCombo.SelectedIndex = 0;
+        var queue = (System.Collections.ObjectModel.ObservableCollection<AutoProgressTarget>)view.AutoProgressQueueList.ItemsSource;
+        queue.Remove(zeta);
+        Assert.Equal(Visibility.Collapsed, view.AutoProgressChallengeTeamsHint.Visibility);
     }
 
     /// <summary>在真实控件上操作多选权限，确认两种策略即时回退且重选后不会恢复旧的自动授权。</summary>

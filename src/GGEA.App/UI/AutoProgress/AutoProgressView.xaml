@@ -33,6 +33,7 @@
                     <ComboBoxItem Content="{loc:Text Source='历史关卡'}"/>
                     <ComboBoxItem x:Name="AutoProgressFierceEnemyTypeItem" Content="{loc:Text Source='强敌来袭'}"/>
                     <ComboBoxItem x:Name="AutoProgressEventTypeItem" Content="{loc:Text Source='限时活动'}"/>
+                    <ComboBoxItem x:Name="AutoProgressChallengeTypeItem" Content="{loc:Text Source='挑战模式'}"/>
                 </ComboBox>
                 <!-- 显式模板同时用于选中项和弹出列表，避免自定义样式回退为类型名。 -->
                 <ComboBox x:Name="AutoProgressWorkCombo" Grid.Column="1" Height="34" MaxDropDownHeight="280"
@@ -64,7 +65,12 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <TextBlock Text="{loc:Text Source='允许调整的部队'}" Style="{StaticResource InlineLabel}" VerticalAlignment="Center"/>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock Text="{loc:Text Source='允许调整的部队'}" Style="{StaticResource InlineLabel}"/>
+                    <TextBlock x:Name="AutoProgressChallengeTeamsHint" Visibility="Collapsed" TextWrapping="Wrap"
+                               Style="{StaticResource HintText}"
+                               Text="{loc:Text Source='挑战模式下，「系列部队」允许调整系列部队 1，「自由部队」允许调整系列部队 2。'}"/>
+                </StackPanel>
                 <!-- 多选下拉不把 ComboBox 单选状态当作权限，复选框才是设置真值。 -->
                 <ToggleButton x:Name="AutoProgressTeamsButton" Grid.Column="1" Height="34"
                               AutomationProperties.Name="{loc:Text Source='允许调整的部队'}" Foreground="{DynamicResource Brush.Text}">
@@ -165,7 +171,7 @@
     <StackPanel Grid.Row="1" Margin="0,8,0,0">
         <Button x:Name="AutoProgressStartButton" Content="{loc:Text Source='开始推图'}" HorizontalAlignment="Left" MinWidth="120"
                 Style="{StaticResource ButtonPrimary}"/>
-        <TextBlock x:Name="AutoProgressStatusText" Text="{loc:Text Source='主线推进至最终 HARD；历史复核双 100%；强敌推进至 EXPERT。出击会消耗 AP。'}" Margin="0,8,0,0"
+        <TextBlock x:Name="AutoProgressStatusText" Text="{loc:Text Source='主线和挑战推进至最终 HARD，历史可选攻略 BOSS，强敌推进至 EXPERT。所需 AP 以游戏显示为准。'}" Margin="0,8,0,0"
                    Style="{StaticResource HintText}" TextWrapping="Wrap"/>
     </StackPanel>
 </Grid>
