@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private bool _cancelRequested;
     private bool _loaded;
     private bool _darkMode = true;
+    private bool _themeChanged;
 
     public MainWindow()
     {
@@ -39,6 +40,7 @@ public partial class MainWindow : Window
             _settingsWritable = false;
             AppendLog("本机配置读取失败，原文件保持不变。请检查本机设置路径中的 settings.json 后重启。");
         }
+        ApplyTheme(settings.IsDarkMode);
         SourcePathBox.Text = ReleaseManagerSettingsStore.InitialSource(settings.SourceRepository, source, AppContext.BaseDirectory, settings.SchemaVersion == 1);
         Closing += (_, e) =>
         {
@@ -51,15 +53,24 @@ public partial class MainWindow : Window
 
     private string SourceRoot => ReleaseManagerSettingsStore.ResolveSource(SourcePathBox.Text.Trim(), AppContext.BaseDirectory);
 
-    /// <summary>主题只作用于本窗口，不改动主程序偏好或发布工具的路径配置。</summary>
+    /// <summary>切换后立即保存发布管理器自己的偏好，写入失败时保留当前显示并在下次保存时重试。</summary>
     private void ThemeToggleButton_Click(object sender, RoutedEventArgs e)
     {
-        string theme = _darkMode ? "Light" : "Dark";
+        ApplyTheme(!_darkMode);
+        _themeChanged = true;
+        SaveSettings();
+    }
+
+    /// <summary>首次显示前恢复主题，和手动切换共用灯泡、提示及配色更新逻辑。</summary>
+    private void ApplyTheme(bool darkMode)
+    {
+        if (_darkMode == darkMode) return;
+        string theme = darkMode ? "Dark" : "Light";
         Resources.MergedDictionaries[0] = new ResourceDictionary
         {
             Source = new Uri($"/GGEA.ReleaseManager;component/Themes/{theme}.xaml", UriKind.Relative)
         };
-        _darkMode = !_darkMode;
+        _darkMode = darkMode;
         BulbGlass.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, _darkMode ? "Brush.CardAlt" : "Brush.TextDim");
         BulbRays.Visibility = _darkMode ? Visibility.Collapsed : Visibility.Visible;
         ThemeToggleButton.ToolTip = _darkMode ? "切换到日间模式" : "切换到夜间模式";
@@ -234,7 +245,7 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>路径改动与重启持久化共用单一存储；失败可见，不在项目目录写回退文件。</summary>
+    /// <summary>路径与主题共用本机配置。尚未选择仓库时也可以保存主题。</summary>
     private bool SaveSettings()
     {
         if (!_loaded) return true;
@@ -246,7 +257,15 @@ public partial class MainWindow : Window
         }
         try
         {
-            _settingsStore.Save(new ReleaseManagerSettings { SourceRepository = ReleaseManagerSettingsStore.StoreSource(SourcePathBox.Text.Trim(), AppContext.BaseDirectory) });
+            // 关窗或构建时保留其他窗口刚选的主题，只有本窗口切换时才更新它。
+            var latest = _settingsStore.Load();
+            string path = SourcePathBox.Text.Trim();
+            _settingsStore.Save(new ReleaseManagerSettings
+            {
+                SourceRepository = path.Length == 0 ? "" : ReleaseManagerSettingsStore.StoreSource(path, AppContext.BaseDirectory),
+                IsDarkMode = _themeChanged ? _darkMode : latest.IsDarkMode
+            });
+            _themeChanged = false;
             return true;
         }
         catch

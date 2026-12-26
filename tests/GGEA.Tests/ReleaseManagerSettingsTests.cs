@@ -9,14 +9,17 @@ public sealed class ReleaseManagerSettingsTests : IDisposable
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "ggea-release-settings-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
-    public void Settings_RoundTrip_ContainsOnlyPaths_AndNoTemporaryFiles()
+    public void Settings_RoundTrip_PreservesSourceAndTheme_AndNoTemporaryFiles()
     {
         var store = new ReleaseManagerSettingsStore(_directory);
         Assert.Equal(new ReleaseManagerSettings(), store.Load());
-        var settings = new ReleaseManagerSettings { SourceRepository = @"C:\source" };
+        Assert.True(store.Load().IsDarkMode);
+        var settings = new ReleaseManagerSettings { SourceRepository = @"C:\source", IsDarkMode = false };
         store.Save(settings);
         store.Save(settings with { SourceRepository = @"D:\source" });
         Assert.Equal(settings with { SourceRepository = @"D:\source" }, store.Load());
+        store.Save(store.Load() with { IsDarkMode = true });
+        Assert.Equal(settings with { SourceRepository = @"D:\source", IsDarkMode = true }, new ReleaseManagerSettingsStore(_directory).Load());
         Assert.Single(Directory.GetFiles(_directory));
         Assert.DoesNotContain("token", File.ReadAllText(store.FilePath), StringComparison.OrdinalIgnoreCase);
         Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GGEA", "ReleaseManager"),
@@ -24,8 +27,25 @@ public sealed class ReleaseManagerSettingsTests : IDisposable
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Settings_OlderFilesWithoutTheme_DefaultToDarkAndKeepSource(int schema)
+    {
+        Directory.CreateDirectory(_directory);
+        var store = new ReleaseManagerSettingsStore(_directory);
+        File.WriteAllText(store.FilePath, $$"""{"schemaVersion":{{schema}},"sourceRepository":"."}""");
+
+        var original = store.Load();
+        Assert.True(original.IsDarkMode);
+        Assert.Equal(".", original.SourceRepository);
+        store.Save(original with { IsDarkMode = false });
+        Assert.Equal(original with { IsDarkMode = false }, new ReleaseManagerSettingsStore(_directory).Load());
+    }
+
+    [Theory]
     [InlineData("{broken")]
     [InlineData("{\"schemaVersion\":3}")]
+    [InlineData("{\"schemaVersion\":2,\"isDarkMode\":\"invalid\"}")]
     [InlineData("{\"schemaVersion\":1,\"token\":\"TEST-NOT-A-CREDENTIAL\"}")]
     public void Settings_InvalidData_IsPreserved(string content)
     {

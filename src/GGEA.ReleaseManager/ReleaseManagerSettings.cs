@@ -4,11 +4,13 @@ using System.Text.Json.Serialization;
 
 namespace GGEA.ReleaseManager;
 
-/// <summary>仅保存维护者的本机路径。凭证不属于配置模型，未知字段拒绝读取，避免静默丢弃旧数据。</summary>
+/// <summary>仅保存维护者的本机路径和主题。拒绝未知字段，避免静默丢弃旧数据。</summary>
 public sealed record ReleaseManagerSettings
 {
     public int SchemaVersion { get; init; } = 2;
     public string SourceRepository { get; init; } = "";
+    // 首次运行和没有主题字段的旧配置都沿用夜间模式。
+    public bool IsDarkMode { get; init; } = true;
 }
 
 /// <summary>统一在 LocalApplicationData 保存；原子替换失败时保留旧文件，不回退到源码或 EXE 目录。</summary>
