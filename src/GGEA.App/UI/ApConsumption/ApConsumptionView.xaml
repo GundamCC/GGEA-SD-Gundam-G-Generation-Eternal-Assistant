@@ -1,270 +1,533 @@
 <Grid x:Class="GGEA.App.UI.ApConsumptionView"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:loc="clr-namespace:GGEA.App.Localization"
-        xmlns:ui="clr-namespace:GGEA.App.UI"
-        Margin="0,10,0,0">
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:loc="clr-namespace:GGEA.App.Localization"
+      xmlns:ui="clr-namespace:GGEA.App.UI"
+      Margin="0,5,0,0">
+    <Grid.Resources>
+        <ui:ApQueueLabelConverter x:Key="QueueLabel"/>
+        <ui:ApQueuePositionConverter x:Key="QueuePosition"/>
+        <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource ButtonSecondary}">
+            <Setter Property="MinHeight" Value="26"/>
+            <Setter Property="Padding" Value="10,3"/>
+        </Style>
+        <Style x:Key="RowAction" TargetType="Button" BasedOn="{StaticResource Action}">
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextDim}"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
+        </Style>
+        <Style x:Key="MoveAction" TargetType="Button" BasedOn="{StaticResource RowAction}">
+            <Setter Property="IsEnabled">
+                <Setter.Value>
+                    <MultiBinding Converter="{StaticResource QueuePosition}">
+                        <Binding/>
+                        <Binding RelativeSource="{RelativeSource AncestorType=ListBox}" Path="Tag"/>
+                        <Binding RelativeSource="{RelativeSource Self}" Path="Tag"/>
+                    </MultiBinding>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.3"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="QueueMenuAction" TargetType="MenuItem">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="Item" Padding="11,7" Background="Transparent" CornerRadius="4">
+                            <StackPanel Orientation="Horizontal">
+                                <Path x:Name="Icon" Data="M1,1 H13 M2,9 L7,4 L12,9 M7,4 V14" Margin="0,0,10,0"
+                                      Stroke="{TemplateBinding Foreground}" StrokeThickness="1.4" VerticalAlignment="Center"
+                                      StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Tag" Value="Bottom">
+                                <Setter TargetName="Icon" Property="Data" Value="M1,14 H13 M2,6 L7,11 L12,6 M7,1 V11"/>
+                            </Trigger>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Item" Property="Background" Value="{DynamicResource Brush.Selection}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Focus}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.42"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="QueueMenu" TargetType="ContextMenu">
+            <Setter Property="FontFamily" Value="{loc:UiFont}"/>
+            <Setter Property="UseLayoutRounding" Value="True"/>
+            <Setter Property="Width" Value="114"/>
+            <Setter Property="HorizontalOffset" Value="-84"/>
+            <Setter Property="VerticalOffset" Value="4"/>
+            <Setter Property="Placement" Value="Bottom"/>
+            <Setter Property="ItemContainerStyle" Value="{StaticResource QueueMenuAction}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Background="{DynamicResource Brush.Card}" BorderBrush="{DynamicResource Brush.Border}"
+                                BorderThickness="1" CornerRadius="6" Padding="4">
+                            <ItemsPresenter/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Choice" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextDim}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="MinHeight" Value="26"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Option" Background="Transparent" BorderThickness="1" Padding="{TemplateBinding Padding}" CornerRadius="5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="ui:HoverFeedback.IsActive" Value="True">
+                                <Setter TargetName="Option" Property="Background" Value="{DynamicResource Brush.Hover}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Option" Property="Background" Value="{DynamicResource Brush.Selection}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Focus}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Option" Property="BorderBrush" Value="{DynamicResource Brush.Focus}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Category" TargetType="TextBlock" BasedOn="{StaticResource InlineLabel}">
+            <Setter Property="Text" Value="{loc:Text Source='主线'}"/>
+            <Setter Property="TextAlignment" Value="Center"/>
+            <Setter Property="Width" Value="68"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsHistory}" Value="True">
+                    <Setter Property="Text" Value="{loc:Text Source='历史'}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Focus}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="PlanRow" TargetType="ListBoxItem" BasedOn="{StaticResource SelectableTaskRow}">
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="Focusable" Value="False"/>
+        </Style>
+        <Style x:Key="Column" TargetType="Button" BasedOn="{StaticResource Action}">
+            <Setter Property="MinHeight" Value="24"/>
+            <Setter Property="Padding" Value="2,2"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextDim}"/>
+            <Setter Property="ToolTip" Value="{loc:Text Source='全选或取消当前列表的这一列'}"/>
+            <EventSetter Event="Click" Handler="OnColumnClick"/>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.45"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="Button">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="StageCell" TargetType="CheckBox" BasedOn="{StaticResource TaskCheckBox}">
+            <Setter Property="MinHeight" Value="30"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="VerticalAlignment" Value="Stretch"/>
+            <EventSetter Event="Click" Handler="OnStageClick"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="Cell" Background="Transparent" CornerRadius="5">
+                            <Grid Width="18" Height="18">
+                                <Border x:Name="Square" Background="{DynamicResource Brush.Card}" CornerRadius="4"
+                                        BorderBrush="{DynamicResource Brush.CheckBorder}" BorderThickness="1"/>
+                                <Path Name="Tick" Data="M4,9 L7.5,12.5 L14,5.5" StrokeThickness="1.8" Stroke="{DynamicResource Brush.OnPrimary}"
+                                      StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Hidden"/>
+                                <Path Name="Dash" Data="M5,9 H13" Stroke="{DynamicResource Brush.CheckBorder}" Visibility="Hidden"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Square" Property="Background" Value="{DynamicResource Brush.Primary}"/>
+                                <Setter TargetName="Square" Property="BorderBrush" Value="{DynamicResource Brush.Primary}"/>
+                                <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="ui:HoverFeedback.IsActive" Value="True">
+                                <Setter TargetName="Cell" Property="Background" Value="{DynamicResource Brush.Hover}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Cell" Property="Background" Value="{DynamicResource Brush.Selection}"/>
+                            </Trigger>
+                            <!-- 仅不存在的关卡显示短横线。任务运行时页面禁用，仍保留已选状态。 -->
+                            <Trigger Property="IsTabStop" Value="False">
+                                <Setter Property="IsEnabled" Value="False"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                                <Setter TargetName="Square" Property="Visibility" Value="Hidden"/>
+                                <Setter TargetName="Dash" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Grid.Resources>
     <Grid.RowDefinitions>
-        <RowDefinition Height="Auto"/>
         <RowDefinition Height="Auto"/>
         <RowDefinition Height="Auto"/>
         <RowDefinition Height="*"/>
         <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
-    <DockPanel Grid.Row="0" Margin="0,0,0,8">
-        <Button x:Name="ApJumpToHistoryButton" DockPanel.Dock="Right"
-                Content="{loc:Text Source='定位历史作品'}"
-                ToolTip="{loc:Text Source='滚动到列表中的第一部历史作品，保留勾选和排序。'}"
-                Style="{StaticResource ButtonSecondary}" Padding="12,4" MinHeight="26" Margin="12,0,0,0"
-                Visibility="Collapsed" IsEnabled="{Binding IsEnabled, ElementName=ApWorkList}"/>
-        <TextBlock x:Name="ApWorkHint"
-                   Text="{loc:Text Source='主线和历史作品可混排。拖动作品排序，勾选要略过的 HARD 关卡。'}"
-                   Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0"/>
+    <Grid x:Name="ProfileBar" Margin="0,0,0,5">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1.15*" MinWidth="140"/>
+            <ColumnDefinition Width="12"/>
+            <ColumnDefinition Width="*" MinWidth="130"/>
+            <ColumnDefinition Width="12"/>
+            <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+
+        <DockPanel Grid.Column="0">
+            <TextBlock Text="{loc:Text Source='已保存方案'}"
+                       Style="{StaticResource InlineLabel}" Margin="0,0,8,0"/>
+            <ComboBox x:Name="ApProfileCombo"
+                      Height="32"
+                      Padding="12,6"
+                      Margin="2,0,2,0"
+                      Style="{StaticResource ComboBoxDark}">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding Name}"
+                                   Foreground="{DynamicResource Brush.Text}"
+                                   FontSize="12"
+                                   VerticalAlignment="Center"/>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+                <ComboBox.ItemContainerStyle>
+                    <Style TargetType="ComboBoxItem">
+                        <Setter Property="Foreground" Value="{DynamicResource Brush.Text}"/>
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="Padding" Value="10,6"/>
+                        <Setter Property="Margin" Value="6,2"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ComboBoxItem">
+                                    <Border x:Name="ItemBorder"
+                                            Background="{TemplateBinding Background}"
+                                            CornerRadius="6"
+                                            Padding="{TemplateBinding Padding}"
+                                            Margin="4,1">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ContentPresenter Grid.Column="0"
+                                                              VerticalAlignment="Center"/>
+                                            <Button Grid.Column="1"
+                                                    Width="24"
+                                                    Height="24"
+                                                    Padding="0"
+                                                    Background="Transparent"
+                                                    BorderThickness="0"
+                                                    Cursor="Hand"
+                                                    ToolTip="{loc:Text Source='删除方案'}"
+                                                    Tag="{Binding}"
+                                                    Click="OnDeleteProfileRequested">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="DeleteBorder"
+                                                                Background="Transparent"
+                                                                CornerRadius="6"
+                                                                Padding="2">
+                                                            <ContentPresenter HorizontalAlignment="Center"
+                                                                              VerticalAlignment="Center"/>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="ui:HoverFeedback.IsActive" Value="True">
+                                                                <Setter TargetName="DeleteBorder"
+                                                                        Property="Background"
+                                                                        Value="{DynamicResource Brush.DangerSoft}"/>
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                                <Path Width="14" Height="16" Stretch="Uniform"
+                                                      Stroke="{DynamicResource Brush.Danger}" StrokeThickness="1.4"
+                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                      Data="M2,4 H14 M5.5,4 V2 H10.5 V4 M3.5,6 L4.2,15 H11.8 L12.5,6 M6.5,7.5 V12.5 M9.5,7.5 V12.5"/>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <MultiTrigger>
+                                            <MultiTrigger.Conditions>
+                                                <Condition Property="IsHighlighted" Value="True"/>
+                                                <Condition Property="IsMouseOver" Value="False"/>
+                                            </MultiTrigger.Conditions>
+                                            <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource Brush.Hover}"/>
+                                        </MultiTrigger>
+                                        <Trigger Property="ui:HoverFeedback.IsActive" Value="True">
+                                            <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource Brush.Hover}"/>
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource Brush.Selection}"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ComboBox.ItemContainerStyle>
+            </ComboBox>
+        </DockPanel>
+
+        <DockPanel Grid.Column="2">
+            <TextBlock Text="{loc:Text Source='方案名称'}"
+                       Style="{StaticResource InlineLabel}" Margin="0,0,8,0"/>
+            <TextBox x:Name="ApProfileNameBox"
+                     Height="32"
+                     Style="{StaticResource TextBoxDark}"/>
+        </DockPanel>
+
+        <Button x:Name="SaveApProfileButton"
+                Grid.Column="4"
+                MinWidth="100"
+                Height="32"
+                VerticalAlignment="Bottom"
+                Content="{loc:Text Source='保存方案'}"
+                Style="{StaticResource ButtonPrimary}"/>
+    </Grid>
+    <DockPanel x:Name="PendingBar" Visibility="Collapsed" Margin="0,0,0,5" Height="32">
+        <Button x:Name="ApContinueButton" DockPanel.Dock="Right" Content="{loc:Text Source='继续编辑'}" Style="{StaticResource ButtonPrimary}" Padding="10,3" Margin="8,0,0,0"/>
+        <Button x:Name="ApDiscardButton" DockPanel.Dock="Right" Style="{StaticResource Action}" Foreground="{DynamicResource Brush.Danger}"/>
+        <TextBlock x:Name="PendingHint" Style="{StaticResource InlineLabel}" TextTrimming="CharacterEllipsis"
+                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Margin="0,0,8,0"/>
     </DockPanel>
-
-    <!-- 将方案名称和标签放在同一行，为最小窗口的关卡列表保留滚动空间。 -->
-    <Border Grid.Row="1"
-            Margin="0,0,0,8"
-            Padding="10,6"
-            Background="{DynamicResource Brush.Toolbar}"
-            BorderBrush="{DynamicResource Brush.Border}"
-            BorderThickness="1"
-            CornerRadius="6">
-        <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="1.15*" MinWidth="140"/>
-                <ColumnDefinition Width="12"/>
-                <ColumnDefinition Width="*" MinWidth="130"/>
-                <ColumnDefinition Width="12"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-
-            <DockPanel Grid.Column="0">
-                <TextBlock Text="{loc:Text Source='已保存方案'}"
-                           Style="{StaticResource InlineLabel}" Margin="0,0,8,0"/>
-                <ComboBox x:Name="ApProfileCombo"
-                          Height="34"
-                          Padding="12,6"
-                          Margin="2,0,2,0"
-                          Style="{StaticResource ComboBoxDark}">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding Name}"
-                                       Foreground="{DynamicResource Brush.Text}"
-                                       FontSize="12"
-                                       VerticalAlignment="Center"/>
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                    <ComboBox.ItemContainerStyle>
-                        <Style TargetType="ComboBoxItem">
-                            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}"/>
-                            <Setter Property="Background" Value="Transparent"/>
-                            <Setter Property="Padding" Value="10,6"/>
-                            <Setter Property="Margin" Value="6,2"/>
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="ComboBoxItem">
-                                        <Border x:Name="ItemBorder"
-                                                Background="{TemplateBinding Background}"
-                                                CornerRadius="6"
-                                                Padding="{TemplateBinding Padding}"
-                                                Margin="4,1">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
-                                                <ContentPresenter Grid.Column="0"
-                                                                  VerticalAlignment="Center"/>
-                                                <Button Grid.Column="1"
-                                                        Width="24"
-                                                        Height="24"
-                                                        Padding="0"
-                                                        Background="Transparent"
-                                                        BorderThickness="0"
-                                                        Cursor="Hand"
-                                                        ToolTip="{loc:Text Source='删除方案'}"
-                                                        Tag="{Binding}"
-                                                        Click="OnDeleteProfileRequested">
-                                                    <Button.Template>
-                                                        <ControlTemplate TargetType="Button">
-                                                            <Border x:Name="DeleteBorder"
-                                                                    Background="Transparent"
-                                                                    CornerRadius="6"
-                                                                    Padding="2">
-                                                                <ContentPresenter HorizontalAlignment="Center"
-                                                                                  VerticalAlignment="Center"/>
-                                                            </Border>
-                                                            <ControlTemplate.Triggers>
-                                                                <Trigger Property="ui:HoverFeedback.IsActive" Value="True">
-                                                                    <Setter TargetName="DeleteBorder"
-                                                                            Property="Background"
-                                                                            Value="{DynamicResource Brush.DangerSoft}"/>
-                                                                </Trigger>
-                                                            </ControlTemplate.Triggers>
-                                                        </ControlTemplate>
-                                                    </Button.Template>
-                                                    <Path Width="14" Height="16" Stretch="Uniform"
-                                                          Stroke="{DynamicResource Brush.Danger}" StrokeThickness="1.4"
-                                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                                                          Data="M2,4 H14 M5.5,4 V2 H10.5 V4 M3.5,6 L4.2,15 H11.8 L12.5,6 M6.5,7.5 V12.5 M9.5,7.5 V12.5"/>
-                                                </Button>
-                                            </Grid>
+    <Grid Grid.Row="1" Margin="0,0,0,4">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <Border Background="{DynamicResource Brush.Input}" Padding="2" CornerRadius="6">
+            <StackPanel Orientation="Horizontal">
+                <RadioButton x:Name="ApSelectMode" Style="{StaticResource Choice}" Content="{loc:Text Source='关卡选择'}" IsChecked="True"/>
+                <RadioButton x:Name="ApOrderMode" Style="{StaticResource Choice}" Content="{loc:Text Source='执行顺序'}"/>
+            </StackPanel>
+        </Border>
+        <DockPanel Grid.Column="1" Margin="12,0,8,0">
+            <TextBlock x:Name="ApDirty" DockPanel.Dock="Right" Text="{loc:Text Source='未保存'}" Foreground="{DynamicResource Brush.Warn}"
+                       Style="{StaticResource InlineLabel}" Visibility="Collapsed" Margin="6,0,0,0"/>
+            <TextBlock x:Name="ApCount" Style="{StaticResource InlineLabel}" TextTrimming="CharacterEllipsis"
+                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        </DockPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button x:Name="ApUndoButton" Style="{StaticResource Action}" Content="{loc:Text Source='撤销'}" IsEnabled="False"/>
+            <Button x:Name="ApExpandButton" Style="{StaticResource Action}" Margin="6,0,0,0" Content="{loc:Text Source='展开编辑'}"/>
+        </StackPanel>
+    </Grid>
+    <Grid x:Name="ApSelectionPanel" Grid.Row="2">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,5">
+            <Button x:Name="ApClearButton" DockPanel.Dock="Right" Margin="6,0,0,0" Style="{StaticResource Action}"
+                    ToolTipService.ShowOnDisabled="True">
+                <StackPanel Orientation="Horizontal">
+                    <Path x:Name="ApClearIcon" Visibility="Collapsed" Margin="0,0,5,0" VerticalAlignment="Center"
+                          Data="M2,9 L9,2 Q10,1 11,2 L15,6 Q16,7 15,8 L8,15 H5 L2,12 Q0.5,10.5 2,9 Z M5,6 L12,11.8 M8,15 H16"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeThickness="1.35"/>
+                    <TextBlock x:Name="ApClearLabel" Text="{loc:Text Source='清空全部'}" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <Button x:Name="ApSelectAllButton" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource Action}"
+                    Content="{loc:Text Source='全选'}" ToolTip="{loc:Text Source='勾选当前列表的全部有效关卡'}"/>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                <RadioButton x:Name="ApAllScope" Style="{StaticResource Choice}" Content="{loc:Text Source='全部'}" IsChecked="True"/>
+                <RadioButton x:Name="ApMainScope" Style="{StaticResource Choice}" Content="{loc:Text Source='主线'}"/>
+                <RadioButton x:Name="ApHistoryScope" Style="{StaticResource Choice}" Content="{loc:Text Source='历史'}"/>
+            </StackPanel>
+            <Grid>
+                <TextBox x:Name="ApSearchBox" Height="28" Padding="28,3,28,3" Style="{StaticResource TextBoxDark}"
+                         AutomationProperties.Name="{loc:Text Source='搜索作品'}"/>
+                <Path Data="M12,7 A5,5 0 1 1 2,7 A5,5 0 1 1 12,7 M11,11 L15,15"
+                      Stroke="{DynamicResource Brush.TextDim}" StrokeThickness="1.4" HorizontalAlignment="Left" Margin="8,5,0,0" IsHitTestVisible="False"/>
+                <TextBlock x:Name="ApSearchHint" Text="{loc:Text Source='搜索作品'}" Margin="30,0,4,0"
+                           IsHitTestVisible="False" Style="{StaticResource InlineLabel}"/>
+                <Button x:Name="ApResetSearch" HorizontalAlignment="Right" Style="{StaticResource RowAction}"
+                        Content="×" FontSize="16" Visibility="Collapsed" ToolTip="{loc:Text Source='清除搜索'}"/>
+            </Grid>
+        </DockPanel>
+        <!-- 列表的内边距、选中边框和右侧滚动条与表头对齐。 -->
+        <Border Grid.Row="1" Background="{DynamicResource Brush.Toolbar}" CornerRadius="5" Padding="8,0,25,0" Margin="0,0,0,2">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="68"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="270"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{loc:Text Source='类别'}" HorizontalAlignment="Center" Style="{StaticResource InlineLabel}"/>
+                <TextBlock Grid.Column="1" Margin="10,0,0,0" Text="{loc:Text Source='点击作品名全选或取消'}"
+                           Style="{StaticResource InlineLabel}" TextTrimming="CharacterEllipsis"/>
+                <UniformGrid x:Name="ApColumnButtons" Grid.Column="2" Columns="5">
+                    <Button Tag="1" Style="{StaticResource Column}"><TextBlock Text="Hard1"/></Button>
+                    <Button Tag="2" Style="{StaticResource Column}"><TextBlock Text="Hard2"/></Button>
+                    <Button Tag="3" Style="{StaticResource Column}"><TextBlock Text="Hard3"/></Button>
+                    <Button Tag="4" Style="{StaticResource Column}"><TextBlock Text="Hard4"/></Button>
+                    <Button Tag="5" Style="{StaticResource Column}"><TextBlock Text="Hard5"/></Button>
+                </UniformGrid>
+            </Grid>
+        </Border>
+        <!-- AP 目录较短，按像素滚动，缩小窗口时不沿用已移出视口的行宽。 -->
+        <ListBox x:Name="ApWorkList" Grid.Row="2" Style="{StaticResource ApPlanList}" ItemContainerStyle="{StaticResource PlanRow}"
+                 ScrollViewer.CanContentScroll="False"
+                 Background="Transparent" BorderThickness="0" Padding="5,0"
+                 ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <Border Background="{DynamicResource Brush.CardAlt}" CornerRadius="5" Padding="0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="68"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="270"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Category}"/>
+                            <Button Grid.Column="1" Click="OnWorkClick" ToolTip="{Binding Work}" AutomationProperties.Name="{Binding Work}"
+                                    Cursor="Hand" Foreground="{DynamicResource Brush.Text}" Background="Transparent">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="WorkButton" Background="{TemplateBinding Background}" CornerRadius="4" Padding="10,0,8,0">
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Style="{StaticResource InlineLabel}" Margin="7,0,0,0">
+                                                    <Run Text="{Binding SelectedHardStages.Count, Mode=OneWay}"/><Run Text="/"/><Run Text="{Binding HardCount, Mode=OneWay}"/>
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding Work}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                            </DockPanel>
                                         </Border>
                                         <ControlTemplate.Triggers>
-                                            <MultiTrigger>
-                                                <MultiTrigger.Conditions>
-                                                    <Condition Property="IsHighlighted" Value="True"/>
-                                                    <Condition Property="IsMouseOver" Value="False"/>
-                                                </MultiTrigger.Conditions>
-                                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource Brush.Hover}"/>
-                                            </MultiTrigger>
                                             <Trigger Property="ui:HoverFeedback.IsActive" Value="True">
-                                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource Brush.Hover}"/>
+                                                <Setter TargetName="WorkButton" Property="Background" Value="{DynamicResource Brush.Hover}"/>
                                             </Trigger>
-                                            <Trigger Property="IsSelected" Value="True">
-                                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource Brush.Selection}"/>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter TargetName="WorkButton" Property="Background" Value="{DynamicResource Brush.Selection}"/>
                                             </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                        </Style>
-                    </ComboBox.ItemContainerStyle>
-                </ComboBox>
-            </DockPanel>
-
-            <DockPanel Grid.Column="2">
-                <TextBlock Text="{loc:Text Source='方案名称'}"
-                           Style="{StaticResource InlineLabel}" Margin="0,0,8,0"/>
-                <TextBox x:Name="ApProfileNameBox"
-                         Height="34"
-                         Style="{StaticResource TextBoxDark}"/>
-            </DockPanel>
-
-            <Button x:Name="SaveApProfileButton"
-                    Grid.Column="4"
-                    MinWidth="100"
-                    Height="34"
-                    VerticalAlignment="Bottom"
-                    Content="{loc:Text Source='保存方案'}"
-                    Style="{StaticResource ButtonPrimary}"/>
-        </Grid>
-    </Border>
-
-    <!-- 表头补偿列表的 3px 内层边距及右侧 17px 系统滚动槽，短列表也保留滚动槽以稳定列位置。 -->
-    <Border Grid.Row="2" Margin="8,0,25,3"
-            Background="{DynamicResource Brush.CardAlt}"
-            BorderBrush="{DynamicResource Brush.Border}"
-            BorderThickness="1"
-            CornerRadius="6"
-            Padding="10,5">
-        <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="26"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="58"/>
-                <ColumnDefinition Width="58"/>
-                <ColumnDefinition Width="58"/>
-                <ColumnDefinition Width="58"/>
-                <ColumnDefinition Width="58"/>
-            </Grid.ColumnDefinitions>
-            <DockPanel Grid.Column="1">
-                <TextBlock Text="{loc:Text Source='类别'}" Width="66" TextAlignment="Center" Margin="0,0,8,0"
-                           Style="{StaticResource InlineLabel}"/>
-                <TextBlock Text="{loc:Text Source='作品'}" Style="{StaticResource InlineLabel}"/>
-            </DockPanel>
-            <TextBlock Grid.Column="2" Text="Hard1" Style="{StaticResource InlineLabel}" HorizontalAlignment="Center"/>
-            <TextBlock Grid.Column="3" Text="Hard2" Style="{StaticResource InlineLabel}" HorizontalAlignment="Center"/>
-            <TextBlock Grid.Column="4" Text="Hard3" Style="{StaticResource InlineLabel}" HorizontalAlignment="Center"/>
-            <TextBlock Grid.Column="5" Text="Hard4" Style="{StaticResource InlineLabel}" HorizontalAlignment="Center"/>
-            <TextBlock Grid.Column="6" Text="Hard5" Style="{StaticResource InlineLabel}" HorizontalAlignment="Center"/>
-        </Grid>
-    </Border>
-
-    <ListBox x:Name="ApWorkList"
-             ItemContainerStyle="{StaticResource SelectableTaskRow}"
-             Grid.Row="3"
-             Style="{StaticResource ApPlanList}"
-             Padding="5,0"
-             AllowDrop="True"
-             Background="Transparent"
-             BorderThickness="0"
-             ScrollViewer.VerticalScrollBarVisibility="Visible"
-             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-        <ListBox.ItemTemplate>
-            <DataTemplate>
-                <Border Background="{DynamicResource Brush.CardAlt}"
-                        BorderBrush="{DynamicResource Brush.Border}"
-                        BorderThickness="1"
-                        CornerRadius="6"
-                        Padding="10,5">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="26"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="58"/>
-                            <ColumnDefinition Width="58"/>
-                            <ColumnDefinition Width="58"/>
-                            <ColumnDefinition Width="58"/>
-                            <ColumnDefinition Width="58"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0"
-                                   Text="⋮⋮"
-                                   Foreground="{DynamicResource Brush.TextDim}"
-                                   FontSize="15"
-                                   Cursor="SizeAll"
-                                   VerticalAlignment="Center"/>
-                        <DockPanel Grid.Column="1">
-                            <TextBlock Width="66" Margin="0,0,8,0" TextAlignment="Center">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock" BasedOn="{StaticResource InlineLabel}">
-                                        <Setter Property="Text" Value="{loc:Text Source='主线'}"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsHistory}" Value="True">
-                                                <Setter Property="Text" Value="{loc:Text Source='历史'}"/>
-                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
-                                                <Setter Property="FontWeight" Value="SemiBold"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
+                                </Button.Template>
+                            </Button>
+                            <UniformGrid Grid.Column="2" Columns="5">
+                                <CheckBox Tag="1" Style="{StaticResource StageCell}" IsTabStop="{Binding IsHard1Enabled}"
+                                          AutomationProperties.Name="{Binding Work, StringFormat='{}{0} HARD 1'}" IsChecked="{Binding Hard1, Mode=OneWay}"/>
+                                <CheckBox Tag="2" Style="{StaticResource StageCell}" IsTabStop="{Binding IsHard2Enabled}"
+                                          AutomationProperties.Name="{Binding Work, StringFormat='{}{0} HARD 2'}" IsChecked="{Binding Hard2, Mode=OneWay}"/>
+                                <CheckBox Tag="3" Style="{StaticResource StageCell}" IsTabStop="{Binding IsHard3Enabled}"
+                                          AutomationProperties.Name="{Binding Work, StringFormat='{}{0} HARD 3'}" IsChecked="{Binding Hard3, Mode=OneWay}"/>
+                                <CheckBox Tag="4" Style="{StaticResource StageCell}" IsTabStop="{Binding IsHard4Enabled}"
+                                          AutomationProperties.Name="{Binding Work, StringFormat='{}{0} HARD 4'}" IsChecked="{Binding Hard4, Mode=OneWay}"/>
+                                <CheckBox Tag="5" Style="{StaticResource StageCell}" IsTabStop="{Binding IsHard5Enabled}"
+                                          AutomationProperties.Name="{Binding Work, StringFormat='{}{0} HARD 5'}" IsChecked="{Binding Hard5, Mode=OneWay}"/>
+                            </UniformGrid>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock Grid.Row="2" x:Name="ApNoMatches" Visibility="Collapsed" Text="{loc:Text Source='没有匹配的作品，请更换关键词或筛选范围。'}"
+                   Style="{StaticResource InlineLabel}" HorizontalAlignment="Center"/>
+    </Grid>
+    <Grid x:Name="ApOrderPanel" Grid.Row="2" Visibility="Collapsed">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,6">
+            <Button x:Name="ApRestoreOrder" DockPanel.Dock="Right" Style="{StaticResource Action}" Margin="8,0,0,0"
+                    Content="{loc:Text Source='恢复默认顺序'}"/>
+            <TextBlock Style="{StaticResource InlineLabel}" TextTrimming="CharacterEllipsis"
+                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                       Text="{loc:Text Source='拖动整行排序。新增作品排在队尾，同一作品从最大编号开始略过。'}"/>
+        </DockPanel>
+        <ListBox x:Name="ApQueueList" Grid.Row="1" Style="{StaticResource ApPlanList}" ItemContainerStyle="{StaticResource PlanRow}"
+                 ScrollViewer.CanContentScroll="False"
+                 Background="Transparent" BorderThickness="0" Padding="5,0" AllowDrop="True"
+                 ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <Border Background="{DynamicResource Brush.CardAlt}" CornerRadius="5" MinHeight="34" Cursor="SizeAll">
+                        <DockPanel>
+                            <Border Tag="ReorderHandle" Width="32" Cursor="SizeAll" Background="Transparent" ToolTip="{loc:Text Source='拖动排序'}">
+                                <Path Data="M2,1 h0.2 M8,1 h0.2 M2,6 h0.2 M8,6 h0.2 M2,11 h0.2 M8,11 h0.2" StrokeThickness="2.5"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stroke="{DynamicResource Brush.TextDim}"
+                                      VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                            </Border>
+                            <TextBlock Width="25" TextAlignment="Center" FontWeight="SemiBold" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Brush.Text}">
+                                <TextBlock.Text>
+                                    <MultiBinding Converter="{StaticResource QueuePosition}">
+                                        <Binding/>
+                                        <Binding RelativeSource="{RelativeSource AncestorType=ListBox}" Path="Tag"/>
+                                    </MultiBinding>
+                                </TextBlock.Text>
                             </TextBlock>
-                            <TextBlock Text="{Binding Work}" ToolTip="{Binding Work}" Margin="0,0,8,0"
-                                       Foreground="{DynamicResource Brush.Text}" FontSize="12"
-                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                            <TextBlock Style="{StaticResource Category}" Margin="3,0,8,0"/>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,4,0">
+                                <Button Tag="-1" Style="{StaticResource MoveAction}" Click="OnMove" ToolTip="{loc:Text Source='上移'}">
+                                    <Path Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Data="M0,6 L5,1 L10,6"/>
+                                </Button>
+                                <Button Tag="1" Style="{StaticResource MoveAction}" Click="OnMove" ToolTip="{loc:Text Source='下移'}">
+                                    <Path Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Data="M0,1 L5,6 L10,1"/>
+                                </Button>
+                                <Button Style="{StaticResource RowAction}" Click="OnMore" ToolTip="{loc:Text Source='更多排序操作'}">
+                                    <Button.ContextMenu>
+                                        <ContextMenu Style="{StaticResource QueueMenu}" Opened="OnQueueMenuOpened" MenuItem.Click="OnQueueMenuClick">
+                                            <MenuItem Tag="Top" Header="{loc:Text Source='置顶'}"/>
+                                            <MenuItem Tag="Bottom" Header="{loc:Text Source='置底'}"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                    <Path Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="2.5"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M1,1 h0.2 M6,1 h0.2 M11,1 h0.2"/>
+                                </Button>
+                            </StackPanel>
+                            <TextBlock DockPanel.Dock="Right" Margin="6,0,4,0" Text="{Binding SelectedHardStages, Converter={StaticResource QueueLabel}}"
+                                       Style="{StaticResource InlineLabel}"/>
+                            <TextBlock Text="{Binding Work}" ToolTip="{Binding Work}" TextTrimming="CharacterEllipsis" FontSize="12"
+                                       Foreground="{DynamicResource Brush.Text}" VerticalAlignment="Center"/>
                         </DockPanel>
-                        <CheckBox Grid.Column="2" Style="{StaticResource TaskCheckBox}"
-                                  IsEnabled="{Binding IsHard1Enabled}"
-                                  IsChecked="{Binding Hard1, Mode=TwoWay}"
-                                  HorizontalAlignment="Center"/>
-                        <CheckBox Grid.Column="3" Style="{StaticResource TaskCheckBox}"
-                                  IsEnabled="{Binding IsHard2Enabled}"
-                                  IsChecked="{Binding Hard2, Mode=TwoWay}"
-                                  HorizontalAlignment="Center"/>
-                        <CheckBox Grid.Column="4" Style="{StaticResource TaskCheckBox}"
-                                  IsEnabled="{Binding IsHard3Enabled}"
-                                  IsChecked="{Binding Hard3, Mode=TwoWay}"
-                                  HorizontalAlignment="Center"/>
-                        <CheckBox Grid.Column="5" Style="{StaticResource TaskCheckBox}"
-                                  IsEnabled="{Binding IsHard4Enabled}"
-                                  IsChecked="{Binding Hard4, Mode=TwoWay}"
-                                  HorizontalAlignment="Center"/>
-                        <CheckBox Grid.Column="6" Style="{StaticResource TaskCheckBox}"
-                                  IsEnabled="{Binding IsHard5Enabled}"
-                                  IsChecked="{Binding Hard5, Mode=TwoWay}"
-                                  HorizontalAlignment="Center"/>
-                    </Grid>
-                </Border>
-            </DataTemplate>
-        </ListBox.ItemTemplate>
-    </ListBox>
+                    </Border>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock Grid.Row="1" x:Name="ApEmptyQueue" Text="{loc:Text Source='请先在「关卡选择」中勾选要略过的关卡。'}"
+                   Style="{StaticResource InlineLabel}" HorizontalAlignment="Center"/>
+    </Grid>
 
-    <TextBlock x:Name="ApPlanStatusText"
-               Grid.Row="4"
-               Style="{StaticResource StatusText}"
-               Margin="0,4,0,0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+    <TextBlock x:Name="ApPlanStatusText" Grid.Row="3" Style="{StaticResource StatusText}" Margin="0,3,0,0"
+               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                Text="{loc:Text Source='在左侧每日任务中勾选「消耗AP」，然后点击「任务开始」。'}"/>
 </Grid>

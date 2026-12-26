@@ -181,7 +181,7 @@
                 </Grid.RowDefinitions>
 
                 <!-- 截图 / 操作卡片 -->
-                <Border Grid.Row="0" Style="{StaticResource Card}">
+                <Border x:Name="TaskCard" Grid.Row="0" Style="{StaticResource Card}">
                     <DockPanel>
                         <TabControl x:Name="MainTabControl" Background="Transparent" BorderThickness="0">
                             <TabControl.ItemsPanel>
@@ -325,7 +325,7 @@
                 </Border>
 
                 <!-- 日志卡片 -->
-                <Border Grid.Row="2" Style="{StaticResource Card}">
+                <Border x:Name="LogCard" Grid.Row="2" Style="{StaticResource Card}">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>

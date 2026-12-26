@@ -344,10 +344,12 @@ public sealed class ThemeTests
             typeof(MainWindow).GetMethod("LoadApWorkItems", flags)!.Invoke(window, null);
             window.ApConsumptionTab.IsSelected = true;
             var ap = window.ApConsumptionView;
-            Assert.Equal("ヒストリーへ移動", ap.ApJumpToHistoryButton.Content);
-            var works = (ObservableCollection<ApConsumptionWorkItem>)ap.ApWorkList.ItemsSource;
-            works.Move(works.IndexOf(works.First(item => item.IsHistory)), 0);
-            RenderLocalizationPreview(window, 1064, 660, "ap-history-ja-min");
+            Assert.Equal("ヒストリー", ap.ApHistoryScope.Content);
+            ap.ApHistoryScope.IsChecked = true;
+            Assert.Equal("解除", ap.ApClearLabel.Text);
+            Assert.Equal("ヒストリーを解除", ap.ApClearButton.ToolTip);
+            Assert.All(ap.ApWorkList.Items.Cast<ApConsumptionWorkItem>(), item => Assert.True(item.IsHistory));
+            RenderLocalizationPreview(window, 1064, 660, "ap-edit-ja-min");
             Assert.True(ap.ApWorkList.ActualHeight >= 74, $"日文 AP 作品列表高度 {ap.ApWorkList.ActualHeight}");
             Assert.Contains(Descendants(ap.ApWorkList).OfType<TextBlock>(), label => label.Text == "ヒストリー");
             tabs.SelectedItem = window.FindName("AutoProgressTab");
@@ -383,7 +385,7 @@ public sealed class ThemeTests
     }
 
     /// <summary>仅在提供预览目录时渲染真实 WPF 内容；文件名明确标识离屏证据。</summary>
-    private static void RenderLocalizationPreview(Window window, int width, int height, string name)
+    private static void RenderLocalizationPreview(Window window, int width, int height, string name, ContextMenu? menu = null)
     {
         var output = Environment.GetEnvironmentVariable("GGEA_UI_PREVIEW_DIR");
         var content = (FrameworkElement)window.Content;
@@ -397,6 +399,15 @@ public sealed class ThemeTests
         using (var drawing = background.RenderOpen()) drawing.DrawRectangle(window.Background, null, new Rect(0, 0, width, height));
         bitmap.Render(background);
         bitmap.Render(content);
+        // 独立弹层不属于窗口的可视树。以实际按钮和菜单偏移量绘制同一控件，避免弹出系统窗口。
+        if (menu is { PlacementTarget: FrameworkElement target })
+        {
+            var origin = target.TranslatePoint(new Point(menu.HorizontalOffset, target.ActualHeight + menu.VerticalOffset), content);
+            origin += VisualTreeHelper.GetOffset(content);
+            var popup = new DrawingVisual();
+            using (var drawing = popup.RenderOpen()) drawing.DrawRectangle(new VisualBrush(menu), null, new Rect(origin, menu.RenderSize));
+            bitmap.Render(popup);
+        }
         var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
         encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
         System.IO.Directory.CreateDirectory(output);
@@ -837,7 +848,7 @@ public sealed class ThemeTests
         }
     }
 
-    /// <summary>从旧主线方案通过 AP 页面加入同编号历史作品，验证定位、勾选、排序与目录缺失保护。</summary>
+    /// <summary>从旧主线方案加入同编号历史作品，验证筛选、批量编辑、排序、保存与目录缺失保护。</summary>
     private static void VerifyApHistoryProfiles(Func<MainWindow> open, string directory)
     {
         const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
@@ -856,7 +867,12 @@ public sealed class ThemeTests
             """{"lastSelectedProfile":"旧方案","profiles":[{"name":"旧方案","works":[{"workId":1,"hardStages":[1]}]}]}""");
         var window = OpenAp();
         var view = window.ApConsumptionView;
-        var rows = (ObservableCollection<ApConsumptionWorkItem>)view.ApWorkList.ItemsSource;
+        static void Click(Button button)
+        {
+            Assert.True(button.IsEnabled, $"按钮不可用 {button.Name}");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        var rows = view.ApWorkList.Items.Cast<ApConsumptionWorkItem>().ToArray();
         var catalog = HistoryStageCatalog.Load(ConfigService.ResolvePath("resources/history_stages.json"));
         Assert.Equal(catalog.Works.Where(work => work.HardCount > 0).Select(work => work.Id),
             rows.Where(item => item.IsHistory).Select(item => item.WorkId));
@@ -865,37 +881,149 @@ public sealed class ThemeTests
         Assert.False(main.IsHistory);
         Assert.True(main.Hard1);
         Assert.Equal(main.WorkId, history.WorkId);
-        Assert.Equal(Visibility.Visible, view.ApJumpToHistoryButton.Visibility);
-        var content = (FrameworkElement)window.Content;
-        content.Measure(new Size(1280, 920));
-        content.Arrange(new Rect(0, 0, 1280, 920));
-        content.UpdateLayout();
-        view.ApJumpToHistoryButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        content.UpdateLayout();
-        Assert.Same(history, view.ApWorkList.SelectedItem);
+        Assert.False(view.IsDirty);
+        Assert.Equal(Visibility.Visible, view.ApHistoryScope.Visibility);
+        view.ApHistoryScope.IsChecked = true;
+        view.ApSearchBox.Text = "sEEd   astray";
+        var matches = view.ApWorkList.Items.Cast<ApConsumptionWorkItem>().ToArray();
+        Assert.Equal(2, matches.Length);
+        var column = (Button)view.ApColumnButtons.Children[0];
+        Click(column);
+        Assert.All(matches, item => Assert.Equal(new[] { 1 }, item.SelectedHardStages));
+        Click(column);
+        Assert.Equal(new[] { main }, view.ApQueueList.Items.Cast<ApConsumptionWorkItem>());
+        Click(view.ApSelectAllButton);
+        Assert.All(matches, item => Assert.Equal(item.HardCount, item.SelectedHardStages.Count));
+        Assert.Equal("清空结果", view.ApClearLabel.Text);
+        Assert.Equal(Visibility.Collapsed, view.ApClearIcon.Visibility);
+        RenderLocalizationPreview(window, 1280, 820, "ap-search");
+        Click(view.ApClearButton);
+        Assert.Same(main, Assert.Single(view.ApQueueList.Items.Cast<ApConsumptionWorkItem>()));
+        Click(view.ApUndoButton);
+        Assert.Equal(3, view.ApQueueList.Items.Count);
+        view.ApSearchBox.Text = "no such work";
+        Assert.Empty(view.ApWorkList.Items);
+        Assert.False(view.ApSelectAllButton.IsEnabled);
+        Assert.False(view.ApClearButton.IsEnabled);
+        Assert.False(column.IsEnabled);
+        Click(view.ApResetSearch);
+        void VerifyCategoryClear(string expected)
+        {
+            Assert.Equal("清空", view.ApClearLabel.Text);
+            Assert.Equal(Visibility.Visible, view.ApClearIcon.Visibility);
+            Assert.Equal(expected, view.ApClearButton.ToolTip);
+            Assert.Equal(expected, System.Windows.Automation.AutomationProperties.GetName(view.ApClearButton));
+        }
+        VerifyCategoryClear("清空历史");
+        RenderLocalizationPreview(window, 1280, 920, "ap-clear-history");
+        Click(view.ApClearButton);
+        Assert.True(main.Hard1);
+        RenderLocalizationPreview(window, 1280, 920, "ap-history-offscreen");
         var row = (ListBoxItem)view.ApWorkList.ItemContainerGenerator.ContainerFromItem(history);
+        var rowTop = row.TranslatePoint(new Point(), view.ApWorkList).Y;
+        Assert.InRange(rowTop, 0, view.ApWorkList.ActualHeight - row.ActualHeight);
+        var title = Assert.Single(Descendants(row).OfType<Button>());
+        Click(title);
+        Assert.Equal(history.HardCount, history.SelectedHardStages.Count);
+        Click(title);
+        Assert.False(history.HasSelectedStage);
         var boxes = Descendants(row).OfType<CheckBox>().ToArray();
         Assert.Equal(5, boxes.Length);
         Assert.False(boxes[3].IsEnabled);
         Assert.False(boxes[1].IsChecked);
-        boxes[1].SetCurrentValue(CheckBox.IsCheckedProperty, true);
+        Assert.True(boxes[1].ActualWidth >= 45 && boxes[1].ActualHeight >= 28);
+        // OnClick 先触发原生切换，再由页面更新方案，验证单向绑定不会重复反转。
+        typeof(CheckBox).GetMethod("OnClick", flags)!.Invoke(boxes[1], null);
+        Assert.True(boxes[1].IsChecked);
         Assert.True(history.Hard2);
         Assert.False(main.Hard2);
-        RenderLocalizationPreview(window, 1280, 920, "ap-history-offscreen");
-        var rowTop = row.TranslatePoint(new Point(), view.ApWorkList).Y;
-        Assert.InRange(rowTop, 0, view.ApWorkList.ActualHeight - row.ActualHeight);
-
-        rows.Move(rows.IndexOf(history), 0);
+        view.ApMainScope.IsChecked = true;
+        VerifyCategoryClear("清空主线");
+        RenderLocalizationPreview(window, 1064, 660, "ap-clear-main-min");
+        var afterResize = (ListBoxItem)view.ApWorkList.ItemContainerGenerator.ContainerFromIndex(0);
+        var cell = Descendants(afterResize).OfType<CheckBox>().First();
+        var labelCenter = column.TranslatePoint(new Point(column.ActualWidth / 2, 0), view).X;
+        var cellCenter = cell.TranslatePoint(new Point(cell.ActualWidth / 2, 0), view).X;
+        Assert.InRange(Math.Abs(labelCenter - cellCenter), 0, 1);
+        RenderLocalizationPreview(window, 1280, 920, "ap-clear-main");
+        Click(view.ApClearButton);
+        Assert.False(main.Hard1);
+        Assert.True(history.Hard2);
+        Click(view.ApUndoButton);
+        view.ApAllScope.IsChecked = true;
+        Assert.Equal("清空全部", view.ApClearLabel.Text);
+        Assert.Equal(Visibility.Collapsed, view.ApClearIcon.Visibility);
+        Click(view.ApClearButton);
+        Assert.Empty(view.ApQueueList.Items);
+        Assert.Equal(Visibility.Visible, view.ApEmptyQueue.Visibility);
+        Click(view.ApUndoButton);
+        Assert.Equal(new[] { main, history }, view.ApQueueList.Items.Cast<ApConsumptionWorkItem>());
+        view.ApSearchBox.Text = "SEED";
+        Click(view.ApSelectAllButton);
+        RenderLocalizationPreview(window, 1280, 920, "ap-select");
+        view.ApOrderMode.IsChecked = true;
+        Click(view.ApExpandButton);
+        Assert.Equal(Visibility.Collapsed, window.LogCard.Visibility);
+        RenderLocalizationPreview(window, 1280, 820, "ap-order");
+        VerifyApOrderMenu(window, view);
+        Click(view.ApUndoButton);
+        RenderLocalizationPreview(window, 1280, 820, "ap-order-pair");
+        ApPlanDragTests.VerifyVisibleQueue(view);
+        // 等待队列移动和撤销后的索引绑定，随后校验首尾移动按钮。
+        view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.DataBind);
+        RenderLocalizationPreview(window, 1280, 820, "ap-order-undone");
+        var first = (ListBoxItem)view.ApQueueList.ItemContainerGenerator.ContainerFromIndex(0);
+        var second = (ListBoxItem)view.ApQueueList.ItemContainerGenerator.ContainerFromIndex(1);
+        Assert.False(Descendants(first).OfType<Button>().Single(b => b.Tag is "-1").IsEnabled);
+        Assert.False(Descendants(second).OfType<Button>().Single(b => b.Tag is "1").IsEnabled);
+        Assert.Contains(Descendants(first).OfType<TextBlock>(), label => label.Text == "1");
+        Assert.Contains(Descendants(second).OfType<TextBlock>(), label => label.Text == "2");
+        Click(Descendants(second).OfType<Button>().Single(b => b.Tag is "-1"));
+        Assert.Same(history, view.ApQueueList.Items[0]);
+        Click(view.ApRestoreOrder);
+        Assert.Same(main, view.ApQueueList.Items[0]);
+        Click(view.ApUndoButton);
+        Assert.Same(history, view.ApQueueList.Items[0]);
         view.ApProfileNameBox.Text = "混合方案";
-        view.SaveApProfileButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Click(view.SaveApProfileButton);
+        Assert.False(view.IsDirty);
+        Assert.False(view.ApUndoButton.IsEnabled);
+        Click(view.ApExpandButton);
+        Assert.Equal(Visibility.Visible, window.LogCard.Visibility);
+
         var restored = OpenAp();
-        var restoredItems = restored.ApConsumptionView.ApWorkList.Items.Cast<ApConsumptionWorkItem>();
+        var editor = restored.ApConsumptionView;
+        var restoredItems = editor.ApQueueList.Items.Cast<ApConsumptionWorkItem>();
         Assert.Equal(new[] { (true, false, true), (false, true, false) },
-            restoredItems.Where(item => item.HasSelectedStage).Select(item => (item.IsHistory, item.Hard1, item.Hard2)));
-        Assert.True(restoredItems.First().IsHistory);
-        RenderLocalizationPreview(restored, 1064, 660, "ap-history-mixed-min");
-        Assert.True(restored.ApConsumptionView.ApWorkList.ActualHeight >= 74,
-            $"中文 AP 作品列表高度 {restored.ApConsumptionView.ApWorkList.ActualHeight}");
+            restoredItems.Select(item => (item.IsHistory, item.Hard1, item.Hard2)));
+        Assert.False(((ApConsumptionWorkItem)editor.ApWorkList.Items[0]).IsHistory);
+        RenderLocalizationPreview(restored, 1064, 660, "ap-edit-min");
+        Assert.True(editor.ApWorkList.ActualHeight >= 74, $"中文 AP 作品列表高度 {editor.ApWorkList.ActualHeight}");
+        Click(editor.ApClearButton);
+        void SwitchTo(string name) => editor.ApProfileCombo.SelectedItem =
+            editor.ApProfileCombo.Items.Cast<ApConsumptionProfile>().Single(p => p.Name == name);
+        SwitchTo("旧方案");
+        Assert.Equal(Visibility.Visible, editor.PendingBar.Visibility);
+        Assert.Equal("混合方案", ((ApConsumptionProfile)editor.ApProfileCombo.SelectedItem).Name);
+        Click(editor.ApContinueButton);
+        Assert.Empty(editor.ApQueueList.Items);
+        SwitchTo("旧方案");
+        Click(editor.ApDiscardButton);
+        Assert.True(Assert.Single(restoredItems).Hard1);
+        SwitchTo("混合方案");
+        Assert.Equal(2, editor.ApQueueList.Items.Count);
+        Click(editor.ApExpandButton);
+        var app = (GGEA.App.App)Application.Current;
+        app.SetTheme(false);
+        RenderLocalizationPreview(restored, 1064, 660, "ap-expanded-light");
+        app.SetTheme(true);
+        typeof(MainWindow).GetField("_dailyRunning", flags)!.SetValue(restored, true);
+        typeof(MainWindow).GetMethod("UpdateBusyState", flags)!.Invoke(restored, null);
+        Assert.Equal(Visibility.Visible, restored.LogCard.Visibility);
+        Assert.False(editor.ApClearButton.IsEnabled);
+        Assert.False(editor.ApQueueList.IsEnabled);
+        Assert.False(editor.ApProfileCombo.IsEnabled);
+        Assert.True(Assert.Single(restoredItems, item => item.IsHistory).Hard2);
 
         // 仅在隔离的用户目录覆盖历史资源，模拟配置损坏。仍可切换到旧主线方案。
         var saved = System.IO.File.ReadAllText(path);
@@ -904,13 +1032,69 @@ public sealed class ThemeTests
         var unavailable = OpenAp();
         var missing = typeof(MainWindow).GetProperty("HasUnavailableApHistory", flags)!;
         var fallback = unavailable.ApConsumptionView;
-        Assert.Equal(Visibility.Collapsed, fallback.ApJumpToHistoryButton.Visibility);
+        Assert.Equal(Visibility.Collapsed, fallback.ApHistoryScope.Visibility);
         Assert.True((bool)missing.GetValue(unavailable)!);
         fallback.SaveApProfileButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(saved, System.IO.File.ReadAllText(path));
         fallback.ApProfileCombo.SelectedItem = fallback.ApProfileCombo.Items.Cast<ApConsumptionProfile>().Single(p => p.Name == "旧方案");
         Assert.False((bool)missing.GetValue(unavailable)!);
         Assert.True(Assert.Single(fallback.ApWorkList.Items.Cast<ApConsumptionWorkItem>(), item => item.HasSelectedStage).Hard1);
+        // 删除方案需要单独确认，清空和撤销均不会删除硬盘上的方案。
+        var current = fallback.ApProfileCombo.SelectedItem;
+        void RequestDelete() => typeof(MainWindow).GetMethod("DeleteApProfileButton_Click", flags)!.Invoke(
+            unavailable, [new Button { Tag = current }, new RoutedEventArgs(Button.ClickEvent)]);
+        RequestDelete();
+        Click(fallback.ApContinueButton);
+        Assert.Same(current, fallback.ApProfileCombo.SelectedItem);
+        RequestDelete();
+        Click(fallback.ApDiscardButton);
+        Assert.Null(fallback.ApProfileCombo.SelectedItem);
+        Assert.True(fallback.IsDirty);
+        Assert.True(Assert.Single(fallback.ApQueueList.Items.Cast<ApConsumptionWorkItem>()).Hard1);
+        Assert.Equal("混合方案", Assert.Single(new ApConsumptionProfileService(new TestLog()).Load(path).Profiles).Name);
+    }
+
+    private static void VerifyApOrderMenu(MainWindow window, ApConsumptionView view)
+    {
+        var list = view.ApQueueList;
+        var initial = list.Items.Cast<ApConsumptionWorkItem>().ToArray();
+        Assert.Contains(Descendants(list).OfType<TextBlock>(), label => label.Text == "HARD1 HARD2 HARD3");
+        ContextMenu OpenFor(int index)
+        {
+            list.UpdateLayout();
+            var row = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(index);
+            var button = Descendants(row).OfType<Button>().Single(b => b.ContextMenu is not null);
+            var menu = button.ContextMenu!;
+            menu.PlacementTarget = button;
+            menu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
+            menu.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            menu.Arrange(new Rect(menu.DesiredSize));
+            menu.UpdateLayout();
+            Assert.Same(view.FindResource("Brush.Card"), Descendants(menu).OfType<Border>().First().Background);
+            Assert.Same(view.FindResource("Brush.Text"), ((MenuItem)menu.Items[0]).Foreground);
+            Assert.Equal(new[] { "置顶", "置底" }, menu.Items.Cast<MenuItem>().Select(item => item.Header));
+            Assert.All(menu.Items.Cast<MenuItem>(), item => Assert.Empty(item.Items));
+            Assert.Equal(index != 0, ((MenuItem)menu.Items[0]).IsEnabled);
+            Assert.Equal(index != list.Items.Count - 1, ((MenuItem)menu.Items[1]).IsEnabled);
+            return menu;
+        }
+
+        var middle = OpenFor(2);
+        RenderLocalizationPreview(window, 1280, 820, "ap-menu-dark", middle);
+        var app = (GGEA.App.App)Application.Current;
+        app.SetTheme(false);
+        RenderLocalizationPreview(window, 1280, 820, "ap-menu-light", OpenFor(2));
+        app.SetTheme(true);
+        OpenFor(2);
+        ((MenuItem)middle.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.Same(initial[2], list.Items[0]);
+        var top = OpenFor(0);
+        ((MenuItem)top.Items[1]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.Same(initial[2], list.Items[list.Items.Count - 1]);
+        OpenFor(list.Items.Count - 1);
+        view.ApUndoButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        view.ApUndoButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(initial, list.Items.Cast<ApConsumptionWorkItem>());
     }
 
     /// <summary>实际按钮更新的配置经磁盘往返后，在新窗口恢复；验证添加、替换、取消勾选及删除。</summary>

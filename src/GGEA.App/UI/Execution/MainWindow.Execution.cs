@@ -106,12 +106,14 @@ public partial class MainWindow
         StagePositionView.StagePositionList.IsEnabled = !busy;
         StagePositionView.StagePositionRefreshButton.IsEnabled = !busy;
         StagePositionView.StagePositionSaveButton.IsEnabled = !busy;
-        ApConsumptionView.ApWorkList.IsEnabled = !busy;
+        if (busy)
+        {
+            SetApExpanded(false);
+            ApConsumptionView.CancelPending();
+        }
+        ApConsumptionView.IsEnabled = !busy;
         DailyView.DailyTaskList.IsEnabled = !busy;
         RewardView.RewardTaskList.IsEnabled = !busy;
-        ApConsumptionView.ApProfileCombo.IsEnabled = !busy;
-        ApConsumptionView.ApProfileNameBox.IsEnabled = !busy;
-        ApConsumptionView.SaveApProfileButton.IsEnabled = !busy;
         // 每日任务运行中保持按钮可用，用于“中止”
         DailyView.DailyStartButton.IsEnabled = !_windowTasks.IsStopping && (!busy || (_dailyRunning && _dailyCts?.IsCancellationRequested == false));
         // 自动刷本运行中保持按钮可用，用于“中止”

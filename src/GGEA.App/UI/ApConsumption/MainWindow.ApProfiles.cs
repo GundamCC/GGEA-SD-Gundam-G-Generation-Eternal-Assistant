@@ -13,32 +13,21 @@ public partial class MainWindow
 {
     private void ConnectApConsumptionView()
     {
-        ApConsumptionView.ApWorkList.ItemsSource = _apWorkItems;
-        _ = new ListReorder<ApConsumptionWorkItem>(ApConsumptionView.ApWorkList, _apWorkItems, item => item.Work,
-            message => ApConsumptionView.ApPlanStatusText.Text = message);
         ApConsumptionView.ApProfileCombo.SelectionChanged += ApProfileCombo_SelectionChanged;
-        ApConsumptionView.ApJumpToHistoryButton.Click += (_, _) =>
+        ApConsumptionView.ApExpandButton.Click += (_, _) => SetApExpanded(Grid.GetRowSpan(TaskCard) == 1);
+        MainTabControl.SelectionChanged += (_, e) =>
         {
-            // 只定位行，执行计划仍由整个列表的勾选和拖拽顺序决定。
-            if (_busy || _windowTasks.IsStopping || _apWorkItems.FirstOrDefault(item => item.IsHistory) is not { } first) return;
-            var list = ApConsumptionView.ApWorkList;
-            list.SelectedItem = first;
-            list.ScrollIntoView(first);
-            // ScrollIntoView 只保证露出目标。将定位行放在视口开头，便于连续勾选其后的历史关卡。
-            if (list.ItemContainerGenerator.ContainerFromItem(first) is ListBoxItem row)
-            {
-                for (DependencyObject? parent = row; parent != null && parent != list;
-                     parent = System.Windows.Media.VisualTreeHelper.GetParent(parent))
-                {
-                    if (parent is not ScrollViewer scroll) continue;
-                    scroll.ScrollToVerticalOffset(scroll.CanContentScroll ? list.SelectedIndex :
-                        scroll.VerticalOffset + row.TranslatePoint(new Point(), scroll).Y - row.Margin.Top);
-                    break;
-                }
-            }
+            if (e.OriginalSource == MainTabControl && !ApConsumptionTab.IsSelected) SetApExpanded(false);
         };
         ApConsumptionView.DeleteProfileRequested += DeleteApProfileButton_Click;
         ApConsumptionView.SaveApProfileButton.Click += SaveApProfileButton_Click;
+    }
+
+    private void SetApExpanded(bool expanded)
+    {
+        Grid.SetRowSpan(TaskCard, expanded ? 3 : 1);
+        LogCard.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        ApConsumptionView.ApExpandButton.Content = expanded ? L.Text("收起编辑") : L.Text("展开编辑");
     }
 
     private ApConsumptionProfileService? _apProfileService;
@@ -93,6 +82,7 @@ public partial class MainWindow
                 ApConsumptionView.ApProfileCombo.SelectedIndex = -1;
                 ApConsumptionView.ApProfileNameBox.Clear();
             }
+            ApConsumptionView.AcceptProfile();
         }
         finally
         {
@@ -110,8 +100,22 @@ public partial class MainWindow
             return;
         }
 
-        ApConsumptionPlanner.ApplyProfile(profile, _apWorkItems);
-        ApConsumptionView.ApProfileNameBox.Text = profile.Name;
+        // 先恢复下拉框的原记录，用户取消或写入失败时仍保留当前的勾选、名称与队列。
+        _loadingApProfile = true;
+        try { ApConsumptionView.ApProfileCombo.SelectedItem = e.RemovedItems.OfType<ApConsumptionProfile>().FirstOrDefault(); }
+        finally { _loadingApProfile = false; }
+        if (ApConsumptionView.IsDirty)
+        {
+            ApConsumptionView.AskBeforeDiscard(L.Format($"有未保存的修改，确定切换到「{profile.Name}」吗？"),
+                L.Text("放弃并切换"), () => SwitchApProfile(profile));
+            return;
+        }
+        SwitchApProfile(profile);
+    }
+
+    private void SwitchApProfile(ApConsumptionProfile profile)
+    {
+        if (_busy || _windowTasks.IsStopping || _apProfileService is null) return;
         try
         {
             _apProfiles = _apProfileService.Edit(ConfigService.ResolvePath(_config.ApConsumptionProfilesFile), latest =>
@@ -186,9 +190,19 @@ public partial class MainWindow
             return;
         }
 
+        e.Handled = true;
+        ApConsumptionView.ApProfileCombo.IsDropDownOpen = false;
+        // 删除未选中的方案时也要保留当前未保存的编辑。
+        ApConsumptionView.AskBeforeDiscard(L.Format($"确定删除已保存的方案「{profile.Name}」吗？"),
+            L.Text("删除方案"), () => DeleteApProfile(profile));
+    }
+
+    private void DeleteApProfile(ApConsumptionProfile profile)
+    {
+        if (_busy || _windowTasks.IsStopping || _apProfileService is null) return;
         try
         {
-            _apProfiles = _apProfileService.Edit(ConfigService.ResolvePath(_config.ApConsumptionProfilesFile), latest =>
+            _apProfileService.Edit(ConfigService.ResolvePath(_config.ApConsumptionProfilesFile), latest =>
             {
                 var current = ApConsumptionProfileService.Find(latest, profile.Name);
                 if (current is null) return;
@@ -197,7 +211,22 @@ public partial class MainWindow
                 if (string.Equals(latest.LastSelectedProfile, profile.Name, StringComparison.OrdinalIgnoreCase))
                     latest.LastSelectedProfile = string.Empty;
             });
-            RefreshApProfileCombo(_apProfiles.LastSelectedProfile);
+            // 仅移除已确认的记录。其他方案仍以载入时的快照检查写入冲突，避免覆盖另一窗口的修改。
+            _apProfiles.Profiles.Remove(profile);
+            _loadingApProfile = true;
+            try
+            {
+                var combo = ApConsumptionView.ApProfileCombo;
+                var selected = combo.SelectedItem as ApConsumptionProfile;
+                combo.ItemsSource = _apProfiles.Profiles.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ToList();
+                if (selected != profile) combo.SelectedItem = selected;
+                else
+                {
+                    _apProfiles.LastSelectedProfile = string.Empty;
+                    ApConsumptionView.DetachProfile();
+                }
+            }
+            finally { _loadingApProfile = false; }
             ApConsumptionView.ApPlanStatusText.Text = L.Format($"方案“{profile.Name}”已删除。");
             _logger?.Info(L.Format($"已删除 AP 消耗方案: {profile.Name}"));
         }
@@ -251,10 +280,9 @@ public partial class MainWindow
         }
 
         var historyCount = _apWorkItems.Count - _hardStages.Count;
-        ApConsumptionView.ApJumpToHistoryButton.Visibility = historyCount > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ApConsumptionView.ApWorkHint.Text = historyCount > 0
-            ? L.Text("主线和历史作品可混排。拖动作品排序，勾选要略过的 HARD 关卡。")
+        ApConsumptionView.SetCatalog(_apWorkItems);
+        ApConsumptionView.ApPlanStatusText.Text = historyCount > 0
+            ? L.Format($"已加载 {_hardStages.Count} 部主线作品、{historyCount} 部历史作品。")
             : L.Text("暂无可选的历史 HARD 关卡。主线关卡仍可正常使用。");
-        ApConsumptionView.ApPlanStatusText.Text = L.Format($"已加载 {_hardStages.Count} 部主线作品、{historyCount} 部历史作品。");
     }
 }
