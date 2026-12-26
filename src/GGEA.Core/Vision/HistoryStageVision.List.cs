@@ -3,8 +3,53 @@ using OpenCvSharp.Features2D;
 
 namespace GGEA.App.Vision;
 
+/// <summary>两个可见作品的顺序与间距共同给出的搜索方向。估计行仅用于选取搜索区域。</summary>
+internal readonly record struct HistoryListGuide(int UpperId, int LowerId, int TargetY);
+
 public sealed partial class HistoryStageVision
 {
+    // 归一化画面里相邻卡片中心相距约 156 像素。按历史目录的排列顺序计算，不能用 AP 方案顺序。
+    private const int RowPitch = 156;
+
+    /// <summary>中央海报可停留在屏外作品。只用左列中两个独立的、非相似组的作品定位当前视野。</summary>
+    private HistoryListGuide? ReadListGuide(Mat patch, KeyPoint[] points, Mat descriptors, int targetId, CancellationToken ct)
+    {
+        var works = _catalog.Works;
+        var target = works.FindIndex(work => work.Id == targetId);
+        var anchors = new List<(int Index, int Y)>();
+        // 从目录中间向两端查找，复用本帧的特征描述子，找到一致的两行即可停止。
+        foreach (var i in Enumerable.Range(0, works.Count).OrderBy(i => Math.Abs(i - works.Count / 2)))
+        {
+            var id = works[i].Id;
+            if (id == targetId || _catalog.ConfusableWith(id).Count != 0) continue;
+            var hit = LocateListCandidate(patch, points, descriptors, id, ct);
+            if (hit is not { CenterX: >= 190 and <= 330, CenterY: >= 170 and <= 920 } card) continue;
+            var estimate = card.CenterY + (i - target) * RowPitch;
+            foreach (var (other, y) in anchors)
+            {
+                var check = y + (other - target) * RowPitch;
+                if (Math.Abs(estimate - check) > 18) continue;
+                return new(works[Math.Max(i, other)].Id, works[Math.Min(i, other)].Id, (estimate + check) / 2);
+            }
+            anchors.Add((i, card.CenterY));
+        }
+        return null;
+    }
+
+    /// <summary>跨行相似笔画会抢占最近邻。用局部特征复查预计行，仍要求目标自身完整定位并排除同系列作品。</summary>
+    private Roi? RecheckListRow(Mat patch, int y, int targetId, CancellationToken ct)
+    {
+        const int halfHeight = 78;
+        var top = y - ListRegion.Y - halfHeight;
+        using var row = new Mat(patch, new Rect(0, top, patch.Width, 2 * halfHeight));
+        using var large = new Mat();
+        using var descriptors = new Mat();
+        Cv2.Resize(row, large, new Size(), 4, 4, InterpolationFlags.Linear);
+        _sift.DetectAndCompute(large, null, out var points, descriptors);
+        var hit = LocateListCandidate(row, points, descriptors, targetId, ct, 4, top);
+        return hit is { } card && Math.Abs(card.CenterY - y) <= 24 ? card : null;
+    }
+
     /// <summary>只看左列卡面主体，排除右侧动态海报、NEW 角标和选中框。行间亮度差用于判断拖动后是否换页，
     /// 不作为任何作品身份或点击坐标的依据。</summary>
     private static ulong ListSignature(Mat patch)
@@ -21,15 +66,17 @@ public sealed partial class HistoryStageVision
     }
 
     /// <summary>只授权点击左侧卡片。缩略图与原图共用同一套内点、旋转和尺度约束，不承担选中确认。</summary>
-    private Roi? LocateListCandidate(Mat patch, KeyPoint[] points, Mat descriptors, int targetId, CancellationToken ct)
+    private Roi? LocateListCandidate(Mat patch, KeyPoint[] points, Mat descriptors, int targetId, CancellationToken ct,
+        int magnification = 3, int offsetY = 0)
     {
+        var region = ListRegion with { Y = ListRegion.Y + offsetY, Height = patch.Height };
         foreach (var lazy in _logos[targetId])
         {
             var logo = lazy.Value;
             if (Find(logo) is not { } pose) continue;
-            var bounds = Bounds(pose, logo, ListRegion);
-            if (bounds.X < 0 || bounds.Y < ListRegion.Y || bounds.X + bounds.Width > 385 ||
-                bounds.Y + bounds.Height > ListRegion.Y + ListRegion.Height) continue;
+            var bounds = Bounds(pose, logo, region);
+            if (bounds.X < 0 || bounds.Y < region.Y || bounds.X + bounds.Width > 385 ||
+                bounds.Y + bounds.Height > region.Y + region.Height) continue;
 
             // 例如普通 Astray 也能给 X Astray 提供足量特征点。仅比较落在同一卡片的同组标志，
             // 避免另一行的真实作品挤掉当前候选。没有足够区分度时不点，继续看下一屏。
@@ -40,9 +87,9 @@ public sealed partial class HistoryStageVision
         Transform? Find(Logo logo)
         {
             ct.ThrowIfCancellationRequested();
-            if (Locate(logo, points, descriptors, 3, .16, .36, ct) is { } original) return original;
+            if (Locate(logo, points, descriptors, magnification, .16, .36, ct) is { } original) return original;
             var small = logo.ForList(_sift);
-            return small.Descriptors.Rows < 12 ? null : Locate(small, points, descriptors, 3, .16, .36, ct);
+            return small.Descriptors.Rows < 12 ? null : Locate(small, points, descriptors, magnification, .16, .36, ct);
         }
 
         bool DistinctFromRivals(Logo logo, Transform pose, Roi bounds)
@@ -54,12 +101,12 @@ public sealed partial class HistoryStageVision
                 {
                     var rival = other.Value;
                     if (Find(rival) is not { } rivalPose) continue;
-                    var rivalBounds = Bounds(rivalPose, rival, ListRegion);
+                    var rivalBounds = Bounds(rivalPose, rival, region);
                     if (Math.Abs(bounds.CenterY - rivalBounds.CenterY) > Math.Min(bounds.Height, rivalBounds.Height) / 2) continue;
                     var difference = Correlations(patch, logo, pose).Whole - Correlations(patch, rival, rivalPose).Whole;
                     if (difference >= .06) continue;
-                    if (difference <= -.06 || !(ListSubtitle(patch, logo, pose, bounds) -
-                        ListSubtitle(patch, rival, rivalPose, rivalBounds) >= .15)) return false;
+                    if (difference <= -.06 || !(ListSubtitle(patch, logo, pose, bounds, region) -
+                        ListSubtitle(patch, rival, rivalPose, rivalBounds, region) >= .15)) return false;
                 }
             }
             return true;
@@ -68,7 +115,7 @@ public sealed partial class HistoryStageVision
 
     /// <summary>缩略图副标题只有几像素高，不透明掩码可能完全消失。按实测尺度比较底部文字的明暗纹理，
     /// 仅允许在同一行内补偿两个像素的取整偏移。此分数不用于中央大图或关卡页身份确认。</summary>
-    private static double ListSubtitle(Mat patch, Logo logo, Transform pose, Roi bounds)
+    private static double ListSubtitle(Mat patch, Logo logo, Transform pose, Roi bounds, Roi region)
     {
         using var small = new Mat();
         var width = (int)Math.Round(logo.Gray.Width * pose.Scale);
@@ -77,8 +124,8 @@ public sealed partial class HistoryStageVision
         var left = (int)(width * .18);
         var top = (int)(height * .72);
         var band = new Rect(left, top, width - 2 * left, (int)(height * .92) - top);
-        var around = new Rect(bounds.CenterX - ListRegion.X - width / 2 + left - 2,
-            bounds.CenterY - ListRegion.Y - height / 2 + top - 2, band.Width + 4, band.Height + 4);
+        var around = new Rect(bounds.CenterX - region.X - width / 2 + left - 2,
+            bounds.CenterY - region.Y - height / 2 + top - 2, band.Width + 4, band.Height + 4);
         if (around.Left < 0 || around.Top < 0 || around.Right > patch.Width || around.Bottom > patch.Height)
             return double.NaN;
         using var reference = new Mat(small, band);

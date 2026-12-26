@@ -7,14 +7,20 @@ using GGEA.App.Vision;
 
 namespace GGEA.App.Tasks;
 
+/// <summary>Down 表示浏览下方作品（手指上滑）。目标靠近视野或已滑过时缩短手势。</summary>
+internal readonly record struct HistoryListScroll(bool Down, bool Fine)
+{
+    internal const int Distance = 232;
+    internal int StartY => Down ? 638 : 406;
+    internal int EndY => StartY + (Down ? -1 : 1) * (Fine ? Distance / 2 : Distance);
+}
+
 /// <summary>历史作品导航只到作品关卡首页；绝不点击关卡、Boss、故事或出击，不消费 AP。</summary>
 public sealed class HistoryStageNavigationService
 {
-    // 旧手势从 850 拖到 350 会连同惯性一次滑过六行，把 0080 留在两屏之间。短拖保留交叠行。
-    private const int ScrollTop = 406, ScrollBottom = 638;
     private readonly Func<int, CancellationToken, Task<HistoryStageObservation>> _observe;
     private readonly Func<int, int, CancellationToken, Task> _tap;
-    private readonly Func<bool, CancellationToken, Task> _scroll;
+    private readonly Func<HistoryListScroll, CancellationToken, Task> _scroll;
     private readonly Func<int, CancellationToken, Task> _delay;
     private readonly IGgeaLog _log;
 
@@ -25,13 +31,12 @@ public sealed class HistoryStageNavigationService
                 var screen = await automation.CaptureScreenAsync(serial, ct);
                 return await Task.Run(() => vision.Inspect(screen, id, ct), ct);
             }, (x, y, ct) => automation.TapAsync(serial, x, y, ct),
-            (down, ct) => automation.SwipeAsync(serial, 184, down ? ScrollBottom : ScrollTop,
-                184, down ? ScrollTop : ScrollBottom, 900, ct),
+            (move, ct) => automation.SwipeAsync(serial, 184, move.StartY, 184, move.EndY, 900, ct),
             log, Task.Delay) { }
 
     /// <summary>页面序列测试注入 I/O 与延时，验证误识别、取消和超时不会授权后续点击。</summary>
     internal HistoryStageNavigationService(Func<int, CancellationToken, Task<HistoryStageObservation>> observe,
-        Func<int, int, CancellationToken, Task> tap, Func<bool, CancellationToken, Task> scroll,
+        Func<int, int, CancellationToken, Task> tap, Func<HistoryListScroll, CancellationToken, Task> scroll,
         IGgeaLog log, Func<int, CancellationToken, Task> delay)
     { _observe = observe; _tap = tap; _scroll = scroll; _log = log; _delay = delay; }
 
@@ -91,11 +96,13 @@ public sealed class HistoryStageNavigationService
             var cardTapped = false;
             var previewOnly = startedOnList && state.SelectedWorkId == target.Id && state.Candidate is null;
             if (!previewOnly && await TryCurrent(state)) return await Finish();
-            var maxScrolls = Math.Clamp((int)Math.Ceiling(workCount * 160.0 / (ScrollBottom - ScrollTop)), 1, 8);
-            foreach (var down in new[] { false, true })
-            for (var page = 0; page < maxScrolls; page++)
+            var maxScrolls = Math.Clamp((int)Math.Ceiling(workCount * 160.0 / HistoryListScroll.Distance), 1, 8);
+            var down = false;
+            var fallbackReversed = false;
+            var attempts = new List<(HistoryStageObservation Frame, bool Down)>();
+            for (var page = 0; page < maxScrolls * 2; page++)
             {
-                // 两个方向都检查，每次拖动前的新帧也可能刚好出现目标。
+                // 每次拖动前的新帧也可能刚好出现目标。
                 var list = await ConfirmList(await Observe());
                 if (!list.Confirmed) return Fail(L.Text("未确认历史作品列表，已停止作品搜索。"));
                 if (HasTarget(list.Frame))
@@ -104,31 +111,75 @@ public sealed class HistoryStageNavigationService
                     list = await ConfirmList(await Observe());
                     if (!list.Confirmed) return Fail(L.Text("页面已改变，未继续拖动。"));
                 }
-                var before = list.Frame.ListFingerprint;
-                await _scroll(down, token);
+                var before = list.Frame;
+                // 左列从新到旧，与目录反向。根据可见卡片重新定向，不依赖仍留在屏外的选中作品。
+                var guide = before.ListGuide;
+                if (guide is { } hint)
+                    down = hint.TargetY > HistoryStageVision.ListRegion.CenterY;
+                else if (!fallbackReversed && attempts.Count(a => a.Down == down) >= maxScrolls)
+                {
+                    // 可见作品不足时保留双向搜索，一个方向的次数用尽不代表另一边也看过。
+                    down = !down;
+                    fallbackReversed = true;
+                }
+                var turned = attempts.Count > 0 && attempts[^1].Down != down;
+                // 同一视野同方向至多两次，给丢失手势一次机会，同时限制过冲时来回往返。
+                if (attempts.Count(a => a.Down == down) >= maxScrolls ||
+                    attempts.Count(a => a.Down == down && SamePosition(before, a.Frame)) >= 2) break;
+                var move = new HistoryListScroll(down, turned || guide is { TargetY: >= 0 and <= 1080 });
+                attempts.Add((before, down));
+                if (guide is { } g)
+                    _log.Info(L.Format($"历史列表查找作品 {target.Id}：参考作品 {g.UpperId}、{g.LowerId}，拖动 {move.StartY} → {move.EndY}。"));
+                token.ThrowIfCancellationRequested();
+                await _scroll(move, token);
                 await _delay(GameTiming.ConfirmationIntervalMs, token);
                 cardTapped = false;
-                // 旧帧和过渡帧只重读。连续一个观察窗口看不到位移才折返或结束，避免在边界空拖。
-                // 尚未看见目标时等卡面停止滑动再开始下一次短拖，防止两次惯性叠加跨过中间作品。
-                ulong? previous = null;
+                // 慢设备在首个窗口可能只返回两张仍在移动的图。已见位移时追加一次只读停稳观察，
+                // 与整段没有位移的边界分开处理，不能因为没有连续两张静止图就反向或退出。
+                HistoryStageObservation? previous = null;
+                var moved = false;
                 var settled = false;
-                state = await Wait(s =>
+                bool CheckScroll(HistoryStageObservation s)
                 {
                     if (!IsCurrentList(s)) { previous = null; return false; }
-                    if (HasTarget(s)) return true;
-                    settled = before is null || s.ListFingerprint is null || (!Unchanged(s, before) && Unchanged(s, previous));
-                    previous = s.ListFingerprint;
+                    if (s.SelectedWorkId == target.Id)
+                    {
+                        settled = true;
+                        return true;
+                    }
+                    // 卡片仍在移动时，点击旧坐标可能落到相邻一行。只有它自己的落点需要复核，
+                    // 不对已选作品的「前往关卡」按钮施加连续命中条件。
+                    moved |= s.Candidate is not null || !SamePosition(s, before);
+                    settled = s.Candidate is { } card
+                        ? previous?.Candidate is { } last && Math.Abs(card.CenterX - last.CenterX) <= 8 &&
+                            Math.Abs(card.CenterY - last.CenterY) <= 8
+                        : before.ListFingerprint is null || s.ListFingerprint is null ||
+                            (moved && previous is not null && SamePosition(s, previous));
+                    previous = s;
                     return settled;
-                }, GameTiming.RecognitionIntervalMs, GameTiming.ConfirmationIntervalMs);
+                }
+                state = await Wait(CheckScroll, GameTiming.RecognitionIntervalMs, GameTiming.ConfirmationIntervalMs);
+                if (moved && !settled)
+                    state = await Wait(CheckScroll, GameTiming.AnimationSettleMs, GameTiming.ConfirmationIntervalMs);
                 if (!IsCurrentList(state)) return Fail(L.Text("历史列表标题或前往关卡按钮消失，已停止拖动。"));
-                if (!HasTarget(state) && !settled) break;
-                if (await TryCurrent(state, afterScroll: true)) return await Finish();
+                if (!settled)
+                {
+                    if (moved) return Fail(L.Text("历史作品列表持续移动，未点选作品。"));
+                    if (guide is not null) continue;
+                    if (fallbackReversed) break;
+                    down = !down;
+                    fallbackReversed = true;
+                    continue;
+                }
+                if (await TryCurrent(state)) return await Finish();
             }
             return Fail(L.Format($"有限浏览后仍未确认历史作品 {target.Work}，未点击前往关卡。"));
 
             bool HasTarget(HistoryStageObservation s) => s.SelectedWorkId == target.Id || (!cardTapped && s.Candidate is not null);
-            static bool Unchanged(HistoryStageObservation s, ulong? before) =>
-                before is { } a && s.ListFingerprint is { } b && BitOperations.PopCount(a ^ b) <= 5;
+            static bool SamePosition(HistoryStageObservation a, HistoryStageObservation b) =>
+                a.ListGuide is { } first && b.ListGuide is { } second
+                    ? Math.Abs(first.TargetY - second.TargetY) <= 12
+                    : a.ListFingerprint is { } x && b.ListFingerprint is { } y && BitOperations.PopCount(x ^ y) <= 5;
             static bool IsCurrentList(HistoryStageObservation s) => IsList(s) ||
                 (s.ListContinuation.HasValue && s.DetailWorkId is null && s.Go is not null && s.SelectedWorkId is not null);
             Task<(HistoryStageObservation Frame, bool Confirmed)> ConfirmList(HistoryStageObservation first, bool entering = false) =>
@@ -178,26 +229,9 @@ public sealed class HistoryStageNavigationService
                 }, GameTiming.MinimumRecognitionWindowMs, GameTiming.ConfirmationIntervalMs);
                 return confirmed;
             }
-            async Task<bool> TryCurrent(HistoryStageObservation current, bool afterScroll = false)
+            async Task<bool> TryCurrent(HistoryStageObservation current)
             {
                 if (!HasTarget(current)) return false;
-                if (afterScroll && current.SelectedWorkId != target.Id)
-                {
-                    var previous = current.Candidate;
-                    var stationary = false;
-                    await _delay(GameTiming.ConfirmationIntervalMs, token);
-                    current = await Wait(s =>
-                    {
-                        if (s.DetailWorkId is not null || (IsCurrentList(s) && s.SelectedWorkId == target.Id)) return true;
-                        // 拖动后的作品 Logo 仍可能滑动；只有相邻位置停止移动才可点选。
-                        var candidate = IsCurrentList(s) ? s.Candidate : null;
-                        stationary = previous is { } before && candidate is { } after &&
-                            Math.Abs(before.CenterX - after.CenterX) <= 8 && Math.Abs(before.CenterY - after.CenterY) <= 8;
-                        previous = candidate;
-                        return stationary;
-                    }, GameTiming.MinimumRecognitionWindowMs, GameTiming.ConfirmationIntervalMs);
-                    if (!stationary && current.SelectedWorkId != target.Id) return false;
-                }
                 if (current.SelectedWorkId != target.Id)
                 {
                     if (current.Candidate is not { } hit || !IsCurrentList(current)) return false;

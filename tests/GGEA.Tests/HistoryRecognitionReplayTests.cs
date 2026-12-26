@@ -51,6 +51,70 @@ public sealed class HistoryRecognitionReplayTests
         }
     }
 
+    /// <summary>两台设备分别保留了底屏和中间滚动帧。拼接可见范围只验证搜索至选卡，不伪造后续进场。</summary>
+    [Theory]
+    [InlineData(6, 1280)]
+    [InlineData(6, 1920)]
+    [InlineData(2, 1280)]
+    [InlineData(2, 1920)]
+    public async Task LiveList_UsesVisibleRowsAndOnlyTapsLocatedLogo(int target, int width)
+    {
+        var prefix = Environment.GetEnvironmentVariable("GGEA_TEST_HISTORY_720P_PREFIX");
+        var movingReport = Environment.GetEnvironmentVariable("GGEA_TEST_HISTORY_MOVING_REPORT");
+        if (string.IsNullOrWhiteSpace(prefix) || string.IsNullOrWhiteSpace(movingReport)) return;
+        using var bottom = ZipFile.OpenRead($"{prefix}-1.zip");
+        using var scroll = ZipFile.OpenRead(movingReport);
+        using var vision = CreateVision();
+        HistoryStageObservation Inspect(string name)
+        {
+            var screen = Read(scroll, name);
+            if (width == 1280)
+                screen = ResolutionReplay.Screen(ImageCodec.EncodePng(screen.Bgra, screen.Width, screen.Height), 1280, 720);
+            return vision.Inspect(screen, target, default);
+        }
+        // 底屏来自 720P 设备，已归一化。中间帧来自 1080P 设备，按目标尺寸经过真实归一化。
+        var lower = vision.Inspect(Read(bottom, "first-failure"), target, default);
+        var moving = Inspect("after-click");
+        var middle = Inspect("first-failure");
+        var stopped = Inspect("recovery");
+        var frames = new Queue<HistoryStageObservation>();
+        if (target == 6)
+        {
+            Assert.Null(lower.Candidate);
+            Assert.True(lower.ListGuide is { TargetY: < 120 });
+            Assert.InRange(Assert.IsType<Roi>(moving.Candidate).CenterY, 675, 695);
+            Assert.InRange(Assert.IsType<Roi>(middle.Candidate).CenterY, 640, 660);
+            foreach (var item in new[] { lower, lower, moving, middle, stopped }) frames.Enqueue(item);
+        }
+        else
+        {
+            var upper = Inspect("before-click");
+            foreach (var item in new[] { upper, moving, middle, stopped })
+            {
+                Assert.Null(item.Candidate); // 不能选择另一部 X Astray。
+                Assert.True(item.ListGuide is { TargetY: > 970 });
+            }
+            Assert.InRange(Assert.IsType<Roi>(lower.Candidate).CenterY, 688, 706);
+            foreach (var item in new[] { upper, upper, moving, middle, stopped, stopped, lower, lower })
+                frames.Enqueue(item);
+        }
+
+        var gestures = new List<HistoryListScroll>();
+        var taps = new List<(int X, int Y)>();
+        using var stop = new CancellationTokenSource();
+        var service = new HistoryStageNavigationService((_, _) => Task.FromResult(frames.Dequeue()),
+            (x, y, _) => { taps.Add((x, y)); stop.Cancel(); return Task.CompletedTask; },
+            (move, _) => { gestures.Add(move); return Task.CompletedTask; },
+            new TestLog(), (_, ct) => { ct.ThrowIfCancellationRequested(); return Task.CompletedTask; });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.OpenAsync(new HardStageEntry { Id = target, Work = "Replay" }, 11, stop.Token));
+        Assert.Empty(frames);
+        Assert.Equal(target == 6 ? 1 : 2, gestures.Count);
+        Assert.All(gestures, move => Assert.Equal(target == 2, move.Down));
+        var hit = Assert.IsType<Roi>((target == 6 ? stopped : lower).Candidate);
+        Assert.Equal((hit.CenterX, hit.CenterY), Assert.Single(taps));
+    }
+
     /// <summary>下载前的弹窗和两张真实节点帧走生产识别器及等待器。全程只允许一次下载点击。</summary>
     [Fact]
     public async Task ObservedDownload_ConfirmsBanditAndRejectsDecemberSky()

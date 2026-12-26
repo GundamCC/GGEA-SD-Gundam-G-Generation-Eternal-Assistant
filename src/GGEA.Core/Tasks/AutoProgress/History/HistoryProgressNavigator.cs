@@ -120,12 +120,13 @@ public sealed class HistoryProgressNavigator(AutomationService automation, Histo
         {
             // 两类识别共用同一帧并在后台并行；每轮全部回收，避免留下仍操作 SIFT 的竞争任务。
             var capacity = new DownloadCapacityWatch(automation, log);
+            var downloadTitle = new TemplateImages("resources/templates/entry/download_prompt.png");
             var waiter = new HistoryPartEntryWaiter(async token =>
             {
                 var screen = await automation.CaptureScreenAsync(serial, token);
                 await capacity.CheckAsync(serial, screen, token);
                 var pageTask = Task.Run(() => vision.Inspect(screen, work.Id, token), token);
-                var downloadTask = Task.Run(() => downloadDialog.Recognize(screen), token);
+                var downloadTask = Task.Run(() => ReadEntryDownload(screen, downloadDialog, downloadTitle, token), token);
                 await Task.WhenAll(pageTask, downloadTask);
                 return (await pageTask, await downloadTask);
             }, (x, y, token) => automation.TapAsync(serial, x, y, token), log, Task.Delay, capacity.Start);
@@ -133,6 +134,19 @@ public sealed class HistoryProgressNavigator(AutomationService automation, Histo
         }
         else
             await WaitForPageAsync(part == HistoryProgressStep.Stage ? HistoryPageKind.StageNodes : HistoryPageKind.Boss, ct);
+    }
+
+    /// <summary>沙漠地图的亮色背景会命中下载按钮，打断已确认的节点页。只有真实弹窗能中断作品复核。</summary>
+    internal static DownloadDialogService.DownloadDialogButtons ReadEntryDownload(ScreenImage screen,
+        DownloadDialogService dialog, TemplateImages title, CancellationToken ct)
+    {
+        // 出击确认也有相同的蓝色外框。复用下载标题的完整字形，不依赖下载大小或取消按钮同时亮起。
+        if (!title.MatchesTitle(screen, new Roi(720, 150, 480, 175), .90, ct)) return new(null, null);
+        var buttons = dialog.RecognizeForNavigation(screen);
+        if (buttons.Download is not { } download || download.CenterX <= screen.Width / 2 ||
+            !StageEntryButtonRecognizer.HasEnabledBlueFill(screen, download)) return new(null, null);
+        return buttons.Cancel is { } cancel && cancel.X + cancel.Width <= download.X
+            ? buttons : new(download, null);
     }
 
     /// <summary>结算后只从已确认的本作品节点/BOSS 页返回一层；未知页不盲点返回。</summary>

@@ -18,6 +18,9 @@ public sealed class HistoryListNavigationRegressionTests
         using var vision = new HistoryStageVision(catalog, stage);
         var upper = ListFrame("view0");
         var lower = ListFrame("view1");
+        // 同一列的其它作品只能指出搜索方向。下屏看不到 0080，上屏看不到普通 Astray。
+        Assert.True(vision.Inspect(lower, 6, default).ListGuide is { TargetY: < 120 });
+        Assert.True(vision.Inspect(upper, 2, default).ListGuide is { TargetY: > 970 });
         foreach (var (id, y) in new[] { (10, 200), (9, 355), (7, 665), (6, 818), (4, 383), (2, 700), (1, 853) })
         {
             var frame = id > 5 ? upper : lower;
@@ -110,16 +113,93 @@ public sealed class HistoryListNavigationRegressionTests
         else Assert.Empty(run.Taps);
     }
 
+    [Fact]
+    public async Task NoGuide_OneDirectionExhaustedStillSearchesTheOtherSide()
+    {
+        var run = new Replay(n => n switch
+        {
+            <= 2 => List(5),
+            <= 5 => List(5, 0xff),
+            6 => List(6, 0xffff),
+            _ => Overview
+        });
+        Assert.True((await run.Open(workCount: 1)).Success);
+        Assert.Equal(new[] { false, true }, run.Scrolls);
+        Assert.Equal(new[] { (1675, 895) }, run.Taps);
+    }
+
+    [Fact]
+    public async Task MovingAtEndOfWindow_ContinuesInSameDirectionWhenSettled()
+    {
+        // 首个窗口的最后两帧仍相差 34 像素，下一帧才停稳；不应折返或把中间位置当成末页。
+        var run = new Replay(n => n switch
+        {
+            <= 11 => List(1) with { ListGuide = new(10, 8, 1490) },
+            12 => List(1, 0xFF) with { ListGuide = new(8, 5, 1150) },
+            <= 15 => List(1, 0xFFFF) with { ListGuide = new(8, 5, 1116) },
+            16 or 17 => List(1, 0xFFFFFF, 644),
+            18 => List(6),
+            _ => Overview
+        });
+        Assert.True((await run.Open()).Success);
+        Assert.Equal(new[] { true, true }, run.Scrolls);
+        Assert.Equal(new[] { (260, 644), (1675, 895) }, run.Taps);
+    }
+
+    [Fact]
+    public async Task Overshoot_ReversesWithShortDragAndWaitsForActualCard()
+    {
+        var run = new Replay(n => n switch
+        {
+            <= 2 => List(5) with { ListGuide = new(5, 3, 75) },
+            <= 5 => List(5, 0xFF) with { ListGuide = new(11, 8, 982) },
+            6 or 7 => List(5, 0xFFFF, 715),
+            8 => List(6),
+            _ => Overview
+        });
+        Assert.True((await run.Open()).Success);
+        Assert.Equal(new[] { false, true }, run.Scrolls);
+        Assert.All(run.Distances, d => Assert.Equal(116, d));
+        Assert.Equal(new[] { (260, 715), (1675, 895) }, run.Taps);
+    }
+
+    [Fact]
+    public async Task PredictedRowWithoutLogo_DoesNotAuthorizeTapOrUnboundedDrags()
+    {
+        var run = new Replay(_ => List(5) with { ListGuide = new(8, 4, 430) });
+        Assert.False((await run.Open()).Success);
+        Assert.Empty(run.Taps);
+        Assert.Equal(new[] { false, false }, run.Scrolls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ContinuousMotion_DoesNotStackGesturesOrClick(bool visible)
+    {
+        var run = new Replay(n => visible && n > 2 ? List(5, cardY: 875 - n * 10)
+            : List(5) with { ListGuide = new(8, 5, 1900 - n * 18) });
+        Assert.False((await run.Open()).Success);
+        Assert.Empty(run.Taps);
+        Assert.Equal(new[] { true }, run.Scrolls);
+    }
+
     private sealed class Replay(Func<int, HistoryStageObservation> observe)
     {
         private int _reads;
         public List<(int X, int Y)> Taps { get; } = [];
         public List<bool> Scrolls { get; } = [];
+        public List<int> Distances { get; } = [];
 
-        public Task<StageNavigationResult> Open() => new HistoryStageNavigationService(
+        public Task<StageNavigationResult> Open(int workCount = 11) => new HistoryStageNavigationService(
             (_, _) => Task.FromResult(observe(++_reads)),
             (x, y, _) => { Taps.Add((x, y)); return Task.CompletedTask; },
-            (down, _) => { Scrolls.Add(down); return Task.CompletedTask; },
-            new TestLog(), (_, _) => Task.CompletedTask).OpenAsync(new HardStageEntry { Id = 6, Work = "0080" }, 11);
+            (move, _) =>
+            {
+                Scrolls.Add(move.Down);
+                Distances.Add(Math.Abs(move.EndY - move.StartY));
+                return Task.CompletedTask;
+            },
+            new TestLog(), (_, _) => Task.CompletedTask).OpenAsync(new HardStageEntry { Id = 6, Work = "0080" }, workCount);
     }
 }

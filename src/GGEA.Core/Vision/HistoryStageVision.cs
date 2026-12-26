@@ -18,6 +18,8 @@ public sealed record HistoryStageObservation(bool HistoryTitle, TemplateMatchRes
     /// <summary>仅供已确认的列表在换海报后继续操作，不能据此判断首次入场。</summary>
     internal (TemplateMatchResult Go, int SelectedId, Roi? Candidate)? ListContinuation { get; init; }
     internal ulong? ListFingerprint { get; init; }
+    // 仅用于规划下一次拖动，不能代替目标卡片或中央选中标志。
+    internal HistoryListGuide? ListGuide { get; init; }
     /// <summary>只有已确认的其他作品详情允许使用返回按钮重新选择。</summary>
     public TemplateMatchResult? Back { get; init; }
     /// <summary>仅在作品关卡页识别攻略度；未知不能当成零进度。</summary>
@@ -150,6 +152,13 @@ public sealed partial class HistoryStageVision : IHistoryStageVision, IDisposabl
         Cv2.Resize(patch, large, new Size(), 3, 3, InterpolationFlags.Linear);
         _sift.DetectAndCompute(large, null, out var points, descriptors);
         var bounds = LocateListCandidate(patch, points, descriptors, targetId, ct);
+        HistoryListGuide? guide = null;
+        if (bounds is null && selected != targetId)
+        {
+            guide = ReadListGuide(patch, points, descriptors, targetId, ct);
+            if (guide is { TargetY: >= 200 and <= 890 } row)
+                bounds = RecheckListRow(patch, row.TargetY, targetId, ct);
+        }
         // 选中卡片会略微向右放大；候选仅定位已见主体，点击仍限定左侧 365 像素，身份交给中央大图复核。
         // 垂直裁断的卡片不参与点击，避免把底栏遮挡处当作完整列表项。
         if (bounds is { } b)
@@ -159,9 +168,9 @@ public sealed partial class HistoryStageVision : IHistoryStageVision, IDisposabl
         // 未确认首次入场的调用者不能拿到操作坐标。只有列表搜索阶段能解读本帧的备用证据。
         if (!historyTitle)
             return new(false, null, null, null, null, null)
-                { ListContinuation = (go, selected!.Value, bounds), ListFingerprint = signature };
+                { ListContinuation = (go, selected!.Value, bounds), ListFingerprint = signature, ListGuide = guide };
         return new(true, null, go, bounds, selected, null)
-            { Page = HistoryPageKind.List, ListFingerprint = signature };
+            { Page = HistoryPageKind.List, ListFingerprint = signature, ListGuide = guide };
     }
 
     /// <summary>所有目录作品共同竞争。相似组须独立通过底部副标题比较，复核后仍有歧义则拒绝。</summary>
