@@ -69,7 +69,7 @@
                     <TextBlock Text="{loc:Text Source='允许调整的部队'}" Style="{StaticResource InlineLabel}"/>
                     <TextBlock x:Name="AutoProgressChallengeTeamsHint" Visibility="Collapsed" TextWrapping="Wrap"
                                Style="{StaticResource HintText}"
-                               Text="{loc:Text Source='挑战模式下，「系列部队」允许调整系列部队 1，「自由部队」允许调整系列部队 2。'}"/>
+                               Text="{loc:Text Source='挑战模式的两支系列部队是「系列部队一」和「系列部队二」。'}"/>
                 </StackPanel>
                 <!-- 多选下拉不把 ComboBox 单选状态当作权限，复选框才是设置真值。 -->
                 <ToggleButton x:Name="AutoProgressTeamsButton" Grid.Column="1" Height="34"
@@ -100,7 +100,7 @@
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
                     </ToggleButton.Template>
-                    <TextBlock x:Name="AutoProgressTeamsSummary" Text="{loc:Text Source='系列部队、自由部队'}"/>
+                    <TextBlock x:Name="AutoProgressTeamsSummary"/>
                 </ToggleButton>
                 <Popup PlacementTarget="{Binding ElementName=AutoProgressTeamsButton}" Placement="Bottom"
                        StaysOpen="False" AllowsTransparency="True"
@@ -109,15 +109,13 @@
                             BorderThickness="1" CornerRadius="6" Padding="12,8" Width="240" Margin="0,4,0,0">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal">
-                                <CheckBox x:Name="AutoProgressSeriesCheck" IsChecked="True" Style="{StaticResource TaskCheckBox}"
-                                          AutomationProperties.Name="{loc:Text Source='允许调整系列部队'}"/>
-                                <Label Content="{loc:Text Source='系列部队'}" Target="{Binding ElementName=AutoProgressSeriesCheck}" Margin="8,0,0,0"
+                                <CheckBox x:Name="AutoProgressSeriesCheck" IsChecked="True" Style="{StaticResource TaskCheckBox}"/>
+                                <Label x:Name="AutoProgressSeriesLabel" Target="{Binding ElementName=AutoProgressSeriesCheck}" Margin="8,0,0,0"
                                        Foreground="{DynamicResource Brush.Text}"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                                <CheckBox x:Name="AutoProgressFreeCheck" IsChecked="True" Style="{StaticResource TaskCheckBox}"
-                                          AutomationProperties.Name="{loc:Text Source='允许调整自由部队'}"/>
-                                <Label Content="{loc:Text Source='自由部队'}" Target="{Binding ElementName=AutoProgressFreeCheck}" Margin="8,0,0,0"
+                                <CheckBox x:Name="AutoProgressFreeCheck" IsChecked="True" Style="{StaticResource TaskCheckBox}"/>
+                                <Label x:Name="AutoProgressFreeLabel" Target="{Binding ElementName=AutoProgressFreeCheck}" Margin="8,0,0,0"
                                        Foreground="{DynamicResource Brush.Text}"/>
                             </StackPanel>
                         </StackPanel>

@@ -2,6 +2,7 @@ using GGEA.App.Automation;
 using GGEA.App.Localization;
 using System.Collections.ObjectModel;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using GGEA.App.Config;
 using GGEA.App.Tasks;
@@ -89,13 +90,7 @@ public partial class MainWindow
     /// <summary>界面消费归一化设置，自动编制条目禁用状态与当前选择始终一致。</summary>
     private void RefreshAutoProgressOptions(AutoProgressSettings settings)
     {
-        AutoProgressView.AutoProgressTeamsSummary.Text = (settings.AdjustSeriesTeam, settings.AdjustFreeTeam) switch
-        {
-            (true, true) => L.Text("系列部队、自由部队"),
-            (true, false) => L.Text("系列部队"),
-            (false, true) => L.Text("自由部队"),
-            _ => L.Text("未选择部队"),
-        };
+        RefreshTeamLabels();
         AutoProgressView.AutoProgressEmptyAutoItem.IsEnabled = settings.CanAutoForm;
         AutoProgressView.AutoProgressTerrainAutoItem.IsEnabled = settings.CanAutoForm;
         AutoProgressView.AutoProgressEmptyActionCombo.SelectedIndex = (int)settings.EmptySlotAction;
@@ -288,6 +283,26 @@ public partial class MainWindow
         RefreshAutoProgressTargets();
     }
 
+    /// <summary>各模式按栏位共用权限。切换目录只更新队名，不能改变勾选状态或自动编制策略。</summary>
+    private void RefreshTeamLabels()
+    {
+        var view = AutoProgressView;
+        var challenge = view.AutoProgressTypeCombo.SelectedItem == view.AutoProgressChallengeTypeItem;
+        var first = L.Text(challenge ? "系列部队一" : "系列部队");
+        var second = L.Text(challenge ? "系列部队二" : "自由部队");
+        view.AutoProgressSeriesLabel.Content = first;
+        view.AutoProgressFreeLabel.Content = second;
+        AutomationProperties.SetName(view.AutoProgressSeriesCheck, L.Text(challenge ? "允许调整系列部队一" : "允许调整系列部队"));
+        AutomationProperties.SetName(view.AutoProgressFreeCheck, L.Text(challenge ? "允许调整系列部队二" : "允许调整自由部队"));
+        view.AutoProgressTeamsSummary.Text = (view.AutoProgressSeriesCheck.IsChecked, view.AutoProgressFreeCheck.IsChecked) switch
+        {
+            (true, true) => L.Text(challenge ? "系列部队一、系列部队二" : "系列部队、自由部队"),
+            (true, _) => first,
+            (_, true) => second,
+            _ => L.Text("未选择部队"),
+        };
+    }
+
     /// <summary>编制权限由整个队列共用，切换目录后仍需显示队列中挑战目标的两栏含义。</summary>
     private void RefreshChallengeTeamsHint()
     {
@@ -304,6 +319,7 @@ public partial class MainWindow
         var type = AutoProgressView.AutoProgressTypeCombo;
         if (!FierceEnemyAvailable && type.SelectedItem == AutoProgressView.AutoProgressFierceEnemyTypeItem)
             type.SelectedItem = AutoProgressView.AutoProgressMainTypeItem;
+        RefreshTeamLabels();
         try
         {
             var history = type.SelectedItem == AutoProgressView.AutoProgressHistoryTypeItem;

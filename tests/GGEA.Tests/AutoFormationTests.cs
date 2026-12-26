@@ -470,21 +470,42 @@ public sealed class AutoFormationTests
         Assert.DoesNotContain(Scene.SortieButton, scene.Adb.Taps);
     }
 
+    [Fact]
+    public async Task Challenge_ReportsTwoSeriesTeamsWithoutChangingPermissions()
+    {
+        using var scene = new Scene(1, bothTeamsEmpty: true, challenge: true);
+        var reports = new List<string>();
+        var settings = new AutoProgressSettings { AdjustSeriesTeam = false, AdjustFreeTeam = true };
+        Assert.Equal(FormationPreflightResult.Ready, await scene.Service.PrepareForSortieAsync(
+            "test", settings, new(), reports.Add, default));
+        Assert.Contains(reports, text => text.Contains("系列部队二"));
+        Assert.DoesNotContain(reports, text => text.Contains("自由部队") || text.Contains("系列部队一"));
+        Assert.Single(scene.Adb.Taps, tap => tap == Scene.AutoButton);
+        Assert.Contains((145, 680), scene.Adb.Taps);
+    }
+
     /// <summary>依旧出击和全部撤权都不能绕过两队无单位的硬条件；只读切换并恢复原部队，不编制。</summary>
     [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 1)]
     [InlineData(false, 8)]
-    public async Task Battle_ContinueWithNoUnits_StopsWithoutFormation(bool withdrawPermissions, int marker)
+    [InlineData(true, 1, true)]
+    public async Task Battle_ContinueWithNoUnits_StopsWithoutFormation(bool withdrawPermissions, int marker, bool challenge = false)
     {
-        using var scene = new Scene(marker, bothTeamsEmpty: true);
+        using var scene = new Scene(marker, bothTeamsEmpty: true, challenge: challenge);
         var settings = new AutoProgressSettings { EmptySlotAction = FormationIssueAction.ContinueSortie,
             AdjustSeriesTeam = !withdrawPermissions, AdjustFreeTeam = !withdrawPermissions };
         var battle = new AutoProgressBattleService(scene.Automation, scene.Service, scene.Preparation,
             (_, _, _, _) => throw new InvalidOperationException("两队无单位时不得出击"));
         var result = await battle.RunAsync("test", settings, WorkStageKind.Normal, _ => { }, default);
         Assert.False(result.Completed);
-        Assert.Equal(AutoFormationService.NoUnitsMessage, result.Message);
+        if (challenge)
+        {
+            Assert.Contains("系列部队一和系列部队二", result.Message);
+            Assert.DoesNotContain("自由部队", result.Message);
+            Assert.Contains(scene.Log.Entries, entry => entry.Level == "WARN" && entry.Message == result.Message);
+        }
+        else Assert.Equal(AutoFormationService.NoUnitsMessage, result.Message);
         Assert.Equal(new[] { (1520, 800), (145, 445), (145, 680), (145, 445) }, scene.Adb.Taps);
         Assert.Contains(scene.Log.Entries, entry => entry.Level == "WARN" && entry.Message.Contains("至少需要一个单位"));
     }
@@ -845,7 +866,7 @@ public sealed class AutoFormationTests
             bool persistentIssue = false, int? afterConfirmMarker = null, bool bothTeamsEmpty = false,
             bool seriesLostAfterFree = false, bool freeHasUnit = false,
             FormationTeam initialTeam = FormationTeam.Series, bool seriesHasUnit = false,
-            bool seriesLostAfterFreeInspection = false)
+            bool seriesLostAfterFreeInspection = false, bool challenge = false)
         {
             var paths = Enumerable.Range(0, 9).Select(i => Path.Combine(_temp.Path, $"{i}.png")).ToArray();
             for (var i = 0; i < paths.Length; i++)
@@ -910,7 +931,7 @@ public sealed class AutoFormationTests
             Log = new TestLog();
             Automation = new AutomationService(Adb, matcher, Log);
             Service = new AutoFormationService(Automation, matcher, Log,
-                new(paths[0], paths[1], paths[2], paths[3], paths[4], paths[5], paths[6], paths[8]),
+                new(paths[0], paths[1], paths[2], paths[3], paths[4], paths[5], paths[6], paths[8]) { Challenge = challenge },
                 (ms, ct) => { ct.ThrowIfCancellationRequested(); Delays.Add(ms); return Task.CompletedTask; }, maxPolls: 2);
         }
 

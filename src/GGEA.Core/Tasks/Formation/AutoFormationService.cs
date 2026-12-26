@@ -1,5 +1,6 @@
 using GGEA.App.Automation;
 using GGEA.App.Config;
+using GGEA.App.Localization;
 using GGEA.App.Logging;
 using GGEA.App.Vision;
 
@@ -52,6 +53,9 @@ public sealed record AutoFormationTemplates(
 public sealed class AutoFormationService
 {
     public const string NoUnitsMessage = "系列部队与自由部队均未编入任何单位，至少需要一个单位才能出击；“依旧出击”不能跳过此条件，已中止当前推图，请先编入可出击的单位。";
+    internal string EmptyRosterMessage => _paths.Challenge
+        ? L.Text("系列部队一和系列部队二均未编入单位，已停止推图。至少需要一个单位才能出击。")
+        : NoUnitsMessage;
     public static readonly Roi SlotsRoi = new(300, 175, 1620, 590);
     // 1920×1080 准备页有五列单位卡；只检查上方单位区，不能把下方驾驶员或支援人员的加号算成空单位。
     private static readonly Roi[] UnitSlots = Enumerable.Range(0, 5)
@@ -179,7 +183,7 @@ public sealed class AutoFormationService
             break;
         }
         if (session.CurrentTeam != originalTeam) await SelectTeamAsync(serial, originalTeam, session, ct);
-        if (result == FormationPreflightResult.NoUnits) _log.Warn(NoUnitsMessage);
+        if (result == FormationPreflightResult.NoUnits) _log.Warn(EmptyRosterMessage);
         return result;
     }
 
@@ -332,7 +336,7 @@ public sealed class AutoFormationService
 
     /// <summary>日志与界面共用部队显示名称。</summary>
     private string TeamName(FormationTeam team) => _paths.Challenge
-        ? (team == FormationTeam.Series ? "系列部队 1" : "系列部队 2")
+        ? (team == FormationTeam.Series ? "系列部队一" : "系列部队二")
         : (team == FormationTeam.Series ? "系列部队" : "自由部队");
     /// <summary>报告实际检测特征，不把未命中描述成异常。</summary>
     private static string IssueName(FormationIssue issue) => issue == FormationIssue.EmptySlot ? "单位或驾驶员空槽" : "不可出击标记";

@@ -152,7 +152,7 @@ public sealed class AutoProgressBattleService
             // 两队皆空时游戏不一定弹出空位警告；检查与编制必须发生在出击点击之前。
             var preflight = await _formation.PrepareForSortieAsync(serial, settings, session, report, ct);
             if (preflight == FormationPreflightResult.NoUnits)
-                return new(false, AutoFormationService.NoUnitsMessage);
+                return new(false, _formation.EmptyRosterMessage);
             var sortie = await _formation.WaitForSortieAsync(serial, ct);
             report(L.Text("已确认出击前编制检查与准备页，点击出击并按设置处理后续提示…"));
             await _automation.TapAsync(serial, sortie.CenterX, sortie.CenterY, ct);
