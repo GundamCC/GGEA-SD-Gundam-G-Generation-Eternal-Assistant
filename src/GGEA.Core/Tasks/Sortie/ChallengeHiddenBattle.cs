@@ -17,9 +17,10 @@ internal sealed class ChallengeHiddenBattle
         _decline = new(decline);
     }
 
-    // 只对已采集的语言启用，不按固定坐标操作其他语言的弹窗。
-    internal static ChallengeHiddenBattle? Create()
+    // 勾选时由游戏在倒计时结束后参战。仅在主线挑战取消勾选且有对应语言素材时才尝试拒绝。
+    internal static ChallengeHiddenBattle? CreateForSkip(bool challenge, bool participate)
     {
+        if (!challenge || participate) return null;
         var prompt = ConfigService.ResolvePath("resources/templates/stage/sortie/hidden_prompt.png");
         var decline = ConfigService.ResolvePath("resources/templates/stage/sortie/hidden_decline.png");
         return File.Exists(prompt) && File.Exists(decline) ? new(prompt, decline) : null;

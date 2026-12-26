@@ -22,7 +22,7 @@
 
 切换后用已有 `challenge_story.png` 确认地图，解放提示走现有 TAP TO NEXT。进入轨道后，红台座两侧的亮红弧共同定位选中关卡，仍按原素材读取编号、HARD、锁定、CLEAR 和 COMPLETE。NEXT 可能指向另一个关卡。实机回放中，选中已通关的 HARD 1 时，NEXT 仍在 HARD 2 上方。0 AP 准备页使用 `sortie/button_sortie.png`。
 
-简中隐藏战倒计时会自动参战。在挑战推图中，使用 `zh-CN/templates/stage/sortie` 的 `hidden_prompt.png`（890,753,357,38）和 `hidden_decline.png`（714,959,112,43），同一帧确认问题和左侧蓝色「不挑战」后按按钮中心点击一次。两项阈值均为 0.90，裁剪避开秒数。倒计时 10 秒和 3 秒的按钮得分分别为 0.997 和 1.000，战斗及选关页均未命中。普通主线与刷本不处理该询问。
+「主线挑战」默认勾选「挑战隐藏战斗」，由游戏在倒计时结束后自动参战。仅在取消勾选时，使用 `zh-CN/templates/stage/sortie` 的 `hidden_prompt.png`（890,753,357,38）和 `hidden_decline.png`（714,959,112,43），同一帧确认问题和左侧蓝色「不挑战」后按按钮中心点击一次。两项阈值均为 0.90，裁剪避开秒数。倒计时 10 秒和 3 秒的按钮得分分别为 0.997 和 1.000，战斗及选关页均未命中。普通主线与刷本不处理该询问。
 
 本地实机回放可将 `GGEA_TEST_CHALLENGE_DIR` 指向含 `cleared.png`（HARD 1 已通关）、`track2.png`（HARD 2 未通关）的目录，另可提供 `next3.png` 和 `finish3.png` 验证 HARD 3 通关前后。运行 `ChallengeNodeTests` 时直接使用原帧。
 

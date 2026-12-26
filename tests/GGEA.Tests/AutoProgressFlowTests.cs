@@ -809,6 +809,40 @@ public sealed partial class AutoProgressFlowTests
         Assert.Equal(allowDownload ? 3 : downloadFirst ? 1 : 2, scene.Adb.Taps.Count);
     }
 
+    /// <summary>倒计时会自行结束。两条出击路径都必须按设置决定是否拒绝，随后正常结算。</summary>
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    public async Task HiddenBattle_OnlyDeclinesForOptedOutChallenge(bool hard, bool challenge, bool participate)
+    {
+        using var scene = new Scene(challenge: challenge, challengeHiddenBattle: participate);
+        var opening = scene.Frame(("tap", 818, 940), ("auto_all", 1425, 10), ("speed_on", 1630, 14));
+        var dialog = scene.HiddenBattleFrame();
+        var result = scene.Frame(("again", 1200, 920), ("select", 1600, 920));
+        var stage = scene.Frame(("title", 200, 20));
+        var select = scene.Center("select", 1600, 920);
+        var frames = 0;
+        scene.Adb.ScreenshotProvider = () =>
+        {
+            if (hard && scene.Adb.Taps.Count == 0) return opening;
+            // 普通关只显示一帧，HARD 额外保留一帧旧弹窗以验证不会重复拒绝。
+            if (++frames <= (hard ? 2 : 1)) return dialog;
+            return scene.Adb.Taps.Contains(select) ? stage : result;
+        };
+        if (hard) Assert.Equal(SortieFlowResult.AllRoundsCompleted, await scene.RunHardRewardReturn());
+        else Assert.Equal(SortieFlowResult.ProgressStageCompleted, await scene.Run());
+
+        var expected = new List<(int, int)>();
+        if (hard) expected.Add(scene.Center("tap", 818, 940));
+        if (challenge && !participate) expected.Add((776, 984));
+        expected.Add(select);
+        Assert.Equal(expected, scene.Adb.Taps);
+    }
+
     private sealed class Scene : IDisposable
     {
         private readonly string _directory = Path.Combine(Path.GetTempPath(), "ggea-progress-" + Guid.NewGuid().ToString("N"));
@@ -822,7 +856,8 @@ public sealed partial class AutoProgressFlowTests
         public TestLog Log { get; } = new();
 
         /// <summary>新增识别使用原始素材；其余提示使用互不相似的隔离字形，避免单色模板假阳性。</summary>
-        public Scene(bool eventAttempts = false, bool realResultButtons = false)
+        public Scene(bool eventAttempts = false, bool realResultButtons = false,
+            bool challenge = false, bool challengeHiddenBattle = true)
         {
             Directory.CreateDirectory(_directory);
             foreach (var name in new[] { "menu", "skip", "story", "auto_close", "auto_all", "auto_enemy", "continue",
@@ -871,7 +906,15 @@ public sealed partial class AutoProgressFlowTests
                 _paths["continue"], _paths["again"], _paths["select"], _paths["again_close"], _paths["failed"], _paths["empty"],
                 _paths["confirm"], _paths["cancel"], _paths["no_ap"], _paths["level"], _paths["reward"], _paths["reward_tap"], .90,
                 _paths["terrain"], _paths["download_hint"]);
-            _templates = new(_paths["menu"], _paths["skip"], _paths["story"], _paths["title"], _paths["auto_close"], _paths["auto_all"], _paths["auto_enemy"], _paths["series_close"], _paths["main_title"], _paths["series_title"]);
+            _templates = new(_paths["menu"], _paths["skip"], _paths["story"], _paths["title"], _paths["auto_close"], _paths["auto_all"], _paths["auto_enemy"], _paths["series_close"], _paths["main_title"], _paths["series_title"])
+            { Challenge = challenge, ChallengeHiddenBattle = challengeHiddenBattle };
+        }
+
+        public byte[] HiddenBattleFrame()
+        {
+            foreach (var name in new[] { "hidden_prompt", "hidden_decline" })
+                _images[name] = ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath($"resources/templates/stage/sortie/{name}.png")));
+            return Frame(("hidden_prompt", 890, 753), ("hidden_decline", 720, 963));
         }
 
         public Task<bool> WaitForFarmExit(CancellationToken ct) => _service.WaitForFarmExitAsync("test", ct);
@@ -880,7 +923,8 @@ public sealed partial class AutoProgressFlowTests
             _service.ExecuteAfterSortieAsync("test", true, true, false, forAutoProgress: true,
                 pollIntervalMs: 1, tapToNextPollIntervalMs: 1, continueStartDelayMs: 0,
                 continuePollIntervalMs: 1, againStartDelayMs: 1, againPollIntervalMs: 1,
-                againWaitTimeoutMs: 5000, tapToNextWaitTimeoutMs: 5000, continueWaitTimeoutMs: 5000);
+                againWaitTimeoutMs: 5000, tapToNextWaitTimeoutMs: 5000, continueWaitTimeoutMs: 5000,
+                challenge: _templates.Challenge, challengeHiddenBattle: _templates.ChallengeHiddenBattle);
 
         public Task<SortieFlowResult> RunEventOpening(bool hard, bool allowDownload)
         {

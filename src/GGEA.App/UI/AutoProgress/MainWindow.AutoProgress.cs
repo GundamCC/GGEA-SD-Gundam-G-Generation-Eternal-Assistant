@@ -22,6 +22,8 @@ public partial class MainWindow
                 AutoProgressView.AutoProgressWorkCombo.SelectedItem is AutoProgressTarget { HistoryWork.AnotherCount: 0 }
                     ? Visibility.Visible : Visibility.Collapsed;
         AutoProgressView.AutoProgressAddButton.Click += AutoProgressAddButton_Click;
+        AutoProgressView.AutoProgressHiddenBattleCheck.Checked += AutoProgressOptionsChanged;
+        AutoProgressView.AutoProgressHiddenBattleCheck.Unchecked += AutoProgressOptionsChanged;
         AutoProgressView.AutoProgressSeriesCheck.Checked += AutoProgressOptionsChanged;
         AutoProgressView.AutoProgressSeriesCheck.Unchecked += AutoProgressOptionsChanged;
         AutoProgressView.AutoProgressFreeCheck.Checked += AutoProgressOptionsChanged;
@@ -47,6 +49,7 @@ public partial class MainWindow
         {
             var settings = (_config.AutoProgress ?? new()).Snapshot();
             _config.AutoProgress = settings;
+            AutoProgressView.AutoProgressHiddenBattleCheck.IsChecked = settings.ChallengeHiddenBattle;
             AutoProgressView.AutoProgressSeriesCheck.IsChecked = settings.AdjustSeriesTeam;
             AutoProgressView.AutoProgressFreeCheck.IsChecked = settings.AdjustFreeTeam;
             AutoProgressView.AutoProgressEmptyActionCombo.SelectedIndex = (int)settings.EmptySlotAction;
@@ -63,6 +66,7 @@ public partial class MainWindow
         if (!_autoProgressUiReady || _loadingAutoProgressOptions || _autoProgressRunning) return;
         var settings = new AutoProgressSettings
         {
+            ChallengeHiddenBattle = AutoProgressView.AutoProgressHiddenBattleCheck.IsChecked == true,
             AdjustSeriesTeam = AutoProgressView.AutoProgressSeriesCheck.IsChecked == true,
             AdjustFreeTeam = AutoProgressView.AutoProgressFreeCheck.IsChecked == true,
             EmptySlotAction = (FormationIssueAction)AutoProgressView.AutoProgressEmptyActionCombo.SelectedIndex,
@@ -74,6 +78,8 @@ public partial class MainWindow
         finally { _loadingAutoProgressOptions = false; }
         var edit = SnapshotConfig();
         _config.AutoProgress = settings;
+        if (sender == AutoProgressView.AutoProgressHiddenBattleCheck && AutoProgressView.AutoProgressWorkCombo.ItemsSource is not null)
+            AutoProgressView.AutoProgressStatusText.Text = ChallengeProgressHint();
         if (_logger is null) return;
         try
         {
@@ -311,6 +317,10 @@ public partial class MainWindow
             ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private string ChallengeProgressHint() => AutoProgressView.AutoProgressHiddenBattleCheck.IsChecked == true
+        ? L.Text("推进至最终 HARD，跳过 CLEAR 和 COMPLETE。隐藏战斗倒计时结束后自动参战。")
+        : L.Text("推进至最终 HARD，跳过 CLEAR 和 COMPLETE。识别到「不挑战」时会跳过隐藏战，放弃本次隐藏奖励。");
+
     /// <summary>统一候选显示模型，编号按类别隔离；目录失败时清空候选并给出原因。</summary>
     private void RefreshAutoProgressTargets()
     {
@@ -330,6 +340,7 @@ public partial class MainWindow
             AutoProgressView.AutoProgressAddButton.ToolTip = history ? L.Text("添加历史作品至队列；攻略 BOSS 的勾选状态随目标保存，已有目标需移除后重新添加才能更改。") : null;
             var isEvent = type.SelectedItem == AutoProgressView.AutoProgressEventTypeItem;
             var challenge = type.SelectedItem == AutoProgressView.AutoProgressChallengeTypeItem;
+            AutoProgressView.AutoProgressHiddenBattleCheck.Visibility = challenge ? Visibility.Visible : Visibility.Collapsed;
             // 按挑战地图的顺序展示，保留初代作品，不改动主线和 AP 共用的目录。
             var targets = challenge ? ChallengeStageCatalog.Load().CreateWorks(_hardStages)
                     .Select(work => new AutoProgressTarget(work, null) { IsChallenge = true }).ToArray()
@@ -344,7 +355,7 @@ public partial class MainWindow
             AutoProgressView.AutoProgressWorkCombo.SelectedItem = targets.FirstOrDefault(item => item.Key == selectedKey)
                 ?? (history || isEvent || challenge ? targets.FirstOrDefault() : targets.MaxBy(item => item.MainWork?.Id ?? item.Enemy!.Id));
             AutoProgressView.AutoProgressAddButton.IsEnabled = !_busy && targets.Length > 0;
-            AutoProgressView.AutoProgressStatusText.Text = challenge ? L.Text("推进至最终 HARD，跳过 CLEAR 和 COMPLETE。识别到「不挑战」时会跳过隐藏战，放弃本次隐藏奖励。")
+            AutoProgressView.AutoProgressStatusText.Text = challenge ? ChallengeProgressHint()
                 : history ? L.Text("历史作品先推进关卡；勾选攻略 BOSS 时继续六关并复核双 100%。") : L.Text("添加目标后点击开始推图。");
         }
         catch (Exception ex)
@@ -393,8 +404,12 @@ public partial class MainWindow
             numberRecognizer: new OnnxStageNumberRecognizer(GetTextOcr()), evidence: GetRecognitionEvidence(),
             layout: StageNodeLayout.Challenge);
         nodes.ValidateForProgress();
-        var battle = CreateProgressBattle(serial, AutoProgressFlowTemplates.FromDefaults() with { Challenge = true },
-            false, nodes.HasSelectedNode);
+        var templates = AutoProgressFlowTemplates.FromDefaults() with
+        {
+            Challenge = true,
+            ChallengeHiddenBattle = settings.ChallengeHiddenBattle
+        };
+        var battle = CreateProgressBattle(serial, templates, false, nodes.HasSelectedNode);
         battle.Validate(settings);
         var runner = new StageProgressSession(serial, stage.CreateProgressReader(nodes),
             async (work, token) =>
@@ -432,7 +447,7 @@ public partial class MainWindow
                             allowDownload: _config.AllowGgeaDownload, allowEmptySlotSortie: allowEmpty,
                             moreRoundsRemaining: false, allowTerrainUnsuitableSortie: allowTerrain, ct: token,
                             recoverySortieTemplate: paths.Sortie, forAutoProgress: true, eventAttemptHint: templates.EventAttemptHint,
-                            challenge: templates.Challenge),
+                            challenge: templates.Challenge, challengeHiddenBattle: templates.ChallengeHiddenBattle),
                         templates.SelectStageTitle, token, confirmSelectedNode: confirmStageNodes,
                         confirmPreparation: formation.IsPreparationPageAsync)
                     // 正常 HARD 仍走原结算流程；两条路径均在两分钟无进展后才启用恢复。

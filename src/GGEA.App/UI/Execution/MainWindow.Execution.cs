@@ -133,6 +133,7 @@ public partial class MainWindow
         AutoProgressView.AutoProgressWorkCombo.IsEnabled = !busy;
         AutoProgressView.AutoProgressTypeCombo.IsEnabled = !busy;
         AutoProgressView.AutoProgressHistoryBossCheck.IsEnabled = !_windowTasks.IsStopping && !busy;
+        AutoProgressView.AutoProgressHiddenBattleCheck.IsEnabled = !_windowTasks.IsStopping && !busy;
         AutoProgressView.AutoProgressAddButton.IsEnabled = !_windowTasks.IsStopping && !busy && AutoProgressView.AutoProgressWorkCombo.SelectedItem is not null;
     }
 }

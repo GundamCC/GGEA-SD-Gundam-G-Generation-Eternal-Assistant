@@ -95,7 +95,7 @@ public sealed class ThemeTests
                 Assert.Equal(2, halves.Length);
                 Assert.Contains(halves, item => item.Name.Contains("前半") && item.LimitedEventSelection!.Boss);
                 Assert.Contains(halves, item => item.Name.Contains("后半") && !item.LimitedEventSelection!.Boss);
-                VerifyDailyListRestart();
+                VerifySettingsRestart();
                 VerifyFierceEnemyTasks(window);
                 VerifyAutoProgressSelector(window);
                 VerifyChallengeQueue();
@@ -333,6 +333,8 @@ public sealed class ThemeTests
             typeof(MainWindow).GetField("_hardStages", flags)!.SetValue(window,
                 new HardStagesService(new TestLog()).Load(ConfigService.ResolvePath("resources/hard_stages.json")).HardStages);
             progress.AutoProgressTypeCombo.SelectedItem = progress.AutoProgressChallengeTypeItem;
+            Assert.Equal("シークレットバトルに挑戦", progress.AutoProgressHiddenBattleCheck.Content);
+            Assert.Contains("自動で参加", progress.AutoProgressStatusText.Text);
             Assert.Equal("シリーズ部隊1・シリーズ部隊2", progress.AutoProgressTeamsSummary.Text);
             Assert.Equal("シリーズ部隊2", progress.AutoProgressFreeLabel.Content);
             RenderLocalizationPreview(window, 1064, 660, "challenge-teams-ja");
@@ -643,6 +645,8 @@ public sealed class ThemeTests
         // 离屏窗口不触发 Loaded，直接注入作品目录，避免启动模拟器探测。
         const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
         typeof(MainWindow).GetField("_hardStages", flags)!.SetValue(window, catalog.HardStages);
+        var hidden = view.AutoProgressHiddenBattleCheck;
+        Assert.Equal(Visibility.Collapsed, hidden.Visibility);
         Assert.Equal(Visibility.Collapsed, view.AutoProgressChallengeTeamsHint.Visibility);
         view.AutoProgressTypeCombo.SelectedItem = view.AutoProgressHistoryTypeItem;
         var history = view.AutoProgressWorkCombo.Items.Cast<AutoProgressTarget>().ToArray();
@@ -650,7 +654,13 @@ public sealed class ThemeTests
         Assert.Equal(Visibility.Collapsed, view.AutoProgressHistoryBossCheck.Visibility);
         view.AutoProgressWorkCombo.SelectedItem = history.First(item => item.HistoryWork!.AnotherCount == 0);
         Assert.Equal(Visibility.Visible, view.AutoProgressHistoryBossCheck.Visibility);
+        Assert.Equal(Visibility.Collapsed, hidden.Visibility);
         view.AutoProgressTypeCombo.SelectedItem = view.AutoProgressChallengeTypeItem;
+        Assert.Equal(Visibility.Visible, hidden.Visibility);
+        Assert.True(hidden.IsChecked);
+        Assert.Contains("自动参战", view.AutoProgressStatusText.Text);
+        hidden.IsChecked = false;
+        Assert.Contains("放弃本次隐藏奖励", view.AutoProgressStatusText.Text);
         Assert.Equal(Visibility.Collapsed, view.AutoProgressHistoryBossCheck.Visibility);
         Assert.Equal(Visibility.Visible, view.AutoProgressChallengeTeamsHint.Visibility);
         Assert.Equal("系列部队一", view.AutoProgressSeriesLabel.Content);
@@ -678,6 +688,7 @@ public sealed class ThemeTests
         add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Same(zeta, Assert.Single(view.AutoProgressQueueList.Items.Cast<AutoProgressTarget>()));
         view.AutoProgressTypeCombo.SelectedIndex = 0;
+        Assert.Equal(Visibility.Collapsed, hidden.Visibility);
         Assert.Equal(Visibility.Visible, view.AutoProgressChallengeTeamsHint.Visibility);
         Assert.Equal("系列部队", view.AutoProgressTeamsSummary.Text);
         Assert.Equal("自由部队", view.AutoProgressFreeLabel.Content);
@@ -689,6 +700,10 @@ public sealed class ThemeTests
         add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(new[] { zeta, main }, view.AutoProgressQueueList.Items.Cast<AutoProgressTarget>());
         view.AutoProgressTypeCombo.SelectedItem = view.AutoProgressChallengeTypeItem;
+        Assert.False(hidden.IsChecked);
+        Assert.Contains("放弃本次隐藏奖励", view.AutoProgressStatusText.Text);
+        hidden.IsChecked = true;
+        Assert.Contains("自动参战", view.AutoProgressStatusText.Text);
         Assert.Equal("系列部队一", view.AutoProgressTeamsSummary.Text);
         Assert.False(view.AutoProgressFreeCheck.IsChecked);
         view.AutoProgressFreeCheck.IsChecked = true;
@@ -735,8 +750,8 @@ public sealed class ThemeTests
         terrain.SelectedIndex = 1;
     }
 
-    /// <summary>在独立配置目录操作与拖放共用的集合，重新创建窗口验证旧配置、全不选和混排。</summary>
-    private static void VerifyDailyListRestart()
+    /// <summary>在独立目录重新创建窗口，验证旧配置、每日任务混排和主线挑战设置。</summary>
+    private static void VerifySettingsRestart()
     {
         var directory = System.IO.Directory.CreateTempSubdirectory("ggea-daily-");
         var originalUser = ConfigService.UserDirectory;
@@ -760,8 +775,27 @@ public sealed class ThemeTests
         {
             ConfigService.SelectDirectories(directory.FullName, content, null);
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
-            System.IO.File.WriteAllText(path, """{"limitedEventDaily":{"stages":true,"index":2,"isChecked":false}}""");
+            System.IO.File.WriteAllText(path, """{"limitedEventDaily":{"stages":true,"index":2,"isChecked":false},"autoProgress":{"adjustFreeTeam":false}}""");
             var window = Open();
+            // 旧配置有编制设置但无隐藏战字段，切换其他选项后重新打开仍恢复最后一次选择。
+            AutoProgressView OpenChallenge(MainWindow instance)
+            {
+                typeof(MainWindow).GetMethod("LoadStageWorks", flags)!.Invoke(instance, null);
+                var progress = instance.AutoProgressView;
+                progress.AutoProgressTypeCombo.SelectedItem = progress.AutoProgressChallengeTypeItem;
+                return progress;
+            }
+            var challenge = OpenChallenge(window);
+            Assert.True(challenge.AutoProgressHiddenBattleCheck.IsChecked);
+            Assert.False(challenge.AutoProgressFreeCheck.IsChecked);
+            challenge.AutoProgressHiddenBattleCheck.IsChecked = false;
+            challenge.AutoProgressSeriesCheck.IsChecked = false;
+            var reopened = OpenChallenge(Open());
+            Assert.False(reopened.AutoProgressHiddenBattleCheck.IsChecked);
+            Assert.Contains("放弃本次隐藏奖励", reopened.AutoProgressStatusText.Text);
+            reopened.AutoProgressHiddenBattleCheck.IsChecked = true;
+            Assert.True(OpenChallenge(Open()).AutoProgressHiddenBattleCheck.IsChecked);
+
             var rows = (System.Collections.ObjectModel.ObservableCollection<DailyTaskItem>)window.DailyView.DailyTaskList.ItemsSource;
             Assert.Equal(DailyTaskKind.LimitedEvent, rows[2].Kind);
             Assert.False(rows[2].IsChecked);

@@ -46,6 +46,10 @@
                     </ComboBox.ItemTemplate>
                 </ComboBox>
                 <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <CheckBox x:Name="AutoProgressHiddenBattleCheck" Content="{loc:Text Source='挑战隐藏战斗'}"
+                              IsChecked="True" Visibility="Collapsed" VerticalAlignment="Center" Margin="12,0,0,0"
+                              Style="{StaticResource TaskCheckBox}" Foreground="{DynamicResource Brush.Text}"
+                              ToolTip="{loc:Text Source='自动保存，适用于队列中的所有主线挑战。'}"/>
                     <CheckBox x:Name="AutoProgressHistoryBossCheck" AutomationProperties.Name="{loc:Text Source='攻略 BOSS'}" IsChecked="True"
                           Visibility="Collapsed" VerticalAlignment="Center" Margin="12,0,0,0"
                           Style="{StaticResource TaskCheckBox}" ToolTip="{loc:Text Source='仅影响新添加的历史目标；取消后只攻略关卡。'}"/>

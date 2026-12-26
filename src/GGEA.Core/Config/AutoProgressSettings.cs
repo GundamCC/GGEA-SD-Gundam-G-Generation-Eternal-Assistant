@@ -7,9 +7,10 @@ public enum FormationIssueAction
     AutoForm,
 }
 
-/// <summary>推图专属编制权限与策略；运行时使用快照，避免界面编辑改变正在执行的授权。</summary>
+/// <summary>推图的编制权限和战斗策略。开始时冻结设置，队列内所有目标共用。</summary>
 public sealed class AutoProgressSettings
 {
+    public bool ChallengeHiddenBattle { get; set; } = true;
     public bool AdjustSeriesTeam { get; set; } = true;
     public bool AdjustFreeTeam { get; set; } = true;
     public FormationIssueAction EmptySlotAction { get; set; } = FormationIssueAction.AutoForm;
@@ -30,6 +31,7 @@ public sealed class AutoProgressSettings
     {
         var copy = new AutoProgressSettings
         {
+            ChallengeHiddenBattle = ChallengeHiddenBattle,
             AdjustSeriesTeam = AdjustSeriesTeam,
             AdjustFreeTeam = AdjustFreeTeam,
             EmptySlotAction = EmptySlotAction,

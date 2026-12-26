@@ -127,14 +127,19 @@ public sealed class AutoFormationTests
         var service = new ConfigService(new TestLog());
         File.WriteAllText(path, "{}");
         var config = service.Load(path);
+        Assert.True(config.AutoProgress.ChallengeHiddenBattle);
         Assert.True(config.AutoProgress.AdjustSeriesTeam);
         Assert.True(config.AutoProgress.AdjustFreeTeam);
         Assert.Equal(FormationIssueAction.AutoForm, config.AutoProgress.EmptySlotAction);
         Assert.Equal(FormationIssueAction.AutoForm, config.AutoProgress.TerrainAction);
         config.AutoProgress.EmptySlotAction = FormationIssueAction.ContinueSortie;
         config.AutoProgress.TerrainAction = FormationIssueAction.ContinueSortie;
+        config.AutoProgress.ChallengeHiddenBattle = false;
         service.Save(config, path);
         var saved = service.Load(path).AutoProgress;
+        var running = saved.Snapshot();
+        saved.ChallengeHiddenBattle = true;
+        Assert.False(running.ChallengeHiddenBattle);
         Assert.True(saved.CanAutoForm);
         Assert.Equal(FormationIssueAction.ContinueSortie, saved.EmptySlotAction);
         Assert.Equal(FormationIssueAction.ContinueSortie, saved.TerrainAction);
@@ -142,6 +147,7 @@ public sealed class AutoFormationTests
             EmptySlotAction = FormationIssueAction.AutoForm, TerrainAction = FormationIssueAction.AutoForm };
         service.Save(config, path);
         var loaded = service.Load(path).AutoProgress;
+        Assert.True(loaded.ChallengeHiddenBattle);
         Assert.False(loaded.CanAutoForm);
         Assert.Equal(FormationIssueAction.ContinueSortie, loaded.EmptySlotAction);
         Assert.Equal(FormationIssueAction.ContinueSortie, loaded.TerrainAction);

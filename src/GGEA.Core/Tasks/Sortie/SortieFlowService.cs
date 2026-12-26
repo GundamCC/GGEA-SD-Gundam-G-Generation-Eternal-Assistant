@@ -138,17 +138,17 @@ public sealed partial class SortieFlowService
         int againPollIntervalMs = 5000,
         int againWaitTimeoutMs = 600000,
         CancellationToken ct = default, TimeProvider? recoveryTimeProvider = null, string? recoverySortieTemplate = null,
-        bool forAutoProgress = false, string? eventAttemptHint = null, bool challenge = false)
+        bool forAutoProgress = false, string? eventAttemptHint = null, bool challenge = false, bool challengeHiddenBattle = true)
     {
         var attemptDialog = new EventAttemptDialog(eventAttemptHint);
         var recovery = new FarmRecoverySession(allowDownload, allowEmptySlotSortie, allowTerrainUnsuitableSortie,
             recoverySortieTemplate, recoveryTimeProvider, forAutoProgress)
         {
-            HiddenBattle = forAutoProgress && challenge ? ChallengeHiddenBattle.Create() : null
+            HiddenBattle = ChallengeHiddenBattle.CreateForSkip(forAutoProgress && challenge, challengeHiddenBattle)
         };
-        if (recovery.HiddenBattle is not null)
+        if (forAutoProgress && challenge)
         {
-            // 倒计时可能在战斗中途开始，短关也要从战斗开始观察。普通主线与刷本沿用各自的间隔。
+            // 保留挑战短关的观察间隔，关闭拒绝操作也不延迟结算。普通主线与刷本沿用各自的间隔。
             continueStartDelayMs = 0;
             continuePollIntervalMs = Math.Min(1000, continuePollIntervalMs);
         }

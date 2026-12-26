@@ -36,7 +36,7 @@ public sealed partial class SortieFlowService
         ValidateAutoProgressFlow(templates);
         if (watchEntry) _progressButtons.Validate(WatchExecuteTemplate, WatchSkipExecuteRoi);
         var attemptDialog = new EventAttemptDialog(watchEntry ? null : templates.EventAttemptHint);
-        var hiddenBattle = templates.Challenge ? ChallengeHiddenBattle.Create() : null;
+        var hiddenBattle = ChallengeHiddenBattle.CreateForSkip(templates.Challenge, templates.ChallengeHiddenBattle);
         var autoRecognizer = new AutoButtonRecognizer(_matcher, templates.AutoAll, templates.AutoEnemy, templates.AutoClose);
         var deadline = Environment.TickCount64 + Math.Max(0, timeoutMs);
         var waitingForStageReturn = false;
