@@ -9,4 +9,9 @@
     <AssemblyName>GGEA.ReleaseManager</AssemblyName>
     <ApplicationIcon>../GGEA.App/app.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- 将主程序的原始配色编入工具，单文件运行时无需安装主程序。 -->
+    <Page Include="../GGEA.App/UI/Themes/Dark.xaml" Link="Themes/Dark.xaml" />
+    <Page Include="../GGEA.App/UI/Themes/Light.xaml" Link="Themes/Light.xaml" />
+  </ItemGroup>
 </Project>

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Windows;
+using System.Windows.Controls;
 using System.Xml.Linq;
 
 namespace GGEA.ReleaseManager;
@@ -9,6 +10,12 @@ namespace GGEA.ReleaseManager;
 /// <summary>本地构建与打包窗口；固定提交校验和当前工作区构建保持独立。</summary>
 public partial class MainWindow : Window
 {
+    // 显示的相对路径与打开产物的目标共用同一份定义，均以所选源码仓库为基准。
+    public const string NormalExecutable = @"artifacts\publish\GGEA.exe";
+    public const string NormalPackages = @"artifacts\dist";
+    public const string DevExecutable = @"dev\GGEA.exe";
+    public const string DevPackages = @"artifacts\dev-dist";
+
     private readonly ReleaseManagerSettingsStore _settingsStore = new();
     private bool _settingsWritable = true;
     private Process? _runningProcess;
@@ -16,11 +23,14 @@ public partial class MainWindow : Window
     private string? _commit;
     private bool _clean;
     private bool _busy;
+    private bool _cancelRequested;
     private bool _loaded;
+    private bool _darkMode = true;
 
     public MainWindow()
     {
         InitializeComponent();
+        CopyrightText.Text = $"© {DateTime.Now.Year} GundamC";
         string? source = FindSourceRoot(AppContext.BaseDirectory);
         var settings = new ReleaseManagerSettings();
         try { settings = _settingsStore.Load(); }
@@ -41,6 +51,26 @@ public partial class MainWindow : Window
 
     private string SourceRoot => ReleaseManagerSettingsStore.ResolveSource(SourcePathBox.Text.Trim(), AppContext.BaseDirectory);
 
+    /// <summary>主题只作用于本窗口，不改动主程序偏好或发布工具的路径配置。</summary>
+    private void ThemeToggleButton_Click(object sender, RoutedEventArgs e)
+    {
+        string theme = _darkMode ? "Light" : "Dark";
+        Resources.MergedDictionaries[0] = new ResourceDictionary
+        {
+            Source = new Uri($"/GGEA.ReleaseManager;component/Themes/{theme}.xaml", UriKind.Relative)
+        };
+        _darkMode = !_darkMode;
+        BulbGlass.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, _darkMode ? "Brush.CardAlt" : "Brush.TextDim");
+        BulbRays.Visibility = _darkMode ? Visibility.Collapsed : Visibility.Visible;
+        ThemeToggleButton.ToolTip = _darkMode ? "切换到日间模式" : "切换到夜间模式";
+    }
+
+    private static void SetStatus(TextBlock label, string text, string brush)
+    {
+        label.Text = text;
+        label.SetResourceReference(TextBlock.ForegroundProperty, brush);
+    }
+
     /// <summary>支持把发布工具放在仓库的 artifacts 目录，也允许从窗口选择其他检出目录。</summary>
     private static string? FindSourceRoot(string start)
     {
@@ -56,22 +86,32 @@ public partial class MainWindow : Window
     }
 
     /// <summary>只读取当前版本和提交，界面绝不猜测未提交的源码已进入发布包。</summary>
-    private void RefreshState()
+    private void RefreshState(bool resetStatus = true)
     {
         if (!_loaded || _busy) return;
         try
         {
-            string project = Path.Combine(SourceRoot, "src", "GGEA.App", "GGEA.App.csproj");
+            // 展示解析后的仓库，避免根目录运行时只显示“.”。保存仍由 StoreSource 转为可迁移路径。
+            string root = SourceRoot;
+            SourcePathBox.Text = root;
+            string project = Path.Combine(root, "src", "GGEA.App", "GGEA.App.csproj");
             _version = XDocument.Load(project).Descendants("Version").Single().Value.Trim();
-            _commit = RunGit(SourceRoot, "rev-parse", "HEAD").Trim();
-            _clean = string.IsNullOrWhiteSpace(RunGit(SourceRoot, "status", "--porcelain", "--untracked-files=normal"));
+            _commit = RunGit(root, "rev-parse", "HEAD").Trim();
+            _clean = string.IsNullOrWhiteSpace(RunGit(root, "status", "--porcelain", "--untracked-files=normal"));
             string stem = $"GGEA-v{_version}-win-x64-{_commit[..12]}";
-            string dist = Path.Combine(SourceRoot, "artifacts", "dist");
+            string dist = Path.Combine(root, NormalPackages);
             string zip = Path.Combine(dist, stem, "main", $"GGEA-v{_version}-win-x64.zip");
             bool artifactExists = File.Exists(zip) && File.Exists(zip + ".sha256");
             VersionText.Text = $"v{_version}";
             CommitText.Text = _commit[..12];
-            WorkingTreeText.Text = _clean ? (artifactExists ? "发布包已就绪" : "工作区干净 · 尚无发布包") : "源码有未提交修改";
+            SetStatus(WorkingTreeText, _clean ? "已全部提交" : "有未提交修改", _clean ? "Brush.Success" : "Brush.Warn");
+            BuildHint.Text = !_clean ? "请先提交修改，再刷新状态。"
+                : artifactExists ? "当前提交的发布包已就绪。" : "当前提交尚未生成发布包。";
+            if (resetStatus)
+            {
+                if (_settingsWritable) SetStatus(StateText, "就绪", "Brush.TextDim");
+                else SetStatus(StateText, "配置读取失败", "Brush.Danger");
+            }
         }
         catch (Exception ex)
         {
@@ -80,7 +120,9 @@ public partial class MainWindow : Window
             _clean = false;
             VersionText.Text = "—";
             CommitText.Text = "—";
-            WorkingTreeText.Text = "无法读取源码仓库";
+            SetStatus(WorkingTreeText, "无法读取源码仓库", "Brush.Danger");
+            BuildHint.Text = "请选择有效的 GGEA 源码仓库。";
+            if (resetStatus) SetStatus(StateText, "仓库读取失败", "Brush.Danger");
             AppendLog($"状态读取失败：{ex.Message}");
         }
         UpdateButtons();
@@ -105,7 +147,7 @@ public partial class MainWindow : Window
         if (!_loaded) return;
         bool ready = !_busy && _clean && _commit is not null && _version is not null;
         RefreshButton.IsEnabled = SettingsButton.IsEnabled = !_busy;
-        SourcePathBox.IsEnabled = !_busy;
+        SourcePathBox.IsEnabled = BrowseSourceButton.IsEnabled = !_busy;
         BuildButton.IsEnabled = ready;
         // 本地验收包直接使用当前工作区；固定提交构建仍以干净工作区为前提。
         PublishNormalButton.IsEnabled = !_busy && _version is not null;
@@ -129,7 +171,7 @@ public partial class MainWindow : Window
     {
         if (_busy || !SaveSettings()) return;
         _busy = true;
-        StateText.Text = title + "…";
+        SetStatus(StateText, title + "…", "Brush.Focus");
         UpdateButtons();
         AppendLog($"\n{DateTime.Now:HH:mm:ss}  {title}");
         try
@@ -167,20 +209,28 @@ public partial class MainWindow : Window
             process.BeginErrorReadLine();
             await process.WaitForExitAsync();
             process.WaitForExit();
+            if (_cancelRequested)
+            {
+                SetStatus(StateText, title + "已取消", "Brush.Warn");
+                AppendLog($"{title}已取消，退出码 {process.ExitCode}。");
+                return;
+            }
             if (process.ExitCode != 0) throw new InvalidOperationException($"{title}失败，退出码 {process.ExitCode}。");
-            StateText.Text = title + "完成";
+            SetStatus(StateText, title + "完成", "Brush.Success");
             AppendLog($"{title}完成。");
         }
         catch (Exception ex)
         {
-            StateText.Text = title + "失败";
+            SetStatus(StateText, title + "失败", "Brush.Danger");
             AppendLog(ex.Message);
         }
         finally
         {
             _runningProcess = null;
             _busy = false;
-            RefreshState();
+            _cancelRequested = false;
+            // 自动刷新只更新仓库信息，保留本次执行结果。
+            RefreshState(resetStatus: false);
         }
     }
 
@@ -190,6 +240,7 @@ public partial class MainWindow : Window
         if (!_loaded) return true;
         if (!_settingsWritable)
         {
+            SetStatus(StateText, "配置读取失败", "Brush.Danger");
             AppendLog("本机配置尚未恢复，未覆盖原文件；请修复 settings.json 后重启发布管理器。");
             return false;
         }
@@ -200,6 +251,7 @@ public partial class MainWindow : Window
         }
         catch
         {
+            SetStatus(StateText, "配置保存失败", "Brush.Danger");
             AppendLog("本机配置保存失败，请检查目录路径和 LocalAppData 写入权限。");
             return false;
         }
@@ -232,8 +284,8 @@ public partial class MainWindow : Window
         using System.Windows.Forms.FolderBrowserDialog picker = new() { Description = "选择 GGEA 源码仓库", SelectedPath = initialDirectory };
         if (picker.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
         SourcePathBox.Text = ReleaseManagerSettingsStore.StoreSource(picker.SelectedPath, AppContext.BaseDirectory);
-        SaveSettings();
-        RefreshState();
+        bool saved = SaveSettings();
+        RefreshState(resetStatus: saved);
     }
 
     private async void BuildButton_Click(object sender, RoutedEventArgs e)
@@ -263,19 +315,19 @@ public partial class MainWindow : Window
 
     /// <summary>查看与普通版本隔离存放的开发版压缩包。</summary>
     private void OpenDevPackageButton_Click(object sender, RoutedEventArgs e) =>
-        OpenOutput("开发版打包文件路径", Path.Combine("artifacts", "dev-dist"), true);
+        OpenOutput("开发版打包文件路径", DevPackages, true);
 
     /// <summary>启动所选源码仓库生成的普通版本。</summary>
     private void OpenNormalButton_Click(object sender, RoutedEventArgs e) =>
-        OpenOutput("普通版本", Path.Combine("artifacts", "publish", "GGEA.exe"), false);
+        OpenOutput("普通版本", NormalExecutable, false);
 
     /// <summary>在资源管理器中查看普通包与正式候选包所在目录。</summary>
     private void OpenPackageButton_Click(object sender, RoutedEventArgs e) =>
-        OpenOutput("打包文件路径", Path.Combine("artifacts", "dist"), true);
+        OpenOutput("打包文件路径", NormalPackages, true);
 
     /// <summary>启动所选源码仓库生成的开发版本。</summary>
     private void OpenDevButton_Click(object sender, RoutedEventArgs e) =>
-        OpenOutput("开发版本", Path.Combine("dev", "GGEA.exe"), false);
+        OpenOutput("开发版本", DevExecutable, false);
 
     /// <summary>只打开已有产物，并以产物目录为工作目录；缺失或启动失败时保留明确反馈。</summary>
     private void OpenOutput(string title, string relativePath, bool directory)
@@ -291,19 +343,31 @@ public partial class MainWindow : Window
                 UseShellExecute = true,
                 WorkingDirectory = directory ? path : Path.GetDirectoryName(path)!
             });
-            StateText.Text = "已打开" + title;
+            SetStatus(StateText, "已打开" + title, "Brush.Success");
             AppendLog($"已打开{title}：{path}");
         }
         catch (Exception ex)
         {
-            StateText.Text = "打开" + title + "失败";
+            SetStatus(StateText, "打开" + title + "失败", "Brush.Danger");
             AppendLog($"打开{title}失败：{ex.Message}");
         }
     }
 
     private void CancelButton_Click(object sender, RoutedEventArgs e)
     {
-        try { _runningProcess?.Kill(entireProcessTree: true); }
+        try
+        {
+            // 仅在成功请求终止后标为取消。等待进程真正退出再恢复其他操作。
+            if (_runningProcess is not { HasExited: false } process) return;
+            process.Kill(entireProcessTree: true);
+            _cancelRequested = true;
+            CancelButton.IsEnabled = false;
+            SetStatus(StateText, "正在取消…", "Brush.Warn");
+        }
         catch (InvalidOperationException) { /* 进程已经结束，等待退出回调更新界面。 */ }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or AggregateException)
+        {
+            AppendLog($"取消操作失败：{ex.Message}");
+        }
     }
 }
