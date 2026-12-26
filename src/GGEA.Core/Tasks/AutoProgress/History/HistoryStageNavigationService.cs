@@ -1,3 +1,4 @@
+using System.Numerics;
 using GGEA.App.Localization;
 using GGEA.App.Automation;
 using GGEA.App.Config;
@@ -9,6 +10,8 @@ namespace GGEA.App.Tasks;
 /// <summary>历史作品导航只到作品关卡首页；绝不点击关卡、Boss、故事或出击，不消费 AP。</summary>
 public sealed class HistoryStageNavigationService
 {
+    // 旧手势从 850 拖到 350 会连同惯性一次滑过六行，把 0080 留在两屏之间。短拖保留交叠行。
+    private const int ScrollTop = 406, ScrollBottom = 638;
     private readonly Func<int, CancellationToken, Task<HistoryStageObservation>> _observe;
     private readonly Func<int, int, CancellationToken, Task> _tap;
     private readonly Func<bool, CancellationToken, Task> _scroll;
@@ -22,7 +25,8 @@ public sealed class HistoryStageNavigationService
                 var screen = await automation.CaptureScreenAsync(serial, ct);
                 return await Task.Run(() => vision.Inspect(screen, id, ct), ct);
             }, (x, y, ct) => automation.TapAsync(serial, x, y, ct),
-            (down, ct) => automation.SwipeAsync(serial, 180, down ? 850 : 350, 180, down ? 350 : 850, 650, ct),
+            (down, ct) => automation.SwipeAsync(serial, 184, down ? ScrollBottom : ScrollTop,
+                184, down ? ScrollTop : ScrollBottom, 900, ct),
             log, Task.Delay) { }
 
     /// <summary>页面序列测试注入 I/O 与延时，验证误识别、取消和超时不会授权后续点击。</summary>
@@ -31,7 +35,7 @@ public sealed class HistoryStageNavigationService
         IGgeaLog log, Func<int, CancellationToken, Task> delay)
     { _observe = observe; _tap = tap; _scroll = scroll; _log = log; _delay = delay; }
 
-    /// <summary>每一动作前读取新帧，关键点击需连续两帧授权；错作品只能重新定位，不能沿用候选身份。</summary>
+    /// <summary>先确认历史列表，候选只允许选卡。由中央作品身份和当帧可用按钮授权进入。</summary>
     public async Task<StageNavigationResult> OpenAsync(HardStageEntry target, int workCount, CancellationToken ct = default)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -40,7 +44,9 @@ public sealed class HistoryStageNavigationService
         try
         {
             HistoryProgressObservation? confirmedProgress = null;
+            var searchingList = false;
             var state = await Observe();
+            var startedOnList = IsList(state);
             if (state.Page == HistoryPageKind.Overview && state.DetailWorkId == target.Id && await DetailConfirmed(state)) return Success();
             // 作品首页与具体节点页都保留左下 Logo，最多返回两层；每次返回都重新确认身份及箭头。
             for (var depth = 0; depth < 2 && state.DetailWorkId is not null && state.Back is not null; depth++)
@@ -75,35 +81,58 @@ public sealed class HistoryStageNavigationService
                 else return Fail(L.Text("HISTORY STAGE 入口或主要关卡标题未连续确认，未点击。"));
                 if (!IsList(state)) state = await Wait(IsList);
             }
-            var initialList = await ConfirmList(state);
+            var initialList = await ConfirmList(state, entering: true);
             state = initialList.Frame;
             if (!initialList.Confirmed) return Fail(L.Text("未确认历史作品列表。请先进入主要关卡或历史关卡界面。"));
+            searchingList = true;
 
-            // 优先处理当前可见目标；选择失败只撤销候选，不把同系列误命中当作进入成功。
-            if (await TryCurrent(state)) return await Finish();
-            var maxScrolls = Math.Clamp((int)Math.Ceiling(workCount * 180.0 / 500), 1, 8);
-            for (var i = 0; i < maxScrolls; i++)
+            // 接手已有列表时，中央预览若与可见卡片脱节，先读取当前选择，避免沿用切换前的预览。
+            // 目标卡和中央作品同时可见或刚刚由本次导航进入时，当帧即可前往。
+            var cardTapped = false;
+            var previewOnly = startedOnList && state.SelectedWorkId == target.Id && state.Candidate is null;
+            if (!previewOnly && await TryCurrent(state)) return await Finish();
+            var maxScrolls = Math.Clamp((int)Math.Ceiling(workCount * 160.0 / (ScrollBottom - ScrollTop)), 1, 8);
+            foreach (var down in new[] { false, true })
+            for (var page = 0; page < maxScrolls; page++)
             {
-                if (!(await ConfirmList(await Observe())).Confirmed) return Fail(L.Text("历史列表标题或前往关卡按钮消失，已停止拖动。"));
-                await _scroll(false, token); await _delay(GameTiming.RecognitionIntervalMs, token);
-            }
-            for (var page = 0; page <= maxScrolls; page++)
-            {
-                state = await Observe();
-                var list = await ConfirmList(state);
-                state = list.Frame;
+                // 两个方向都检查，每次拖动前的新帧也可能刚好出现目标。
+                var list = await ConfirmList(await Observe());
                 if (!list.Confirmed) return Fail(L.Text("未确认历史作品列表，已停止作品搜索。"));
-                if (await TryCurrent(state)) return await Finish();
-                if (page == maxScrolls) break;
-                // 识别与动作之间再检查页面，不能用旧帧在其他页面滚动。
-                if (!(await ConfirmList(await Observe())).Confirmed) return Fail(L.Text("页面已改变，未继续拖动。"));
-                _log.Info("当前历史列表未确认目标作品，继续向下浏览。");
-                await _scroll(true, token); await _delay(GameTiming.RecognitionIntervalMs, token);
+                if (HasTarget(list.Frame))
+                {
+                    if (await TryCurrent(list.Frame)) return await Finish();
+                    list = await ConfirmList(await Observe());
+                    if (!list.Confirmed) return Fail(L.Text("页面已改变，未继续拖动。"));
+                }
+                var before = list.Frame.ListFingerprint;
+                await _scroll(down, token);
+                await _delay(GameTiming.ConfirmationIntervalMs, token);
+                cardTapped = false;
+                // 旧帧和过渡帧只重读。连续一个观察窗口看不到位移才折返或结束，避免在边界空拖。
+                // 尚未看见目标时等卡面停止滑动再开始下一次短拖，防止两次惯性叠加跨过中间作品。
+                ulong? previous = null;
+                var settled = false;
+                state = await Wait(s =>
+                {
+                    if (!IsCurrentList(s)) { previous = null; return false; }
+                    if (HasTarget(s)) return true;
+                    settled = before is null || s.ListFingerprint is null || (!Unchanged(s, before) && Unchanged(s, previous));
+                    previous = s.ListFingerprint;
+                    return settled;
+                }, GameTiming.RecognitionIntervalMs, GameTiming.ConfirmationIntervalMs);
+                if (!IsCurrentList(state)) return Fail(L.Text("历史列表标题或前往关卡按钮消失，已停止拖动。"));
+                if (!HasTarget(state) && !settled) break;
+                if (await TryCurrent(state, afterScroll: true)) return await Finish();
             }
             return Fail(L.Format($"有限浏览后仍未确认历史作品 {target.Work}，未点击前往关卡。"));
 
-            Task<(HistoryStageObservation Frame, bool Confirmed)> ConfirmList(HistoryStageObservation first) =>
-                PageObservation.ConfirmAsync(first, Observe, (frame, _) => Task.FromResult(IsList(frame)),
+            bool HasTarget(HistoryStageObservation s) => s.SelectedWorkId == target.Id || (!cardTapped && s.Candidate is not null);
+            static bool Unchanged(HistoryStageObservation s, ulong? before) =>
+                before is { } a && s.ListFingerprint is { } b && BitOperations.PopCount(a ^ b) <= 5;
+            static bool IsCurrentList(HistoryStageObservation s) => IsList(s) ||
+                (s.ListContinuation.HasValue && s.DetailWorkId is null && s.Go is not null && s.SelectedWorkId is not null);
+            Task<(HistoryStageObservation Frame, bool Confirmed)> ConfirmList(HistoryStageObservation first, bool entering = false) =>
+                PageObservation.ConfirmAsync(first, Observe, (frame, _) => Task.FromResult(entering ? IsList(frame) : IsCurrentList(frame)),
                     GameTiming.ConfirmationIntervalMs, token);
 
             async Task<HistoryStageObservation> Observe()
@@ -111,6 +140,8 @@ public sealed class HistoryStageNavigationService
                 token.ThrowIfCancellationRequested();
                 var observation = await _observe(target.Id, token);
                 token.ThrowIfCancellationRequested();
+                if (searchingList && observation.ListContinuation is { } list)
+                    return observation with { Go = list.Go, SelectedWorkId = list.SelectedId, Candidate = list.Candidate };
                 return observation;
             }
             async Task Tap(TemplateMatchResult hit)
@@ -147,44 +178,43 @@ public sealed class HistoryStageNavigationService
                 }, GameTiming.MinimumRecognitionWindowMs, GameTiming.ConfirmationIntervalMs);
                 return confirmed;
             }
-            async Task<bool> TryCurrent(HistoryStageObservation current)
+            async Task<bool> TryCurrent(HistoryStageObservation current, bool afterScroll = false)
             {
-                if (current.SelectedWorkId != target.Id)
+                if (!HasTarget(current)) return false;
+                if (afterScroll && current.SelectedWorkId != target.Id)
                 {
-                    if (current.Candidate is null) return false;
                     var previous = current.Candidate;
                     var stationary = false;
                     await _delay(GameTiming.ConfirmationIntervalMs, token);
                     current = await Wait(s =>
                     {
-                        if (s.DetailWorkId is not null || (IsList(s) && s.SelectedWorkId == target.Id)) return true;
+                        if (s.DetailWorkId is not null || (IsCurrentList(s) && s.SelectedWorkId == target.Id)) return true;
                         // 拖动后的作品 Logo 仍可能滑动；只有相邻位置停止移动才可点选。
-                        var candidate = IsList(s) ? s.Candidate : null;
+                        var candidate = IsCurrentList(s) ? s.Candidate : null;
                         stationary = previous is { } before && candidate is { } after &&
                             Math.Abs(before.CenterX - after.CenterX) <= 8 && Math.Abs(before.CenterY - after.CenterY) <= 8;
                         previous = candidate;
                         return stationary;
                     }, GameTiming.MinimumRecognitionWindowMs, GameTiming.ConfirmationIntervalMs);
-                    if (current.SelectedWorkId != target.Id)
-                    {
-                        if (!stationary || current.Candidate is not { } hit) return false;
-                        token.ThrowIfCancellationRequested();
-                        await _tap(hit.CenterX, hit.CenterY, token);
-                        await _delay(GameTiming.RecognitionIntervalMs, token);
-                        current = await Wait(s => IsList(s) && s.SelectedWorkId is not null);
-                    }
+                    if (!stationary && current.SelectedWorkId != target.Id) return false;
                 }
-                if (!current.HistoryTitle || current.DetailWorkId is not null || current.SelectedWorkId != target.Id)
-                { _log.Info("候选选中后未通过完整 Logo/副标题复核，撤销进入授权。"); return false; }
-
-                // 再核对作品身份，前往按钮仅取最新帧。
-                await _delay(GameTiming.ConfirmationIntervalMs, token);
-                var confirmed = await Wait(s => s.DetailWorkId is not null ||
-                    (IsList(s) && s.SelectedWorkId is { } id && (id != target.Id || s.Go is not null)),
-                    GameTiming.MinimumRecognitionWindowMs, GameTiming.ConfirmationIntervalMs);
-                if (!IsList(confirmed) || confirmed.SelectedWorkId != target.Id || confirmed.Go is null) return false;
+                if (current.SelectedWorkId != target.Id)
+                {
+                    if (current.Candidate is not { } hit || !IsCurrentList(current)) return false;
+                    var previousId = current.SelectedWorkId;
+                    token.ThrowIfCancellationRequested();
+                    await _tap(hit.CenterX, hit.CenterY, token);
+                    cardTapped = true;
+                    await _delay(GameTiming.ConfirmationIntervalMs, token);
+                    current = await Wait(s => s.DetailWorkId is not null || (IsCurrentList(s) &&
+                        s.SelectedWorkId is { } id && id != previousId && (id != target.Id || s.Go is not null)),
+                        GameTiming.ShortRecognitionTimeoutMs, GameTiming.ConfirmationIntervalMs);
+                }
+                if (!IsCurrentList(current) || current.SelectedWorkId != target.Id || current.Go is null)
+                { _log.Info("未确认历史列表、目标作品与可用的前往关卡按钮，未进入。"); return false; }
                 _log.Info($"已确认历史作品 {target.Work}，点击前往关卡后复核左下 Logo。");
-                await Tap(confirmed.Go);
+                searchingList = false;
+                await Tap(current.Go);
                 return true;
             }
             async Task<StageNavigationResult> Finish()

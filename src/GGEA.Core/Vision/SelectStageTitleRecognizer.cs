@@ -70,6 +70,20 @@ public sealed class SelectStageTitleRecognizer
         ct.ThrowIfCancellationRequested();
         Cv2.MinMaxLoc(scores, out _, out double maximum, out _, out var best);
         if (double.IsFinite(maximum) && maximum >= .90) return Hit(best.X, best.Y, maximum);
+        if (allowFullGlyphFallback)
+        {
+            // 历史列表切到浅色海报时，灰白背景会填满字间空隙。只保留亮白笔画，
+            // 两边同样平滑一像素，抵消 720P 放大造成的细小边缘偏移，仍校验整行和全部负空间。
+            var bright = WhiteGlyphs(screen, area, 220);
+            using var strokes = Mat.FromPixelData(height, width, MatType.CV_8UC1, bright);
+            using var reference = new Mat();
+            Cv2.GaussianBlur(strokes, strokes, new Size(3, 3), 0);
+            Cv2.GaussianBlur(template, reference, new Size(3, 3), 0);
+            Cv2.MatchTemplate(strokes, reference, scores, TemplateMatchModes.CCoeffNormed);
+            ct.ThrowIfCancellationRequested();
+            Cv2.MinMaxLoc(scores, out _, out maximum, out _, out best);
+            if (double.IsFinite(maximum) && maximum >= .90) return Hit(best.X, best.Y, maximum);
+        }
         // 透明标题补查必须包含完整字形和字间空隙，不再裁掉周围负空间。
         if (_transparentMatcher is not null) return null;
         // ZZ 海报的亮光进入标题背景时，整块负空间会拉低评分。只排除远离笔画的背景，
@@ -106,7 +120,7 @@ public sealed class SelectStageTitleRecognizer
     }
 
     /// <summary>剔除彩色海报与暗色描边；保留白色笔画和所有负空间，避免只匹配亮点。</summary>
-    private static byte[] WhiteGlyphs(ScreenImage image, Roi area)
+    private static byte[] WhiteGlyphs(ScreenImage image, Roi area, int minBrightness = 180)
     {
         var width = area.Width;
         var height = area.Height;
@@ -117,7 +131,7 @@ public sealed class SelectStageTitleRecognizer
                 var i = ((area.Y + y) * image.Width + area.X + x) * 4;
                 var min = Math.Min(image.Bgra[i], Math.Min(image.Bgra[i + 1], image.Bgra[i + 2]));
                 var max = Math.Max(image.Bgra[i], Math.Max(image.Bgra[i + 1], image.Bgra[i + 2]));
-                if (image.Bgra[i + 3] >= 128 && min >= 180 && max - min <= 45) result[y * width + x] = 255;
+                if (image.Bgra[i + 3] >= 128 && min >= minBrightness && max - min <= 45) result[y * width + x] = 255;
             }
         return result;
     }

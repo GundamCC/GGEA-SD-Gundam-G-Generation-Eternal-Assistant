@@ -15,6 +15,9 @@ public sealed record HistoryStageObservation(bool HistoryTitle, TemplateMatchRes
 {
     /// <summary>本帧已确认主要关卡标题；入口被 NEW 遮挡时仍可向导航层提供页面证据。</summary>
     public bool MainStageTitle { get; init; }
+    /// <summary>仅供已确认的列表在换海报后继续操作，不能据此判断首次入场。</summary>
+    internal (TemplateMatchResult Go, int SelectedId, Roi? Candidate)? ListContinuation { get; init; }
+    internal ulong? ListFingerprint { get; init; }
     /// <summary>只有已确认的其他作品详情允许使用返回按钮重新选择。</summary>
     public TemplateMatchResult? Back { get; init; }
     /// <summary>仅在作品关卡页识别攻略度；未知不能当成零进度。</summary>
@@ -29,7 +32,7 @@ public interface IHistoryStageVision
 }
 
 /// <summary>历史 Logo 使用限尺度、限旋转的特征定位；高分完整纹理与相似组副标题复核才确认身份。</summary>
-public sealed class HistoryStageVision : IHistoryStageVision, IDisposable
+public sealed partial class HistoryStageVision : IHistoryStageVision, IDisposable
 {
     public static readonly Roi ListRegion = new(0, 120, 365, 850);
     public static readonly Roi SelectedRegion = new(650, 250, 800, 350);
@@ -100,17 +103,19 @@ public sealed class HistoryStageVision : IHistoryStageVision, IDisposable
         var historyTitle = _historyTitle.Find(screen, titleRoi, ct, allowFullGlyphFallback: true) is not null ||
             (_historyNodeTitle?.Recognize(screen, ct) ?? false);
         var bossTitle = !historyTitle && _bossTitle.Recognize(screen, ct);
+        var go = !bossTitle ? Match(screen, _go, new(1490, 830, 380, 130), ct) : null;
         if (!historyTitle && !bossTitle)
         {
             var mainTitle = Match(screen, _mainTitle, titleRoi, ct) is not null;
-            return new(false, mainTitle ? Match(screen, _entry, new(400, 825, 125, 70), ct) : null,
-                null, null, null, null) { MainStageTitle = mainTitle };
+            // 换海报可能短暂遮挡标题。已确认的列表仍须有返回箭头、可用的前往按钮和中央完整作品身份。
+            if (mainTitle || go is null || Match(screen, _back, new(0, 0, 210, 110), ct) is null)
+                return new(false, mainTitle ? Match(screen, _entry, new(400, 825, 125, 70), ct) : null,
+                    null, null, null, null) { MainStageTitle = mainTitle };
         }
 
         using var full = Mat.FromPixelData(screen.Height, screen.Width, MatType.CV_8UC4, screen.Bgra);
         using var gray = new Mat();
         Cv2.CvtColor(full, gray, ColorConversionCodes.BGRA2GRAY);
-        var go = historyTitle ? Match(screen, _go, new(1490, 830, 380, 130), ct) : null;
         if (go is null)
         {
             var separateTabs = _catalog.Works.Any(w => w.Id == targetId && w.AnotherCount > 0);
@@ -136,30 +141,27 @@ public sealed class HistoryStageVision : IHistoryStageVision, IDisposable
             if (screen.Bgra[i] > 120 && screen.Bgra[i] > screen.Bgra[i + 2] * 1.2) blue++;
         }
         if (blue < go.Region.Width * go.Region.Height / 10)
-            return new(true, null, null, null, null, null);
+            return new(historyTitle, null, null, null, null, null);
 
         var selected = Confirm(gray, SelectedRegion, .65, 1.2, ct);
+        if (!historyTitle && selected is null) return new(false, null, null, null, null, null);
         using var patch = new Mat(gray, Rect(ListRegion));
         using var large = new Mat(); using var descriptors = new Mat();
         Cv2.Resize(patch, large, new Size(), 3, 3, InterpolationFlags.Linear);
         _sift.DetectAndCompute(large, null, out var points, descriptors);
-        Roi? bounds = null;
-        foreach (var lazy in _logos[targetId])
-        {
-            var logo = lazy.Value;
-            var candidate = Locate(logo, points, descriptors, 3, .16, .36, ct);
-            if (candidate is null) continue;
-            var found = Bounds(candidate, logo, ListRegion);
-            if (found.X < 0 || found.Y < ListRegion.Y || found.X + found.Width > 385 || found.Y + found.Height > 970) continue;
-            bounds = found;
-            break;
-        }
+        var bounds = LocateListCandidate(patch, points, descriptors, targetId, ct);
         // 选中卡片会略微向右放大；候选仅定位已见主体，点击仍限定左侧 365 像素，身份交给中央大图复核。
         // 垂直裁断的卡片不参与点击，避免把底栏遮挡处当作完整列表项。
         if (bounds is { } b)
             bounds = b.X < 0 || b.Y < ListRegion.Y || b.X + b.Width > 385 || b.Y + b.Height > 970
                 ? null : b with { Width = Math.Min(b.Width, 365 - b.X) };
-        return new(true, null, go, bounds, selected, null) { Page = HistoryPageKind.List };
+        var signature = ListSignature(patch);
+        // 未确认首次入场的调用者不能拿到操作坐标。只有列表搜索阶段能解读本帧的备用证据。
+        if (!historyTitle)
+            return new(false, null, null, null, null, null)
+                { ListContinuation = (go, selected!.Value, bounds), ListFingerprint = signature };
+        return new(true, null, go, bounds, selected, null)
+            { Page = HistoryPageKind.List, ListFingerprint = signature };
     }
 
     /// <summary>所有目录作品共同竞争。相似组须独立通过底部副标题比较，复核后仍有歧义则拒绝。</summary>
@@ -196,7 +198,7 @@ public sealed class HistoryStageVision : IHistoryStageVision, IDisposable
         if (ranked.Length == 1 || winner.Whole - ranked[1].Whole >= .06) return winner.Id;
 
         // 同系列共用主标题，720p 的笔画边缘和透明区会一起重采样。仅在同组分差不足时，
-        // 用本帧原位置重算所有候选。两次首选必须相同，复核仍须通过整图分差和独立副标题门槛。
+        // 用原始素材在本帧原位置复算所有候选；若首选改变或有组外竞争作品，不能用副标题消歧。
         if (ranked.Skip(1).Any(other => winner.Whole - other.Whole < .06 && !family.Contains(other.Id))) return null;
         var resampled = ranked.Select(hit =>
         {
@@ -204,8 +206,19 @@ public sealed class HistoryStageVision : IHistoryStageVision, IDisposable
             var (whole, subtitle) = Correlations(patch, hit.Logo, hit.Location, sample720p: true);
             return hit with { Whole = whole, Subtitle = subtitle };
         }).OrderByDescending(hit => hit.Whole).ToArray();
-        return resampled[0].Id == winner.Id && resampled[0].Whole >= .80 &&
-            resampled[0].Whole - resampled[1].Whole >= .06 && SubtitleConfirmed(resampled) ? winner.Id : null;
+        var check = resampled[0];
+        if (check.Id != winner.Id || check.Whole < .80) return null;
+        if (check.Whole - resampled[1].Whole >= .06 && SubtitleConfirmed(resampled)) return winner.Id;
+
+        // THUNDERBOLT 两部的主标题相同，重复缩放会损失小字。原图已通过独立副标题门槛，
+        // 仅在两种采样都明确排除同组对手时，才允许用副标题分差替代共用主标题的整图分差。
+        if (winner.Whole < .90 || check.Whole < .90) return null;
+        return UnambiguousSubtitle(ranked) && UnambiguousSubtitle(resampled) ? winner.Id : null;
+
+        bool UnambiguousSubtitle(LogoMatch[] matches) => matches.Skip(1).All(other =>
+            family.Contains(other.Id)
+                ? other.Subtitle is > -1 and < .60 && matches[0].Subtitle - other.Subtitle >= .15
+                : matches[0].Whole - other.Whole >= .06);
 
         bool SubtitleConfirmed(LogoMatch[] matches) => family.Count == 0 || (matches[0].Subtitle >= .60 &&
             !matches.Skip(1).Any(other => family.Contains(other.Id) && matches[0].Subtitle - other.Subtitle < .15));
@@ -349,7 +362,7 @@ public sealed class HistoryStageVision : IHistoryStageVision, IDisposable
     private sealed record Transform(double A, double B, double X, double Y) { public double Scale => Math.Sqrt(A * A + B * B); }
 
     /// <summary>Logo 原始灰度、透明遮罩与特征只初始化一次，不把原生资源留给终结器。</summary>
-    private sealed class Logo : IDisposable
+    private sealed partial class Logo : IDisposable
     {
         public Mat Gray { get; } = new();
         public Mat Alpha { get; } = new();
@@ -370,6 +383,6 @@ public sealed class HistoryStageVision : IHistoryStageVision, IDisposable
             }
             catch { Dispose(); throw; }
         }
-        public void Dispose() { Gray.Dispose(); Alpha.Dispose(); Mask.Dispose(); Descriptors.Dispose(); }
+        public void Dispose() { _listLogo?.Dispose(); Gray.Dispose(); Alpha.Dispose(); Mask.Dispose(); Descriptors.Dispose(); }
     }
 }
