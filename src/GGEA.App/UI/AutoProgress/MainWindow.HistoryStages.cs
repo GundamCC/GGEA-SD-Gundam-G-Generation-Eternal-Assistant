@@ -1,5 +1,4 @@
 using GGEA.App.Localization;
-using GGEA.App.Automation;
 using GGEA.App.Config;
 using GGEA.App.Tasks;
 using GGEA.App.Vision;
@@ -42,15 +41,7 @@ public partial class MainWindow
         var navigation = new HistoryProgressNavigator(automation, vision, catalog, work, serial, log, async token =>
         {
             await RequireQueueHomeAsync(serial, token, L.Text("未确认主界面，停止历史导航。"));
-            var menu = await new StageMenuEntryService(automation, log).OpenFromHomeAsync(serial, _mainLayout,
-                Math.Max(0, _config.StagePageSettleMs), token);
-            if (!menu.Success) throw new InvalidOperationException(menu.Message);
-            var main = _stageLayout.Find("mainStage") ?? throw new InvalidOperationException(L.Text("关卡布局缺少主要关卡入口。"));
-            await automation.TapAsync(serial, main.CenterX, main.CenterY, token);
-            var title = await automation.WaitForImageAsync(serial, ConfigService.ResolvePath("resources/templates/stage/main_stage.png"),
-                new WaitOptions { Region = RecognitionRegion.PageTitle, Threshold = .90, TimeoutMs = GameTiming.RecognitionTimeoutMs,
-                    AllowGlobalContinuation = false }, token);
-            if (title is null) throw new InvalidOperationException(L.Text("未确认主要关卡标题，停止历史导航。"));
+            await stageService.OpenMainStageForHistoryAsync(serial, _mainLayout, _stageLayout, token);
         }, _downloadDialogService ?? throw new InvalidOperationException(L.Text("下载识别服务尚未初始化。")), _config.AllowGgeaDownload);
         var reader = stageService.CreateProgressReader(new HistoryStageNodeRecognizer(automation, nodes, navigation));
         // 每个作品的关卡与 BOSS 分别拥有首关记录，重入导航时沿用，不能彼此抵消。

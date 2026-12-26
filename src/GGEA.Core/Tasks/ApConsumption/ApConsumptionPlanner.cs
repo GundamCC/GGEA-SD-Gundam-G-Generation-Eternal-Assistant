@@ -25,7 +25,8 @@ public static class ApConsumptionPlanner
             Name = name.Trim(),
             Works = orderedItems.Select(item => new ApConsumptionProfileWork
             {
-                WorkId = item.WorkId,
+                WorkId = item.IsHistory ? 0 : item.WorkId,
+                HistoryWorkId = item.IsHistory ? item.WorkId : null,
                 HardStages = item.SelectedHardStages.ToList(),
             }).ToList(),
         };
@@ -41,7 +42,7 @@ public static class ApConsumptionPlanner
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(currentItems);
 
-        var byId = currentItems.ToDictionary(item => item.WorkId);
+        var byId = currentItems.ToDictionary(item => (item.IsHistory, item.WorkId));
         foreach (var item in currentItems)
         {
             item.Hard1 = false;
@@ -52,10 +53,11 @@ public static class ApConsumptionPlanner
         }
 
         var reordered = new List<ApConsumptionWorkItem>(currentItems.Count);
-        var addedIds = new HashSet<int>();
+        var addedIds = new HashSet<(bool IsHistory, int WorkId)>();
         foreach (var saved in profile.Works)
         {
-            if (!byId.TryGetValue(saved.WorkId, out var item) || !addedIds.Add(saved.WorkId))
+            var key = (saved.IsHistory, saved.CatalogId);
+            if (!byId.TryGetValue(key, out var item) || !addedIds.Add(key))
             {
                 continue;
             }
@@ -69,7 +71,7 @@ public static class ApConsumptionPlanner
             reordered.Add(item);
         }
 
-        reordered.AddRange(currentItems.Where(item => addedIds.Add(item.WorkId)));
+        reordered.AddRange(currentItems.Where(item => addedIds.Add((item.IsHistory, item.WorkId))));
         currentItems.Clear();
         foreach (var item in reordered)
         {

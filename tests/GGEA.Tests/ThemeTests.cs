@@ -1,5 +1,6 @@
 using GGEA.App.Config;
 using GGEA.App.Tasks;
+using System.Collections.ObjectModel;
 using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -340,6 +341,16 @@ public sealed class ThemeTests
             RenderLocalizationPreview(window, 1064, 660, "challenge-teams-ja");
             progress.AutoProgressTypeCombo.SelectedItem = progress.AutoProgressMainTypeItem;
             Assert.Equal("シリーズ部隊・フリー部隊", progress.AutoProgressTeamsSummary.Text);
+            typeof(MainWindow).GetMethod("LoadApWorkItems", flags)!.Invoke(window, null);
+            window.ApConsumptionTab.IsSelected = true;
+            var ap = window.ApConsumptionView;
+            Assert.Equal("ヒストリーへ移動", ap.ApJumpToHistoryButton.Content);
+            var works = (ObservableCollection<ApConsumptionWorkItem>)ap.ApWorkList.ItemsSource;
+            works.Move(works.IndexOf(works.First(item => item.IsHistory)), 0);
+            RenderLocalizationPreview(window, 1064, 660, "ap-history-ja-min");
+            Assert.True(ap.ApWorkList.ActualHeight >= 74, $"日文 AP 作品列表高度 {ap.ApWorkList.ActualHeight}");
+            Assert.Contains(Descendants(ap.ApWorkList).OfType<TextBlock>(), label => label.Text == "ヒストリー");
+            tabs.SelectedItem = window.FindName("AutoProgressTab");
             var config = new GGEA.App.Config.AppConfig { UiLanguage = "ja", GameLanguage = "zh-CN", AdbPath = "adb" };
             var settings = new SettingsWindow(config, new TestLog());
             Assert.Equal("GGEA 設定", settings.Title);
@@ -815,6 +826,7 @@ public sealed class ThemeTests
                 Assert.All(Open().DailyView.DailyTaskList.Items.Cast<DailyTaskItem>(),
                     task => Assert.Equal(check, task.IsChecked));
             }
+            VerifyApHistoryProfiles(Open, directory.FullName);
         }
         finally
         {
@@ -823,6 +835,82 @@ public sealed class ThemeTests
             ConfigService.SelectDirectories(originalUser, content, null);
             directory.Delete(recursive: true);
         }
+    }
+
+    /// <summary>从旧主线方案通过 AP 页面加入同编号历史作品，验证定位、勾选、排序与目录缺失保护。</summary>
+    private static void VerifyApHistoryProfiles(Func<MainWindow> open, string directory)
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        MainWindow OpenAp()
+        {
+            var instance = open();
+            typeof(MainWindow).GetField("_apProfileService", flags)!.SetValue(instance, new ApConsumptionProfileService(new TestLog()));
+            typeof(MainWindow).GetMethod("LoadStageWorks", flags)!.Invoke(instance, null);
+            typeof(MainWindow).GetMethod("LoadApProfiles", flags)!.Invoke(instance, null);
+            instance.ApConsumptionTab.IsSelected = true;
+            return instance;
+        }
+
+        var path = System.IO.Path.Combine(directory, "config", "ap_consumption_profiles.json");
+        System.IO.File.WriteAllText(path,
+            """{"lastSelectedProfile":"旧方案","profiles":[{"name":"旧方案","works":[{"workId":1,"hardStages":[1]}]}]}""");
+        var window = OpenAp();
+        var view = window.ApConsumptionView;
+        var rows = (ObservableCollection<ApConsumptionWorkItem>)view.ApWorkList.ItemsSource;
+        var catalog = HistoryStageCatalog.Load(ConfigService.ResolvePath("resources/history_stages.json"));
+        Assert.Equal(catalog.Works.Where(work => work.HardCount > 0).Select(work => work.Id),
+            rows.Where(item => item.IsHistory).Select(item => item.WorkId));
+        var main = Assert.Single(rows, item => item.HasSelectedStage);
+        var history = rows.First(item => item.IsHistory);
+        Assert.False(main.IsHistory);
+        Assert.True(main.Hard1);
+        Assert.Equal(main.WorkId, history.WorkId);
+        Assert.Equal(Visibility.Visible, view.ApJumpToHistoryButton.Visibility);
+        var content = (FrameworkElement)window.Content;
+        content.Measure(new Size(1280, 920));
+        content.Arrange(new Rect(0, 0, 1280, 920));
+        content.UpdateLayout();
+        view.ApJumpToHistoryButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        content.UpdateLayout();
+        Assert.Same(history, view.ApWorkList.SelectedItem);
+        var row = (ListBoxItem)view.ApWorkList.ItemContainerGenerator.ContainerFromItem(history);
+        var boxes = Descendants(row).OfType<CheckBox>().ToArray();
+        Assert.Equal(5, boxes.Length);
+        Assert.False(boxes[3].IsEnabled);
+        Assert.False(boxes[1].IsChecked);
+        boxes[1].SetCurrentValue(CheckBox.IsCheckedProperty, true);
+        Assert.True(history.Hard2);
+        Assert.False(main.Hard2);
+        RenderLocalizationPreview(window, 1280, 920, "ap-history-offscreen");
+        var rowTop = row.TranslatePoint(new Point(), view.ApWorkList).Y;
+        Assert.InRange(rowTop, 0, view.ApWorkList.ActualHeight - row.ActualHeight);
+
+        rows.Move(rows.IndexOf(history), 0);
+        view.ApProfileNameBox.Text = "混合方案";
+        view.SaveApProfileButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var restored = OpenAp();
+        var restoredItems = restored.ApConsumptionView.ApWorkList.Items.Cast<ApConsumptionWorkItem>();
+        Assert.Equal(new[] { (true, false, true), (false, true, false) },
+            restoredItems.Where(item => item.HasSelectedStage).Select(item => (item.IsHistory, item.Hard1, item.Hard2)));
+        Assert.True(restoredItems.First().IsHistory);
+        RenderLocalizationPreview(restored, 1064, 660, "ap-history-mixed-min");
+        Assert.True(restored.ApConsumptionView.ApWorkList.ActualHeight >= 74,
+            $"中文 AP 作品列表高度 {restored.ApConsumptionView.ApWorkList.ActualHeight}");
+
+        // 仅在隔离的用户目录覆盖历史资源，模拟配置损坏。仍可切换到旧主线方案。
+        var saved = System.IO.File.ReadAllText(path);
+        var localized = System.IO.Directory.CreateDirectory(System.IO.Path.Combine(directory, "resources", ConfigService.Resources.Language));
+        System.IO.File.WriteAllText(System.IO.Path.Combine(localized.FullName, "history_stages.json"), "{}");
+        var unavailable = OpenAp();
+        var missing = typeof(MainWindow).GetProperty("HasUnavailableApHistory", flags)!;
+        var fallback = unavailable.ApConsumptionView;
+        Assert.Equal(Visibility.Collapsed, fallback.ApJumpToHistoryButton.Visibility);
+        Assert.True((bool)missing.GetValue(unavailable)!);
+        fallback.SaveApProfileButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(saved, System.IO.File.ReadAllText(path));
+        fallback.ApProfileCombo.SelectedItem = fallback.ApProfileCombo.Items.Cast<ApConsumptionProfile>().Single(p => p.Name == "旧方案");
+        Assert.False((bool)missing.GetValue(unavailable)!);
+        Assert.True(Assert.Single(fallback.ApWorkList.Items.Cast<ApConsumptionWorkItem>(), item => item.HasSelectedStage).Hard1);
     }
 
     /// <summary>实际按钮更新的配置经磁盘往返后，在新窗口恢复；验证添加、替换、取消勾选及删除。</summary>

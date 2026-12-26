@@ -13,6 +13,58 @@ public sealed partial class StageSkipService
         return await SkipCurrentCoreAsync(serial, layout, ct, dailyStage: stage);
     }
 
+    /// <summary>历史 HARD 使用当天可用次数和当前体力的较小值，所有授权点击的证据来自同一张关卡截图。</summary>
+    internal async Task<StageSkipResult> SkipDailyHistoryAsync(string serial, UiLayout layout,
+        Func<ScreenImage, CancellationToken, bool> isExpectedHard, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(isExpectedHard);
+        if (string.IsNullOrWhiteSpace(_options.SkipResultTemplatePath))
+            return StageSkipResult.Fail(L.Text("未配置略过结果识别素材，不能用固定等待确认执行结果。"));
+
+        var budget = new StageSkipBudget(_automation.GlobalScreens.TextOcr, _automation.Resources, isExpectedHard);
+        var skip = layout.Require("stageSkip", "关卡布局缺少 stageSkip");
+        var buttons = new StageEntryButtonRecognizer();
+        var matcher = new TemplateMatcher();
+        var limit = string.IsNullOrWhiteSpace(_options.SkipCountLimitTemplatePath)
+            ? null : LoadPostSkipTemplate(_options.SkipCountLimitTemplatePath);
+        var area = new Roi(skip.CenterX - 170, skip.CenterY - 65, 340, 130);
+        var label = _automation.Resources.Resolve("resources/templates/stage/event/button_skip.png");
+        var common = _automation.Resources.Resolve("resources/templates/common/skip.png");
+        var deadline = _automation.ActiveTickCount + GameTiming.ShortRecognitionTimeoutMs;
+        ScreenImage stage;
+        var unreadable = false;
+        do
+        {
+            stage = await _automation.CaptureScreenAsync(serial, ct);
+            if (!await Task.Run(() => budget.OnStage(stage, ct), ct)) continue;
+            if (limit is not null && MatchCountLimit(stage, limit,
+                    layout.Require("skipCountLimit", "关卡布局缺少 skipCountLimit").Roi, matcher, ct) is not null)
+                return StageSkipResult.Fail("略过不可用（次数上限）", isUnavailable: true);
+            var before = await Task.Run(() => budget.ReadConfirmedStage(stage, hard: true, ct), ct);
+            unreadable = before is null;
+            if (before is null) continue;
+            if (before.Remaining == 0)
+                return StageSkipResult.Fail("略过不可用（次数上限）", isUnavailable: true);
+            var count = before.CountFor(before.Remaining);
+            if (count == 0) return StageSkipResult.ApInsufficient(L.Text("剩余 AP 不足一次略过。"));
+            // 日文沿用通用略过素材的文字。即使从灰色素材取字，当前按钮也必须是可用的蓝色。
+            var button = buttons.MatchBlueLabel(stage, label, area, .90, ct) ??
+                buttons.MatchBlueLabel(stage, common, area, .90, ct);
+            if (button is null) continue;
+            await _automation.TapAsync(serial, button.CenterX, button.CenterY, ct);
+            return await ExecuteBudgetedDialogAsync(serial, layout, budget, before, count, hard: true, ct, null, daily: true);
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct,
+                     _automation.ActiveTickCount));
+
+        await _automation.GlobalScreens.CheckAbnormalScreenAsync(stage, ct);
+        if (unreadable)
+        {
+            budget.ReadStage(stage, hard: true, ct, trace: _log.Warn);
+            return StageSkipResult.Fail(L.Text("无法确认关卡体力、单次消耗或可用次数。")) with { DailyApBudgetUnreadable = true };
+        }
+        return StageSkipResult.Fail(L.Text("未确认目标历史 HARD 关卡或可用的略过按钮，已停止略过。"));
+    }
+
     /// <summary>标准关卡从实际余额和单价计算批次上限。关卡页、弹窗调数及结算各自核对新帧。</summary>
     internal async Task<StageSkipResult> SkipWithinBudgetAsync(string serial, UiLayout layout, StageSkipBudget budget,
         int needed, bool hard, CancellationToken ct, CaptureRequestBudget? capture = null, Func<bool>? isRequestCurrent = null)
@@ -114,7 +166,8 @@ public sealed partial class StageSkipService
         int? remainingAp = null;
         bool Returned(ScreenImage f, CancellationToken token)
         {
-            var after = budget.ReadStage(f, hard, token, checkNormalLimit: capture is not null);
+            if (!budget.OnStage(f, token)) return false;
+            var after = budget.ReadConfirmedStage(f, hard, token, checkNormalLimit: capture is not null);
             if (after is not null)
             {
                 if (after.Cost != before.Cost) return false;
@@ -126,10 +179,9 @@ public sealed partial class StageSkipService
                 // 有明确的余次读数时必须与本批扣减相符。
                 if (after.Remaining != int.MaxValue) return false;
             }
-            if (before.Remaining != count || !budget.OnStage(f, token) ||
-                string.IsNullOrEmpty(_options.SkipCountLimitTemplatePath)) return false;
-            var limited = LoadPostSkipTemplate(_options.SkipCountLimitTemplatePath).Match(new TemplateMatcher(), f,
-                _options.SkipCountLimitThreshold, layout.Require("skipCountLimit", "关卡布局缺少 skipCountLimit").Roi, token) is not null;
+            if (before.Remaining != count || string.IsNullOrEmpty(_options.SkipCountLimitTemplatePath)) return false;
+            var limited = MatchCountLimit(f, LoadPostSkipTemplate(_options.SkipCountLimitTemplatePath),
+                layout.Require("skipCountLimit", "关卡布局缺少 skipCountLimit").Roi, new TemplateMatcher(), token) is not null;
             if (limited && daily)
             {
                 var balance = budget.ReadBalance(f, token);
@@ -139,7 +191,8 @@ public sealed partial class StageSkipService
             return limited;
         }
         var result = await CompleteExecutedSkipCoreAsync(serial, layout, _executionDialog is null || capture is not null ? null : current, ct, Returned,
-            capture is null ? null : (frame, token) => capture.ReadRewards(frame, count, _automation.GlobalScreens.TextOcr, token), daily: daily);
+            capture is null ? null : (frame, token) => capture.ReadRewards(frame, count, _automation.GlobalScreens.TextOcr, token),
+            daily: daily, stageReader: budget);
         if (!result.Success && !result.AwaitingStageConfirmation) return result;
         // 优先用结算后的实测余额（可能升级回体）。已结算却离开关卡时，仅用已复核过的扣减预览停止末批，
         // 不把预览记成实测余额，也不据此继续消费。

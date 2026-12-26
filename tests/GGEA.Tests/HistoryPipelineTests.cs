@@ -395,7 +395,7 @@ public sealed class HistoryPipelineTests
             .Read(Frame(($"history-boss-{view}.png", 1000, 128)), default);
 
     /// <summary>原像素裁剪补回采集坐标，黑底区域不参与身份或状态判定。</summary>
-    private static ScreenImage Frame(params (string Name, int X, int Y)[] parts)
+    internal static ScreenImage Frame(params (string Name, int X, int Y)[] parts)
     {
         var pixels = new byte[1920 * 1080 * 4];
         foreach (var part in parts)

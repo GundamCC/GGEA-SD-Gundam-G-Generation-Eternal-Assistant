@@ -1,9 +1,11 @@
 using GGEA.App.Automation;
 using System.IO;
+using System.Runtime.InteropServices;
 using GGEA.App.Config;
 using GGEA.App.Device;
 using GGEA.App.Logging;
 using GGEA.App.Tasks;
+using OpenCvSharp;
 
 namespace GGEA.App.Vision;
 
@@ -187,9 +189,12 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
     private IEnumerable<(int Number, Roi Digits)> VisibleNumbers(ScreenImage frame, CancellationToken ct)
     {
         var track = _layout.Nodes;
+        // 历史两排编号实际在 y=372～481。第 08 MS 小队上方的亮天空会被当成第二行数字，
+        // 仅在编号搜索时避开标签区；HARD 字样仍由完整原帧独立核实。
+        var top = _layout == StageNodeLayout.History ? 360 : track.Y;
         for (int x = track.X + 120; x < track.X + track.Width - 100; x += 48)
         {
-            var roi = new Roi(x - 85, track.Y, 170, _layout.HaloTop - track.Y + 20);
+            var roi = new Roi(x - 85, top, 170, _layout.HaloTop - top + 20);
             var hit = _numberRecognizer.Recognize(frame, roi, x, ct);
             if (hit.Number is int number && hit.Region is Roi digits && StageService.IsPedestalVisible(digits.CenterX))
                 yield return (number, digits);
@@ -337,6 +342,24 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
     private List<Roi> FindSelectedHalos(ScreenImage screen, Roi roi)
     {
         if (_layout.RedHalo) return FindChallengeHalos(screen, roi);
+        var rings = FindYellowHalos(screen.Bgra.AsSpan((roi.Y * screen.Width + roi.X) * 4), screen.Width, roi);
+        if (_layout != StageNodeLayout.History || rings.Count != 0) return rings;
+
+        // 720p 历史关卡的细黄边经插值会断成碎片。仅原帧无候选时，对同一区域补偿边缘对比度，
+        // 仍需完整黄环或两侧对称弧线。已有多个候选时不补试，编号、标签和通关状态始终读原图。
+        using var full = Mat.FromPixelData(screen.Height, screen.Width, MatType.CV_8UC4, screen.Bgra);
+        using var patch = full[new Rect(roi.X, roi.Y, roi.Width, roi.Height)];
+        using var blurred = new Mat();
+        using var restored = new Mat();
+        Cv2.GaussianBlur(patch, blurred, new Size(7, 7), 1.5, borderType: BorderTypes.Reflect101 | BorderTypes.Isolated);
+        Cv2.AddWeighted(patch, 2, blurred, -1, 0, restored);
+        var pixels = new byte[roi.Width * roi.Height * 4];
+        Marshal.Copy(restored.Data, pixels, 0, pixels.Length);
+        return FindYellowHalos(pixels, roi.Width, roi);
+    }
+
+    private List<Roi> FindYellowHalos(ReadOnlySpan<byte> bgra, int stride, Roi roi)
+    {
         var width = roi.Width;
         var height = roi.Height;
         var pixels = new bool[width * height];
@@ -345,10 +368,10 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         {
             for (var x = 0; x < width; x++)
             {
-                var offset = ((roi.Y + y) * screen.Width + roi.X + x) * 4;
-                var b = screen.Bgra[offset];
-                var g = screen.Bgra[offset + 1];
-                var r = screen.Bgra[offset + 2];
+                var offset = (y * stride + x) * 4;
+                var b = bgra[offset];
+                var g = bgra[offset + 1];
+                var r = bgra[offset + 2];
                 // 光圈必须在当前页面的台座区域；主线与历史轨道上方的星级不能授权选中节点。
                 // 环边明亮且偏黄，呼吸光柱较暗；排除白色高光与橙红台座，避免黏连改变外接框。
                 pixels[y * width + x] = roi.Y + y >= _layout.HaloTop && r >= 235 && g >= 200 && b <= 180 && r - b >= 55;

@@ -57,6 +57,12 @@ public sealed class HistoryProgressNavigator(AutomationService automation, Histo
     /// <summary>允许从已知历史页继续；仅未知入口才恢复主界面和主要关卡，战斗中不调用本方法。</summary>
     public async Task<HistoryProgressObservation> OpenOverviewAsync(CancellationToken ct)
     {
+        await OpenWorkAsync(ct);
+        return await ReadOverviewAsync(ct);
+    }
+
+    private async Task OpenWorkAsync(CancellationToken ct)
+    {
         var state = await ObserveAsync(ct);
         var entry = await PageObservation.ConfirmAsync(state, () => ObserveAsync(ct),
             (frame, _) => Task.FromResult(frame.Page != HistoryPageKind.Unknown || frame.Entry is not null || frame.MainStageTitle),
@@ -65,7 +71,13 @@ public sealed class HistoryProgressNavigator(AutomationService automation, Histo
         var opened = await new HistoryStageNavigationService(automation, vision, serial, log)
             .OpenAsync(work, catalog.Works.Count, ct);
         if (!opened.Success) throw new InvalidOperationException(opened.Message);
-        return await ReadOverviewAsync(ct);
+    }
+
+    /// <summary>略过允许重进攻略度 100% 的作品。总览仍须核实作品，通关与否由目标 HARD 的标记决定。</summary>
+    internal async Task OpenHardTrackAsync(CancellationToken ct)
+    {
+        await OpenWorkAsync(ct);
+        await EnterPartAsync(HistoryProgressStep.Stage, ct);
     }
 
     /// <summary>攻略度需要同作品连续两帧一致，未知状态由流程决策阻止推进。</summary>
@@ -97,6 +109,11 @@ public sealed class HistoryProgressNavigator(AutomationService automation, Histo
         var progress = await ReadOverviewAsync(ct);
         if (HistoryProgressDecision.Decide(progress) != part)
             throw new InvalidOperationException(L.Text("攻略度发生变化或未确认，未点击历史关卡入口。"));
+        await EnterPartAsync(part, ct);
+    }
+
+    private async Task EnterPartAsync(HistoryProgressStep part, CancellationToken ct)
+    {
         var button = part == HistoryProgressStep.Stage ? HistoryProgressDecision.StageButton : HistoryProgressDecision.BossButton;
         await automation.TapAsync(serial, button.X, button.Y, ct);
         if (part == HistoryProgressStep.Stage && downloadDialog is not null)

@@ -63,6 +63,14 @@ public partial class MainWindow
         }
 
         var hasApTask = dailyPlan.Any(task => task.Kind == DailyTaskKind.ConsumeAp);
+        if (hasApTask && HasUnavailableApHistory)
+        {
+            var message = L.Text("方案中的历史关卡不可用，请检查历史目录或切换方案。");
+            _logger?.Warn(message);
+            ApConsumptionView.ApPlanStatusText.Text = message;
+            AccountStatusText.Text = message;
+            return;
+        }
         var apPlan = hasApTask
             ? ApConsumptionPlanner.BuildExecutionPlan(_apWorkItems)
             : Array.Empty<ApConsumptionWorkItem>();

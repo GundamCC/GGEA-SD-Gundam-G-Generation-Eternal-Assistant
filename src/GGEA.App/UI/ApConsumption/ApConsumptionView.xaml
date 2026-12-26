@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:GGEA.App.Localization"
         xmlns:ui="clr-namespace:GGEA.App.UI"
-        Margin="0,14,0,0">
+        Margin="0,10,0,0">
     <Grid.RowDefinitions>
         <RowDefinition Height="Auto"/>
         <RowDefinition Height="Auto"/>
@@ -12,15 +12,21 @@
         <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
-    <TextBlock Grid.Row="0"
-               Text="{loc:Text Source='拖拽作品调整执行顺序；至少勾选一个 Hard 关卡后，该作品才会加入 AP 消耗任务。'}"
-               Style="{StaticResource HintText}"
-               Margin="0,0,0,10"/>
+    <DockPanel Grid.Row="0" Margin="0,0,0,8">
+        <Button x:Name="ApJumpToHistoryButton" DockPanel.Dock="Right"
+                Content="{loc:Text Source='定位历史作品'}"
+                ToolTip="{loc:Text Source='滚动到列表中的第一部历史作品，保留勾选和排序。'}"
+                Style="{StaticResource ButtonSecondary}" Padding="12,4" MinHeight="26" Margin="12,0,0,0"
+                Visibility="Collapsed" IsEnabled="{Binding IsEnabled, ElementName=ApWorkList}"/>
+        <TextBlock x:Name="ApWorkHint"
+                   Text="{loc:Text Source='主线和历史作品可混排。拖动作品排序，勾选要略过的 HARD 关卡。'}"
+                   Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0"/>
+    </DockPanel>
 
-    <!-- 配置工具栏使用标签在上的卡片布局，窄窗口下也能保持一致的控件边距。 -->
+    <!-- 将方案名称和标签放在同一行，为最小窗口的关卡列表保留滚动空间。 -->
     <Border Grid.Row="1"
-            Margin="0,0,0,12"
-            Padding="12,10"
+            Margin="0,0,0,8"
+            Padding="10,6"
             Background="{DynamicResource Brush.Toolbar}"
             BorderBrush="{DynamicResource Brush.Border}"
             BorderThickness="1"
@@ -34,11 +40,9 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <StackPanel Grid.Column="0">
+            <DockPanel Grid.Column="0">
                 <TextBlock Text="{loc:Text Source='已保存方案'}"
-                           Foreground="{DynamicResource Brush.TextDim}"
-                           FontSize="11"
-                           Margin="2,0,0,6"/>
+                           Style="{StaticResource InlineLabel}" Margin="0,0,8,0"/>
                 <ComboBox x:Name="ApProfileCombo"
                           Height="34"
                           Padding="12,6"
@@ -129,21 +133,19 @@
                         </Style>
                     </ComboBox.ItemContainerStyle>
                 </ComboBox>
-            </StackPanel>
+            </DockPanel>
 
-            <StackPanel Grid.Column="2">
+            <DockPanel Grid.Column="2">
                 <TextBlock Text="{loc:Text Source='方案名称'}"
-                           Foreground="{DynamicResource Brush.TextDim}"
-                           FontSize="11"
-                           Margin="2,0,0,6"/>
+                           Style="{StaticResource InlineLabel}" Margin="0,0,8,0"/>
                 <TextBox x:Name="ApProfileNameBox"
                          Height="34"
                          Style="{StaticResource TextBoxDark}"/>
-            </StackPanel>
+            </DockPanel>
 
             <Button x:Name="SaveApProfileButton"
                     Grid.Column="4"
-                    MinWidth="124"
+                    MinWidth="100"
                     Height="34"
                     VerticalAlignment="Bottom"
                     Content="{loc:Text Source='保存方案'}"
@@ -152,12 +154,12 @@
     </Border>
 
     <!-- 表头补偿列表的 3px 内层边距及右侧 17px 系统滚动槽，短列表也保留滚动槽以稳定列位置。 -->
-    <Border Grid.Row="2" Margin="8,0,25,6"
+    <Border Grid.Row="2" Margin="8,0,25,3"
             Background="{DynamicResource Brush.CardAlt}"
             BorderBrush="{DynamicResource Brush.Border}"
             BorderThickness="1"
             CornerRadius="6"
-            Padding="10,8">
+            Padding="10,5">
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="26"/>
@@ -168,7 +170,11 @@
                 <ColumnDefinition Width="58"/>
                 <ColumnDefinition Width="58"/>
             </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="1" Text="{loc:Text Source='作品'}" Style="{StaticResource InlineLabel}"/>
+            <DockPanel Grid.Column="1">
+                <TextBlock Text="{loc:Text Source='类别'}" Width="66" TextAlignment="Center" Margin="0,0,8,0"
+                           Style="{StaticResource InlineLabel}"/>
+                <TextBlock Text="{loc:Text Source='作品'}" Style="{StaticResource InlineLabel}"/>
+            </DockPanel>
             <TextBlock Grid.Column="2" Text="Hard1" Style="{StaticResource InlineLabel}" HorizontalAlignment="Center"/>
             <TextBlock Grid.Column="3" Text="Hard2" Style="{StaticResource InlineLabel}" HorizontalAlignment="Center"/>
             <TextBlock Grid.Column="4" Text="Hard3" Style="{StaticResource InlineLabel}" HorizontalAlignment="Center"/>
@@ -181,6 +187,7 @@
              ItemContainerStyle="{StaticResource SelectableTaskRow}"
              Grid.Row="3"
              Style="{StaticResource ApPlanList}"
+             Padding="5,0"
              AllowDrop="True"
              Background="Transparent"
              BorderThickness="0"
@@ -192,7 +199,7 @@
                         BorderBrush="{DynamicResource Brush.Border}"
                         BorderThickness="1"
                         CornerRadius="6"
-                        Padding="10,8">
+                        Padding="10,5">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="26"/>
@@ -209,12 +216,25 @@
                                    FontSize="15"
                                    Cursor="SizeAll"
                                    VerticalAlignment="Center"/>
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding Work}"
-                                   Foreground="{DynamicResource Brush.Text}"
-                                   FontSize="12"
-                                   TextTrimming="CharacterEllipsis"
-                                   VerticalAlignment="Center"/>
+                        <DockPanel Grid.Column="1">
+                            <TextBlock Width="66" Margin="0,0,8,0" TextAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource InlineLabel}">
+                                        <Setter Property="Text" Value="{loc:Text Source='主线'}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsHistory}" Value="True">
+                                                <Setter Property="Text" Value="{loc:Text Source='历史'}"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Text="{Binding Work}" ToolTip="{Binding Work}" Margin="0,0,8,0"
+                                       Foreground="{DynamicResource Brush.Text}" FontSize="12"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        </DockPanel>
                         <CheckBox Grid.Column="2" Style="{StaticResource TaskCheckBox}"
                                   IsEnabled="{Binding IsHard1Enabled}"
                                   IsChecked="{Binding Hard1, Mode=TwoWay}"
@@ -244,5 +264,7 @@
     <TextBlock x:Name="ApPlanStatusText"
                Grid.Row="4"
                Style="{StaticResource StatusText}"
-               Text="{loc:Text Source='在左侧每日任务中勾选“消耗AP”，然后点击开始。当前阶段仅测试作品间跳转。'}"/>
+               Margin="0,4,0,0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+               Text="{loc:Text Source='在左侧每日任务中勾选「消耗AP」，然后点击「任务开始」。'}"/>
 </Grid>

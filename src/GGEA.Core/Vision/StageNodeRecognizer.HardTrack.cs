@@ -4,7 +4,11 @@ using GGEA.App.Tasks;
 namespace GGEA.App.Vision;
 
 /// <summary>一张选关截图上的 HARD 编号范围与实际落点。未看清目标和确认未解锁必须分开。</summary>
-internal sealed record HardTrackObservation(int? Selected, int? First, int? Last, Roi? PassedTarget, bool Locked);
+internal sealed record HardTrackObservation(int? Selected, int? First, int? Last, Roi? PassedTarget, bool Locked)
+{
+    // 历史作品可能仍停在普通关。只授权向右查看后续轨道，不能据此决定任何节点的坐标或通关状态。
+    public bool NormalOnly { get; init; }
+}
 
 internal interface IHardStageTrackReader : IStageNodeRecognizer
 {
@@ -16,22 +20,25 @@ public sealed partial class StageNodeRecognizer
     internal Task SaveHardTrackFailureAsync(string serial, byte[] png, ScreenImage screen) =>
         _evidence?.SaveAsync("stage-hard-track", new RecognitionFrame(serial, png, screen, [])) ?? Task.CompletedTask;
 
-    /// <summary>读主线轨道上的实际编号。光圈只表示当前选择，不能据此推断最高已通关关卡。</summary>
+    /// <summary>读主线或历史轨道上的实际编号。光圈只表示当前选择，不能据此推断最高已通关关卡。</summary>
     HardTrackObservation IHardStageTrackReader.ReadHardTrack(ScreenImage screen, HardStageEntry work, int target,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var unknown = new HardTrackObservation(null, null, null, null, false);
-        if (screen.Width != 1920 || screen.Height != 1080 || _layout != StageNodeLayout.Main) return unknown;
+        var history = _layout == StageNodeLayout.History;
+        if (screen.Width != 1920 || screen.Height != 1080 || !history && _layout != StageNodeLayout.Main) return unknown;
         var templates = LoadTemplates();
         var halo = SelectUniqueHalo(FindSelectedHalos(screen, _layout.Nodes));
         int? first = null, last = null, selected = null;
+        var normalVisible = false;
         Roi? previous = null, destination = null;
         foreach (var (number, digits) in VisibleNumbers(screen, ct))
         {
-            if (number < 1 || number > work.HardCount ||
-                RecognizeKind(screen, CreateLabelRoi(digits.CenterX, digits.Y, screen), digits.CenterX, templates, ct)
-                    != WorkStageKind.Hard) continue;
+            if (number < 1 || number > work.HardCount && (!history || number > work.NormalCount)) continue;
+            var kind = RecognizeKind(screen, CreateLabelRoi(digits.CenterX, digits.Y, screen), digits.CenterX, templates, ct);
+            if (history && kind == WorkStageKind.Normal && number <= work.NormalCount) normalVisible = true;
+            if (kind != WorkStageKind.Hard || number > work.HardCount) continue;
             // 相邻搜索窗可能读取同一字形。重复编号分属不同节点或同一节点读出不同编号时，放弃本帧。
             if (previous is { } prior && Math.Abs(digits.CenterX - prior.CenterX) <= 8)
             {
@@ -57,9 +64,10 @@ public sealed partial class StageNodeRecognizer
             if (state == WorkStageNodeState.Locked) return new(selected, first, last, null, true);
         }
 
-        // 漏识别通关标记不能等同于未通关。只有唯一的 HARD NEXT 能正向证明它和后续关尚不可略过。
-        var locked = RecognizeNext(screen, work, ct) is { Position.Kind: WorkStageKind.Hard } next &&
-                     next.Position.Number <= target;
-        return new(selected, first, last, null, locked);
+        // 漏识别通关标记不能等同于未通关。唯一的 NEXT 指向未通关节点，历史普通关排在全部 HARD 之前。
+        var next = RecognizeNext(screen, work, ct)?.Position;
+        var locked = next is { Kind: WorkStageKind.Hard } && next.Number <= target ||
+                     history && next is { Kind: WorkStageKind.Normal or WorkStageKind.Boss };
+        return new(selected, first, last, null, locked) { NormalOnly = first is null && normalVisible };
     }
 }

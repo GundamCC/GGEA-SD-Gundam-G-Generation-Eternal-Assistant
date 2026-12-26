@@ -75,6 +75,18 @@ public sealed class HistoryStageVision : IHistoryStageVision, IDisposable
         TemplateImages Load(string file) => new(Path.Combine(stageDirectory, file));
     }
 
+    /// <summary>已进入轨道后只核实本帧左下作品，不要求页面标题、出击按钮在切换关卡时持续可见。</summary>
+    internal int? ReadTrackWorkId(ScreenImage screen, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (screen.Width != 1920 || screen.Height != 1080) return null;
+        using var full = Mat.FromPixelData(screen.Height, screen.Width, MatType.CV_8UC4, screen.Bgra);
+        using var detail = new Mat(full, Rect(DetailRegion));
+        using var gray = new Mat();
+        Cv2.CvtColor(detail, gray, ColorConversionCodes.BGRA2GRAY);
+        return Confirm(gray, new(0, 0, gray.Width, gray.Height), .3, 1.0, ct);
+    }
+
     /// <summary>页面标题与按钮必须在同帧成立；最终 Logo 严格限制在左下区域，中央预览不能冒充关卡页。</summary>
     public HistoryStageObservation Inspect(ScreenImage screen, int targetId, CancellationToken ct)
     {

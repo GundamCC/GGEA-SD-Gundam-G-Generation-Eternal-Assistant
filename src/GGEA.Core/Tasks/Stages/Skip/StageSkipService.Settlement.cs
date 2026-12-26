@@ -17,7 +17,7 @@ public sealed partial class StageSkipService
         string serial, UiLayout stageLayout, SkipExecutionDialog? originalDialog, CancellationToken ct,
         Func<ScreenImage, CancellationToken, bool>? returned = null,
         Func<ScreenImage, CancellationToken, int?>? readCaptures = null, bool keepDialogOnShortage = false,
-        bool daily = false)
+        bool daily = false, StageSkipBudget? stageReader = null)
     {
         int? capturedUnits = null;
         var skipCancel = stageLayout.Require("skipDialogCancel", "关卡布局缺少 skipDialogCancel 锚点");
@@ -48,7 +48,6 @@ public sealed partial class StageSkipService
             var executionDialogDeparted = false;
             var itemDetail = new ItemDetailDialogRecognizer();
             long? checkStageAfter = null;
-            StageSkipBudget? stageReader = null;
             var deadline = _automation.ActiveTickCount + Math.Max(0, _options.SkipResultTimeoutMs);
             var nextProgressAt = _automation.ActiveTickCount + 15000;
             ScreenImage? lastScreen = null;

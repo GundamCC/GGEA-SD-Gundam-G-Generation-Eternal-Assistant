@@ -3,10 +3,7 @@ using System.Runtime.CompilerServices;
 
 namespace GGEA.App.Tasks;
 
-/// <summary>
-/// AP 消耗页中的单个作品计划项。当前阶段只记录待测试的 Hard 关卡选择，
-/// 后续实现关卡略过时可直接复用所选关卡编号。
-/// </summary>
+/// <summary>AP 消耗页中的作品及 HARD 选择，作品编号只在各自目录内唯一。</summary>
 public sealed class ApConsumptionWorkItem : INotifyPropertyChanged
 {
     private bool _hard1;
@@ -16,6 +13,7 @@ public sealed class ApConsumptionWorkItem : INotifyPropertyChanged
     private bool _hard5;
 
     public int WorkId { get; init; }
+    public bool IsHistory { get; init; }
     public string Work { get; init; } = string.Empty;
     public int HardCount { get; init; }
 

@@ -28,6 +28,8 @@ public sealed class ApConsumptionTaskChain
     /// <summary>计划中的作品总数，用于保留原始 n/总数 日志序号。</summary>
     public int Count => _items.Count;
 
+    internal bool HasHistory => !IsCompleted && _items.Skip(CurrentIndex).Any(item => item.IsHistory);
+
     /// <summary>当前待执行作品的零基游标；已完成时等于作品总数。</summary>
     public int CurrentIndex { get; private set; }
 
@@ -137,6 +139,7 @@ public sealed class ApConsumptionTaskChain
         return new ApConsumptionWorkItem
         {
             WorkId = item.WorkId,
+            IsHistory = item.IsHistory,
             Work = item.Work,
             HardCount = item.HardCount,
             Hard1 = selected.Contains(1),

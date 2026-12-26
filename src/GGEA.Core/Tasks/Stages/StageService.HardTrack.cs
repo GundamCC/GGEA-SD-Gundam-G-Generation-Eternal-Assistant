@@ -8,16 +8,20 @@ namespace GGEA.App.Tasks;
 
 public sealed partial class StageService
 {
-    /// <summary>主线的默认选择和轨道偏移相互独立。只点当帧已通关的目标，用操作后新帧确认实际选择。</summary>
-    private async Task<StageNavigationResult> SelectOnHardTrackAsync(string serial, UiLayout layout,
-        HardStageEntry work, int target, IHardStageTrackReader reader, CancellationToken ct)
+    /// <summary>默认选择和轨道偏移相互独立。只点当帧已通关的目标，用操作后新帧确认实际选择。</summary>
+    internal async Task<StageNavigationResult> SelectOnHardTrackAsync(string serial, UiLayout layout,
+        HardStageEntry work, int target, IHardStageTrackReader reader, CancellationToken ct,
+        HistoryStageVision? history = null)
     {
-        if (target < 1 || target > work.HardCount || !Context.IsReliable || Context.Serial != serial ||
-            Context.CurrentWorkId != work.Id || Context.PageState != StagePageState.WorkStageList)
+        // 两个目录可能有相同的作品编号。历史轨道独立复核同帧 Logo，不读写主线的定位或标题。
+        var context = history is null ? Context : null;
+        if (target < 1 || target > work.HardCount || context is not null &&
+            (!context.IsReliable || context.Serial != serial || context.CurrentWorkId != work.Id ||
+             context.PageState != StagePageState.WorkStageList))
             return StageNavigationResult.Fail(StageNavigationFailure.InvalidContext,
                 L.Text("当前设备或作品与选关记录不一致，已停止选关。"));
 
-        var titleRoi = layout.Require("stageTitle", "关卡布局缺少 stageTitle 锚点").Roi;
+        var titleRoi = history is null ? layout.Require("stageTitle", "关卡布局缺少 stageTitle 锚点").Roi : default;
         var window = Math.Max(0, _options.TitleWaitTimeoutMs);
         var deadline = _automation.ActiveTickCount + window;
         var passed = false;
@@ -30,8 +34,14 @@ public sealed partial class StageService
         {
             var png = await ClearStageContinuationsAsync(serial, ct);
             var screen = ImageCodec.DecodePng(png);
-            var track = await Task.Run(() => reader.ReadHardTrack(screen, work, target, ct), ct);
-            var title = _titleRecognizer is OnnxStageTitleRecognizer ocr
+            var observedId = history is null ? work.Id : await Task.Run(() => history.ReadTrackWorkId(screen, ct), ct);
+            if (observedId.HasValue && observedId != work.Id)
+                return StageNavigationResult.Fail(StageNavigationFailure.InvalidContext,
+                    L.Text("历史作品身份或当前页面不符，停止后续点击。"));
+            var track = observedId.HasValue
+                ? await Task.Run(() => reader.ReadHardTrack(screen, work, target, ct), ct)
+                : new HardTrackObservation(null, null, null, null, false);
+            var title = history is not null ? null : _titleRecognizer is OnnxStageTitleRecognizer ocr
                 ? await Task.Run(() => ocr.Recognize(screen, titleRoi, ct), ct)
                 : _titleRecognizer is null ? null : await _titleRecognizer.RecognizeAsync(serial, titleRoi, ct: ct);
             var index = title?.HardIndex;
@@ -39,9 +49,9 @@ public sealed partial class StageService
             var conflict = index.HasValue && (index < 1 || index > work.HardCount ||
                 track.Selected.HasValue && track.Selected != index);
             var current = conflict ? null : index ?? track.Selected;
-            if (!conflict && (current.HasValue || track.First.HasValue || track.Locked))
+            if (!conflict && (current.HasValue || track.First.HasValue || track.Locked || track.NormalOnly))
             {
-                Context.SetWorkStageList(serial, Context.Mode, work.Id, current);
+                context?.SetWorkStageList(serial, context.Mode, work.Id, current);
                 if (track.Locked)
                     return StageNavigationResult.Fail(StageNavigationFailure.WorkStageLocked,
                         L.Format($"HARD {target} 尚未通关。"));
@@ -78,9 +88,15 @@ public sealed partial class StageService
                 // 仅在可见编号范围之外拖动。范围内缺失的编号或通关标志需要等新帧，不能猜槽位。
                 if (swipes < StageSlotPlanner.SlotCount - 1 && _automation.ActiveTickCount >= retryAt &&
                     (beforeSwipe != (track.First, track.Last) || _automation.ActiveTickCount >= swipeRetryAt) &&
-                    (target < track.First || target > track.Last))
+                    (target < track.First || target > track.Last || track.NormalOnly))
                 {
-                    if (target < track.First)
+                    if (track.NormalOnly)
+                    {
+                        // 只见普通关时，右侧详情可能仍显示屏外选中的 HARD。先拖至末段，再按新帧实读编号。
+                        await _automation.SwipeAsync(serial, 946, 564, 129, 564, 510, ct);
+                        await GameTiming.DelayIfPositiveAsync(_options.PageSettleMs, ct);
+                    }
+                    else if (target < track.First)
                         await RevealLeftStageAsync(serial, ct);
                     else
                     {
@@ -99,8 +115,8 @@ public sealed partial class StageService
             if (await GameTiming.WaitForNextObservationAsync(deadline,
                     Math.Min(_options.TitlePollIntervalMs, GameTiming.ConfirmationIntervalMs), ct, _automation.ActiveTickCount)) continue;
 
-            if (!current.HasValue && !track.First.HasValue) Context.Invalidate();
-            else Context.SetWorkStageList(serial, Context.Mode, work.Id, current);
+            if (!current.HasValue && !track.First.HasValue) context?.Invalidate();
+            else context?.SetWorkStageList(serial, context.Mode, work.Id, current);
             await _automation.GlobalScreens.CheckAbnormalScreenAsync(screen, ct);
             if (reader is StageNodeRecognizer nodes) await nodes.SaveHardTrackFailureAsync(serial, png, screen);
             return StageNavigationResult.Fail(StageNavigationFailure.TitleNotRecognized,

@@ -7,6 +7,46 @@ namespace GGEA.Tests;
 /// <summary>AP 消耗作品计划项的 Hard 关卡选择测试。</summary>
 public class ApConsumptionWorkItemTests
 {
+    [Fact]
+    public void SameId_LegacyOnlySelectsMain_AndMixedPlanRoundTripsWithoutAliasing()
+    {
+        using var temp = new TempDirectory();
+        var path = Path.Combine(temp.Path, "ap_profiles.json");
+        File.WriteAllText(path, """
+            {"profiles":[{"name":"旧方案","works":[{"workId":7,"hardStages":[2]}]}]}
+            """);
+        var profileService = new ApConsumptionProfileService(new TestLog());
+        var data = profileService.Load(path);
+        var main = new ApConsumptionWorkItem { WorkId = 7, HardCount = 3, Work = "F91" };
+        var history = new ApConsumptionWorkItem { WorkId = 7, HardCount = 3, Work = "X Astray", IsHistory = true, Hard1 = true };
+        var items = new List<ApConsumptionWorkItem> { history, main };
+        ApConsumptionPlanner.ApplyProfile(Assert.Single(data.Profiles), items);
+        Assert.Same(main, Assert.Single(ApConsumptionPlanner.BuildExecutionPlan(items)));
+        Assert.True(main.Hard2);
+        Assert.False(history.HasSelectedStage);
+
+        history.Hard3 = true;
+        profileService.Upsert(data, ApConsumptionPlanner.CreateProfile("混排", [history, main]));
+        profileService.Save(data, path);
+        var mixed = profileService.Load(path).Profiles[1];
+        Assert.Equal(7, mixed.Works[0].HistoryWorkId);
+        Assert.Equal(0, mixed.Works[0].WorkId);
+        Assert.Null(mixed.Works[1].HistoryWorkId);
+        Assert.Equal(7, mixed.Works[1].WorkId);
+        mixed.Works.Add(new() { HistoryWorkId = 7, HardStages = [1] });
+        history.Hard3 = false;
+        main.Hard2 = false;
+        ApConsumptionPlanner.ApplyProfile(mixed, items);
+        Assert.Equal(new[] { history, main }, items);
+        var chain = new ApConsumptionTaskChain("test", ApConsumptionPlanner.BuildExecutionPlan(items));
+        history.Hard3 = false;
+        Assert.True(chain.CurrentItem!.IsHistory);
+        Assert.Equal(new[] { 3 }, chain.CurrentItem.SelectedHardStages);
+        chain.MarkCurrentCompleted();
+        Assert.False(chain.HasHistory);
+        Assert.Equal(new[] { 2 }, chain.CurrentItem!.SelectedHardStages);
+    }
+
     /// <summary>未解锁记录在中断恢复后保留，下一轮任务和普通安全跳过不显示此说明。</summary>
     [Fact]
     public void TaskChain_LockedSummaryPersistsOnlyWithinCurrentRun()

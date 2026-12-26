@@ -204,7 +204,16 @@ public partial class MainWindow
                 EnsureMainScreenAsync,
                 _logger,
                 options, downloadDialog: CreateDownloadDialogService(), allowDownload: _config.AllowGgeaDownload));
-        _apConsumptionService = new ApConsumptionService(stageService, _stageSkipService, _logger);
+        Task RequireApHome(string device, CancellationToken token) =>
+            RequireQueueHomeAsync(device, token, L.Text("未确认主界面，停止历史导航。"));
+        _apConsumptionService = new ApConsumptionService(stageService, _stageSkipService, _logger)
+        {
+            History = new HistoryApRoute(
+                () => new HistoryHardNavigation(stageService, LoadHistoryCatalog(), _adb, _matcher, ocr,
+                    _downloadDialogService ?? CreateDownloadDialogService(), _config.AllowGgeaDownload,
+                    ConfigService.ResolvePath(_config.StageNodeTemplateDirectory), RequireApHome),
+                _stageSkipService.SkipDailyHistoryAsync, RequireApHome),
+        };
         return stageService;
     }
 

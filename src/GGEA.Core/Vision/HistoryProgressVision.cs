@@ -1,5 +1,7 @@
 using GGEA.App.Config;
 using System.IO;
+using OpenCvSharp;
+using System.Runtime.InteropServices;
 
 namespace GGEA.App.Vision;
 
@@ -35,11 +37,31 @@ public sealed class HistoryProgressVision : IDisposable
     }
 
     /// <summary>作品总览的固定攻略度标签区别于节点页；数字暂时遮挡不能把总览误判成关卡轨道。</summary>
-    public bool IsOverview(ScreenImage screen, CancellationToken ct, bool another = false)
+    public bool IsOverview(ScreenImage screen, CancellationToken ct, bool another = false) =>
+        TryOverviewLayout(screen, ct, another, out _);
+
+    private bool TryOverviewLayout(ScreenImage screen, CancellationToken ct, bool another, out bool compact)
     {
         ct.ThrowIfCancellationRequested();
-        return screen.Width == 1920 && screen.Height == 1080 && (another ? MatchesGlyphRegion(screen, new(1035, 626, 154, 30), _iglooLabel.Value, allowNarrow: false, ct)
-            : HasLabel(screen, new(1080, 652, 154, 30), ct));
+        compact = false;
+        if (screen.Width != 1920 || screen.Height != 1080) return false;
+        if (another) return MatchesGlyphRegion(screen, new(1035, 626, 154, 30), _iglooLabel.Value, allowNarrow: false, ct);
+        if (HasLabel(screen, new(1080, 652, 154, 30), ct)) return true;
+        // 带开发路线图的紧凑卡片把“综合攻略度”缩小并移到左下，仍核对同一份完整字形。
+        // 只凭标签区分总览与节点；以下百分比继续独立核实，标签命中不能授权推图或略过。
+        var label = NormalizeCardRegion(screen, new(1060, 665, 144, 29), 154, 30);
+        compact = _label.MatchesTitle(label, new(0, 0, 154, 30), .90, ct);
+        return compact;
+    }
+
+    private static ScreenImage NormalizeCardRegion(ScreenImage screen, Roi source, int width, int height)
+    {
+        using var frame = Mat.FromPixelData(screen.Height, screen.Width, MatType.CV_8UC4, screen.Bgra);
+        using var crop = frame[new Rect(source.X, source.Y, source.Width, source.Height)];
+        using var resized = crop.Resize(new Size(width, height));
+        var pixels = new byte[width * height * 4];
+        Marshal.Copy(resized.Data, pixels, 0, pixels.Length);
+        return new ScreenImage { Width = width, Height = height, Bgra = pixels };
     }
 
     /// <summary>调用方必须先确认历史作品身份；缺标签、缺数字、动画或非标准分辨率均不授权推图。</summary>
@@ -48,19 +70,23 @@ public sealed class HistoryProgressVision : IDisposable
         ct.ThrowIfCancellationRequested();
         if (screen.Width != 1920 || screen.Height != 1080)
             return new(HistoryCompletion.Unknown, HistoryCompletion.Unknown);
-        var stage = IsOverview(screen, ct, another)
-            ? Read(another ? new(1260, 624, 110, 36) : StageRegion, another ? _iglooComplete.Value : _stage) : HistoryCompletion.Unknown;
+        var overview = TryOverviewLayout(screen, ct, another, out var compact);
+        var stage = !overview ? HistoryCompletion.Unknown :
+            compact ? Read(NormalizeCardRegion(screen, new(1286, 662, 108, 35), 110, 36), new(0, 0, 110, 36), _stage) :
+            Read(screen, another ? new(1260, 624, 110, 36) : StageRegion, another ? _iglooComplete.Value : _stage);
         if (another) return new(stage, HistoryCompletion.Unknown);
+        var offset = compact ? -16 : 0;
         var boss = HasBossLock(screen, ct)
             ? HistoryCompletion.Locked
-            : HasLabel(screen, new(1490, 552, 154, 30), ct) ? Read(BossRegion, _boss) : HistoryCompletion.Unknown;
+            : HasLabel(screen, new(1490 + offset, 552, 154, 30), ct)
+                ? Read(screen, BossRegion with { X = BossRegion.X + offset }, _boss) : HistoryCompletion.Unknown;
         return new(stage, boss);
 
-        HistoryCompletion Read(Roi roi, TemplateImages templates)
+        HistoryCompletion Read(ScreenImage frame, Roi roi, TemplateImages templates)
         {
-            if (MatchesGlyphRegion(screen, roi, templates, allowNarrow: true, ct))
+            if (MatchesGlyphRegion(frame, roi, templates, allowNarrow: true, ct))
                 return HistoryCompletion.Complete;
-            var binary = OnnxTextRecognizer.CreateWhiteMask(screen, roi, ct);
+            var binary = OnnxTextRecognizer.CreateWhiteMask(frame, roi, ct);
             if (!binary.Contains((byte)255)) return HistoryCompletion.Unknown;
             return ClassifyPercent(_ocr.RecognizeField(binary, roi.Width, new(0, 0, roi.Width, roi.Height),
                 NumericFormat.Percent, ct, minimum: .85, average: .90));

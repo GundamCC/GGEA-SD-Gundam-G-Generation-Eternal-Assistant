@@ -1,5 +1,6 @@
 using GGEA.App.Automation;
 using GGEA.App.Config;
+using GGEA.App.Localization;
 using GGEA.App.Logging;
 using GGEA.App.UI;
 using GGEA.App.Vision;
@@ -57,6 +58,22 @@ public sealed partial class StageService
 
     /// <summary>当前设备的连续关卡导航上下文。</summary>
     public StageNavigationContext Context { get; } = new();
+
+    internal AutomationService Automation => _automation;
+
+    /// <summary>调用方已确认主界面。经关卡菜单进入主要关卡后，才交接给历史作品列表导航。</summary>
+    internal async Task OpenMainStageForHistoryAsync(string serial, UiLayout mainLayout, UiLayout stageLayout,
+        CancellationToken ct)
+    {
+        var main = stageLayout.Require("mainStage", L.Text("关卡布局缺少主要关卡入口。"));
+        var menu = await _menuEntry.OpenFromHomeAsync(serial, mainLayout, _options.PageSettleMs, ct);
+        if (!menu.Success) throw new InvalidOperationException(menu.Message);
+        await _automation.TapAsync(serial, main.CenterX, main.CenterY, ct);
+        var title = await _automation.WaitForImageAsync(serial, ConfigService.ResolvePath("resources/templates/stage/main_stage.png"),
+            new WaitOptions { Region = RecognitionRegion.PageTitle, Threshold = .90, TimeoutMs = GameTiming.RecognitionTimeoutMs,
+                AllowGlobalContinuation = false }, ct);
+        if (title is null) throw new InvalidOperationException(L.Text("未确认主要关卡标题，停止历史导航。"));
+    }
 
     /// <summary>
     /// 推图使用相同作品 Logo 导航，但独立读取当前节点，不把 AP 略过的“已通关 HARD”条件放宽。

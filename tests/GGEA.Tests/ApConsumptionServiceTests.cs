@@ -10,6 +10,102 @@ namespace GGEA.Tests;
 /// <summary>AP 消耗略过流程测试。</summary>
 public class ApConsumptionServiceTests
 {
+    private sealed class HistoryStub(List<string> actions) : IHistoryApNavigation
+    {
+        public Task<StageNavigationResult> OpenAsync(string serial, UiLayout mainLayout, UiLayout stageLayout,
+            int workId, CancellationToken ct)
+        {
+            actions.Add($"进入历史{workId}");
+            return Task.FromResult(StageNavigationResult.Ok("已进入"));
+        }
+
+        public Task<StageNavigationResult> SelectAsync(int target, CancellationToken ct)
+        {
+            actions.Add($"选择{target}");
+            return Task.FromResult(target == 2
+                ? StageNavigationResult.Fail(StageNavigationFailure.WorkStageLocked, "未通关")
+                : StageNavigationResult.Ok("已选择"));
+        }
+
+        public bool IsExpectedHard(ScreenImage frame, CancellationToken ct) => true;
+
+        public Task<StageNavigationResult> ConfirmAsync(int target, CancellationToken ct)
+        {
+            actions.Add($"确认{target}");
+            return Task.FromResult(StageNavigationResult.Ok("已确认"));
+        }
+
+        public void Dispose() => actions.Add("释放");
+    }
+
+    [Fact]
+    public async Task MixedPlan_SwitchesViaHome_AndOnlyReopensRemainingHardAfterSettlement()
+    {
+        var adb = new FakeAdbService(CreateStageMenuPng());
+        var log = new TestLog();
+        var work = new FakeStageWorkRecognizer();
+        work.EnqueueFindResults(new StageWorkMatch("mobile_suit_gundam", .92, 734, 445, true));
+        var titles = new FakeStageTitleRecognizer();
+        titles.EnqueueResults(CreateTitle(3), CreateTitle(3), CreateTitle(3));
+        var stages = CreateStageService(adb, work, titles, log);
+        var actions = new List<string>();
+        var service = new ApConsumptionService(stages, (_, _, _) =>
+        {
+            actions.Add($"主线{stages.Context.CurrentHardIndex}");
+            return Task.FromResult(StageSkipResult.Ok("已结算"));
+        }, log)
+        {
+            History = new(() => new HistoryStub(actions), (_, _, _, _) =>
+            {
+                var first = !actions.Contains("历史略过");
+                actions.Add("历史略过");
+                return Task.FromResult(StageSkipResult.Ok("已结算") with { SettledAtHome = first });
+            }, (_, _) => { actions.Add("回主页"); return Task.CompletedTask; })
+        };
+        var chain = new ApConsumptionTaskChain("serial", [
+            new() { IsHistory = true, WorkId = 7, Work = "X Astray", HardCount = 3, Hard1 = true, Hard2 = true, Hard3 = true },
+            new() { WorkId = 7, Work = "F91", HardCount = 3, Hard3 = true },
+            new() { IsHistory = true, WorkId = 1, Work = "历史作品", HardCount = 3, Hard1 = true }
+        ]);
+        var result = await service.ExecuteAsync("serial", chain, CreateMainLayout(), CreateStageLayout(),
+            CreatePositions((7, 1000, 400)), CreateWorks((7, "F91", 5, 3, "f91.png")));
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(3, chain.SuccessCount);
+        Assert.Equal(new[] { "进入历史7", "选择3", "历史略过", "进入历史7", "选择2", "选择1", "历史略过", "确认1",
+            "回主页", "主线3", "回主页", "进入历史1", "选择1", "历史略过", "确认1", "释放" }, actions);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("unconfirmed")]
+    [InlineData("insufficient")]
+    public async Task HistoryFailure_NeverUsesSameNumberMainOrRepeatsBatch(string reason)
+    {
+        var adb = new FakeAdbService(CreateStageMenuPng());
+        var log = new TestLog();
+        var stages = CreateStageService(adb, new FakeStageWorkRecognizer(), new FakeStageTitleRecognizer(), log);
+        var actions = new List<string>();
+        var service = new ApConsumptionService(stages, (_, _, _) => throw new InvalidOperationException(), log)
+        {
+            History = reason == "missing" ? null : new(() => new HistoryStub(actions), (_, _, _, _) =>
+            {
+                actions.Add("历史略过");
+                return Task.FromResult(reason == "insufficient" ? StageSkipResult.ApInsufficient("体力不足")
+                    : StageSkipResult.Fail("余次未确认") with { AwaitingStageConfirmation = true, ExecutedCount = 1 });
+            }, (_, _) => throw new InvalidOperationException())
+        };
+        var chain = new ApConsumptionTaskChain("serial", [
+            new() { IsHistory = true, WorkId = 7, Work = "X Astray", HardCount = 3, Hard1 = true, Hard3 = true }
+        ]);
+        var result = await service.ExecuteAsync("serial", chain, CreateMainLayout(), CreateStageLayout(),
+            CreatePositions((7, 1000, 400)), CreateWorks((7, "F91", 5, 3, "f91.png")));
+        Assert.Empty(adb.Taps);
+        Assert.Equal(reason == "insufficient", chain.IsCompleted);
+        Assert.Equal(reason != "insufficient", result.IsInterrupted);
+        if (reason == "missing") Assert.Empty(actions);
+        else Assert.Equal(new[] { "进入历史7", "选择3", "历史略过", "释放" }, actions);
+    }
+
     /// <summary>关卡菜单未确认时 AP 队列保留当前位置，向用户报告卡顿且不继续消费。</summary>
     [Fact]
     public async Task MenuTitleMissing_InterruptsWithHomeLagReminder()

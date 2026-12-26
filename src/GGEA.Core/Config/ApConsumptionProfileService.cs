@@ -28,8 +28,17 @@ public sealed class ApConsumptionProfile
 /// <summary>方案中的作品及已勾选 Hard 关卡编号。</summary>
 public sealed class ApConsumptionProfileWork
 {
+    // 历史作品独立存储。旧方案的 workId 始终表示主线，旧客户端也不会把历史编号当成主线执行。
     [JsonPropertyName("workId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int WorkId { get; set; }
+
+    [JsonPropertyName("historyWorkId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? HistoryWorkId { get; set; }
+
+    [JsonIgnore] public bool IsHistory => HistoryWorkId.HasValue;
+    [JsonIgnore] public int CatalogId => HistoryWorkId ?? WorkId;
 
     [JsonPropertyName("hardStages")]
     public List<int> HardStages { get; set; } = new();

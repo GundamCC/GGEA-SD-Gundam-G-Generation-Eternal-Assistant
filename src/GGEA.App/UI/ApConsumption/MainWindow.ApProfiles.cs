@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using GGEA.App.Config;
 using GGEA.App.Localization;
 using GGEA.App.Tasks;
@@ -18,6 +17,26 @@ public partial class MainWindow
         _ = new ListReorder<ApConsumptionWorkItem>(ApConsumptionView.ApWorkList, _apWorkItems, item => item.Work,
             message => ApConsumptionView.ApPlanStatusText.Text = message);
         ApConsumptionView.ApProfileCombo.SelectionChanged += ApProfileCombo_SelectionChanged;
+        ApConsumptionView.ApJumpToHistoryButton.Click += (_, _) =>
+        {
+            // 只定位行，执行计划仍由整个列表的勾选和拖拽顺序决定。
+            if (_busy || _windowTasks.IsStopping || _apWorkItems.FirstOrDefault(item => item.IsHistory) is not { } first) return;
+            var list = ApConsumptionView.ApWorkList;
+            list.SelectedItem = first;
+            list.ScrollIntoView(first);
+            // ScrollIntoView 只保证露出目标。将定位行放在视口开头，便于连续勾选其后的历史关卡。
+            if (list.ItemContainerGenerator.ContainerFromItem(first) is ListBoxItem row)
+            {
+                for (DependencyObject? parent = row; parent != null && parent != list;
+                     parent = System.Windows.Media.VisualTreeHelper.GetParent(parent))
+                {
+                    if (parent is not ScrollViewer scroll) continue;
+                    scroll.ScrollToVerticalOffset(scroll.CanContentScroll ? list.SelectedIndex :
+                        scroll.VerticalOffset + row.TranslatePoint(new Point(), scroll).Y - row.Margin.Top);
+                    break;
+                }
+            }
+        };
         ApConsumptionView.DeleteProfileRequested += DeleteApProfileButton_Click;
         ApConsumptionView.SaveApProfileButton.Click += SaveApProfileButton_Click;
     }
@@ -28,6 +47,14 @@ public partial class MainWindow
     private StageWorkPositionsData _stagePositions = new();
     private readonly ObservableCollection<ApConsumptionWorkItem> _apWorkItems = new();
     private bool _loadingApProfile;
+
+    // 历史目录暂时不可用或作品下架时，不能按同编号主线替代，也不能悄悄执行残缺的旧方案。
+    private bool HasUnavailableApHistory => ApConsumptionView.ApProfileCombo.SelectedItem is ApConsumptionProfile profile &&
+        MissingHistoryStages(profile);
+
+    private bool MissingHistoryStages(ApConsumptionProfile profile) =>
+        profile.Works.Any(saved => saved.IsHistory && saved.HardStages.Any(number =>
+            !_apWorkItems.Any(item => item.IsHistory && item.WorkId == saved.CatalogId && number >= 1 && number <= item.HardCount)));
 
     /// <summary>从本地 JSON 加载 AP 消耗命名配置，并恢复最后选择的方案。</summary>
     private void LoadApProfiles()
@@ -57,7 +84,9 @@ public partial class MainWindow
                 ApConsumptionView.ApProfileCombo.SelectedItem = selected;
                 ApConsumptionView.ApProfileNameBox.Text = selected.Name;
                 ApConsumptionPlanner.ApplyProfile(selected, _apWorkItems);
-                ApConsumptionView.ApPlanStatusText.Text = L.Format($"已加载配置：{selected.Name}");
+                ApConsumptionView.ApPlanStatusText.Text = HasUnavailableApHistory
+                    ? L.Text("方案中的历史关卡不可用，请检查历史目录或切换方案。")
+                    : L.Format($"已加载配置：{selected.Name}");
             }
             else
             {
@@ -92,7 +121,8 @@ public partial class MainWindow
                 latest.LastSelectedProfile = profile.Name;
             });
             RefreshApProfileCombo(profile.Name);
-            ApConsumptionView.ApPlanStatusText.Text = L.Format($"已切换配置：{profile.Name}");
+            if (!HasUnavailableApHistory)
+                ApConsumptionView.ApPlanStatusText.Text = L.Format($"已切换配置：{profile.Name}");
         }
         catch (Exception ex)
         {
@@ -118,13 +148,21 @@ public partial class MainWindow
             return;
         }
 
+        // 历史加载失败时保留原方案的选择和顺序。用户仍可以另存纯主线方案。
+        var previous = ApConsumptionProfileService.Find(_apProfiles, name);
+        if (previous is not null && (MissingHistoryStages(previous) ||
+            (previous.Works.Any(work => work.IsHistory) && !_apWorkItems.Any(work => work.IsHistory))))
+        {
+            ApConsumptionView.ApPlanStatusText.Text = L.Text("历史关卡不可用，已保留原方案。请检查历史目录或换个名称保存。");
+            return;
+        }
+
         try
         {
             var profile = ApConsumptionPlanner.CreateProfile(name, _apWorkItems);
             _apProfiles = _apProfileService.Edit(ConfigService.ResolvePath(_config.ApConsumptionProfilesFile), latest =>
             {
-                ApConsumptionProfileService.CheckProfile(ApConsumptionProfileService.Find(_apProfiles, name),
-                    ApConsumptionProfileService.Find(latest, name));
+                ApConsumptionProfileService.CheckProfile(previous, ApConsumptionProfileService.Find(latest, name));
                 _apProfileService.Upsert(latest, profile);
             });
             RefreshApProfileCombo(profile.Name);
@@ -185,19 +223,38 @@ public partial class MainWindow
         _stagePositions = new StageWorkPositionsService(_logger)
             .Load(ConfigService.ResolvePath(_config.StageWorkPositionsFile));
 
-        _apWorkItems.Clear();
-        foreach (var work in _hardStages)
+        LoadApWorkItems();
+        RefreshStagePositionItems();
+        _logger.Info(L.Format($"已加载 {_hardStages.Count} 个作品、{_stagePositions.Positions.Count} 个画布位置"));
+    }
+
+    /// <summary>历史作品只有 HARD 可加入 AP 计划。主线画布和自动推图仍使用各自的目录。</summary>
+    private void LoadApWorkItems()
+    {
+        void AddWork(HardStageEntry work, bool history) => _apWorkItems.Add(new ApConsumptionWorkItem
         {
-            _apWorkItems.Add(new ApConsumptionWorkItem
-            {
-                WorkId = work.Id,
-                Work = work.Work,
-                HardCount = work.HardCount,
-            });
+            WorkId = work.Id,
+            Work = work.Work,
+            HardCount = work.HardCount,
+            IsHistory = history,
+        });
+
+        _apWorkItems.Clear();
+        foreach (var work in _hardStages) AddWork(work, false);
+        try
+        {
+            foreach (var work in LoadHistoryCatalog().Works.Where(work => work.HardCount > 0)) AddWork(work, true);
+        }
+        catch (Exception ex)
+        {
+            _logger?.Warn(L.Format($"无法加载 AP 消耗的历史作品目录：{ex.Message}"));
         }
 
-        RefreshStagePositionItems();
-        ApConsumptionView.ApPlanStatusText.Text = L.Format($"已加载 {_apWorkItems.Count} 个作品；拖拽可调整执行顺序。");
-        _logger.Info(L.Format($"已加载 {_hardStages.Count} 个作品、{_stagePositions.Positions.Count} 个画布位置"));
+        var historyCount = _apWorkItems.Count - _hardStages.Count;
+        ApConsumptionView.ApJumpToHistoryButton.Visibility = historyCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ApConsumptionView.ApWorkHint.Text = historyCount > 0
+            ? L.Text("主线和历史作品可混排。拖动作品排序，勾选要略过的 HARD 关卡。")
+            : L.Text("暂无可选的历史 HARD 关卡。主线关卡仍可正常使用。");
+        ApConsumptionView.ApPlanStatusText.Text = L.Format($"已加载 {_hardStages.Count} 部主线作品、{historyCount} 部历史作品。");
     }
 }

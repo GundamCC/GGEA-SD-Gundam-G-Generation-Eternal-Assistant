@@ -5,7 +5,8 @@ using GGEA.App.Vision;
 namespace GGEA.App.Tasks;
 
 /// <summary>用当前关卡的 AP、单价和剩余次数计算本批预算。体力可以超过自然恢复上限。</summary>
-internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver resources)
+internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver resources,
+    Func<ScreenImage, CancellationToken, bool>? isExpectedHistoryHard = null)
 {
     internal sealed record Stage(int Ap, int Cost, int Remaining, bool ApCapped = false)
     {
@@ -14,9 +15,11 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
         internal int CountFor(int needed) => Math.Min(needed, Math.Min(Remaining, Ap / Cost));
     }
 
-    private readonly SelectStageTitleRecognizer _title = new(resources.TemplateCandidates("resources/templates/stage/sortie/title_select_stage.png").ToArray());
+    // 历史轨道已在导航入口确认标题。普通关也有每日余次，后续以同帧作品和已通过的目标 HARD 为准。
+    private readonly Func<ScreenImage, CancellationToken, bool> _onStage = isExpectedHistoryHard ??
+        new SelectStageTitleRecognizer(resources.TemplateCandidates("resources/templates/stage/sortie/title_select_stage.png").ToArray()).Recognize;
     internal bool OnStage(ScreenImage f, CancellationToken ct) =>
-        f.Width == 1920 && f.Height == 1080 && _title.Recognize(f, ct);
+        f.Width == 1920 && f.Height == 1080 && _onStage(f, ct);
 
     private static readonly Roi BalanceArea = new(1711, 31, 126, 32), CostArea = new(1380, 687, 84, 48),
         RemainingArea = new(1674, 631, 76, 42), RemainingRightArea = new(1683, 632, 83, 39),
@@ -24,15 +27,18 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
 
     internal Stage? ReadStage(ScreenImage f, bool hard, CancellationToken ct, bool checkNormalLimit = false, Action<string>? trace = null)
     {
+        if (OnStage(f, ct)) return ReadConfirmedStage(f, hard, ct, checkNormalLimit, trace);
+        trace?.Invoke("未确认选关页标题，未读取 AP 数字。");
+        return null;
+    }
+
+    /// <summary>只用于已通过 OnStage 的同一帧，允许在读数前单独处理次数上限暗态。</summary>
+    internal Stage? ReadConfirmedStage(ScreenImage f, bool hard, CancellationToken ct, bool checkNormalLimit = false, Action<string>? trace = null)
+    {
         void Explain(string field, Roi area, NumericFormat format)
         {
             if (trace is not null)
                 NumericOcr.Read(ocr, f, area, false, format, ct, detail => trace($"关卡{field}：{detail}"));
-        }
-        if (!OnStage(f, ct))
-        {
-            trace?.Invoke("未确认选关页标题，未读取 AP 数字。");
-            return null;
         }
         var balance = ReadBalance(f, ct);
         var cost = Cost(f, ct);

@@ -90,19 +90,8 @@ public sealed partial class StageSkipService
                 var checkRank = rankUpSeen || recovering || continueUnits || _automation.ActiveTickCount >= nextRankCheck;
                 var state = await Task.Run(() =>
                 {
-                    // SSD 对暗色模板可能误命中纯色过渡画面，再核对纹理，防止提前报告成功。
-                    TemplateMatchResult? Match(TemplateImages templates, Roi roi, double threshold)
-                        => templates.Match(template => MatchSingle(template, roi, threshold), ct);
-                    // 同份素材同时通过像素与纹理，不混合语言和通用证据。
-                    TemplateMatchResult? MatchSingle(ScreenImage template, Roi roi, double threshold)
-                    {
-                        var candidate = matcher.Match(screen.Bgra, screen.Width, screen.Height, template.Bgra,
-                            template.Width, template.Height, threshold, roi);
-                        if (candidate is null) return null;
-                        return TemplateMatcher.MatchesFixedTexture(screen, template, candidate.Region, .80) ? candidate : null;
-                    }
                     // 高置信度正常按钮直接完成；较弱命中仍保留原阈值，但需等升级检查排除遮罩。
-                    var countMatch = count is not null ? Match(count, countLimit!.Roi, _options.SkipCountLimitThreshold) : null;
+                    var countMatch = count is not null ? MatchCountLimit(screen, count, countLimit!.Roi, matcher, ct) : null;
                     var complete = returned?.Invoke(screen, ct) ?? (countMatch is not null);
                     if (!detectRank)
                         return (RankUp: false, Next: (TemplateMatchResult?)null, Complete: complete);
@@ -198,6 +187,16 @@ public sealed partial class StageSkipService
 
         return PostSkipPage.Stage;
     }
+
+    /// <summary>暗色模板在纯色过渡画面上也可能通过灰度匹配，需在同一候选位置核对次数上限字形。</summary>
+    private TemplateMatchResult? MatchCountLimit(ScreenImage screen, TemplateImages templates, Roi roi,
+        TemplateMatcher matcher, CancellationToken ct) => templates.Match(template =>
+    {
+        var candidate = matcher.Match(screen.Bgra, screen.Width, screen.Height, template.Bgra,
+            template.Width, template.Height, _options.SkipCountLimitThreshold, roi, ct: ct);
+        return candidate is not null && TemplateMatcher.MatchesFixedTexture(screen, template, candidate.Region, .80)
+            ? candidate : null;
+    }, ct);
 
     /// <summary>升级页使用完整固定字形；局部灰度相关允许蓝色背景亮度和文字比例变化。</summary>
     private static TemplateMatchResult? MatchRankText(ScreenImage screen, TemplateImages templates, Roi roi, CancellationToken ct)
