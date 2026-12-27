@@ -21,7 +21,8 @@ public sealed class RoadmapUnitRecognizer
         MatchOnCanvas(screenPng, prepared, threshold, roi, ct, fixedScales, largeOnly, adaptiveSmall, false);
 
     internal TemplateMatchResult? MatchOnCanvas(byte[] screenPng, RoadmapUnitTemplate prepared, double threshold,
-        Roi? roi, CancellationToken ct, bool fixedScales, bool largeOnly, bool adaptiveSmall, bool excludeControls)
+        Roi? roi, CancellationToken ct, bool fixedScales, bool largeOnly, bool adaptiveSmall, bool excludeControls,
+        double? referenceScale = null)
     {
         ct.ThrowIfCancellationRequested();
         if (!double.IsFinite(threshold) || threshold is < 0 or > 1)
@@ -45,6 +46,19 @@ public sealed class RoadmapUnitRecognizer
         var refineSmall = fixedScales && adaptiveSmall && !largeOnly;
         var smallThreshold = refineSmall ? Math.Min(threshold, CommissionSmallThreshold) : threshold;
         var smallWidth = Math.Round(template.Width * RoadmapUnitTemplate.SmallScale);
+        using var preview = new Mat();
+        var candidates = new List<TemplateMatchResult>();
+        var visited = new HashSet<int>();
+        if (referenceScale is { } scale)
+        {
+            // 近景下同排机体可超过固定大图。只在有参照的目标格内按实测比例和相邻两档核对，
+            // 不把投影当作命中，也不套用远景小图的较低阈值。
+            foreach (var factor in new[] { .97, 1.0, 1.03 })
+                InspectWidth((int)Math.Round(template.Width * scale * factor), null);
+            candidates.RemoveAll(c => c.Confidence < threshold - AmbiguityMargin || !MatchesStructure(c, .76) ||
+                !prepared.AcceptsAppearance(canvas, new Rect(c.X - bounds.X, c.Y - bounds.Y, c.Width, c.Height)));
+            return BestDistinctMatch(candidates, threshold);
+        }
         var fixedCandidates = new List<TemplateMatchResult>();
         TemplateMatchResult[] intermediateSeeds = [];
         if (fixedScales || largeOnly)
@@ -57,10 +71,7 @@ public sealed class RoadmapUnitRecognizer
             var fixedHit = BestDistinctMatch(fixedCandidates, threshold);
             if (fixedHit is not null || largeOnly || !adaptiveSmall) return fixedHit;
         }
-        using var preview = new Mat();
         Cv2.Resize(canvas, preview, new Size(), 0.5, 0.5, InterpolationFlags.Area);
-        var candidates = new List<TemplateMatchResult>();
-        var visited = new HashSet<int>();
 
         // 透视会让同屏不同高度的机体处于大小档之间。原尺寸偏差可造成高 RGB、低纹理分，
         // 在已有落点附近细查这些比例；仍须通过完整立绘、型号差异及不同位置的分差核对。
@@ -164,7 +175,7 @@ public sealed class RoadmapUnitRecognizer
                 searchRect = new Rect(x, y, Math.Min(canvas.Width - x, seed.Width + 48),
                     Math.Min(canvas.Height - y, seed.Height + 48));
             }
-            else
+            else if (referenceScale is null)
             {
                 Cv2.Resize(scaled, scaled, new Size(Math.Max(1, width / 2), Math.Max(1, height / 2)), 0, 0, InterpolationFlags.Area);
                 Cv2.Resize(mask, mask, scaled.Size(), 0, 0, InterpolationFlags.Area);
@@ -172,7 +183,8 @@ public sealed class RoadmapUnitRecognizer
                 if (Cv2.CountNonZero(mask) < 8) return;
             }
             using var region = new Mat(canvas, searchRect);
-            var search = seed is null ? preview : region;
+            var reduced = seed is null && referenceScale is null;
+            var search = reduced ? preview : region;
             if (scaled.Width > search.Width || scaled.Height > search.Height) return;
             using var scores = new Mat();
             Cv2.MatchTemplate(search, scaled, scores, TemplateMatchModes.CCorrNormed, mask);
@@ -182,12 +194,12 @@ public sealed class RoadmapUnitRecognizer
             Cv2.BitwiseNot(valid, valid);
             scores.SetTo(-1, valid);
             if (excludeControls) RoadmapViewport.MaskControls(scores, bounds.X + searchRect.X, bounds.Y + searchRect.Y,
-                width, height, seed is null ? 2 : 1);
+                width, height, reduced ? 2 : 1);
             for (var i = 0; i < 2; i++)
             {
                 Cv2.MinMaxLoc(scores, out _, out var score, out _, out var point);
                 if (!double.IsFinite(score) || score < 0) break;
-                var factor = seed is null ? 2 : 1;
+                var factor = reduced ? 2 : 1;
                 candidates.Add(new TemplateMatchResult(new Roi(bounds.X + searchRect.X + point.X * factor,
                     bounds.Y + searchRect.Y + point.Y * factor, width, height),
                     Math.Clamp(score, 0, 1)));

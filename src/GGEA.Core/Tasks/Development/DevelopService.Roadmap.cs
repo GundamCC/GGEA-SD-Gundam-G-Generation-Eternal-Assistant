@@ -51,17 +51,19 @@ public sealed partial class DevelopService
         bool settleDraggedSelection, byte[]? initialFrame, DevelopmentLandmarks.DetailInspection? detailInspection)
     {
         // 露出部分轮廓的视野只能用于一次导航。额外手势使原扫描坐标失效，须从实际新画面重新定位。
+        (int X, int Y)? reframeDrag = null;
         for (int pass = 0; ; pass++)
         {
             try
             {
                 return await SearchRoadmapAsync(serial, msTemplatePath, msLargeTemplatePath, maxDragsPerDirection,
                     dragDurationMs, threshold, titleTemplatePath, titleThreshold, ct, preferLeftEdge, requestMap,
-                    selectedDiagram, targetUnitId, checkVisibleTab && pass == 0, onMatchedFrame, settleDraggedSelection, pass != 0,
+                    selectedDiagram, targetUnitId, checkVisibleTab && pass == 0, onMatchedFrame, settleDraggedSelection, reframeDrag,
                     pass == 0 ? initialFrame : null, detailInspection);
             }
             catch (ClippedRoadmapView clipped) when (pass == 0)
             {
+                reframeDrag = clipped.Drag;
                 var (dx, dy) = clipped.Drag;
                 _log.Info(L.Text("路线图只在边缘露出机体轮廓，从画布中央短拖后重新识别。"));
                 await _automation.DragAsync(serial, 1120, 585, 1120 + dx, 585 + dy, Math.Clamp(dragDurationMs, 100, 5000), ct);
@@ -70,7 +72,7 @@ public sealed partial class DevelopService
         }
     }
 
-    // 远景里相似的派生机可能干扰整屏分差。只在已确认的目标格内重查同一帧，
+    // 远景里相似的派生机可能干扰整屏分差，近景机体又会超过大图尺寸。只在已确认的目标格内重查同一帧，
     // 要求完整立绘达到常规阈值，中心偏差不超过半格。投影本身永远不能成为点击坐标。
     private async Task<TemplateMatchResult?> MatchRequestCellAsync(byte[] frame, string path, WaitOptions wait,
         DevelopmentNode target, DevelopmentLandmarks.Hit neighbor, CancellationToken ct)
@@ -83,8 +85,11 @@ public sealed partial class DevelopService
         int top = Math.Max(bounds.Y, ((int)center.Y - radius) & ~1);
         int right = Math.Min(bounds.X + bounds.Width, (int)center.X + radius);
         int bottom = Math.Min(bounds.Y + bounds.Height, (int)center.Y + radius);
-        var hit = await _automation.MatchRoadmapImageAsync(frame, path,
-            wait with { Roi = new(left, top, right - left, bottom - top) }, ct);
+        var hit = await _automation.MatchRoadmapImageAsync(frame, path, wait with
+        {
+            Roi = new(left, top, right - left, bottom - top),
+            RoadmapReferenceScale = neighbor.Scale > RoadmapUnitTemplate.LargeScale ? neighbor.Scale : null
+        }, ct);
         if (hit is null || hit.Confidence < wait.Threshold ||
             Math.Abs(hit.CenterX - center.X) >= neighbor.Pitch / 2 ||
             Math.Abs(hit.CenterY - center.Y) >= neighbor.Pitch / 2) return null;
@@ -96,7 +101,7 @@ public sealed partial class DevelopService
         string msLargeTemplatePath, int maxDragsPerDirection, int dragDurationMs, double threshold,
         string titleTemplatePath, double titleThreshold, CancellationToken token, bool preferLeftEdge, DevelopmentMap? requestMap,
         DevelopmentDiagram? selectedDiagram, string? targetUnitId, bool checkVisibleTab,
-        Action<byte[]>? onMatchedFrame, bool settleDraggedSelection, bool reframed, byte[]? initialFrame,
+        Action<byte[]>? onMatchedFrame, bool settleDraggedSelection, (int X, int Y)? reframeDrag, byte[]? initialFrame,
         DevelopmentLandmarks.DetailInspection? detailInspection)
     {
         if (maxDragsPerDirection is < 0 or > 30) throw new ArgumentOutOfRangeException(nameof(maxDragsPerDirection));
@@ -120,12 +125,17 @@ public sealed partial class DevelopService
 
         bool titleConfirmed = false;
         bool coverageUncertain = false;
+        bool reframed = reframeDrag.HasValue;
         bool verifyLanding = reframed && settleDraggedSelection;
+        var landingDrag = reframeDrag.GetValueOrDefault();
+        byte[]? missedAfterDrag = null;
 
         async Task DragCanvasAsync(int x, int y, int endX, int endY)
         {
             await _automation.DragAsync(serial, x, y, endX, endY, dragDurationMs, token);
             verifyLanding = settleDraggedSelection;
+            landingDrag = (endX - x, endY - y);
+            missedAfterDrag = null;
         }
 
         async Task CaptureAsync(byte[]? supplied = null)
@@ -201,12 +211,13 @@ public sealed partial class DevelopService
             else if (result is null && (expected is null || expected.Value.X >= -margin && expected.Value.X <= 1920 + margin &&
                 expected.Value.Y >= -margin && expected.Value.Y <= 1080 + margin))
             {
-                // 已有当帧的节点立绘时不再整屏匹配一遍，否则在低帧率端容易错过落点。
-                result = (await FindMsMatchAsync(previous!, msLargeTemplatePath, msTemplatePath, wait, token))?.Match;
-                if (requestMap is not null && targetUnitId is not null && preferLeftEdge && _fixedUnitScales &&
-                    targetNode is not null && view?.SameRowReference(targetNode) is { Scale: <= RoadmapUnitTemplate.SmallScale } neighbor &&
-                    (result is null || !view.Allows(targetNode, result)))
-                    result = await MatchRequestCellAsync(previous!, msTemplatePath, wait, targetNode, neighbor, token);
+                var neighbor = requestMap is not null && targetUnitId is not null && preferLeftEdge && _fixedUnitScales &&
+                    targetNode is not null ? view?.SameRowReference(targetNode) : null;
+                if (neighbor is { Scale: > RoadmapUnitTemplate.LargeScale })
+                    result = await MatchRequestCellAsync(previous!, msTemplatePath, wait, targetNode!, neighbor, token);
+                result ??= (await FindMsMatchAsync(previous!, msLargeTemplatePath, msTemplatePath, wait, token))?.Match;
+                if (neighbor is { Scale: <= RoadmapUnitTemplate.SmallScale } && (result is null || !view!.Allows(targetNode!, result)))
+                    result = await MatchRequestCellAsync(previous!, msTemplatePath, wait, targetNode!, neighbor, token);
             }
             if (result is not null && (!searchArea.Contains(result.CenterX, result.CenterY) ||
                 (diagram is not null && !RoadmapViewport.CanSelect(result.CenterX, result.CenterY)) ||
@@ -231,7 +242,6 @@ public sealed partial class DevelopService
             }
             var status = result is null ? "未命中" : candidate is null ? "命中目标" : "找到待核对立绘的相似机体";
             _log.Info(L.Format($"路线图单帧检索耗时 {elapsed.Elapsed.TotalMilliseconds:F0}ms，{L.Text(status)}"));
-            if (result is not null) onMatchedFrame?.Invoke(previous!);
             if (result is null && acquiringAnchor && view?.Anchor is not null) throw new RoadmapAnchorLocated();
             if (result is null && diagram is not null && !reframed && view?.Anchor is null && !followingPlan &&
                 ((view?.Candidates.Length == 0 ? coveredArtDrag : null) ?? RoadmapViewport.InwardDrag(image)) is { } inward)
@@ -240,35 +250,47 @@ public sealed partial class DevelopService
         }
 
         // 雷电曾在抬手后识别到战车，但点下时该处已移入相邻的核心战机。所有搜索出口共用这次手势的落点复核。
-        // 没有拖动的入场画面直接使用首个命中；只在接下来需要点击移动过的节点时观察位移。
+        // 间歇漏识时，上一张抬手后的画面只能证明画布静止。身份和坐标始终取自最新命中，不使用拖前帧。
+        bool LandingConfirmed(TemplateMatchResult? lastHit, TemplateMatchResult hit)
+        {
+            int tolerance = Math.Clamp(Math.Min(hit.Width, hit.Height) / 16, 2, 8);
+            if (lastHit is not null && (Math.Abs(hit.CenterX - lastHit.CenterX) > tolerance ||
+                Math.Abs(hit.CenterY - lastHit.CenterY) > tolerance)) return false;
+            if (missedAfterDrag is null) return lastHit is not null;
+            RoadmapMotion.Measure(missedAfterDrag, previous!, landingDrag.X, landingDrag.Y, out bool stationary);
+            return stationary;
+        }
+
         async Task<bool> InspectAsync()
         {
-            if (!await InspectFrameAsync()) return false;
-            if (!verifyLanding) return true;
-            var deadline = Environment.TickCount64 + GameTiming.MinimumRecognitionWindowMs;
-            var lastHit = result;
-            do
+            TemplateMatchResult? lastHit = null;
+            long deadline = 0;
+            while (true)
             {
-                await Task.Delay(GameTiming.ConfirmationIntervalMs, token);
-                await CaptureAsync();
-                if (!await InspectFrameAsync())
+                if (await InspectFrameAsync())
                 {
+                    if (!verifyLanding || LandingConfirmed(lastHit, result!))
+                    {
+                        verifyLanding = false;
+                        onMatchedFrame?.Invoke(previous!);
+                        return true;
+                    }
+                    if (lastHit is null) deadline = Environment.TickCount64 + GameTiming.MinimumRecognitionWindowMs;
+                    lastHit = result;
+                    missedAfterDrag = null;
+                }
+                else
+                {
+                    if (!verifyLanding) return false;
                     var expected = view?.Anchor?.Project(targetNode!);
-                    if (lastHit is null || expected is { } p && !RoadmapViewport.CanSelect((int)p.X, (int)p.Y))
-                        return false;
-                    lastHit = null;
-                    continue;
+                    bool stop = lastHit is null || missedAfterDrag is not null ||
+                        expected is { } p && !RoadmapViewport.CanSelect((int)p.X, (int)p.Y);
+                    missedAfterDrag = previous;
+                    if (stop) return false;
                 }
-                var hit = result!;
-                int tolerance = Math.Clamp(Math.Min(hit.Width, hit.Height) / 16, 2, 8);
-                if (lastHit is not null && Math.Abs(hit.CenterX - lastHit.CenterX) <= tolerance &&
-                    Math.Abs(hit.CenterY - lastHit.CenterY) <= tolerance)
-                {
-                    verifyLanding = false;
-                    return true;
-                }
-                lastHit = hit;
-            } while (Environment.TickCount64 < deadline);
+                if (!await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, token)) break;
+                await CaptureAsync();
+            }
             result = null;
             return false;
         }

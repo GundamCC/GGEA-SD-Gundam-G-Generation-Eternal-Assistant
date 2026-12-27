@@ -69,7 +69,9 @@ internal static class DevelopmentNodeLayout
             Cv2.MinMaxLoc(scores, out _, out double score, out _, out var at);
             if (score < .80 || best is not null && score <= best.Confidence) continue;
             var hit = new TemplateMatchResult(new(region.X + at.X - part.X, region.Y + at.Y - part.Y, scaled.Width, scaled.Height), score);
-            if (RoadmapViewport.CanSelect(hit.CenterX, hit.CenterY)) best = hit;
+            if (RoadmapViewport.CanSelect(hit.CenterX, hit.CenterY) &&
+                RoadmapUnitTemplate.AcceptsLandmark(target.Sprite, color, new Rect(hit.X, hit.Y, hit.Width, hit.Height)))
+                best = hit;
         }
         return best;
     }

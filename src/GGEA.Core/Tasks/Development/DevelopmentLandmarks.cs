@@ -22,7 +22,7 @@ internal sealed class DevelopmentLandmarks(DevelopmentDiagram diagram) : IDispos
     {
         internal IReadOnlyList<Hit> Support { get; init; } = [];
 
-        // 缩远后相似机体可能只差头部天线。用不同位置共同确认视野，再以同一排的格距缩小检索范围。
+        // 相似机体可能只差头部天线。用不同位置共同确认视野，再以同一排的格距和大小缩小检索范围。
         // 单点、同一位置的多种机型假设和目标自己都不能为这种局部检索作证。
         internal Hit? SameRowReference(DevelopmentNode target)
         {
@@ -174,6 +174,7 @@ internal sealed class DevelopmentLandmarks(DevelopmentDiagram diagram) : IDispos
             using var scores = aligned.MatchTemplate(reference.Color, TemplateMatchModes.CCoeffNormed, visible);
             double score = scores.At<float>(0);
             if (!double.IsFinite(score) || score is < .60 or > 1.001) continue;
+            if (!RoadmapUnitTemplate.AcceptsLandmark(group.Key, aligned, new Rect(0, 0, w, h))) continue;
             int width = (int)Math.Round(w * scale), height = (int)Math.Round(h * scale);
             var art = new TemplateMatchResult(new(cx - width / 2, cy - height / 2, width, height), score);
             foreach (var node in group) hits.Add(new(node, art, scale));

@@ -8,9 +8,10 @@ public sealed class RoadmapUnitTemplate
     internal RoadmapVariantColors? VariantColors { get; private init; }
     private (byte[] Image, byte[] Mask)? MesserHead { get; init; }
     private static readonly Rect MesserHeadArea = new(75, 0, 50, 50);
+    private const string DaughtressSprite = "ogk_g2300u01200";
     private bool IsDaughtress { get; init; }
 
-    // 两个改型与普通多托列斯共用头盾。复核黄眼、橙色胸甲，并排除飞行型的红色管线。
+    // 两个改型与普通多托列斯共用头盾。复核黄眼、橙色胸甲，并排除红色管线。
     internal bool AcceptsAppearance(Mat canvas, Rect bounds)
     {
         if (VariantColors?.Accepts(canvas, bounds) == false) return false;
@@ -28,17 +29,7 @@ public sealed class RoadmapUnitTemplate
         if (!IsDaughtress) return true;
         using var crop = canvas[bounds];
         using var pixels = crop.Resize(new Size(195, 162));
-        int eyes = 0, chest = 0, pipe = 0;
-        for (var y = 35; y < 116; y += 2)
-        for (var x = 50; x < 130; x += 2)
-        {
-            var color = pixels.At<Vec3b>(y, x);
-            int b = color.Item0, g = color.Item1, r = color.Item2;
-            if (x >= 75 && y < 84 && Math.Min(r, g) > b + 55 && Math.Abs(r - g) < 52) eyes++;
-            if (x is >= 81 and < 128 && y >= 78 && r > g + 32 && g > b + 15) chest++;
-            if (x < 83 && y >= 88 && r > g + 43 && r > b + 35) pipe++;
-        }
-        if (eyes < 25 || chest < 16 || pipe > 8) return false;
+        if (!HasDaughtressColors(pixels)) return false;
         // 部分机身也可能在小图档位命中相近颜色。核对不透明部分的明暗结构，排除局部放大误配。
         using var original = Cv2.ImDecode(OriginalPng, ImreadModes.Unchanged);
         using var colorTemplate = original.CvtColor(ColorConversionCodes.BGRA2BGR);
@@ -46,6 +37,37 @@ public sealed class RoadmapUnitTemplate
         using var mask = alpha.Threshold(254, 255, ThresholdTypes.Binary);
         using var score = pixels.MatchTemplate(colorTemplate, TemplateMatchModes.CCoeffNormed, mask);
         return score.At<float>(0, 0) >= 0.50;
+    }
+
+    // 特征点可能只对齐到改型共用的头盾。分图参照和数框定位也必须核对当前画面中的型号配色。
+    internal static bool AcceptsLandmark(string sprite, Mat canvas, Rect bounds)
+    {
+        if (sprite != DaughtressSprite) return true;
+        if (bounds.X < 0 || bounds.Y < 0 || bounds.Right > canvas.Width || bounds.Bottom > canvas.Height) return false;
+        using var crop = canvas[bounds];
+        using var pixels = crop.Resize(new Size(195, 162));
+        return HasDaughtressColors(pixels);
+    }
+
+    private static bool HasDaughtressColors(Mat pixels)
+    {
+        int eyes = 0, chest = 0, chestRows = 0, pipe = 0;
+        for (var y = 35; y < 116; y += 2)
+        {
+            int orange = 0;
+            for (var x = 50; x < 130; x += 2)
+            {
+                var color = pixels.At<Vec3b>(y, x);
+                int b = color.Item0, g = color.Item1, r = color.Item2;
+                if (x >= 75 && y < 84 && Math.Min(r, g) > b + 55 && Math.Abs(r - g) < 52) eyes++;
+                if (x is >= 81 and < 128 && y >= 78 && r > g + 32 && g > b + 15) orange++;
+                if (x < 83 && y >= 88 && r > g + 43 && r > b + 35) pipe++;
+            }
+            chest += orange;
+            // 飞行型的橙色细条放大后也可能达到 16 个采样点，但只占 1～3 排，普通型胸甲覆盖更多排。
+            if (orange >= 3) chestRows++;
+        }
+        return eyes >= 25 && chest >= 16 && chestRows >= 4 && pipe <= 8;
     }
 
     internal static RoadmapUnitTemplate ForAsset(byte[] png, string path)
@@ -63,7 +85,7 @@ public sealed class RoadmapUnitTemplate
         // F91 普通分图的钢坦克 R44 在 MuMu 1080P 远景中仅约 113px 宽。
         if (path.Replace('\\', '/').EndsWith("/resources/common/templates/develop/dev_unit/ogk_g1620u01900.png", StringComparison.OrdinalIgnoreCase))
             return new(png, 113.0 / 183);
-        if (path.Replace('\\', '/').EndsWith("/resources/common/templates/develop/dev_unit/ogk_g2300u01200.png", StringComparison.OrdinalIgnoreCase))
+        if (path.Replace('\\', '/').EndsWith($"/resources/common/templates/develop/dev_unit/{DaughtressSprite}.png", StringComparison.OrdinalIgnoreCase))
             return new(png) { IsDaughtress = true };
         // 普通 0 高达另有可直接比对的易混型号。
         if (!string.Equals(path, Config.ConfigService.ResolvePath(
