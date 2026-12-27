@@ -17,6 +17,11 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
 
     public int CaptureApLimit { get; init; } = AppConfig.DefaultCaptureApLimit;
 
+    // 挑战正常结束和本栏异常退出使用同一组页面证据，其他页面的通用返回箭头不能单独授权点击。
+    internal TemplateMatchResult? FindStageBack(ScreenImage frame, CancellationToken ct) =>
+        _back.Match(_matcher, frame, .90, new(0, 0, 220, 130), ct) is { } back &&
+        _budget.OnStage(frame, ct, forReturn: true) ? back : null;
+
     internal async Task<(int Units, int SpentAp)> CaptureAsync(string serial, SortieOrder order, long refresh, CancellationToken ct, Func<bool>? isRequestCurrent = null)
     {
         var budget = new CaptureRequestBudget(refresh, CaptureApLimit);
@@ -43,7 +48,7 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
             var back = await StableObservation.FirstAsync(async () =>
             {
                 var frame = await automation.CaptureScreenAsync(serial, ct);
-                return _budget.OnStage(frame, ct) ? _back.Match(_matcher, frame, .90, new(0, 0, 220, 130), ct) : null;
+                return FindStageBack(frame, ct);
             }, GameTiming.RecognitionTimeoutMs, ct)
                 ?? throw new InvalidOperationException(L.Format($"{order.Offer.Title}：返回委托前未找到选关页的返回按钮。"));
             await automation.TapAsync(serial, back.CenterX, back.CenterY, ct);
@@ -82,15 +87,10 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
             }
             if (hard == 1)
             {
-                // 所有 HARD 次数用完时，选中紧邻的普通关卡并核对其编号和已通关状态。
-                var start = StageSlotPlanner.GetViewportStart(work.NormalCount, work.HardCount, hard, work.SideStories);
-                int target = StageSlotPlanner.GetOverallIndex(work.NormalCount, 1, work.SideStories) - 1;
-                if (!StageSlotPlanner.TryGetVisibleSlot(start, target, out var index)) break;
-                var slot = layout.Require($"stageSlot{index}", "关卡布局缺少普通关卡槽位");
-                await automation.TapAsync(serial, slot.CenterX, slot.CenterY, ct);
-                await stages.ConfirmBeforeHardAsync(serial, work, ct);
-                node = await stages.ReadRequestNodeAsync(serial, work, ct);
-                if (node?.Position?.OverallIndex != target) throw UnexpectedStage();
+                // 结算后轨道可能重新居中。原节点只给出作品内序号，点击位置和选中结果均重新读取。
+                int target = node.Position.OverallIndex - 1;
+                if (target < 1) break;
+                node = await stages.SelectRequestStageAsync(serial, work, target, ct, isRequestCurrent);
                 break;
             }
             var selected = await stages.SelectHardStageAsync(serial, layout, works, work.Id, hard - 1, ct);

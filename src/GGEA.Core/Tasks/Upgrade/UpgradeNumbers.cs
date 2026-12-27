@@ -48,11 +48,19 @@ internal static class UpgradeNumbers
         var first = ocr.RecognizeNumberLine(pixels, line.Width, bounds, ct);
         if (first.MinimumConfidence >= .80 && TryReadPair(first.Text, out selected, out stock)) return true;
         trace?.Invoke($"材料区域 {line} 对比度 {contrast}，{first.Diagnostic}");
-        if (first.MinimumConfidence >= .80) return false;
+        // 材料卡右下斜边偶尔被高分读作句点。只为这一种画面开放同帧复读，不直接删标点取库存。
+        bool trailingDot = first.Text.EndsWith('.');
+        if (trailingDot)
+        {
+            if (!HasMaterialCorner(pixels, line.Width, line.Height)) return false;
+        }
+        else if (first.MinimumConfidence >= .80) return false;
 
         // 优先复用上下偏移的完整读数。不同库存、份数或高分非法字符一律不能靠投票覆盖。
         var upper = Read(ocr, frame, line with { Y = line.Y - 2 }, false, ct, out _, trace);
         var lower = Read(ocr, frame, line with { Y = line.Y + 2 }, false, ct, out _, trace);
+        if (trailingDot)
+            return ConfirmMaterialPairAtCorner(first.Text, upper, lower, out selected, out stock);
         if (upper is not null && lower is not null)
             return upper == lower && TryReadPair(upper, out selected, out stock);
         if ((upper ?? lower) is { } one)
@@ -63,6 +71,37 @@ internal static class UpgradeNumbers
         }
         var result = NumericOcr.Recheck(ocr, pixels, line.Width, bounds, first, NumericFormat.Pair, ct, trace: trace);
         return result.MinimumConfidence >= .80 && TryReadPair(result.Text, out selected, out stock);
+    }
+
+    // 只认与数字隔开至少三列、向右下逐行变宽且同时贴住两条边的小斜角。
+    // 字行内部的标点、截断数字和孤立亮点不满足这个形状。
+    internal static bool HasMaterialCorner(byte[] pixels, int width, int height)
+    {
+        const int edge = 6, gap = 3;
+        if (width <= edge + gap || height <= edge) return false;
+        int previous = 0;
+        for (int y = 0; y < height; y++)
+        {
+            int run = 0;
+            for (int x = width - 1; x >= width - edge - gap; x--)
+            {
+                if (pixels[y * width + x] < 80) continue;
+                if (y < height - edge || run >= edge || x != width - 1 - run) return false;
+                run++;
+            }
+            if (run < previous || run > previous + 2) return false;
+            previous = run;
+        }
+        return previous >= 3 && pixels[(height - 3) * width + width - 1] >= 80;
+    }
+
+    // Read 已按最低字符置信度筛掉不可靠的读数。两次复读和首读的所有数字、分隔符必须逐字一致。
+    internal static bool ConfirmMaterialPairAtCorner(string first, string? upper, string? lower,
+        out int selected, out int stock)
+    {
+        selected = stock = 0;
+        return upper is not null && upper == lower && first == upper + "." &&
+            NumericOcr.HasShape(upper, NumericFormat.Pair) && TryReadPair(upper, out selected, out stock);
     }
 
     internal sealed record LevelReading(int Contrast, int GlyphCount, bool WholeGlyphs, OcrTextRecognition? Ocr)

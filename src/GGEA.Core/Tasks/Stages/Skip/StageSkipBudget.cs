@@ -16,10 +16,16 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
     }
 
     // 历史轨道已在导航入口确认标题。普通关也有每日余次，后续以同帧作品和已通过的目标 HARD 为准。
-    private readonly Func<ScreenImage, CancellationToken, bool> _onStage = isExpectedHistoryHard ??
-        new SelectStageTitleRecognizer(resources.TemplateCandidates("resources/templates/stage/sortie/title_select_stage.png").ToArray()).Recognize;
-    internal bool OnStage(ScreenImage f, CancellationToken ct) =>
-        f.Width == 1920 && f.Height == 1080 && _onStage(f, ct);
+    private readonly SelectStageTitleRecognizer? _title = isExpectedHistoryHard is null
+        ? new(resources.TemplateCandidates("resources/templates/stage/sortie/title_select_stage.png").ToArray()) : null;
+    internal bool OnStage(ScreenImage f, CancellationToken ct, bool forReturn = false)
+    {
+        if (f.Width != 1920 || f.Height != 1080) return false;
+        if (isExpectedHistoryHard is not null) return isExpectedHistoryHard(f, ct);
+        // 仅同帧有返回箭头时补查平滑后的完整字形。略过预算与执行校验仍只走原识别路径。
+        return forReturn ? _title!.Find(f, new(0, 0, 1000, 120), ct, smoothGlyphBrightness: 180) is not null
+                         : _title!.Recognize(f, ct);
+    }
 
     private static readonly Roi BalanceArea = new(1711, 31, 126, 32), CostArea = new(1380, 687, 84, 48),
         RemainingArea = new(1674, 631, 76, 42), RemainingRightArea = new(1683, 632, 83, 39),

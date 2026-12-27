@@ -102,7 +102,7 @@ public sealed partial class HistoryStageVision : IHistoryStageVision, IDisposabl
         var titleRoi = RecognitionRegions.Resolve(RecognitionRegion.PageTitle, screen.Width, screen.Height);
         // 720p 放大后历史标题的笔画边缘变软，透明模板的纹理可能失配。
         // 同帧补查整行白色字形；作品列表仍须另行确认蓝色按钮和作品身份。
-        var historyTitle = _historyTitle.Find(screen, titleRoi, ct, allowFullGlyphFallback: true) is not null ||
+        var historyTitle = _historyTitle.Find(screen, titleRoi, ct, smoothGlyphBrightness: 220) is not null ||
             (_historyNodeTitle?.Recognize(screen, ct) ?? false);
         var bossTitle = !historyTitle && _bossTitle.Recognize(screen, ct);
         var go = !bossTitle ? Match(screen, _go, new(1490, 830, 380, 130), ct) : null;

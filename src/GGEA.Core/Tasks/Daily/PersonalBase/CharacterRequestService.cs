@@ -92,6 +92,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             var reported = 0;
             var failures = new List<string>();
             var notices = new List<string>();
+            bool stageExitPending = false;
             long period = ReadRefreshPeriod();
             bool IsCurrent() => period == ReadRefreshPeriod();
             void RequireCurrent()
@@ -155,7 +156,9 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
 
             async Task<bool> RestoreListAsync(bool allowMaterialCancel)
             {
-                if (await RecoverSlotListAsync(serial, ct, allowMaterialCancel)) return true;
+                bool allowStageBack = stageExitPending;
+                stageExitPending = false;
+                if (await RecoverSlotListAsync(serial, ct, allowMaterialCancel, allowStageBack)) return true;
                 if (ReopenRequestList is null || !await ReopenRequestList(serial, ct)) return false;
                 await WaitForListAsync(serial, ct);
                 return true;
@@ -352,11 +355,14 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                         if (detail.Action == Control.Challenge && completed < order.Offer.Amount)
                         {
                             await TapAsync(serial, detail.Button, ct);
+                            // 只有挑战已发出且出击流程未正常返回时，才允许本栏恢复退出选关页。
+                            stageExitPending = true;
                             int gained, spentAp = 0;
                             if (capture)
                                 (gained, spentAp) = await Sortie.CaptureAsync(serial, order, period, ct, IsCurrent);
                             else
                                 gained = await Sortie.RunAsync(serial, order, ct, isRequestCurrent: IsCurrent);
+                            stageExitPending = false;
                             RequireCurrent();
                             completed = capture ? Math.Min(order.Offer.Amount, completed + gained) : completed + gained;
                             screen = await WaitSortieAsync(serial, kind, ct);
@@ -644,13 +650,15 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
     }
 
     // 每种退出动作只发送一次。只有重新看到列表才允许处理下一栏。
-    internal async Task<bool> RecoverSlotListAsync(string serial, CancellationToken ct, bool allowMaterialCancel = false)
+    internal async Task<bool> RecoverSlotListAsync(string serial, CancellationToken ct, bool allowMaterialCancel = false,
+        bool allowStageBack = false)
     {
         var inventory = ocr is null ? null : new DeliveryPage(ocr, protection ?? new(), 1);
         var methods = new ObtainMethodsNavigator(automation);
         var develop = development is null ? null : new RequestDevelopmentExit(automation, log, development);
         bool methodsClosed = false, canceled = false, returned = false;
         bool materialCancelSent = false, unitBackSent = false, upgradeListBackSent = false;
+        bool stageBackSent = false;
         bool unlockDismissed = false;
         string? upgradePage = null;
         ScreenImage? frame;
@@ -715,6 +723,16 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     returned = true;
                 }
             }
+            else if (allowStageBack && !returned && !canceled && Sortie?.FindStageBack(frame, ct) is { } stageBack)
+            {
+                page = "关卡选择";
+                // 抬手后可能再次看到旧的选关页。只退一层，再按新画面处理委托详情或列表。
+                if (!stageBackSent)
+                {
+                    exit = stageBack.Region;
+                    stageBackSent = true;
+                }
+            }
             else if (develop is not null && !returned && !canceled && await develop.ReadAsync(frame, ct) is { } layer)
             {
                 // 从作品列表进入的补开发会退回作品列表，由宿主核对主页后重新进入基地。
@@ -749,7 +767,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct));
         log.Warn(L.Format($"恢复角色要求列表超时，最后画面：{L.Text(page)}；已取消库存：{canceled}，已点击详情返回：{returned}。"));
         await automation.RecognitionEvidence.SaveContextAsync("character-request-recovery", serial, frame,
-            new { step = "恢复角色要求列表", page, methodsClosed, canceled, returned, materialCancelSent, unitBackSent, upgradeListBackSent, unlockDismissed });
+            new { step = "恢复角色要求列表", page, methodsClosed, canceled, returned, materialCancelSent, unitBackSent, upgradeListBackSent, stageBackSent, unlockDismissed });
         return false;
     }
 

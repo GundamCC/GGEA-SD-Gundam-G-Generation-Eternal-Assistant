@@ -184,10 +184,13 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         foreach (var (number, digits) in VisibleNumbers(frame, ct))
         {
             var kind = RecognizeKind(frame, CreateLabelRoi(digits.CenterX, digits.Y, frame), digits.CenterX, templates, ct);
+            // 与选中节点的序号映射一致。主线末关可只显示数字，故事事件仍按实际标签区分。
+            if (work.InferFinalBoss && kind == WorkStageKind.Normal && number == work.NormalCount) kind = WorkStageKind.Boss;
             if (!WorkStageSequencePlanner.TryGetPosition(work, kind, number, out var position) ||
                 position?.OverallIndex != overall) continue;
-            if (requirePassed && RecognizeState(frame, new Roi(digits.CenterX - 86, digits.Y + digits.Height,
-                    172, track.Y + track.Height - digits.Y - digits.Height), kind, templates)
+            // 复用 HARD 轨道的台座宽度，避免数字与 168px 通关标记中心稍有偏差便裁掉边缘。
+            if (requirePassed && RecognizeState(frame, new Roi(digits.CenterX - 110, digits.Y + digits.Height,
+                    220, track.Y + track.Height - digits.Y - digits.Height), kind, templates)
                     is not (WorkStageNodeState.Completed or WorkStageNodeState.Cleared)) continue;
             if (found is { } prior && Math.Abs(prior.CenterX - digits.CenterX) > 8) return null;
             found = digits;
@@ -356,10 +359,11 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
     private List<Roi> FindSelectedHalos(ScreenImage screen, Roi roi)
     {
         if (_layout.RedHalo) return FindChallengeHalos(screen, roi);
-        var rings = FindYellowHalos(screen.Bgra.AsSpan((roi.Y * screen.Width + roi.X) * 4), screen.Width, roi);
-        if (_layout != StageNodeLayout.History || rings.Count != 0) return rings;
+        var original = ReadYellowPixels(screen.Bgra.AsSpan((roi.Y * screen.Width + roi.X) * 4), screen.Width, roi);
+        var rings = FindYellowHalos(original, roi);
+        if (rings.Count != 0 || (_layout != StageNodeLayout.History && _layout != StageNodeLayout.Main)) return rings;
 
-        // 720p 历史关卡的细黄边经插值会断成碎片。仅原帧无候选时，对同一区域补偿边缘对比度，
+        // 主线和历史关卡的细黄边经低分辨率插值会断成碎片。仅原帧无候选时，对同一区域补偿边缘对比度，
         // 仍需完整黄环或两侧对称弧线。已有多个候选时不补试，编号、标签和通关状态始终读原图。
         using var full = Mat.FromPixelData(screen.Height, screen.Width, MatType.CV_8UC4, screen.Bgra);
         using var patch = full[new Rect(roi.X, roi.Y, roi.Width, roi.Height)];
@@ -369,10 +373,20 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         Cv2.AddWeighted(patch, 2, blurred, -1, 0, restored);
         var pixels = new byte[roi.Width * roi.Height * 4];
         Marshal.Copy(restored.Data, pixels, 0, pixels.Length);
-        return FindYellowHalos(pixels, roi.Width, roi);
+        var recovered = FindYellowHalos(ReadYellowPixels(pixels, roi.Width, roi), roi);
+        if (_layout == StageNodeLayout.Main)
+        {
+            // 锐化也可能把残留的暗边提亮。主线补偿出的每个台座都必须在原图上保有足够的双侧对称黄边。
+            foreach (var ring in recovered)
+            {
+                var local = new Roi(ring.X - roi.X, ring.Y - roi.Y, ring.Width, ring.Height);
+                if (CountMirroredRows(original, roi.Width, local) < Math.Max(8, (ring.Height + 3) / 4)) return [];
+            }
+        }
+        return recovered;
     }
 
-    private List<Roi> FindYellowHalos(ReadOnlySpan<byte> bgra, int stride, Roi roi)
+    private bool[] ReadYellowPixels(ReadOnlySpan<byte> bgra, int stride, Roi roi)
     {
         var width = roi.Width;
         var height = roi.Height;
@@ -392,6 +406,13 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
             }
         }
 
+        return pixels;
+    }
+
+    private static List<Roi> FindYellowHalos(bool[] pixels, Roi roi)
+    {
+        var width = roi.Width;
+        var height = roi.Height;
         // 光圈存在细小断点，局部膨胀后再做连通域，避免把同一圆环拆成数段。
         var expanded = new bool[pixels.Length];
         for (var y = 0; y < height; y++)
@@ -488,25 +509,26 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
                 var ring = new Roi(left.X, top, right.X + right.Width - left.X,
                     Math.Max(left.Y + left.Height, right.Y + right.Height) - top);
                 if (ring.Width is >= 160 and <= 260 && ring.Height <= 100 &&
-                    (Math.Abs(left.Width - right.Width) <= 24 || HasMirroredEdges(ring))) Consider(ring);
+                    (Math.Abs(left.Width - right.Width) <= 24 ||
+                     CountMirroredRows(pixels, width, ring) >= Math.Max(20, (ring.Height + 1) / 2))) Consider(ring);
             }
         return rings;
+    }
 
-        // 缩放后的内外弧可能只在一侧粘连。用未膨胀黄边逐行核对对称性，不凭单侧亮条推算台座。
-        bool HasMirroredEdges(Roi ring)
+    // 缩放后的内外弧可能只在一侧粘连。用未膨胀黄边逐行核对对称性，不凭单侧亮条推算台座。
+    private static int CountMirroredRows(bool[] pixels, int width, Roi ring)
+    {
+        var mirroredRows = 0;
+        var quarter = ring.Width / 4;
+        for (var y = ring.Y; y < ring.Y + ring.Height; y++)
         {
-            var mirroredRows = 0;
-            var quarter = ring.Width / 4;
-            for (var y = ring.Y; y < ring.Y + ring.Height; y++)
-            {
-                var left = 0;
-                var right = 0;
-                while (left < quarter && !pixels[y * width + ring.X + left]) left++;
-                while (right < quarter && !pixels[y * width + ring.X + ring.Width - 1 - right]) right++;
-                if (left < quarter && right < quarter && Math.Abs(left - right) <= 4) mirroredRows++;
-            }
-            return mirroredRows >= Math.Max(20, (ring.Height + 1) / 2);
+            var left = 0;
+            var right = 0;
+            while (left < quarter && !pixels[y * width + ring.X + left]) left++;
+            while (right < quarter && !pixels[y * width + ring.X + ring.Width - 1 - right]) right++;
+            if (left < quarter && right < quarter && Math.Abs(left - right) <= 4) mirroredRows++;
         }
+        return mirroredRows;
     }
 
     /// <summary>同一台座的内外环允许重复候选，分属不同台座的黄环必须拒绝，不能按面积排名。</summary>

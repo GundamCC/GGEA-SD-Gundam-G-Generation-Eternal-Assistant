@@ -47,10 +47,10 @@ public sealed class SelectStageTitleRecognizer
     internal bool Recognize(ScreenImage screen, int width, int height, CancellationToken ct) =>
         Find(screen, new(0, 0, Math.Min(width, screen.Width), Math.Min(height, screen.Height)), ct) is not null;
 
-    internal TemplateMatchResult? Find(ScreenImage screen, Roi area, CancellationToken ct, bool allowFullGlyphFallback = false) =>
-        FindSingle(screen, area, ct, allowFullGlyphFallback) ?? _fallback?.Value.FindSingle(screen, area, ct, allowFullGlyphFallback);
+    internal TemplateMatchResult? Find(ScreenImage screen, Roi area, CancellationToken ct, int? smoothGlyphBrightness = null) =>
+        FindSingle(screen, area, ct, smoothGlyphBrightness) ?? _fallback?.Value.FindSingle(screen, area, ct, smoothGlyphBrightness);
 
-    private TemplateMatchResult? FindSingle(ScreenImage screen, Roi area, CancellationToken ct, bool allowFullGlyphFallback)
+    private TemplateMatchResult? FindSingle(ScreenImage screen, Roi area, CancellationToken ct, int? smoothGlyphBrightness)
     {
         ct.ThrowIfCancellationRequested();
         var width = area.Width;
@@ -59,7 +59,7 @@ public sealed class SelectStageTitleRecognizer
         if (_transparentMatcher is not null)
         {
             var match = _transparentMatcher.Match(screen, area, .90, ct);
-            if (match is not null || !allowFullGlyphFallback) return match;
+            if (match is not null || smoothGlyphBrightness is null) return match;
         }
         TemplateMatchResult Hit(int x, int y, double score) => new(new(area.X + x, area.Y + y, _template.Width, _template.Height), score);
         var pixels = WhiteGlyphs(screen, area);
@@ -70,14 +70,15 @@ public sealed class SelectStageTitleRecognizer
         ct.ThrowIfCancellationRequested();
         Cv2.MinMaxLoc(scores, out _, out double maximum, out _, out var best);
         if (double.IsFinite(maximum) && maximum >= .90) return Hit(best.X, best.Y, maximum);
-        if (allowFullGlyphFallback)
+        if (smoothGlyphBrightness is int brightness)
         {
-            // 历史列表切到浅色海报时，灰白背景会填满字间空隙。只保留亮白笔画，
-            // 两边同样平滑一像素，抵消 720P 放大造成的细小边缘偏移，仍校验整行和全部负空间。
-            var bright = WhiteGlyphs(screen, area, 220);
-            using var strokes = Mat.FromPixelData(height, width, MatType.CV_8UC1, bright);
+            // 两边同样平滑一像素，抵消放大造成的笔画偏移。保留完整字形和所有负空间，
+            // 历史列表使用更亮的笔画排除浅色海报。不要原地修改后续局部校验使用的原图。
+            var bright = brightness == 180 ? pixels : WhiteGlyphs(screen, area, brightness);
+            using var original = Mat.FromPixelData(height, width, MatType.CV_8UC1, bright);
+            using var strokes = new Mat();
             using var reference = new Mat();
-            Cv2.GaussianBlur(strokes, strokes, new Size(3, 3), 0);
+            Cv2.GaussianBlur(original, strokes, new Size(3, 3), 0);
             Cv2.GaussianBlur(template, reference, new Size(3, 3), 0);
             Cv2.MatchTemplate(strokes, reference, scores, TemplateMatchModes.CCoeffNormed);
             ct.ThrowIfCancellationRequested();

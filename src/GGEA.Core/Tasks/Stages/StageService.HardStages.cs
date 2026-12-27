@@ -295,6 +295,48 @@ public sealed partial class StageService
     internal Task<StageNodeRecognition?> ReadRequestNodeAsync(string serial, HardStageEntry work, CancellationToken ct) =>
         (_progressReader ?? throw new InvalidOperationException("请求出击需要关卡识别。")).ReadSelectedNodeAsync(serial, work, ct);
 
+    // 主线短轨道会居中。请求出击补次数时按当前画面的实际编号定位，错选只能重做导航，不能重放已结算的略过。
+    internal async Task<StageNodeRecognition?> SelectRequestStageAsync(string serial, HardStageEntry work,
+        int target, CancellationToken ct, Func<bool>? isRequestCurrent = null)
+    {
+        if (_nodeRecognizer is not StageNodeRecognizer reader) throw new InvalidOperationException("请求出击需要关卡识别。");
+        var deadline = _automation.ActiveTickCount + _options.TitleWaitTimeoutMs;
+        int taps = 0;
+        bool revealed = false;
+        long retryAt = 0;
+        do
+        {
+            if (isRequestCurrent?.Invoke() == false) return null;
+            var screen = ImageCodec.DecodePng(await ClearStageContinuationsAsync(serial, ct));
+            var selected = reader.RecognizeSelected(screen, work, ct);
+            if (selected?.Position?.OverallIndex != target)
+            {
+                // 留出切换动画时间。只有新画面明确选中了其他关卡，才允许按新坐标重选一次。
+                if (taps > 0 && (selected?.Position is null || _automation.ActiveTickCount < retryAt)) continue;
+                if (taps >= 2) break;
+                if (reader.FindVisiblePosition(screen, work, target, ct, requirePassed: true) is not { } digits)
+                {
+                    if (!revealed && selected is { Kind: WorkStageKind.Hard, Number: 1 } &&
+                        selected.CenterX < StagePedestalMargin + 190 && isRequestCurrent?.Invoke() != false)
+                    {
+                        await RevealLeftStageAsync(serial, ct);
+                        revealed = true;
+                    }
+                    continue;
+                }
+                if (isRequestCurrent?.Invoke() == false) return null;
+                _log.Info(L.Format($"请求出击点选已通关的序号 {target} ({digits.CenterX},{digits.CenterY})。"));
+                await _automation.TapAsync(serial, digits.CenterX, digits.CenterY, ct);
+                taps++;
+                retryAt = _automation.ActiveTickCount + _options.PageSettleMs;
+            }
+            var confirmed = await ReadRequestNodeAsync(serial, work, ct);
+            if (confirmed is { HasPassed: true, Kind: WorkStageKind.Normal or WorkStageKind.Boss or WorkStageKind.SideStory }
+                && confirmed.Position?.OverallIndex == target) return confirmed;
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct, _automation.ActiveTickCount));
+        throw new InvalidOperationException(L.Text("未确认 HARD 1 前一关的选中编号与通关状态。"));
+    }
+
     // 现有识别器的台座外圈最大宽度为 260px。槽位可能可点，但其两边未必都在轨道内。
     internal const int StagePedestalMargin = 130;
     internal static bool IsPedestalVisible(int centerX) =>
