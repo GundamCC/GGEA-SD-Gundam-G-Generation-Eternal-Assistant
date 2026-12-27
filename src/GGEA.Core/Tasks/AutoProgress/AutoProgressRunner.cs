@@ -10,6 +10,14 @@ public sealed record AutoProgressResult(bool Completed, int CompletedWorks, int 
 /// <summary>跟随游戏当前选择推进作品队列；编号观察用于记录和终点确认，不作为出击入口的前置条件。</summary>
 public sealed class AutoProgressRunner
 {
+    // 计数只属于本次调用。识别中断与正常停止共用这份记录，不能靠出击次数补算通关数。
+    private sealed class RunProgress
+    {
+        public int CompletedWorks;
+        public int CompletedStages;
+        public AutoProgressResult Failed(string message) => new(false, CompletedWorks, CompletedStages, message);
+    }
+
     private readonly Func<HardStageEntry, CancellationToken, Task<StageNodeRecognition>> _openWork;
     private readonly Func<HardStageEntry, CancellationToken, Task<StageNodeRecognition>> _readCurrentWork;
     private readonly Func<StageNodeRecognition, CancellationToken, Task<AutoProgressBattleResult>> _runStage;
@@ -30,13 +38,26 @@ public sealed class AutoProgressRunner
         Action<string> report, CancellationToken ct)
     {
         if (works.Count == 0) return new(false, 0, 0, L.Text("请先添加推图作品。"));
-        var completedWorks = 0;
-        var completedStages = 0;
+        var progress = new RunProgress();
+        try
+        {
+            return await RunCoreAsync(works, report, progress, ct);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+        {
+            // 仅接住队列原本按目标失败处理的异常。取消、连接错误及回主页超时仍由上层处理。
+            return progress.Failed(ex.Message);
+        }
+    }
+
+    private async Task<AutoProgressResult> RunCoreAsync(IReadOnlyList<HardStageEntry> works,
+        Action<string> report, RunProgress progress, CancellationToken ct)
+    {
         foreach (var work in works)
         {
             var total = WorkStageSequencePlanner.GetTotalCount(work.NormalCount, work.SideStories, work.HardCount);
             if (work.NormalCount < 1 || (work.HardCount < 0 || work.HardCount == 0 && work.InferFinalBoss) || work.SideStories < 0)
-                return new(false, completedWorks, completedStages, L.Format($"作品 {work.Work} 的关卡数量无效。"));
+                return progress.Failed(L.Format($"作品 {work.Work} 的关卡数量无效。"));
             var creditedPositions = new HashSet<WorkStagePosition>();
             var retriedPositions = new HashSet<WorkStagePosition>();
             var finished = false;
@@ -55,8 +76,8 @@ public sealed class AutoProgressRunner
                 if (visit > 0 && needsWorkNavigation && _restoreWork is not null && await _restoreWork(work, ct))
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (lastBattlePosition is not null && creditedPositions.Add(lastBattlePosition)) completedStages++;
-                    completedWorks++; finished = true;
+                    if (lastBattlePosition is not null && creditedPositions.Add(lastBattlePosition)) progress.CompletedStages++;
+                    progress.CompletedWorks++; finished = true;
                     report(L.Format($"作品 {work.Work} 恢复后已确认关卡攻略度 100%。"));
                     break;
                 }
@@ -67,7 +88,7 @@ public sealed class AutoProgressRunner
                 var node = needsWorkNavigation ? await _openWork(work, ct) : await _readCurrentWork(work, ct);
                 ct.ThrowIfCancellationRequested();
                 if (node.State == WorkStageNodeState.Locked)
-                    return new(false, completedWorks, completedStages, L.Text("当前关卡已确认锁定，已停止。"));
+                    return progress.Failed(L.Text("当前关卡已确认锁定，已停止。"));
                 var position = node.Position;
                 var known = node.State is WorkStageNodeState.Incomplete or WorkStageNodeState.Completed or WorkStageNodeState.Cleared &&
                     position is not null && node.Number is int value &&
@@ -76,7 +97,7 @@ public sealed class AutoProgressRunner
                 if (lastBattlePosition is { } previous && known &&
                     (position!.OverallIndex > previous.OverallIndex || position == previous && node.HasPassed) &&
                     creditedPositions.Add(previous))
-                    completedStages++;
+                    progress.CompletedStages++;
                 // 同关只有明确的 NEXT 和未通过状态才允许再打一次。出击次数上限仍适用。
                 bool retrySelected = known && position == lastBattlePosition &&
                     node.State == WorkStageNodeState.Incomplete && node.SelectedByNext && !waitingForSelection;
@@ -96,13 +117,13 @@ public sealed class AutoProgressRunner
                     if (!known && _restoreWork is not null && await _restoreWork(work, ct))
                     {
                         ct.ThrowIfCancellationRequested();
-                        completedWorks++; finished = true;
+                        progress.CompletedWorks++; finished = true;
                         report(L.Format($"作品 {work.Work} 已通过节点缺号，已用总览关卡攻略度 100% 确认完成。"));
                         break;
                     }
                     if (known && position!.OverallIndex == total)
                     {
-                        completedWorks++;
+                        progress.CompletedWorks++;
                         finished = true;
                         report(node.Kind == WorkStageKind.Hard ? L.Format($"作品 {work.Work} 已确认完成 HARD {node.Number}。")
                             : L.Format($"作品 {work.Work} 已确认完成 {node.Kind} {node.Number}。"));
@@ -118,10 +139,10 @@ public sealed class AutoProgressRunner
                 waitingForSelection = false;
                 waitingAfter = null;
                 if (retrySelected && !retriedPositions.Add(position!))
-                    return new(false, completedWorks, completedStages, L.Format($"已重新出击，NEXT 仍指向未通关的 {node.Kind} {node.Number}，停止继续消耗 AP。"));
+                    return progress.Failed(L.Format($"已重新出击，NEXT 仍指向未通关的 {node.Kind} {node.Number}，停止继续消耗 AP。"));
                 // 编号可能持续未知，仍以作品关卡总数限制实际战斗次数，不能无限消耗 AP 或把次数当作通关证据。
                 if (workBattles >= total)
-                    return new(false, completedWorks, completedStages, L.Text("已达到当前作品的战斗次数上限，尚未确认作品完成，停止继续消耗 AP。"));
+                    return progress.Failed(L.Text("已达到当前作品的战斗次数上限，尚未确认作品完成，停止继续消耗 AP。"));
 
                 // 必须先记录关卡再进入准备页；编制恢复过程中不改变当前战斗的归属。
                 report(known
@@ -135,18 +156,19 @@ public sealed class AutoProgressRunner
                 if (battle.ResumeRequested && !battle.Completed)
                 {
                     if (++recoveries > 3)
-                        return new(false, completedWorks, completedStages, L.Text("当前作品连续恢复仍无法确认推进，已停止重复尝试。"));
+                        return progress.Failed(L.Text("当前作品连续恢复仍无法确认推进，已停止重复尝试。"));
                     needsWorkNavigation = battle.NeedsWorkNavigation;
-                    report(L.Format($"恢复当前作品 {work.Work}（{recoveries}/3），保留本次已完成 {completedStages} 场记录，重新读取实际进度…"));
+                    report(L.Format($"恢复当前作品 {work.Work}（{recoveries}/3），保留本次已完成 {progress.CompletedStages} 场记录，重新读取实际进度…"));
                     continue;
                 }
-                if (!battle.Completed) return new(false, completedWorks, completedStages, battle.Message);
+                if (!battle.Completed) return progress.Failed(battle.Message);
                 needsWorkNavigation = battle.NeedsWorkNavigation;
                 lastBattlePosition = known ? position : null;
                 workBattles++;
             }
-            if (!finished) return new(false, completedWorks, completedStages, L.Text("作品推进次数超过关卡总数，已停止。"));
+            if (!finished) return progress.Failed(L.Text("作品推进次数超过关卡总数，已停止。"));
         }
-        return new(true, completedWorks, completedStages, L.Format($"自动推图完成：{completedWorks} 个作品，本次完成 {completedStages} 场战斗。"));
+        return new(true, progress.CompletedWorks, progress.CompletedStages,
+            L.Format($"自动推图完成：{progress.CompletedWorks} 个作品，本次完成 {progress.CompletedStages} 场战斗。"));
     }
 }

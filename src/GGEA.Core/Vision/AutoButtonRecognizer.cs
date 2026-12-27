@@ -1,5 +1,6 @@
 using System.IO;
 using GGEA.App.Config;
+using OpenCvSharp;
 
 namespace GGEA.App.Vision;
 
@@ -46,7 +47,39 @@ public sealed class AutoButtonRecognizer
             if (best is null || match.Confidence > best.Match.Confidence) best = new(state, match);
             break; // 本状态语言素材已通过全部检查，不再比较通用版本。
         }
-        return best ?? (uncertain is null ? null : new(AutoButtonState.Unknown, uncertain));
+        if (best is not null || uncertain is null) return best;
+        // 青色按钮呼吸变暗时，灰度更接近敌军素材。只复核同一个候选的“全部自动”，不增加任何切换授权。
+        if (Classify(screen, uncertain, false) == AutoButtonState.All &&
+            MatchDimAll(screen, roi, uncertain, ct) is { } all) return new(AutoButtonState.All, all);
+        return new(AutoButtonState.Unknown, uncertain);
+    }
+
+    /// <summary>原字形已达到 90%。按全自动自身的笔画和空隙复核亮度变化，原始 RGB 仍须匹配。</summary>
+    private TemplateMatchResult? MatchDimAll(ScreenImage screen, Roi roi, TemplateMatchResult glyph, CancellationToken ct)
+    {
+        // 三种素材裁边不同，中央字形可偏约 3 像素。仅在当前命中附近对齐，不扩大按钮搜索区。
+        var left = Math.Max(0, Math.Max(roi.X, glyph.X - 4));
+        var top = Math.Max(0, Math.Max(roi.Y, glyph.Y - 4));
+        var right = (int)Math.Min(screen.Width, Math.Min((long)roi.X + roi.Width, glyph.X + glyph.Width + 4));
+        var bottom = (int)Math.Min(screen.Height, Math.Min((long)roi.Y + roi.Height, glyph.Y + glyph.Height + 4));
+        using var source = Mat.FromPixelData(screen.Height, screen.Width, MatType.CV_8UC4, screen.Bgra);
+        using var patch = source[new Rect(left, top, right - left, bottom - top)];
+        using var frame = patch.CvtColor(ColorConversionCodes.BGRA2GRAY);
+        foreach (var lazy in _templates[0])
+        {
+            ct.ThrowIfCancellationRequested();
+            var all = lazy.Value;
+            if (frame.Width < all.Width || frame.Height < all.Height) continue;
+            using var pixels = Mat.FromPixelData(all.Height, all.Width, MatType.CV_8UC4, all.Pixels);
+            using var reference = pixels.CvtColor(ColorConversionCodes.BGRA2GRAY);
+            using var scores = frame.MatchTemplate(reference, TemplateMatchModes.CCoeffNormed);
+            Cv2.MinMaxLoc(scores, out _, out var score, out _, out var location);
+            if (!double.IsFinite(score) || score < .97) continue;
+            var candidate = new TemplateMatchResult(new Roi(left + location.X, top + location.Y, all.Width, all.Height), score);
+            if (Classify(screen, candidate, false) == AutoButtonState.All &&
+                ColorConfidence(screen, candidate, all.Pixels) >= .85) return candidate;
+        }
+        return null;
     }
 
     /// <summary>比较同一候选的三个颜色通道，拒绝灰度相似但实际色相与状态素材不一致的画面。</summary>

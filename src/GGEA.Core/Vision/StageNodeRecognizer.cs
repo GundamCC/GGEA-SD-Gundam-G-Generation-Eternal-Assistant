@@ -140,7 +140,8 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         var png = await _adb.ScreenshotAsync(serial, ct);
         var screen = ImageCodec.DecodePng(png);
         var first = RecognizeSelected(screen, work, ct);
-        // 旧节点、空轨道和新节点可能依次出现。窗口内寻找相邻两帧一致的编号，避免反复出击旧关。
+        // 旧节点、空轨道和新节点可能依次出现。编号和位置须连续一致，不能沿用换关前的状态。
+        StageNodeRecognition? prior = null;
         var intervals = GameTiming.MinimumRecognitionWindowMs / GameTiming.ConfirmationIntervalMs;
         for (var poll = 0; ; poll++)
         {
@@ -153,11 +154,20 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
             png = await _adb.ScreenshotAsync(serial, ct);
             screen = ImageCodec.DecodePng(png);
             var next = RecognizeSelected(screen, work, ct);
-            if (first?.Position is not null && next?.Position is not null &&
-                first.Number == next.Number && first.Kind == next.Kind && first.State == next.State &&
-                Math.Abs(first.CenterX - next.CenterX) <= 8 && HasStableNumberPosition(first, next)) return next;
+            if (first is not null && next is not null && SameSelection(first, next))
+            {
+                // 挑战的红色台座可能在相邻帧中交替可见。未知不能授权出击，也不能提前结束观察。
+                // 只跨过一帧同位置、同编号的未知状态，前后两帧均须独立认出未通关，返回最新一帧。
+                if (first.State == next.State && (!IsChallenge || next.State != WorkStageNodeState.Unknown))
+                    return next;
+                if (IsChallenge && next.Kind == WorkStageKind.Normal && next.State == WorkStageNodeState.Incomplete &&
+                    first.State == WorkStageNodeState.Unknown && prior?.State == WorkStageNodeState.Incomplete &&
+                    SameSelection(prior, first) && SameSelection(prior, next))
+                    return next;
+            }
             if (poll == 0) _log.Info("关卡编号或选中状态尚未稳定，等待重新识别。");
             if (finalConfirmation) break;
+            prior = first;
             first = next;
         }
         _lastFailure = new(serial, png, screen, []);
@@ -205,6 +215,10 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
     public Task SaveLastFailureAsync(string serial)
         => _evidence is not null && _lastFailure is { } frame && frame.Serial == serial
             ? _evidence.SaveAsync("stage-selected-node", frame) : Task.CompletedTask;
+
+    private static bool SameSelection(StageNodeRecognition a, StageNodeRecognition b)
+        => a.Position is not null && a.Position == b.Position && a.Number == b.Number && a.Kind == b.Kind &&
+           Math.Abs(a.CenterX - b.CenterX) <= 8 && HasStableNumberPosition(a, b);
 
     /// <summary>光圈呼吸动画会改变外接框中心；以完整编号笔画验证位置，保持 8/12 像素容差。</summary>
     private static bool HasStableNumberPosition(StageNodeRecognition first, StageNodeRecognition next)

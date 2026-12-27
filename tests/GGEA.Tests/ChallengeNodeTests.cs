@@ -14,11 +14,11 @@ public sealed class ChallengeNodeTests
             numberRecognizer: numbers, layout: layout);
 
     // 隔离光圈定位。即使编号可信，缺少唯一的同色光圈也不能确认选关页。
-    private sealed class KnownNumber : IStageNumberRecognizer
+    private sealed class KnownNumber(int number = 2) : IStageNumberRecognizer
     {
         public void Validate() { }
         public StageNumberRecognition Recognize(ScreenImage screen, Roi roi, int selectedCenterX,
-            CancellationToken ct = default) => new(2, "2", new Roi(selectedCenterX - 12, roi.Y + 10, 24, 49));
+            CancellationToken ct = default) => new(number, number.ToString(), new Roi(selectedCenterX - 12, roi.Y + 10, 24, 49));
     }
 
     private static ScreenImage Blank() => new()
@@ -69,6 +69,63 @@ public sealed class ChallengeNodeTests
         DrawRing(frame, 600, 895);
         DrawRing(frame, 410, 835);
         Assert.False(challenge.HasSelectedNode(frame));
+    }
+
+    // 隔离台座证据的变化，使用实际 NEW / CLEAR 字形和测试光圈，编号由 KnownNumber 提供。
+    private static byte[] ChallengeFrame(int width, string? badge, int x = 600)
+    {
+        var frame = Blank();
+        DrawRing(frame, x, 895);
+        if (badge is not null)
+        {
+            var image = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,
+                "resources/common/templates/stage/node_states", badge + ".png")));
+            for (var row = 0; row < image.Height; row++)
+                Buffer.BlockCopy(image.Bgra, row * image.Width * 4, frame.Bgra,
+                    ((row + 850) * frame.Width + x - image.Width / 2) * 4, image.Width * 4);
+        }
+        return ResolutionReplay.Png(ImageCodec.EncodePng(frame.Bgra, 1920, 1080), width, width * 9 / 16);
+    }
+
+    /// <summary>ZZ 普通关 13 的交替状态。只在同一关卡的台座再次独立命中时确认，不在未知帧出击。</summary>
+    [Theory]
+    [InlineData(1920, "blink", 3)]
+    [InlineData(1280, "blink", 3)]
+    [InlineData(1920, "moved", 4)]
+    [InlineData(1920, "cleared", 4)]
+    [InlineData(1920, "twice", 5)]
+    public async Task ChallengeChecksCurrentStateAfterInterruption(int width, string interruption, int expectedFrames)
+    {
+        var visible = ChallengeFrame(width, "new_badge");
+        var unknown = ChallengeFrame(width, null);
+        var adb = new FakeAdbService(visible);
+        if (interruption == "twice") adb.EnqueueScreenshots(unknown);
+        adb.EnqueueScreenshots(interruption switch
+        {
+            "moved" => ChallengeFrame(width, null, 410),
+            "cleared" => ChallengeFrame(width, "clear_badge"),
+            _ => unknown
+        }, visible);
+        using var reader = new StageNodeRecognizer(adb, new TemplateMatcher(), new TestLog(),
+            Path.Combine(AppContext.BaseDirectory, "resources/common/templates/stage/node_states"),
+            (_, _) => Task.CompletedTask, new KnownNumber(13), layout: StageNodeLayout.Challenge);
+        var node = await reader.RecognizeSelectedAsync("test", new HardStageEntry { NormalCount = 18, HardCount = 3 });
+        Assert.Equal(13, node?.Number);
+        Assert.Equal(WorkStageNodeState.Incomplete, node?.State);
+        Assert.Equal(expectedFrames, adb.ScreenshotCount);
+        Assert.Empty(adb.Taps);
+    }
+
+    [Fact]
+    public async Task ChallengeNumberAloneNeverConfirmsIncomplete()
+    {
+        var adb = new FakeAdbService(ChallengeFrame(1920, null));
+        using var reader = new StageNodeRecognizer(adb, new TemplateMatcher(), new TestLog(),
+            Path.Combine(AppContext.BaseDirectory, "resources/common/templates/stage/node_states"),
+            (_, _) => Task.CompletedTask, new KnownNumber(13), layout: StageNodeLayout.Challenge);
+        Assert.Null(await reader.RecognizeSelectedAsync("test", new HardStageEntry { NormalCount = 18, HardCount = 3 }));
+        Assert.InRange(adb.ScreenshotCount, 3, 22);
+        Assert.Empty(adb.Taps);
     }
 
     /// <summary>隐藏战倒计时可能只剩一帧。残缺提示不能点击，旧帧不能再次提交。</summary>

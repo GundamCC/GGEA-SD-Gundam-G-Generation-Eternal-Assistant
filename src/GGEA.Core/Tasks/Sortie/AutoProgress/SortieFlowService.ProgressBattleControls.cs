@@ -11,13 +11,17 @@ public sealed partial class SortieFlowService
     {
         private long _nextAutoClick;
         private long _nextSpeedClick;
-        private long? _unknownAutoSince;
+        private bool _warnedUnknownAuto;
         private long _frame;
         private long _lastEnemyFrame = -2;
         private bool _allConfirmed;
         public ScreenImage? ChangedFrame { get; private set; }
         public void BeginFrame() { _frame++; ChangedFrame = null; }
-        public void RecordAutoConfirmation(bool all) => _allConfirmed = all;
+        public void RecordAutoConfirmation(bool all)
+        {
+            _allConfirmed = all;
+            if (all) _warnedUnknownAuto = false;
+        }
         public int AutoToggleAttempts { get; set; }
 
         // 返回 true 表示本帧已处理或正在等候复核，调用方应重新截图。
@@ -33,13 +37,14 @@ public sealed partial class SortieFlowService
             }
             if (auto?.State == AutoButtonState.Unknown)
             {
-                if (_unknownAutoSince is null)
+                if (!_warnedUnknownAuto)
                 {
-                    _unknownAutoSince = Environment.TickCount64;
-                    flow._log.Warn("自动推图已识别 AUTO 字形但状态证据不足，暂不切换，等待重新确认。");
+                    _warnedUnknownAuto = true;
+                    flow._log.Warn($"自动推图已识别 AUTO 字形但状态证据不足，暂不切换，等待重新确认。（字形 {auto.Match.Confidence:P1}，区域 {auto.Match.Region}）");
                 }
             }
-            else _unknownAutoSince = null;
+            // 战斗演出会短暂隐藏按钮。消失不代表已恢复，仍逐帧复查，直到真实状态出现才结束本次告警。
+            else if (auto is not null) _warnedUnknownAuto = false;
             if (auto is not null && (auto.State is AutoButtonState.Close or AutoButtonState.Enemy) &&
                 Environment.TickCount64 >= _nextAutoClick)
             {

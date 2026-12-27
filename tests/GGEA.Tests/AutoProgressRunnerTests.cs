@@ -1,3 +1,4 @@
+using GGEA.App.Automation;
 using GGEA.App.Config;
 using GGEA.App.Tasks;
 using GGEA.App.Vision;
@@ -8,6 +9,62 @@ namespace GGEA.Tests;
 public sealed class AutoProgressRunnerTests
 {
     private static readonly HardStageEntry Work = new() { Id = 1, Work = "测试作品", NormalCount = 2, HardCount = 1 };
+
+    /// <summary>ZZ 挑战从 NORMAL 2 打到 12，读 13 时中断。仅前十场已有可核实的推进证据。</summary>
+    [Fact]
+    public async Task ChallengeReadFailureKeepsConfirmedBattlesButNotLastSettlement()
+    {
+        var work = new HardStageEntry { Id = 3, Work = "Mobile Suit Gundam ZZ", NormalCount = 18, HardCount = 3 };
+        const string failure = "未确认挑战关卡编号或选中状态，已停止出击。";
+        var battles = new List<int>();
+        int number = 2;
+        Task<StageNodeRecognition> Read(HardStageEntry _, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (number == 13) throw new InvalidOperationException(failure);
+            var position = new WorkStagePosition(WorkStageKind.Normal, number, number);
+            return Task.FromResult(new StageNodeRecognition(400, 800, WorkStageKind.Normal, number++,
+                WorkStageNodeState.Incomplete, position, "本关未通过"));
+        }
+        var runner = new AutoProgressRunner(Read, Read, (node, _) =>
+        {
+            battles.Add(node.Number!.Value);
+            return Task.FromResult(new AutoProgressBattleResult(true, "结算"));
+        });
+
+        var result = await runner.RunAsync([work], _ => { }, default);
+
+        Assert.Equal(Enumerable.Range(2, 11), battles);
+        Assert.Equal(new AutoProgressResult(false, 0, 10, failure), result);
+    }
+
+    [Fact]
+    public async Task RecoveryThenTimeoutCreditsPreviousStageOnlyOnceAndResetsForNewRun()
+    {
+        var attempts = 0;
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(Node(WorkStageKind.Normal, 1)),
+            (_, _) => Task.FromResult(Node(WorkStageKind.Boss, 2)),
+            (_, _) => (++attempts) switch
+            {
+                1 => Task.FromResult(new AutoProgressBattleResult(true, "结算")),
+                2 => Task.FromResult(new AutoProgressBattleResult(false, "恢复", ResumeRequested: true)),
+                _ => Task.FromException<AutoProgressBattleResult>(new TimeoutException("出击超时"))
+            });
+
+        var result = await runner.RunAsync([Work], _ => { }, default);
+        Assert.Equal(3, attempts);
+        Assert.Equal(new AutoProgressResult(false, 0, 1, "出击超时"), result);
+        Assert.Equal(new AutoProgressResult(false, 0, 0, "出击超时"), await runner.RunAsync([Work], _ => { }, default));
+    }
+
+    [Fact]
+    public async Task ConnectionErrorStillPropagatesToQueueRecovery()
+    {
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(Node(WorkStageKind.Normal, 1)),
+            (_, _) => throw new ConnectionErrorException(),
+            (_, _) => Task.FromResult(new AutoProgressBattleResult(true, "结算")));
+        await Assert.ThrowsAsync<ConnectionErrorException>(() => runner.RunAsync([Work], _ => { }, default));
+    }
 
     [Fact]
     public async Task PassedNodeWaitsThroughUnreadableFrameThenContinues()

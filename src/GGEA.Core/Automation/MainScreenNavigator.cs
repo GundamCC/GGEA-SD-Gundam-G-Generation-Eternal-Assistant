@@ -52,7 +52,9 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
             deadline = next;
             budget.CancelAfter(TimeSpan.FromMilliseconds(next - now));
         }
+        // 主画面请求仅在当前页面防重。若被弹窗或子页截住，完成有证据的关闭或返回后才允许重新定位入口。
         var homeClicked = false;
+        var requireKnownPage = strict;
         var activationClicked = false;
         RecognitionFrame? lastFrame = null;
         MainScreenButtonState? lastState = null;
@@ -67,6 +69,7 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
                 log.Info(L.Text("恢复主界面时发现道具详情，点击关闭后重新确认当前页面。"));
                 AllowTransition();
                 await adb.TapAsync(serial, close.CenterX, close.CenterY, token);
+                homeClicked = false;
                 lastFrame = null;
                 await Task.Delay(Math.Max(0, settleDelayMs), token);
             }
@@ -114,33 +117,36 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
                         AllowTransition();
                         await adb.TapAsync(serial, match.CenterX, match.CenterY, token);
                         homeClicked = true;
+                        requireKnownPage = true;
                         lastFrame = null;
                         await Task.Delay(Math.Max(0, settleDelayMs), token);
                         continue;
                     }
-                    if (observation.State == MainScreenButtonState.NotFound && !homeClicked)
+                    if (observation.State == MainScreenButtonState.NotFound)
                     {
-                        if (closeAnnouncement is not null && await closeAnnouncement(token))
+                        // 点过主画面后，过渡帧也可能露出返回箭头。只接受白名单页面及其父页，不点通用返回。
+                        if (!requireKnownPage && closeAnnouncement is not null)
                         {
-                            lastFrame = null;
-                            await Task.Delay(Math.Max(0, settleDelayMs), token);
-                            continue;
-                        }
-                        // 公告探测会额外截图，返回按钮必须重新取当前帧，不能点击探测前的旧坐标。
-                        if (closeAnnouncement is not null)
-                        {
+                            if (await closeAnnouncement(token))
+                            {
+                                lastFrame = null;
+                                await Task.Delay(Math.Max(0, settleDelayMs), token);
+                                continue;
+                            }
+                            // 公告探测会额外截图，返回按钮必须重新取当前帧，不能点击探测前的旧坐标。
                             observation = await detector.ObserveAsync(serial, includeBackButton: true, token);
                             lastFrame = observation.Frame;
                             lastState = observation.State;
                             if (await HandleItemDetailAsync(lastFrame)) continue;
                         }
-                        if (await Task.Run(() => path.Next(observation, strict, token), token) is { } back)
+                        if (await Task.Run(() => path.Next(observation, requireKnownPage, token), token) is { } back)
                         {
-                            if (strict && lastFrame is not null) await detector.CheckFailureAsync(lastFrame.Screen, token);
+                            if (requireKnownPage && lastFrame is not null) await detector.CheckFailureAsync(lastFrame.Screen, token);
                             token.ThrowIfCancellationRequested();
                             log.Info($"主界面按钮未命中，点击返回按钮（{back.Confidence:P1}）: ({back.CenterX}, {back.CenterY})");
                             AllowTransition();
                             await adb.TapAsync(serial, back.CenterX, back.CenterY, token);
+                            homeClicked = false;
                             lastFrame = null;
                             await Task.Delay(Math.Max(0, settleDelayMs), token);
                             continue;
