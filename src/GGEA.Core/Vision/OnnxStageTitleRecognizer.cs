@@ -29,23 +29,28 @@ public sealed class OnnxStageTitleRecognizer : IStageTitleRecognizer
 
     /// <summary>入场时轨道可能还在移动，选关用同一帧读取右侧标题和左侧节点。</summary>
     internal StageTitleMatch? Recognize(ScreenImage screen, Roi titleRoi, CancellationToken ct, double threshold = .90)
+        => ReadTitle(screen, titleRoi, _ocr, ct, _eventSuffix, threshold, _log);
+
+    /// <summary>历史关卡与活动关卡共用 HARD-n 后缀格式，直接复用同一帧上的定位和置信度校验。</summary>
+    internal static StageTitleMatch? ReadTitle(ScreenImage screen, Roi titleRoi, OnnxTextRecognizer ocr,
+        CancellationToken ct, bool eventSuffix, double threshold = .90, IGgeaLog? log = null)
     {
         var binary = OnnxTextRecognizer.CreateWhiteMask(screen, titleRoi, ct);
         var matches = new List<StageTitleMatch>();
-        foreach (var bounds in LocateTitleLines(binary, titleRoi, _eventSuffix ? 5 : 10))
+        foreach (var bounds in LocateTitleLines(binary, titleRoi, eventSuffix ? 5 : 10))
         {
-            var text = _ocr.RecognizeField(binary, titleRoi.Width, bounds,
-                _eventSuffix ? NumericFormat.EventHardTitle : NumericFormat.HardTitle, ct,
+            var text = ocr.RecognizeField(binary, titleRoi.Width, bounds,
+                eventSuffix ? NumericFormat.EventHardTitle : NumericFormat.HardTitle, ct,
                 minimum: .85, average: Math.Max(.90, threshold));
-            var index = OcrStageTitleDecoder.Decode(text, threshold, _eventSuffix);
-            _log.Info($"HARD 标题 {text.Diagnostic}，最低字母/数字 {text.MinimumContentConfidence ?? text.MinimumConfidence:P1}；{(index is null ? "格式或置信度未达标，等待重新识别" : $"确认 HARD STAGE {index}")}。");
+            var index = OcrStageTitleDecoder.Decode(text, threshold, eventSuffix);
+            log?.Info($"HARD 标题 {text.Diagnostic}，最低字母/数字 {text.MinimumContentConfidence ?? text.MinimumConfidence:P1}；{(index is null ? "格式或置信度未达标，等待重新识别" : $"确认 HARD STAGE {index}")}。");
             if (index is null) continue;
             var region = new Roi(titleRoi.X + bounds.X, titleRoi.Y + bounds.Y, bounds.Width, bounds.Height);
             matches.Add(new(index.Value, text.Confidence, region.X + region.Width / 2,
                 region.Y + region.Height / 2, region));
         }
         if (matches.Count == 1) return matches[0];
-        _log.Info(matches.Count == 0 ? "标题栏 OCR 未识别到完整 HARD STAGE，等待重新识别。"
+        log?.Info(matches.Count == 0 ? "标题栏 OCR 未识别到完整 HARD STAGE，等待重新识别。"
             : "标题栏 OCR 存在多个 HARD STAGE 结果，等待重新识别。");
         return null;
     }

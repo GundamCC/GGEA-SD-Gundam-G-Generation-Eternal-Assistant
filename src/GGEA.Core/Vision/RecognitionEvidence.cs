@@ -42,8 +42,8 @@ public sealed partial class RecognitionEvidence
     }
 
     /// <summary>保存流程最后观察到的帧，不为取证再次截图或复用上一次流程的状态。</summary>
-    internal Task SaveAsync(string kind, RecognitionFrame frame)
-        => SaveAsync(kind, frame.Serial, frame.Png, frame.Screen, frame.Candidates);
+    internal Task SaveAsync(string kind, RecognitionFrame frame, object? context = null)
+        => Task.Run(() => Save(kind, frame.Serial, frame.Png, frame.Screen, frame.Candidates, context));
 
     /// <summary>等待文件写入结束，不另行截图；保存失败不改变业务识别结果。</summary>
     internal Task SaveAsync(string kind, string serial, byte[] png, ScreenImage screen, params RecognitionCandidate[] candidates)

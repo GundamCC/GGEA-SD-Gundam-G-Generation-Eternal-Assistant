@@ -359,6 +359,14 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
     private List<Roi> FindSelectedHalos(ScreenImage screen, Roi roi)
     {
         if (_layout.RedHalo) return FindChallengeHalos(screen, roi);
+        var rings = FindConnectedYellowHalos(screen, roi);
+        // 同时出现普通环和另一台座的细环时也必须交由 SelectUniqueHalo 拒绝。
+        if (_layout == StageNodeLayout.History) AddHistoryInnerHalos(screen, roi, rings);
+        return rings;
+    }
+
+    private List<Roi> FindConnectedYellowHalos(ScreenImage screen, Roi roi)
+    {
         var original = ReadYellowPixels(screen.Bgra.AsSpan((roi.Y * screen.Width + roi.X) * 4), screen.Width, roi);
         var rings = FindYellowHalos(original, roi);
         if (rings.Count != 0 || (_layout != StageNodeLayout.History && _layout != StageNodeLayout.Main)) return rings;

@@ -77,31 +77,26 @@ internal sealed class HistoryHardNavigation(StageService stages, HistoryStageCat
     }
 
     // 历史 NORMAL 同样有略过和 3/3。只核对本帧实际选中的已通过 HARD，不能沿用上一次点击或次数。
-    public bool IsExpectedHard(ScreenImage frame, CancellationToken ct) => InspectSelection(frame, ct).Matches;
-
-    private (bool Matches, int? Work, StageNodeRecognition? Node) InspectSelection(ScreenImage frame, CancellationToken ct)
+    public bool IsExpectedHard(ScreenImage frame, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (_track is not { } track || _selected is not int expected) return default;
-        var work = _vision?.ReadTrackWorkId(frame, ct);
-        var node = work == track.Work.Id ? _nodes?.RecognizeSelected(frame, track.Work, ct) : null;
-        var matches = node is { Kind: WorkStageKind.Hard, Position: not null, Number: int number, HasPassed: true }
-                      && number == expected;
-        return (matches, work, node);
+        return _track is { } track && _selected is int expected && _nodes is not null && _vision is not null &&
+            HardTrackSelection.ReadHistory(frame, track.Work, expected, _nodes, _vision, ocr, ct).Matches;
     }
 
     /// <summary>结算后的短暂转场只等待预期节点重新出现，超时撤销授权，不点关卡或再次执行。</summary>
     public async Task<StageNavigationResult> ConfirmAsync(int target, CancellationToken ct)
     {
-        if (_track is not { } track || target != _selected) return NoTrack();
+        if (_track is not { } track || target != _selected || _nodes is null || _vision is null) return NoTrack();
         var automation = stages.Automation;
         var deadline = automation.ActiveTickCount + GameTiming.ShortRecognitionTimeoutMs;
         ScreenImage screen;
-        (bool Matches, int? Work, StageNodeRecognition? Node) observed;
+        HardTrackSelection observed;
         do
         {
             screen = await automation.CaptureScreenAsync(track.Serial, ct);
-            observed = await Task.Run(() => InspectSelection(screen, ct), ct);
+            observed = await Task.Run(() => HardTrackSelection.ReadHistory(screen, track.Work, target,
+                _nodes, _vision, ocr, ct), ct);
             if (observed.Matches)
                 return StageNavigationResult.Ok($"{track.Work.Work} HARD {target}");
         } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct,
@@ -109,8 +104,7 @@ internal sealed class HistoryHardNavigation(StageService stages, HistoryStageCat
         _selected = null;
         _track = null;
         await automation.GlobalScreens.CheckAbnormalScreenAsync(screen, ct);
-        automation.Log.Warn($"等待略过返回历史作品 {track.Work.Id} HARD {target} 超时，最后观察作品 " +
-            $"{observed.Work?.ToString() ?? "?"}，{observed.Node?.Message ?? "未确认选中节点"}。");
+        automation.Log.Warn(L.Format($"等待略过返回历史作品 {track.Work.Id} HARD {target} 超时，{observed.Describe()}。"));
         return StageNavigationResult.Fail(StageNavigationFailure.TitleNotRecognized,
             L.Format($"略过后未确认仍选中 {track.Work.Work} 的 HARD {target}，已停止后续操作。"));
     }

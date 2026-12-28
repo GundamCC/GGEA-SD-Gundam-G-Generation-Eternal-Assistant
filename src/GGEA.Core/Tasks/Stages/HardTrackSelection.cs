@@ -1,0 +1,40 @@
+using GGEA.App.Config;
+using GGEA.App.Localization;
+using GGEA.App.Vision;
+
+namespace GGEA.App.Tasks;
+
+/// <summary>一次观察只使用同帧的作品、详情和节点。切换时两处编号可能先后更新。</summary>
+internal sealed record HardTrackSelection(int? WorkId, int? Title, HardTrackObservation Track, int HardCount,
+    int Target, bool History = false)
+{
+    public bool Conflict => Title.HasValue && (Title < 1 || Title > HardCount ||
+        Track.Selected.HasValue && Track.Selected != Title) ||
+        History && (Track.MultipleHalos || Title.HasValue && Track.UnmappedHalo && !Track.NormalOnly);
+
+    public int? Current => Conflict ? null : Title ?? Track.Selected;
+
+    // 标题能补充选中编号，不能替代轨道上的 HARD 字样、对应数字和该节点自己的通关标记。
+    public bool Matches => Current == Target && Track.PassedTarget.HasValue && !Track.Locked;
+
+    public static HardTrackSelection ReadHistory(ScreenImage screen, HardStageEntry work, int target,
+        IHardStageTrackReader reader, HistoryStageVision vision, OnnxTextRecognizer ocr, CancellationToken ct)
+    {
+        var id = vision.ReadTrackWorkId(screen, ct);
+        if (id != work.Id) return new(id, null, HardTrackObservation.Unknown, work.HardCount, target, true);
+        var track = reader.ReadHardTrack(screen, work, target, ct);
+        var title = HistoryHardTitleRecognizer.Read(screen, ocr, ct);
+        return new(id, title, track, work.HardCount, target, true);
+    }
+
+    public string Describe()
+    {
+        var missing = L.Text("未识别");
+        var halo = Track.MultipleHalos ? L.Text("多个候选") : Track.UnmappedHalo ? L.Text("未对应 HARD 编号")
+            : Track.Selected?.ToString() ?? L.Text("未检出");
+        var number = Track.TargetVisible ? L.Text("已识别") : missing;
+        var passed = Track.PassedTarget.HasValue ? L.Text("已确认") : L.Text("未确认");
+        var detail = L.Format($"作品 {WorkId?.ToString() ?? missing}，标题 {Title?.ToString() ?? missing}，光圈 {halo}，目标编号{number}，通关标记{passed}，可见 HARD {Track.First?.ToString() ?? "?"}～{Track.Last?.ToString() ?? "?"}");
+        return Conflict ? L.Format($"{detail}，选中信息冲突") : detail;
+    }
+}

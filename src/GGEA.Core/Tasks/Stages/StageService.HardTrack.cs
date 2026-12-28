@@ -34,30 +34,33 @@ public sealed partial class StageService
         {
             var png = await ClearStageContinuationsAsync(serial, ct);
             var screen = ImageCodec.DecodePng(png);
-            var observedId = history is null ? work.Id : await Task.Run(() => history.ReadTrackWorkId(screen, ct), ct);
-            if (observedId.HasValue && observedId != work.Id)
+            HardTrackSelection selection;
+            if (history is not null)
+                selection = await Task.Run(() => HardTrackSelection.ReadHistory(screen, work, target, reader,
+                    history, _automation.GlobalScreens.TextOcr, ct), ct);
+            else
+            {
+                var mainTrack = await Task.Run(() => reader.ReadHardTrack(screen, work, target, ct), ct);
+                var title = _titleRecognizer is OnnxStageTitleRecognizer ocr
+                    ? await Task.Run(() => ocr.Recognize(screen, titleRoi, ct), ct)
+                    : _titleRecognizer is null ? null : await _titleRecognizer.RecognizeAsync(serial, titleRoi, ct: ct);
+                selection = new(work.Id, title?.HardIndex, mainTrack, work.HardCount, target);
+            }
+            if (selection.WorkId.HasValue && selection.WorkId != work.Id)
                 return StageNavigationResult.Fail(StageNavigationFailure.InvalidContext,
                     L.Text("历史作品身份或当前页面不符，停止后续点击。"));
-            var track = observedId.HasValue
-                ? await Task.Run(() => reader.ReadHardTrack(screen, work, target, ct), ct)
-                : new HardTrackObservation(null, null, null, null, false);
-            var title = history is not null ? null : _titleRecognizer is OnnxStageTitleRecognizer ocr
-                ? await Task.Run(() => ocr.Recognize(screen, titleRoi, ct), ct)
-                : _titleRecognizer is null ? null : await _titleRecognizer.RecognizeAsync(serial, titleRoi, ct: ct);
-            var index = title?.HardIndex;
             // 标题和光圈在切换动画中可能暂时不同。此时既不能确认已选中，也不能按旧位置补点。
-            var conflict = index.HasValue && (index < 1 || index > work.HardCount ||
-                track.Selected.HasValue && track.Selected != index);
-            var current = conflict ? null : index ?? track.Selected;
-            if (!conflict && (current.HasValue || track.First.HasValue || track.Locked || track.NormalOnly))
+            var track = selection.Track;
+            var current = selection.Current;
+            if (!selection.Conflict && (current.HasValue || track.First.HasValue || track.Locked || track.NormalOnly))
             {
                 context?.SetWorkStageList(serial, context.Mode, work.Id, current);
                 if (track.Locked)
                     return StageNavigationResult.Fail(StageNavigationFailure.WorkStageLocked,
                         L.Format($"HARD {target} 尚未通关。"));
 
-                // 已确认通关后只核对当前编号，不要求通关标志、标题或光圈再次同框。
-                if (current == target && passed)
+                // 主线保留点击前的通关证据。历史关卡的详情可能还在显示屏外节点，必须同帧复核目标。
+                if (current == target && passed && (history is null || selection.Matches))
                 {
                     if (taps == 0) _log.Info(L.Format($"已确认选中 HARD {target}，无需重复点击。"));
                     return StageNavigationResult.Ok($"已选中 HARD {target}");
@@ -65,7 +68,7 @@ public sealed partial class StageService
 
                 // 默认选中末关时，标题与光圈可能随入场动画一起转到其他关。未发出切关动作时
                 // 留出一次重绘机会再独立读编号；若已漂移，按新位置选关。
-                if (current == target && track.PassedTarget.HasValue)
+                if (selection.Matches)
                 {
                     passed = true;
                     await GameTiming.DelayIfPositiveAsync(Math.Min(_options.PageSettleMs, GameTiming.ConfirmationIntervalMs), ct);
@@ -118,9 +121,16 @@ public sealed partial class StageService
             if (!current.HasValue && !track.First.HasValue) context?.Invalidate();
             else context?.SetWorkStageList(serial, context.Mode, work.Id, current);
             await _automation.GlobalScreens.CheckAbnormalScreenAsync(screen, ct);
-            if (reader is StageNodeRecognizer nodes) await nodes.SaveHardTrackFailureAsync(serial, png, screen);
+            if (reader is StageNodeRecognizer nodes)
+                await nodes.SaveHardTrackFailureAsync(serial, png, screen, new
+                {
+                    workId = work.Id, observedWorkId = selection.WorkId, target, title = selection.Title,
+                    halo = track.Selected, multipleHalos = track.MultipleHalos, unmappedHalo = track.UnmappedHalo,
+                    targetVisible = track.TargetVisible, passed = track.PassedTarget.HasValue, conflict = selection.Conflict,
+                    first = track.First, last = track.Last, taps, swipes
+                });
             return StageNavigationResult.Fail(StageNavigationFailure.TitleNotRecognized,
-                L.Format($"等待选中已通关的 HARD {target} 超时，标题 {index?.ToString() ?? "?"}，光圈 {track.Selected?.ToString() ?? "?"}，可见 HARD {track.First?.ToString() ?? "?"}～{track.Last?.ToString() ?? "?"}。"));
+                L.Format($"等待选中已通关的 HARD {target} 超时，{selection.Describe()}。"));
         }
     }
 }
