@@ -5,9 +5,11 @@ using GGEA.App.Vision;
 namespace GGEA.App.Automation;
 
 /// <summary>只在页面标题与返回按钮同时可见时沿已知父页退出。每次回主页单独记录，禁止旧页补点或绕圈。</summary>
-internal sealed class HomeRecoveryPath
+internal sealed class HomeRecoveryPath(OnnxTextRecognizer? sharedOcr) : IDisposable
 {
-    private enum Page { Unit, Upgrade, Develop, Requests, Boss, Hard, Mission, Supply, Story, Events, Stages }
+    internal enum Page { Unit, Upgrade, Develop, Requests, Boss, Hard, Mission, Supply, Story, Events, Stages, Profile, Generic }
+    internal sealed record Exit(Page Page, TemplateMatchResult Button);
+    private static readonly Roi Header = new(175, 0, 650, 108);
     private const string Limited = "stage/event/limited_time_event/";
     private static readonly (Page Page, string Key)[] Titles =
     [
@@ -20,7 +22,12 @@ internal sealed class HomeRecoveryPath
     private readonly Dictionary<string, TemplateImages?> _templates = new();
     private readonly TemplateMatcher _matcher = new();
     private Page? _previous;
-    private bool _genericUsed;
+    private OnnxTextRecognizer? _ownedOcr;
+
+    public void Dispose() => _ownedOcr?.Dispose();
+
+    private bool IsProfile(ScreenImage screen, CancellationToken ct) =>
+        PlayerProfileRecognizer.IsVisible(screen, sharedOcr ?? (_ownedOcr ??= new()), ct);
 
     private bool CanLeave(Page current) => (_previous, current) switch
     {
@@ -33,27 +40,51 @@ internal sealed class HomeRecoveryPath
         _ => false
     };
 
-    internal TemplateMatchResult? Next(MainScreenButtonDetection observation, bool strict, CancellationToken ct)
+    // 只在设备确认已发送后记录路径。撤销过期坐标不会吃掉该页下一次有效的返回机会。
+    internal void Sent(Exit exit) => _previous = exit.Page;
+
+    private bool IsUpgradeStage(ScreenImage screen, CancellationToken ct) =>
+        Image("stage/upgrade_stage")?.Match(_matcher, screen, .90, Header, ct) is not null;
+
+    private bool TitleMatches(ScreenImage screen, Page page, string key, CancellationToken ct) =>
+        Image(key)?.Match(_matcher, screen, .90, Header, ct) is { } hit &&
+        (page is not (Page.Upgrade or Page.Stages) || HomeRecoveryTitles.IsStandalone(screen, hit, ct));
+
+    // 设备输入前只看页面身份，返回箭头可以只出现一次。禁止在预检图上改点另一个控件。
+    internal bool StillOnPage(Exit exit, ScreenImage screen, CancellationToken ct)
     {
-        if (_genericUsed || observation.State != MainScreenButtonState.NotFound) return null;
+        if (exit.Page == Page.Profile) return IsProfile(screen, ct);
+        if (IsUpgradeStage(screen, ct)) return false;
+        if (exit.Page == Page.Generic) return true;
+        return TitleMatches(screen, exit.Page, Titles.First(entry => entry.Page == exit.Page).Key, ct);
+    }
+
+    internal Exit? Next(MainScreenButtonDetection observation, bool strict, ScreenImage? homeOrigin, CancellationToken ct)
+    {
+        if (observation.State != MainScreenButtonState.NotFound || _previous == Page.Profile) return null;
         var back = observation.BackMatch;
         if (observation.Frame?.Screen is { Width: 1920, Height: 1080 } screen)
         {
             var arrow = back ?? Image("stage/history_back")?.Match(_matcher, screen, .90, new(0, 0, 225, 112), ct);
             if (arrow is null) return null;
+            // 强化培育关卡离场时底栏先消失，完整标题的首尾仍能分别命中「强化」与「关卡」。
+            if (IsUpgradeStage(screen, ct)) return null;
+            // 左上返回落到主页时可能进入玩家资料，允许从这一层单独退出一次。
+            if (IsProfile(screen, ct)) return new(Page.Profile, arrow);
+            if (_previous == Page.Generic) return null;
             foreach (var (page, key) in Titles)
             {
                 ct.ThrowIfCancellationRequested();
-                if (Image(key)?.Match(_matcher, screen, .90, new(175, 0, 650, 108), ct) is null) continue;
-                if (!CanLeave(page)) return null;
-                _previous = page;
-                return arrow;
+                if (Image(key)?.Match(_matcher, screen, .90, Header, ct) is not { } hit) continue;
+                if ((page is Page.Upgrade or Page.Stages) && !HomeRecoveryTitles.IsStandalone(screen, hit, ct)) return null;
+                // 点击主画面后看到原页残影只等待。真正新出现的已知子页仍可在首帧退出。
+                if (!CanLeave(page) || (homeOrigin is not null && TitleMatches(homeOrigin, page, key, ct))) return null;
+                return new(page, arrow);
             }
         }
         // 正常导航仍兼容旧的单次通用返回。异常恢复绝不对未知页面使用它。
         if (strict || _previous.HasValue || back is null) return null;
-        _genericUsed = true;
-        return back;
+        return new(Page.Generic, back);
     }
 
     private TemplateImages? Image(string key)

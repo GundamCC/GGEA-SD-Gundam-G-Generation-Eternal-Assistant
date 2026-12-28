@@ -8,6 +8,12 @@
 | OK 按钮 | `resources/templates/dialog/button_ok.png` | 先确认弹窗标题及操作含义，再匹配 OK |
 | 仅在活动中出现的简体中文标题 | `resources/templates/stage/event/limited_time_event/medal_supply_title.png` | 采集到 `resources/zh-CN/templates/stage/event/limited_time_event/` |
 
+## 回主画面
+
+先用 `stage/upgrade_stage` 排除「强化培育关卡」。独立的 `upgrade/title_upgrade` 和 `stage/title_stage` 从左侧标题起点匹配，紧邻的续字会阻止短标题授权返回。玩家资料页复用 `common/back` 和 `stage/history_back`，仅在徽章的两个固定英文区域执行 OCR，不采集玩家信息作为模板。
+
+本机将 `GGEA_TEST_HOME_RECOVERY_ZIP` 指向包含 `before-click.png`、`after-click.png`、`frame.png` 和 `final.png` 的回主页诊断包后，运行 `HomeRecoveryNavigationTests`、`HomeRecoveryTitleTests` 和 `PlayerProfileRecognizerTests`。回放保留 1080p 原帧，另模拟 720p、900p、1440p 截图及输入坐标。诊断包和玩家截图不入库。
+
 ## 主要关卡的挑战模式
 
 主线挑战在 `resources/common/challenge_stages.json` 按下拉显示顺序维护。每项的 `id` 对应 `hard_stages.json` 中的作品，`normalCount` 含末关，`hardCount` 指定挑战终点，`canvasX`、`canvasY` 是挑战地图上的作品中心。2.9.0 的 7 部作品包含 107 个普通关和 23 个 HARD 关。00 的 `hard1AfterNormal: 10` 表示普通第 10 关同时解锁 HARD 1 和普通第 11 关。进度按表中顺序记录，选关跟随游戏实际选中状态与 NEXT。

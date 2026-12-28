@@ -7,7 +7,7 @@ using GGEA.App.Vision;
 namespace GGEA.App.Device;
 
 /// <summary>自动化组合根唯一的截图和输入边界。一次执行内每个 serial 绑定自己的游戏屏及分辨率。</summary>
-internal sealed class AutomationDevice(AdbService transport) : IAdbService, IRecoverableScreenshotSource
+internal sealed class AutomationDevice(AdbService transport) : IAdbService, IRecoverableScreenshotSource, INavigationTapGuard
 {
     internal readonly record struct Target(string Serial, int Display, ulong? Physical, GameResolution Resolution);
     private readonly ConcurrentDictionary<string, Target> _targets = new(StringComparer.Ordinal);
@@ -100,7 +100,15 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService, IRec
     public Task TapAsync(string serial, int x, int y, CancellationToken ct = default)
         => TryTapBeforeAsync(serial, x, y, long.MaxValue, ct);
 
-    public async Task<bool> TryTapBeforeAsync(string serial, int x, int y, long expiresAt, CancellationToken ct)
+    public Task<bool> TryTapBeforeAsync(string serial, int x, int y, long expiresAt, CancellationToken ct)
+        => TapCoreAsync(serial, x, y, expiresAt, null, ct);
+
+    Task<bool> INavigationTapGuard.TryTapNavigationAsync(string serial, int x, int y, long expiresAt,
+        Func<ScreenImage, bool> pageStillVisible, CancellationToken ct)
+        => TapCoreAsync(serial, x, y, expiresAt, pageStillVisible, ct);
+
+    private async Task<bool> TapCoreAsync(string serial, int x, int y, long expiresAt,
+        Func<ScreenImage, bool>? pageStillVisible, CancellationToken ct)
     {
         using var operation = await PauseGate.EnterAsync(ct);
         // 暂停不延长消费授权。重新检查分辨率、显示屏之后还要在命令下发前检查一次。
@@ -108,10 +116,15 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService, IRec
         var (target, raw) = await CaptureAsync(serial, ct);
         var point = target.Resolution.ToDevice(x, y);
         ct.ThrowIfCancellationRequested();
-        if (expiresAt == long.MaxValue) ExecutionObserver?.BeforeTap(serial, x, y, raw);
+        // 设备预检期间游戏可能已切换到主页，同一位置会打开玩家资料。只用这张图撤销旧操作。
+        if (pageStillVisible is not null && (Environment.TickCount64 > expiresAt ||
+            !await Task.Run(() => pageStillVisible(ImageCodec.DecodePng(target.Resolution.Normalize(raw))), ct)))
+            return false;
+        var trackTap = expiresAt == long.MaxValue || pageStillVisible is not null;
+        if (trackTap) ExecutionObserver?.BeforeTap(serial, x, y, raw);
         if (!await transport.FrameInputAsync(serial, target.Display, target.Physical,
             ["tap", Number(point.X), Number(point.Y)], ct, expiresAt)) return false;
-        ExecutionObserver?.OnInputCompleted(serial, expiresAt == long.MaxValue ? "tap" : "guardedTap", x, y);
+        ExecutionObserver?.OnInputCompleted(serial, trackTap ? "tap" : "guardedTap", x, y);
         return true;
     }
 

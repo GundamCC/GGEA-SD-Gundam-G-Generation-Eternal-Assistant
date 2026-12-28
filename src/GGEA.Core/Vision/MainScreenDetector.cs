@@ -65,6 +65,7 @@ public sealed class MainScreenDetector
 
     /// <summary>等待器读取同一组确认参数，避免表现层复制帧数与间隔。</summary>
     internal MainScreenDetectorOptions Options => _options;
+    internal OnnxTextRecognizer? TextOcr => _failureDiagnostics?.TextOcr;
 
     /// <summary>创建只读检测器；取证和导航由流程服务负责，检测器不保存任何流程状态。</summary>
     public MainScreenDetector(IAdbService adb, TemplateMatcher matcher, IGgeaLog log,

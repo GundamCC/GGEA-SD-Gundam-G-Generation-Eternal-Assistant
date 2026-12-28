@@ -9,6 +9,9 @@ namespace GGEA.App.Automation;
 public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService adb, IGgeaLog log,
     RecognitionEvidence? evidence = null)
 {
+    // 主页左上角与子页返回重叠。计时覆盖取图、识别、暂停及设备预检，过期后只能重新取证。
+    private const int BackEvidenceLifetimeMs = 2000;
+
     /// <summary>打开已有游戏标签后只读确认，避免在主界面等待标题画面。</summary>
     public Task<bool> IsMainScreenAsync(string serial, CancellationToken ct) => detector.IsMainScreenAsync(serial, ct);
 
@@ -40,7 +43,7 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(timeout);
         var token = budget.Token;
-        var path = new HomeRecoveryPath();
+        using var path = new HomeRecoveryPath(detector.TextOcr);
         var itemDetail = activation is null ? null : new ItemDetailDialogRecognizer();
         var grace = strict ? Math.Min(timeout / 4, 10000) : 0;
         // 只给已确认切换的导航动作留出观察时间。重复帧、未知页和普通轮询均不能续期。
@@ -53,7 +56,7 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
             budget.CancelAfter(TimeSpan.FromMilliseconds(next - now));
         }
         // 主画面请求仅在当前页面防重。若被弹窗或子页截住，完成有证据的关闭或返回后才允许重新定位入口。
-        var homeClicked = false;
+        ScreenImage? homeOrigin = null;
         var requireKnownPage = strict;
         var activationClicked = false;
         RecognitionFrame? lastFrame = null;
@@ -69,7 +72,7 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
                 log.Info(L.Text("恢复主界面时发现道具详情，点击关闭后重新确认当前页面。"));
                 AllowTransition();
                 await adb.TapAsync(serial, close.CenterX, close.CenterY, token);
-                homeClicked = false;
+                homeOrigin = null;
                 lastFrame = null;
                 await Task.Delay(Math.Max(0, settleDelayMs), token);
             }
@@ -84,6 +87,7 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
             {
                 token.ThrowIfCancellationRequested();
                 if (stopWhen is not null && await stopWhen(token)) return false;
+                var captureStarted = Environment.TickCount64;
                 var observation = await detector.ObserveAsync(serial, activation is not null && !activationClicked, token);
                 lastFrame = observation.Frame;
                 lastState = observation.State;
@@ -110,13 +114,13 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
 
                 if (activation is not null && !activationClicked)
                 {
-                    if (observation.State == MainScreenButtonState.Inactive && !homeClicked)
+                    if (observation.State == MainScreenButtonState.Inactive && homeOrigin is null)
                     {
                         var match = observation.Match!;
                         log.Info($"识别到未选中主界面按钮（{match.Confidence:P1}），点击: ({match.CenterX}, {match.CenterY})");
                         AllowTransition();
                         await adb.TapAsync(serial, match.CenterX, match.CenterY, token);
-                        homeClicked = true;
+                        homeOrigin = lastFrame!.Screen;
                         requireKnownPage = true;
                         lastFrame = null;
                         await Task.Delay(Math.Max(0, settleDelayMs), token);
@@ -134,19 +138,37 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
                                 continue;
                             }
                             // 公告探测会额外截图，返回按钮必须重新取当前帧，不能点击探测前的旧坐标。
+                            captureStarted = Environment.TickCount64;
                             observation = await detector.ObserveAsync(serial, includeBackButton: true, token);
                             lastFrame = observation.Frame;
                             lastState = observation.State;
                             if (await HandleItemDetailAsync(lastFrame)) continue;
                         }
-                        if (await Task.Run(() => path.Next(observation, requireKnownPage, token), token) is { } back)
+                        if (await Task.Run(() => path.Next(observation, requireKnownPage, homeOrigin, token), token) is { } exit)
                         {
-                            if (requireKnownPage && lastFrame is not null) await detector.CheckFailureAsync(lastFrame.Screen, token);
+                            if ((requireKnownPage || exit.Page == HomeRecoveryPath.Page.Profile) && lastFrame is not null)
+                                await detector.CheckFailureAsync(lastFrame.Screen, token);
                             token.ThrowIfCancellationRequested();
-                            log.Info($"主界面按钮未命中，点击返回按钮（{back.Confidence:P1}）: ({back.CenterX}, {back.CenterY})");
+                            var back = exit.Button;
+                            var expiresAt = captureStarted + BackEvidenceLifetimeMs;
+                            var sent = adb is INavigationTapGuard guard
+                                ? await guard.TryTapNavigationAsync(serial, back.CenterX, back.CenterY, expiresAt,
+                                    screen => !detector.IsMainScreen(screen, token) && path.StillOnPage(exit, screen, token), token)
+                                : await adb.TryTapBeforeAsync(serial, back.CenterX, back.CenterY, expiresAt, token);
+                            if (!sent)
+                            {
+                                // 已知页面切走后，后续残影不能退化为仅凭通用箭头授权返回。
+                                if (exit.Page != HomeRecoveryPath.Page.Generic) requireKnownPage = true;
+                                log.Info(L.Text("返回前画面已变化或截图已过期，取消本次点击并重新识别。"));
+                                await Task.Delay(Math.Max(1, pollIntervalMs), token);
+                                continue;
+                            }
+                            path.Sent(exit);
+                            if (exit.Page == HomeRecoveryPath.Page.Profile)
+                                log.Info(L.Text("已从玩家资料页点击返回，正在确认主画面。"));
+                            else log.Info($"主界面按钮未命中，点击返回按钮（{back.Confidence:P1}）: ({back.CenterX}, {back.CenterY})");
                             AllowTransition();
-                            await adb.TapAsync(serial, back.CenterX, back.CenterY, token);
-                            homeClicked = false;
+                            homeOrigin = null;
                             lastFrame = null;
                             await Task.Delay(Math.Max(0, settleDelayMs), token);
                             continue;

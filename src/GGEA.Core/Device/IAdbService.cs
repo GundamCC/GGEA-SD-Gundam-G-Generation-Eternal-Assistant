@@ -6,6 +6,13 @@ internal interface IRecoverableScreenshotSource
     Task<byte[]> RetryScreenshotAsync(string serial, bool alternateChannel, CancellationToken ct);
 }
 
+/// <summary>借用设备输入前本来就要取的原帧撤销已切页的导航，不再取图或重新定位按钮。</summary>
+internal interface INavigationTapGuard
+{
+    Task<bool> TryTapNavigationAsync(string serial, int x, int y, long expiresAt,
+        Func<Vision.ScreenImage, bool> pageStillVisible, CancellationToken ct);
+}
+
 /// <summary>
 /// ADB 操作接口，方便测试时用假实现替换。
 /// </summary>

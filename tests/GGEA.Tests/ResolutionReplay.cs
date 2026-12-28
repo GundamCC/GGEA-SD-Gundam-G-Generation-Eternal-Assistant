@@ -7,12 +7,16 @@ namespace GGEA.Tests;
 internal static class ResolutionReplay
 {
     internal static byte[] Png(byte[] original, int width, int height)
+        => new GameResolution(width, height).Normalize(DevicePng(original, width, height));
+
+    // 接入 AutomationDevice 的回放保留设备尺寸，避免提前归一化掩盖输入坐标换算问题。
+    internal static byte[] DevicePng(byte[] original, int width, int height)
     {
         using var source = Cv2.ImDecode(original, ImreadModes.Color);
         using var device = new Mat();
         Cv2.Resize(source, device, new Size(width, height),
             interpolation: width < source.Width ? InterpolationFlags.Area : InterpolationFlags.Linear);
-        return new GameResolution(width, height).Normalize(device.ToBytes(".png"));
+        return device.ToBytes(".png");
     }
 
     internal static ScreenImage Screen(byte[] original, int width, int height) =>

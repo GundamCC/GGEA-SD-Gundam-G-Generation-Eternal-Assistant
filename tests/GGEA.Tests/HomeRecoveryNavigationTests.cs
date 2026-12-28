@@ -1,0 +1,156 @@
+using GGEA.App.Automation;
+using GGEA.App.Device;
+using GGEA.App.Vision;
+
+namespace GGEA.Tests;
+
+/// <summary>从导航入口回放旧页、切页和已误入资料页的路径，核对实际出手的帧与落点。</summary>
+public sealed class HomeRecoveryNavigationTests
+{
+    private const string Stage = "resources/templates/stage/title_stage.png";
+    private static readonly string Back = MainScreenDetector.DefaultOptions.BackTemplatePath;
+    private static readonly string Inactive = MainScreenDetector.DefaultOptions.InactiveTemplatePath;
+    private static readonly string Activated = MainScreenDetector.DefaultOptions.ActivatedTemplatePath;
+
+    private static byte[] Frame(int width, params (string Path, int X, int Y)[] assets)
+    {
+        var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
+        foreach (var (path, x, y) in assets) DismantleEntryTests.Paste(pixels, path, x, y);
+        return TestImageFactory.ThroughResolution(ImageCodec.EncodePng(pixels, 1920, 1080), width);
+    }
+
+    private static MainScreenNavigator Navigator(IAdbService adb)
+    {
+        var log = new TestLog();
+        return new MainScreenNavigator(new MainScreenDetector(adb, new TemplateMatcher(), log), adb, log);
+    }
+
+    private static async Task<List<int>> Run(FakeAdbService adb, bool strict = false)
+    {
+        var taps = new List<int>();
+        adb.TapFailure = (_, _) => { taps.Add(adb.ScreenshotCount); return null; };
+        var navigator = Navigator(adb);
+        Assert.True(strict
+            ? await navigator.RecoverAfterFailureAsync("s", 15000, 0, 165, 1032, default, 1)
+            : await navigator.RecoverAsync("s", 15000, 0, 165, 1032, pollIntervalMs: 1));
+        return taps;
+    }
+
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(1600, 900)]
+    [InlineData(1920, 1080)]
+    [InlineData(2560, 1440)]
+    public async Task UpgradeStageFadesWithoutSendingBackToAvatar(int width, int height)
+    {
+        var adb = new FakeAdbService(Frame(width, (Inactive, 27, 984)));
+        var before = HomeRecoveryReplay.Frame("before-click.png", width, height) ??
+            Frame(width, ("resources/templates/stage/upgrade_stage.png", 218, 16), (Back, 40, 12));
+        var transition = HomeRecoveryReplay.Frame("after-click.png", width, height) ?? Frame(width);
+        var home = Frame(width, (Activated, 20, 978));
+        adb.EnqueueScreenshots(before, transition, home, home);
+        Assert.Equal(new[] { 1, 4 }, await Run(adb));
+        Assert.All(adb.Taps, tap => Assert.True(tap.Y > 950));
+    }
+
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(1600, 900)]
+    [InlineData(1920, 1080)]
+    [InlineData(2560, 1440)]
+    public async Task ProfileNeedsArrowAndReturnsOnlyOnceAfterTransition(int width, int height)
+    {
+        var profile = HomeRecoveryReplay.Frame("frame.png", width, height);
+        if (profile is null) return;
+        var masked = ImageCodec.DecodePng(profile);
+        for (var y = 0; y < 112; y++) Array.Clear(masked.Bgra, y * masked.Width * 4, 225 * 4);
+        var adb = new FakeAdbService(ImageCodec.EncodePng(masked.Bgra, masked.Width, masked.Height));
+        var home = Frame(width, (Activated, 20, 978));
+        adb.EnqueueScreenshots(HomeRecoveryReplay.Frame("after-click.png", width, height)!, profile,
+            HomeRecoveryReplay.Frame("final.png", width, height)!, home, home);
+        Assert.Equal(new[] { 3, 5 }, await Run(adb, strict: true));
+        // 资料页命中的是 history_back 的箭头中心，通用返回按钮的外框在本页未命中。
+        Assert.Equal((122, 48), adb.Taps[0]);
+        Assert.Equal((165, 1032), adb.Taps[1]);
+        Assert.Equal(6, adb.ScreenshotCount);
+    }
+
+    [Fact]
+    public async Task SamePageWithFooterGoneDoesNotInterruptHome()
+    {
+        var adb = new FakeAdbService(Frame(1920, (Stage, 219, 12), (Inactive, 27, 984)));
+        var home = Frame(1920, (Activated, 20, 978));
+        adb.EnqueueScreenshots(Frame(1920, (Stage, 219, 12), (Back, 30, 12)), home, home);
+        Assert.Equal(new[] { 1, 3 }, await Run(adb));
+    }
+
+    [Fact]
+    public async Task ExpiredCaptureCannotConsumeThePagesOnlyReturn()
+    {
+        var menu = Frame(1920, (Stage, 219, 12), (Back, 30, 12));
+        var home = Frame(1920, (Activated, 20, 978));
+        var adb = new FakeAdbService(menu)
+        {
+            BeforeScreenshotAsync = (n, ct) => n == 1 ? Task.Delay(2100, ct) : Task.CompletedTask
+        };
+        adb.EnqueueScreenshots(menu, home, home);
+        Assert.Equal(new[] { 2, 3 }, await Run(adb));
+    }
+
+    [Fact]
+    public async Task DeviceVetoesPageChangesWithoutRequiringTwoFramesOfTheArrow()
+    {
+        var menu = Frame(1920, (Stage, 219, 12), (Back, 30, 12));
+        var home = Frame(1920, (Activated, 20, 978));
+        var transition = HomeRecoveryReplay.Frame("after-click.png", 1920, 1080) ?? Frame(1920);
+        // 两次预检分别见到主页和过渡帧。第三次预检只有原标题，箭头已消失。
+        byte[][] frames = [menu, home, menu, transition, menu, Frame(1920, (Stage, 219, 12)), home, home, home];
+        var inputs = await RunDevice(frames);
+        Assert.Equal(new[] { 6, 8 }, inputs.Select(input => input.Frame));
+        Assert.Contains("input tap 112 ", inputs[0].Command);
+        Assert.EndsWith("input tap 165 1032", inputs[1].Command);
+    }
+
+    [Theory]
+    [InlineData(1280, 720, 81, 32)]
+    [InlineData(1600, 900, 102, 40)]
+    [InlineData(1920, 1080, 122, 48)]
+    [InlineData(2560, 1440, 163, 64)]
+    public async Task DeviceUsesProfileArrowOnlyAfterRealTransition(int width, int height, int x, int y)
+    {
+        var profile = HomeRecoveryReplay.Frame("frame.png", 1920, 1080);
+        if (profile is null) return;
+        byte[] Raw(byte[] png) => width == 1920 ? png : ResolutionReplay.DevicePng(png, width, height);
+        var start = Raw(Frame(1920, (Inactive, 27, 984)));
+        var before = Raw(HomeRecoveryReplay.Frame("before-click.png", 1920, 1080)!);
+        var transition = Raw(HomeRecoveryReplay.Frame("after-click.png", 1920, 1080)!);
+        var masked = ImageCodec.DecodePng(profile);
+        for (var row = 0; row < 112; row++) Array.Clear(masked.Bgra, row * masked.Width * 4, 225 * 4);
+        var noArrow = Raw(ImageCodec.EncodePng(masked.Bgra, masked.Width, masked.Height));
+        var player = Raw(profile);
+        var home = Raw(Frame(1920, (Activated, 20, 978)));
+        // 发送前的预检只能看到资料页标识，按钮仅第一帧可见。发送后资料页残留不重发。
+        var inputs = await RunDevice([start, start, before, transition, player, noArrow, player, home, home, home]);
+        Assert.Equal(new[] { 2, 6, 9 }, inputs.Select(input => input.Frame));
+        Assert.Equal($"-s s shell input tap {x} {y}", inputs[1].Command);
+    }
+
+    private static async Task<List<(int Frame, string Command)>> RunDevice(byte[][] frames)
+    {
+        var i = 0;
+        var inputs = new List<(int Frame, string Command)>();
+        var transport = new AdbService("adb.exe", new TestLog())
+        {
+            DeviceBytesAsync = (_, _, _) => Task.FromResult(frames[i++]),
+            DeviceTextAsync = (args, _, _) =>
+            {
+                if (args.Contains("input")) inputs.Add((i, string.Join(" ", args)));
+                return Task.FromResult("");
+            }
+        };
+        var navigator = Navigator(new AutomationDevice(transport));
+        Assert.True(await navigator.RecoverAsync("s", 15000, 0, 165, 1032, pollIntervalMs: 1));
+        Assert.Equal(frames.Length, i);
+        return inputs;
+    }
+}
