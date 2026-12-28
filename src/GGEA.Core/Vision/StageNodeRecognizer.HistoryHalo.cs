@@ -13,20 +13,24 @@ public sealed partial class StageNodeRecognizer
         {
             for (var x = roi.X + 108; x < roi.X + roi.Width - 108; x++)
             {
-                int upper = 0, middle = 0, lower = 0;
+                int upper = 0, middle = 0, lower = 0, strongPairs = 0;
                 for (var dy = -14; dy <= 14; dy++)
                 {
                     // 同一水平线上必须同时命中半轴 102×24 的两侧，且上、下端均向内收拢。
                     var radius = (int)Math.Round(102 * Math.Sqrt(1 - dy * dy / 576.0));
-                    if (ThinEdge(x - radius, y + dy) && ThinEdge(x + radius, y + dy))
+                    bool left = ThinEdge(x - radius, y + dy), right = ThinEdge(x + radius, y + dy);
+                    // ANOTHER 的亮背景会让一侧红通道饱和。另一侧仍须有原亮边，不能凭单弧猜选中。
+                    if (left && right || left && BrightBackgroundEdge(x + radius, y + dy) ||
+                        right && BrightBackgroundEdge(x - radius, y + dy))
                     {
+                        if (left && right) strongPairs++;
                         if (dy <= -8) upper++;
                         else if (dy >= 8) lower++;
                         else middle++;
                     }
                     if (dy == -8 && upper < 4 || dy == 7 && middle < 8) break;
                 }
-                if (upper >= 4 && middle >= 8 && lower >= 4 && upper + middle + lower >= 18)
+                if (upper >= 4 && middle >= 8 && lower >= 4 && (strongPairs >= 18 || upper + middle + lower >= 22))
                     rings.Add(new Roi(x - 102, y - 24, 204, 48));
             }
         }
@@ -43,6 +47,19 @@ public sealed partial class StageNodeRecognizer
                 if (red >= 220 && data[i + 1] >= 205 && data[i] <= 190 && red - data[i] >= 50 &&
                     red - background >= 18) return true;
             }
+            return false;
+        }
+
+        bool BrightBackgroundEdge(int x, int y)
+        {
+            var data = screen.Bgra;
+            var center = (y * screen.Width + x) * 4;
+            // 黄弧叠在浅色背景上仍有局部绿通道峰值。扣除红、蓝分量，排除白色高光和均匀黄底。
+            int Contrast(int i) => 2 * data[i + 1] - data[i + 2] - data[i];
+            var background = Math.Max(Contrast(center - 24), Contrast(center + 24));
+            for (var i = center - 8; i <= center + 8; i += 4)
+                if (data[i + 2] >= 245 && data[i + 1] >= 230 && data[i + 1] - data[i] >= 30 &&
+                    Contrast(i) - background >= 6) return true;
             return false;
         }
     }

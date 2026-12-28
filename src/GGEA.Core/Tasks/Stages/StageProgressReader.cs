@@ -43,11 +43,13 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                 await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
                 // 只读取新帧。复用选中节点的多帧确认，不点击 NEXT 或重新进入作品。
                 node = await nodes.RecognizeSelectedAsync(serial, work, ct);
+                if (node is { NextTrackUnlocked: true }) return node;
                 if (node?.Position is not null && node.State is WorkStageNodeState.Incomplete
                     or WorkStageNodeState.Cleared or WorkStageNodeState.Completed) break;
             } while (Environment.TickCount64 < until);
             log.Info($"关卡战后复核：{node?.Kind} {node?.Number}，状态 {node?.State ?? WorkStageNodeState.Unknown}。");
         }
+        if (node is { NextTrackUnlocked: true }) return node;
         // 挑战模式与普通主线共用出击按钮。未读到关卡或状态时，不能沿用普通主线的入口回退。
         if (Challenge && (node?.Position is null || node.State == WorkStageNodeState.Unknown))
         {
@@ -69,7 +71,8 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
         // 游戏负责自动选中下一关。观察失败不能触发 NEXT 重选，更不能阻止后续识别实际出击按钮。
         if (nodes is StageNodeRecognizer failedRecognizer)
             await failedRecognizer.SaveLastFailureAsync(serial);
-        log.Info("当前关卡编号未识别，沿用游戏当前选择，继续检查出击入口。");
+        log.Info(work.Track == HistoryTrack.Default ? "当前关卡编号未识别，沿用游戏当前选择，继续检查出击入口。"
+            : $"尚未确认 {work.Track} 页签内的关卡编号，等待选中状态。");
         return StageNodeRecognition.Unidentified;
     }
 
@@ -104,11 +107,14 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
         var until = ActiveTickCount + ProgressTimeoutMs;
         for (var attempt = 0; ; attempt++)
         {
-            var next = await PageObservation.ReadAsync(async () =>
+            var (next, unlocked) = await PageObservation.ReadAsync(async () =>
             {
                 var screen = await automation.CaptureScreenAsync(serial, ct);
-                return await Task.Run(() => nextRecognizer.RecognizeNext(screen, work, ct), ct);
+                return await Task.Run(() => nextRecognizer is HistoryStageNodeRecognizer history
+                    ? history.ObserveNext(screen, work, ct)
+                    : (nextRecognizer.RecognizeNext(screen, work, ct), false), ct);
             }, ct);
+            if (unlocked) return StageNodeRecognition.AnotherUnlocked;
             if (next is not null)
             {
                 var first = previous;
@@ -129,6 +135,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                         if (!next.AlreadySelected && next.Position != current.Position) return current;
                         // 不用旧帧或 NEXT 单独授权出击。同关重打仍须由下轮明确的未通过状态触发。
                         var actual = await ReadSelectedNodeAsync(serial, work, ct);
+                        if (actual is { NextTrackUnlocked: true }) return actual;
                         return actual?.Position == next.Position && actual.State != WorkStageNodeState.Unknown
                             ? actual : current;
                     }
@@ -157,6 +164,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                     {
                         ct.ThrowIfCancellationRequested();
                         var selected = await ReadSelectedNodeAsync(serial, work, ct);
+                        if (selected is { NextTrackUnlocked: true }) return selected;
                         if (selected?.Position == next.Position && (selected.State == WorkStageNodeState.Incomplete || selected.HasPassed))
                             return selected;
                         if (!Challenge && confirmation >= 4 && current.Position is not null && selected?.Position == current.Position)
@@ -182,6 +190,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
         }
         // NEXT 消失可能是游戏已自动切关。用最后一帧的实际选择收尾，不把进入等待前的旧关当成超时现场。
         var final = await ReadSelectedNodeAsync(serial, work, ct);
+        if (final is { NextTrackUnlocked: true }) return final;
         if (final?.Position is { } movedTo && current.Position is { } from && movedTo.OverallIndex > from.OverallIndex &&
             (!Challenge || final.State == WorkStageNodeState.Incomplete || final.HasPassed))
             return final;

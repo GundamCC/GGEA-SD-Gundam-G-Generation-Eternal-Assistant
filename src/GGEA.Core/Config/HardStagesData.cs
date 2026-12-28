@@ -2,6 +2,9 @@ using System.Text.Json.Serialization;
 
 namespace GGEA.App.Config;
 
+/// <summary>仅推图会话使用。普通历史作品没有页签，双页签作品内的编号各自从 1 开始。</summary>
+internal enum HistoryTrack { Default, Normal, Another }
+
 /// <summary>
 /// Hard 关卡数据集合（维护文件 resources/hard_stages.json）。
 /// </summary>
@@ -44,10 +47,14 @@ public sealed class HardStageEntry
     [JsonPropertyName("anotherCount")]
     public int AnotherCount { get; set; }
 
+    [JsonIgnore]
+    internal HistoryTrack Track { get; init; }
+
     // 独立页签内关号从一重新开始，按页签内的末关确认完成。
     internal HardStageEntry ForHistoryTab(bool another) => new()
     {
         Id = Id, Work = Work, Screenshot = Screenshot, InferFinalBoss = false,
+        Track = another ? HistoryTrack.Another : HistoryTrack.Normal,
         NormalCount = another ? AnotherCount : NormalCount
     };
 

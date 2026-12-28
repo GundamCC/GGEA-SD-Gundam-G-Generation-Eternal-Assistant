@@ -26,6 +26,11 @@ public sealed record StageNodeRecognition(
     /// <summary>战后 NEXT 明确指向本关，且新帧仍选中该未通关节点。单独的旧选中框不能授权再次出击。</summary>
     internal bool SelectedByNext { get; init; }
 
+    // 页签解锁只能证明上一条轨道已完成，不提供可点击的关卡坐标或整部作品的攻略度。
+    internal bool NextTrackUnlocked { get; private init; }
+    internal static StageNodeRecognition AnotherUnlocked { get; } = new(0, 0, WorkStageKind.Unknown,
+        null, WorkStageNodeState.Unknown, null, "已确认 ANOTHER 解锁。") { NextTrackUnlocked = true };
+
     /// <summary>只表明编号观察缺失，不伪造节点、坐标、未通关状态或作品进度。</summary>
     public static StageNodeRecognition Unidentified { get; } = new(0, 0, WorkStageKind.Unknown,
         null, WorkStageNodeState.Unknown, null, "当前关卡编号未识别，沿用游戏当前选择。");
@@ -791,8 +796,40 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
                 expected.Width, expected.Height, .95, mask: template.Mask);
             if (hit is not null && HasBadgeColors(screen, new(area.X + hit.X, area.Y + hit.Y, hit.Width, hit.Height),
                 template, static (r, g, b) => r >= 210 && g >= 180 && g - b >= 50)) return true;
+            // 历史轨道的流光能把橙色底板照成亮黄色。复核原遮罩内的纹理，并区分浅黄文字与橙色间隙。
+            if (_layout == StageNodeLayout.History &&
+                MatchHistoryNewTexture(observed, expected, template.Mask) is { } lit &&
+                HasBadgeColors(screen, new(area.X + lit.X, area.Y + lit.Y, lit.Width, lit.Height),
+                    template, static (r, g, b) => r >= 210 && g >= 180 && b >= 70 && g - b >= 50)) return true;
         }
         return false;
+    }
+
+    private static TemplateMatchResult? MatchHistoryNewTexture(ScreenImage observed, ScreenImage expected, byte[] mask)
+    {
+        if (observed.Width < expected.Width || observed.Height < expected.Height) return null;
+        using var frame = Mat.FromPixelData(observed.Height, observed.Width, MatType.CV_8UC4, observed.Bgra);
+        using var badge = Mat.FromPixelData(expected.Height, expected.Width, MatType.CV_8UC4, expected.Bgra);
+        using var glyph = Mat.FromPixelData(expected.Height, expected.Width, MatType.CV_8UC1, mask);
+        using var search = new Mat();
+        using var reference = new Mat();
+        using var scores = new Mat();
+        ReadLetterContrast(frame, search);
+        ReadLetterContrast(badge, reference);
+        Cv2.MatchTemplate(search, reference, scores, TemplateMatchModes.CCoeffNormed, glyph);
+        Cv2.MinMaxLoc(scores, out _, out double score, out _, out var at);
+        return score is >= .95 and <= 1.001
+            ? new(new Roi(at.X, at.Y, expected.Width, expected.Height), score) : null;
+
+        // 发光时红通道整块饱和。以绿色为主，蓝色仍保留文字边缘，避免把纯黄光柱当作 NEW。
+        static void ReadLetterContrast(Mat image, Mat output)
+        {
+            using var green = new Mat();
+            using var blue = new Mat();
+            Cv2.ExtractChannel(image, green, 1);
+            Cv2.ExtractChannel(image, blue, 0);
+            Cv2.AddWeighted(green, 2.0 / 3, blue, 1.0 / 3, 0, output);
+        }
     }
 
     // 黄色选中光会改变台座亮度。用材质纹理与亮度共同区分灰台座和青色通关台座。

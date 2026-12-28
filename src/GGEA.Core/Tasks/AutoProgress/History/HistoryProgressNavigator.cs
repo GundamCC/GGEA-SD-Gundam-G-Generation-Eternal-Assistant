@@ -15,18 +15,19 @@ public sealed class HistoryProgressNavigator(AutomationService automation, Histo
     private readonly Lazy<IglooTabRecognizer> iglooTabs = new(() => new());
 
     // 只在同帧已确认本作品的关卡轨道上切页。切换动作只发送一次，等待新帧的选中态。
-    internal async Task<IglooTabState> WaitForIglooTabAsync(bool selectAnother, CancellationToken ct)
+    internal async Task<IglooTabState> WaitForIglooTabAsync(bool selectAnother, CancellationToken ct, bool allowLocked = false)
     {
         bool tapped = false;
         var deadline = Environment.TickCount64 + GameTiming.ShortRecognitionTimeoutMs;
         do
         {
             var frame = await automation.CaptureScreenAsync(serial, ct);
-            var page = await Task.Run(() => vision.Inspect(frame, work.Id, ct), ct);
-            if (page.Page == HistoryPageKind.StageNodes && page.DetailWorkId == work.Id)
+            // 进入轨道时已确认页面。页签切换期间标题可能淡出，左下作品与页签仍须来自同一帧。
+            if (await Task.Run(() => vision.ReadTrackWorkId(frame, ct), ct) == work.Id)
             {
                 var state = iglooTabs.Value.Read(frame, ct);
-                if (state == IglooTabState.Another || (!selectAnother && state != IglooTabState.Unknown))
+                if (state == IglooTabState.Another || (!selectAnother && state != IglooTabState.Unknown) ||
+                    (allowLocked && !tapped && state == IglooTabState.Locked))
                     return state;
                 if (state == IglooTabState.Available && !tapped)
                 {
@@ -43,13 +44,13 @@ public sealed class HistoryProgressNavigator(AutomationService automation, Histo
         Func<HardStageEntry, bool, CancellationToken, Task<AutoProgressResult>> runTrack, CancellationToken token)
     {
         int normalBattles = 0;
-        if (await WaitForIglooTabAsync(false, token) == IglooTabState.Locked)
+        if (await WaitForIglooTabAsync(true, token, allowLocked: true) == IglooTabState.Locked)
         {
             var normal = await runTrack(work.ForHistoryTab(false), false, token);
             if (!normal.Completed) return normal;
             normalBattles = normal.CompletedStages;
+            await WaitForIglooTabAsync(true, token);
         }
-        await WaitForIglooTabAsync(true, token);
         var result = await runTrack(work.ForHistoryTab(true), true, token);
         return result with { CompletedStages = normalBattles + result.CompletedStages };
     }
@@ -205,6 +206,17 @@ public sealed class HistoryProgressNavigator(AutomationService automation, Histo
         var message = L.Text("历史作品身份或当前页面不符，停止后续点击。");
         if (id is null) throw new MissingPageEvidenceException(message);
         throw new InvalidOperationException(message);
+    }
+
+    /// <summary>先确认本帧所属作品和页签，再按当前轨道解释编号。ANOTHER 解锁后不能再按 NORMAL 读取。</summary>
+    internal bool HasUnlockedNextTrack(ScreenImage screen, HardStageEntry track, CancellationToken ct)
+    {
+        RequireTrackIdentity(screen, ct);
+        if (track.Track == HistoryTrack.Default) return false;
+        var state = iglooTabs.Value.Read(screen, ct);
+        if (state == IglooTabState.Unknown || track.Track == HistoryTrack.Another && state != IglooTabState.Another)
+            throw new MissingPageEvidenceException(L.Text("未确认 MS IGLOO 目标页签，已停止出击。"));
+        return track.Track == HistoryTrack.Normal && state is IglooTabState.Available or IglooTabState.Another;
     }
 
     private void Require(HistoryStageObservation observation, HistoryPageKind page)

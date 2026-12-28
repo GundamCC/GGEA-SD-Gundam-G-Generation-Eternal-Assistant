@@ -49,35 +49,26 @@ public partial class MainWindow
         var bossInitialFormation = new AutoFormationSession();
         async Task<AutoProgressResult> RunTrack(HardStageEntry track, bool another, CancellationToken token)
         {
-            bool normalCleared = false;
-            async Task ConfirmTrack(CancellationToken check)
+            async Task ConfirmPage(CancellationToken check)
             {
+                // 双页签由节点读取器同帧交接，避免用战后第一张旧画面固定后续页签。
                 if (work.AnotherCount == 0) await navigation.WaitForPageAsync(HistoryPageKind.StageNodes, check);
-                else if ((await navigation.WaitForIglooTabAsync(another, check) == IglooTabState.Another) != another)
-                    throw new InvalidOperationException(L.Text("未确认 MS IGLOO 目标页签，已停止出击。"));
             }
-            var runner = new StageProgressSession(serial, reader, (_, check) => ConfirmTrack(check), async (node, battleToken) =>
+            var runner = new StageProgressSession(serial, reader, (_, check) => ConfirmPage(check), async (node, battleToken) =>
             {
-                await ConfirmTrack(battleToken);
+                await ConfirmPage(battleToken);
+                if (work.AnotherCount > 0 && await navigation.WaitForIglooTabAsync(false, battleToken) !=
+                    (another ? IglooTabState.Another : IglooTabState.Locked))
+                    throw new InvalidOperationException(L.Text("未确认 MS IGLOO 目标页签，已停止出击。"));
                 var firstStage = node is { Kind: WorkStageKind.Normal, Number: 1, Position.OverallIndex: 1, HasPassed: false };
-                var battle = await stageBattle.RunAsync(serial, settings, node.Kind, report, battleToken,
+                return await stageBattle.RunAsync(serial, settings, node.Kind, report, battleToken,
                     initialFormation: firstStage ? stageInitialFormation : null);
-                if (work.AnotherCount > 0 && !another && battle.Completed && !battle.NeedsWorkNavigation &&
-                    (node.Number is null || node.Number == track.NormalCount))
-                {
-                    normalCleared = await navigation.WaitForIglooTabAsync(false, battleToken) is
-                        IglooTabState.Available or IglooTabState.Another;
-                    if (normalCleared) return battle with { NeedsWorkNavigation = true };
-                }
-                return battle;
-            }, ConfirmTrack, async (_, restoreToken) =>
+            }, ConfirmPage, async (_, restoreToken) =>
             {
-                if (normalCleared) return true;
                 var overview = await navigation.OpenOverviewAsync(restoreToken);
                 if (overview.Stage == HistoryCompletion.Complete) return true;
                 await navigation.OpenPartAsync(HistoryProgressStep.Stage, restoreToken);
-                if (work.AnotherCount > 0 && !another)
-                    return await navigation.WaitForIglooTabAsync(false, restoreToken) is IglooTabState.Available or IglooTabState.Another;
+                if (another) await navigation.WaitForIglooTabAsync(true, restoreToken);
                 return false;
             });
             return await runner.RunAsync([track], report, token);

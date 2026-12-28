@@ -55,6 +55,49 @@ public sealed class AutoProgressRunner
         }
     }
 
+    /// <summary>页签、节点采样和 NEXT 复核共用剩余时间。暂停时设备时钟冻结，恢复后只等尚未用掉的时间。</summary>
+    private async Task<StageNodeRecognition?> ReadUntilAsync(HardStageEntry work, long deadline, CancellationToken ct)
+    {
+        if (ActiveTickCount() >= deadline) return null;
+        using var read = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var stopTimer = new CancellationTokenSource();
+        var timer = CancelWhenExpiredAsync();
+        try
+        {
+            // 必须等待本轮设备操作退出，不能在超时后留下可能继续截图或点击的任务。
+            var node = await _readCurrentWork(work, read.Token);
+            return read.IsCancellationRequested ? null : node;
+        }
+        catch (OperationCanceledException) when (read.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            return null;
+        }
+        finally
+        {
+            stopTimer.Cancel();
+            await timer;
+        }
+
+        async Task CancelWhenExpiredAsync()
+        {
+            try
+            {
+                while (deadline - ActiveTickCount() is var remaining && remaining > 0)
+                    await Task.Delay((int)remaining, stopTimer.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (stopTimer.IsCancellationRequested) { return; }
+            await read.CancelAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static string ProgressTimeout(HardStageEntry work, StageNodeRecognition node)
+    {
+        var kind = node.Kind == WorkStageKind.Unknown ? L.Text("未识别") : StageNodeRecognizer.GetKindText(node.Kind);
+        var number = node.Number?.ToString() ?? "?";
+        var state = L.Text(StageNodeRecognizer.GetStateText(node.State));
+        return L.Format($"作品 {work.Work} 等待关卡推进超时，期望确认下一关、NEXT 或通关状态，最后观察到 {kind} {number}，状态 {state}，已停止出击。");
+    }
+
     private async Task<AutoProgressResult> RunCoreAsync(IReadOnlyList<HardStageEntry> works,
         Action<string> report, RunProgress progress, CancellationToken ct)
     {
@@ -72,6 +115,7 @@ public sealed class AutoProgressRunner
             WorkStagePosition? waitingAfter = null;
             bool waitingForSelection = false;
             long? progressDeadline = null;
+            var lastObservation = StageNodeRecognition.Unidentified;
             // 只记录本作品最近一次成功结算的已知节点；未知编号或失败战斗不提供推进依据。
             WorkStagePosition? lastBattlePosition = null;
             for (var visit = 0; visit <= total + 3;)
@@ -95,8 +139,21 @@ public sealed class AutoProgressRunner
                 }
                 // 战斗返回的页面证据决定是否重入；识别失败不能触发每关回主界面的隐式兜底。
                 var readStarted = ActiveTickCount();
-                var node = needsWorkNavigation ? await _openWork(work, ct) : await _readCurrentWork(work, ct);
+                var readDeadline = progressDeadline ?? readStarted + ProgressTimeoutMs;
+                var node = needsWorkNavigation ? await _openWork(work, ct) : await ReadUntilAsync(work, readDeadline, ct);
                 ct.ThrowIfCancellationRequested();
+                // 同步识别可能越过截止点才返回。迟到的画面仅供诊断，不能授权出击。
+                if (node is null || !needsWorkNavigation && ActiveTickCount() > readDeadline)
+                    return progress.Failed(ProgressTimeout(work, node ?? lastObservation));
+                if (work.Track == HistoryTrack.Normal && node.NextTrackUnlocked)
+                {
+                    // 解锁可以迟于战斗返回。只结算本轨道，整部作品仍需 ANOTHER 和总览复核。
+                    if (lastBattlePosition is not null && creditedPositions.Add(lastBattlePosition)) progress.CompletedStages++;
+                    progress.CompletedWorks++;
+                    finished = true;
+                    report(L.Format($"作品 {work.Work} 已确认 NORMAL 通关，继续 ANOTHER。"));
+                    break;
+                }
                 if (node.State == WorkStageNodeState.Locked)
                     return progress.Failed(L.Text("当前关卡已确认锁定，已停止。"));
                 var position = node.Position;
@@ -142,23 +199,21 @@ public sealed class AutoProgressRunner
                     if (known) waitingAfter = position;
                 }
                 // 已读到编号但台座不明时，即使首次进入也不沿用缺号回退。后续短暂缺号不能解除该保护。
-                bool unresolvedState = !known && (position is not null || progressDeadline is not null);
+                bool unresolvedState = !known && (position is not null || progressDeadline is not null ||
+                    work.Track != HistoryTrack.Default);
                 if (stillAtSettledStage || stillWaitingForNext || node.HasPassed || unresolvedState)
                 {
                     // 首次打开作品还包含从主页导航和加载的时间，给首次未知台座留出独立的复核窗口。
                     progressDeadline ??= (needsWorkNavigation && unresolvedState ? ActiveTickCount() : readStarted)
                         + ProgressTimeoutMs;
                     needsWorkNavigation = false;
+                    lastObservation = node;
                     if (!await GameTiming.WaitForNextObservationAsync(progressDeadline.Value, 1000, ct, ActiveTickCount()))
-                    {
-                        var kind = node.Kind == WorkStageKind.Unknown ? L.Text("未识别") : StageNodeRecognizer.GetKindText(node.Kind);
-                        var number = node.Number?.ToString() ?? "?";
-                        var state = L.Text(StageNodeRecognizer.GetStateText(node.State));
-                        return progress.Failed(L.Format($"作品 {work.Work} 等待关卡推进超时，期望确认下一关、NEXT 或通关状态，最后观察到 {kind} {number}，状态 {state}，已停止出击。"));
-                    }
+                        return progress.Failed(ProgressTimeout(work, node));
                     continue;
                 }
                 progressDeadline = null;
+                lastObservation = StageNodeRecognition.Unidentified;
                 waitingForSelection = false;
                 waitingAfter = null;
                 if (retrySelected && !retriedPositions.Add(position!))

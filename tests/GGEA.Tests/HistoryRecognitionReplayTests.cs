@@ -91,6 +91,82 @@ public sealed class HistoryRecognitionReplayTests
         Assert.Empty(adb.Swipes);
     }
 
+    /// <summary>模拟 NORMAL 7 已结算，先返回旧锁定页，再用诊断包中的两帧接管 ANOTHER 1。</summary>
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(1600, 900)]
+    [InlineData(1920, 1080)]
+    [InlineData(2560, 1440)]
+    public async Task IglooAutoSwitch_CreditsSevenAndEntersAnotherOneWithoutInput(int width, int height)
+    {
+        var path = Environment.GetEnvironmentVariable("GGEA_TEST_IGLOO_ANOTHER_ZIP");
+        if (string.IsNullOrWhiteSpace(path)) return;
+        using var report = ZipFile.OpenRead(path);
+        var first = Read(report, "frame", width, height);
+        var second = Read(report, "recovery", width, height);
+        var locked = ResolutionReplay.Png(File.ReadAllBytes(ConfigService.ResolvePath("Fixtures/Navigation/igtab.png")), width, height);
+        var catalog = HistoryStageCatalog.Load(ConfigService.ResolvePath("resources/history_stages.json"));
+        var series = catalog.Works.Single(w => w.Id == 11);
+        var log = new TestLog();
+        var adb = new FakeAdbService(locked);
+        var matcher = new TemplateMatcher();
+        using var automation = new AutomationService(adb, matcher, log);
+        using var vision = CreateVision();
+        var navigation = new HistoryProgressNavigator(automation, vision, catalog, series, "test", log,
+            _ => throw new InvalidOperationException("不得重进作品"));
+        using var numbers = new OnnxStageNumberRecognizer(TapToNextOcrSamples.SharedOcr);
+        using var nodes = new StageNodeRecognizer(adb, matcher, log, ConfigService.ResolvePath(new AppConfig().StageNodeTemplateDirectory),
+            numberRecognizer: numbers, layout: StageNodeLayout.History);
+        var history = new HistoryStageNodeRecognizer(automation, nodes, navigation);
+        var reader = new StageProgressReader(automation, history, log, new(), (_, _) => Task.CompletedTask);
+        var normal = series.ForHistoryTab(false);
+        var another = series.ForHistoryTab(true);
+        Assert.Null(history.RecognizeNext(first, normal));
+        Assert.True(history.RecognizeNext(first, another)?.AlreadySelected);
+
+        // 进入后标题淡出，NEXT 仅出现一次。两次节点复核使用亮度不同的真实台座。
+        TestImageFactory.PasteBlock(first.Bgra, 1920, 650, 110, 0, 0, 0);
+        TestImageFactory.PasteBlock(second.Bgra, 1920, 650, 110, 0, 0, 0);
+        var singleNext = ImageCodec.EncodePng(first.Bgra, 1920, 1080);
+        foreach (var image in new[] { first, second })
+            TestImageFactory.PasteBlock(image.Bgra, 1920, 160, 105, 150, 216, 0);
+        var dim = ImageCodec.EncodePng(first.Bgra, 1920, 1080);
+        var bright = ImageCodec.EncodePng(second.Bgra, 1920, 1080);
+        var frames = new Queue<byte[]>([locked, locked, singleNext, bright, dim, bright]);
+        adb.ScreenshotProvider = () => frames.Dequeue();
+        var seven = new StageNodeRecognition(400, 565, WorkStageKind.Normal, 7, WorkStageNodeState.Incomplete,
+            new(WorkStageKind.Normal, 7, 7), "NORMAL 7");
+        var battles = new List<(HistoryTrack, int?)>();
+        var result = await navigation.RunIglooTracksAsync(async (track, isAnother, token) =>
+        {
+            if (!isAnother)
+            {
+                var runner = new AutoProgressRunner((_, _) => Task.FromResult(seven),
+                    (work, ct) => reader.ReadAfterBattleAsync("test", work, ct, seven), (node, _) =>
+                    {
+                        battles.Add((track.Track, node.Number));
+                        Assert.Equal(seven, node);
+                        return Task.FromResult(new AutoProgressBattleResult(true, "NORMAL 7 结算"));
+                    });
+                return await runner.RunAsync([track], _ => { }, token);
+            }
+            var session = new StageProgressSession("test", reader, (_, _) => Task.CompletedTask, (node, _) =>
+            {
+                battles.Add((track.Track, node.Number));
+                Assert.Equal(WorkStageNodeState.Incomplete, node.State);
+                Assert.Equal(new WorkStagePosition(WorkStageKind.Normal, 1, 1), node.Position);
+                return Task.FromResult(new AutoProgressBattleResult(false, "已到 ANOTHER 1 出击入口"));
+            });
+            return await session.RunAsync([track], _ => { }, token);
+        }, default);
+        Assert.Equal("已到 ANOTHER 1 出击入口", result.Message);
+        Assert.Equal((false, 0, 1), (result.Completed, result.CompletedWorks, result.CompletedStages));
+        Assert.Equal(new (HistoryTrack, int?)[] { (HistoryTrack.Normal, 7), (HistoryTrack.Another, 1) }, battles);
+        Assert.Empty(frames);
+        Assert.Empty(adb.Taps);
+        Assert.Empty(adb.Swipes);
+    }
+
     /// <summary>MS IGLOO 的左侧事件关卡为 0%，右侧评测实验为 100%。从真实列表进入后不能误报完成。</summary>
     [Theory]
     [InlineData(1280, 720)]

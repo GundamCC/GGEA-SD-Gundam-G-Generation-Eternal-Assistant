@@ -16,6 +16,7 @@ public sealed class HistoryStageNodeRecognizer(AutomationService automation, Sta
     {
         var deadline = Environment.TickCount64 + GameTiming.ShortRecognitionTimeoutMs;
         var previous = await Read();
+        if (previous is { NextTrackUnlocked: true }) return previous;
         StageNodeRecognition? stopEvidence = null;
         // 编号动画或背景叠色可能使单帧失败；有限采样寻找相邻两帧，不因第一帧缺号直接丢弃完成状态。
         while (true)
@@ -28,6 +29,7 @@ public sealed class HistoryStageNodeRecognizer(AutomationService automation, Sta
                 await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
             }
             var next = await Read();
+            if (next is { NextTrackUnlocked: true }) return next;
             if (ConfirmObservation(previous, next) is { } stable)
             {
                 if (stable.Position is not null) return stable;
@@ -43,6 +45,12 @@ public sealed class HistoryStageNodeRecognizer(AutomationService automation, Sta
             var screen = await automation.CaptureScreenAsync(serial, ct);
             return await Task.Run(() =>
             {
+                if (work.Track != HistoryTrack.Default)
+                {
+                    // 战后第一帧可能还是上锁的 NORMAL，解锁可发生在之后的任一次取图。
+                    if (navigation.HasUnlockedNextTrack(screen, work, ct)) return StageNodeRecognition.AnotherUnlocked;
+                    return nodes.RecognizeSelected(screen, work, ct);
+                }
                 var selected = nodes.RecognizeSelected(screen, work, ct);
                 if (selected?.Position is not null) navigation.RequireTrackIdentity(screen, ct);
                 else navigation.Require(screen, HistoryPageKind.StageNodes, ct);
@@ -67,13 +75,17 @@ public sealed class HistoryStageNodeRecognizer(AutomationService automation, Sta
 
     /// <summary>NEXT 授权仍来自当前作品的完整标记与编号，其他页面即使外观相似也不能使用。</summary>
     public StageNextNodeRecognition? RecognizeNext(ScreenImage screen, HardStageEntry work, CancellationToken ct = default)
+        => ObserveNext(screen, work, ct).Next;
+
+    // 等待 NEXT 时也可能换页。让调用方立即接管新页签，不让相同的关号授权旧页点击。
+    internal (StageNextNodeRecognition? Next, bool Unlocked) ObserveNext(ScreenImage screen, HardStageEntry work, CancellationToken ct)
     {
-        navigation.RequireTrackIdentity(screen, ct);
+        if (navigation.HasUnlockedNextTrack(screen, work, ct)) return (null, true);
         var next = nodes.RecognizeNext(screen, work, ct);
-        if (next is null) return null;
+        if (next is null) return (null, false);
         // 等待 NEXT 时游戏可能已经自动换关。用同帧光圈、编号和台座判断是否还需要点击。
         var selected = nodes.RecognizeSelected(screen, work, ct);
-        if (selected?.Position != next.Position) return next;
-        return selected.HasPassed || selected.State == WorkStageNodeState.Locked ? null : next with { AlreadySelected = true };
+        if (selected?.Position != next.Position) return (next, false);
+        return (selected.HasPassed || selected.State == WorkStageNodeState.Locked ? null : next with { AlreadySelected = true }, false);
     }
 }

@@ -71,6 +71,28 @@ public sealed class HistoryPipelineTests
         Assert.Equal((430, 165), Assert.Single(device.Taps));
     }
 
+    /// <summary>ANOTHER 编号从 1 重新开始。未看到实际选中节点时，不能沿用 NORMAL 的选择出击。</summary>
+    [Fact]
+    public async Task IglooUnknownEntry_NeverLaunchesOrCreditsAnother()
+    {
+        var catalog = HistoryStageCatalog.Load(Path.Combine(AppContext.BaseDirectory, "resources/common/history_stages.json"));
+        var track = catalog.Works.Single(w => w.Id == 11).ForHistoryTab(true);
+        long clock = 0;
+        var attempts = 0;
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(StageNodeRecognition.Unidentified), (_, _) =>
+        {
+            clock = GameTiming.RecognitionTimeoutMs;
+            return Task.FromResult(StageNodeRecognition.Unidentified);
+        }, (_, _) =>
+        {
+            attempts++;
+            return Task.FromResult(new AutoProgressBattleResult(false, "不应出击"));
+        }) { ActiveTickCount = () => clock };
+        var result = await runner.RunAsync([track], _ => { }, default);
+        Assert.Contains("等待关卡推进超时", result.Message);
+        Assert.Equal((false, 0, 0, 0), (result.Completed, result.CompletedWorks, result.CompletedStages, attempts));
+    }
+
     /// <summary>第 08 MS 小队浅色山体曾形成第二条白色候选行；必须读取真实 HARD 3 与 COMPLETE。</summary>
     [Fact]
     public void Actual08thHard3_BrightBackgroundKeepsNumberAndCompletion()

@@ -8,7 +8,8 @@ internal enum IglooTabState { Unknown, Locked, Available, Another }
 internal sealed class IglooTabRecognizer
 {
     private static TemplateImages Load(string suffix) =>
-        new(ConfigService.ResolvePath($"resources/templates/stage/igloo_tab_{suffix}.png"));
+        new(ConfigService.ResolvePath($"resources/templates/stage/igloo_tab_{suffix}.png"),
+            includeLowResolution: suffix == "lock");
 
     private readonly TemplateImages normal = Load("normal"), another = Load("another"), padlock = Load("lock");
     private readonly TemplateMatcher matcher = new();
