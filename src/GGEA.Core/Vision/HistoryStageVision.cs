@@ -123,14 +123,14 @@ public sealed partial class HistoryStageVision : IHistoryStageVision, IDisposabl
             var separateTabs = _catalog.Works.Any(w => w.Id == targetId && w.AnotherCount > 0);
             var id = Confirm(gray, DetailRegion, .3, 1.0, ct);
             var igloo = separateTabs && id == targetId;
-            var overview = historyTitle && _progress.IsOverview(screen, ct, igloo);
-            var page = bossTitle ? HistoryPageKind.Boss : overview ? HistoryPageKind.Overview :
+            var progress = historyTitle ? _progress.InspectOverview(screen, ct, igloo) : null;
+            var page = bossTitle ? HistoryPageKind.Boss : progress is not null ? HistoryPageKind.Overview :
                 _nodeButtons.Any(path => _entryButtons.Match(screen, path, new(1470, 754, 450, 226), .90, ct) is not null)
                     ? HistoryPageKind.StageNodes : HistoryPageKind.Unknown;
             return new(historyTitle, null, null, null, null, id)
             {
                 Back = Match(screen, _back, new(0, 0, 210, 110), ct), Page = page,
-                Progress = overview ? _progress.Inspect(screen, ct, igloo) : null
+                Progress = progress
             };
         }
 

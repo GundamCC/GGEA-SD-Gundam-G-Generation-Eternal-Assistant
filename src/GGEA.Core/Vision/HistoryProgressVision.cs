@@ -17,6 +17,13 @@ public sealed class HistoryProgressVision : IDisposable
     // 日服的 100% 比简中更宽，向左扩展十像素以保留首位 1；右边界及标签区域保持不变。
     public static readonly Roi StageRegion = new(1305, 650, 110, 36);
     public static readonly Roi BossRegion = new(1715, 550, 110, 36);
+    private static readonly Roi CompactStageRegion = new(1286, 662, 108, 35);
+    // MS IGLOO 的「事件关卡」和「评测实验」各有进度。标签与百分比按布局成对定位，只读左卡。
+    private static readonly (Roi Label, Roi Percent)[] IglooLayouts =
+    [
+        (new(1035, 626, 154, 30), new(1260, 624, 110, 36)),
+        (new(1051, 588, 154, 30), new(1276, 586, 110, 36))
+    ];
     private readonly TemplateImages _stage, _boss, _label, _locked;
     private readonly Lazy<TemplateImages> _iglooLabel, _iglooComplete;
     private readonly TemplateMatcher _matcher = new();
@@ -38,20 +45,31 @@ public sealed class HistoryProgressVision : IDisposable
 
     /// <summary>作品总览的固定攻略度标签区别于节点页；数字暂时遮挡不能把总览误判成关卡轨道。</summary>
     public bool IsOverview(ScreenImage screen, CancellationToken ct, bool another = false) =>
-        TryOverviewLayout(screen, ct, another, out _);
+        LocateStageProgress(screen, ct, another).HasValue;
 
-    private bool TryOverviewLayout(ScreenImage screen, CancellationToken ct, bool another, out bool compact)
+    private Roi? LocateStageProgress(ScreenImage screen, CancellationToken ct, bool another)
     {
         ct.ThrowIfCancellationRequested();
-        compact = false;
-        if (screen.Width != 1920 || screen.Height != 1080) return false;
-        if (another) return MatchesGlyphRegion(screen, new(1035, 626, 154, 30), _iglooLabel.Value, allowNarrow: false, ct);
-        if (HasLabel(screen, new(1080, 652, 154, 30), ct)) return true;
+        if (screen.Width != GameResolution.BaseWidth || screen.Height != GameResolution.BaseHeight) return null;
+        if (another)
+        {
+            Roi? found = null;
+            var templates = _iglooLabel.Value;
+            foreach (var (area, percent) in IglooLayouts)
+            {
+                // 低分辨率重采样会削薄白字，补比完整标签的灰度结构。转场中两处同时命中则等待新帧。
+                if (!MatchesGlyphRegion(screen, area, templates, allowNarrow: false, ct) &&
+                    !templates.MatchesTitle(screen, area, .90, ct)) continue;
+                if (found.HasValue) return null;
+                found = percent;
+            }
+            return found;
+        }
+        if (HasLabel(screen, new(1080, 652, 154, 30), ct)) return StageRegion;
         // 带开发路线图的紧凑卡片把“综合攻略度”缩小并移到左下，仍核对同一份完整字形。
         // 只凭标签区分总览与节点；以下百分比继续独立核实，标签命中不能授权推图或略过。
         var label = NormalizeCardRegion(screen, new(1060, 665, 144, 29), 154, 30);
-        compact = _label.MatchesTitle(label, new(0, 0, 154, 30), .90, ct);
-        return compact;
+        return _label.MatchesTitle(label, new(0, 0, 154, 30), .90, ct) ? CompactStageRegion : null;
     }
 
     private static ScreenImage NormalizeCardRegion(ScreenImage screen, Roi source, int width, int height)
@@ -64,16 +82,25 @@ public sealed class HistoryProgressVision : IDisposable
         return new ScreenImage { Width = width, Height = height, Bgra = pixels };
     }
 
+    /// <summary>未定位总览时返回空。已确认总览但数字模糊时保留页面身份，进度仍为未知。</summary>
+    internal HistoryProgressObservation? InspectOverview(ScreenImage screen, CancellationToken ct, bool another)
+        => LocateStageProgress(screen, ct, another) is { } area ? ReadProgress(screen, area, another, ct) : null;
+
     /// <summary>调用方必须先确认历史作品身份；缺标签、缺数字、动画或非标准分辨率均不授权推图。</summary>
     public HistoryProgressObservation Inspect(ScreenImage screen, CancellationToken ct, bool another = false)
     {
-        ct.ThrowIfCancellationRequested();
-        if (screen.Width != 1920 || screen.Height != 1080)
-            return new(HistoryCompletion.Unknown, HistoryCompletion.Unknown);
-        var overview = TryOverviewLayout(screen, ct, another, out var compact);
-        var stage = !overview ? HistoryCompletion.Unknown :
-            compact ? Read(NormalizeCardRegion(screen, new(1286, 662, 108, 35), 110, 36), new(0, 0, 110, 36), _stage) :
-            Read(screen, another ? new(1260, 624, 110, 36) : StageRegion, another ? _iglooComplete.Value : _stage);
+        var area = LocateStageProgress(screen, ct, another);
+        // 独立读数接口保留普通作品的 BOSS 观察结果，不能用它反推已进入总览。
+        return screen.Width == GameResolution.BaseWidth && screen.Height == GameResolution.BaseHeight
+            ? ReadProgress(screen, area, another, ct) : new(HistoryCompletion.Unknown, HistoryCompletion.Unknown);
+    }
+
+    private HistoryProgressObservation ReadProgress(ScreenImage screen, Roi? area, bool another, CancellationToken ct)
+    {
+        var compact = area == CompactStageRegion;
+        var stage = area is not { } region ? HistoryCompletion.Unknown :
+            compact ? Read(NormalizeCardRegion(screen, region, 110, 36), new(0, 0, 110, 36), _stage) :
+            Read(screen, region, another ? _iglooComplete.Value : _stage);
         if (another) return new(stage, HistoryCompletion.Unknown);
         var offset = compact ? -16 : 0;
         var boss = HasBossLock(screen, ct)
@@ -88,8 +115,16 @@ public sealed class HistoryProgressVision : IDisposable
                 return HistoryCompletion.Complete;
             var binary = OnnxTextRecognizer.CreateWhiteMask(frame, roi, ct);
             if (!binary.Contains((byte)255)) return HistoryCompletion.Unknown;
-            return ClassifyPercent(_ocr.RecognizeField(binary, roi.Width, new(0, 0, roi.Width, roi.Height),
-                NumericFormat.Percent, ct, minimum: .85, average: .90));
+            var first = Recognize(binary);
+            var state = ClassifyPercent(first);
+            if (!another || state != HistoryCompletion.Unknown || first.Text.TrimEnd().EndsWith('%')) return state;
+
+            // 720p 放大后百分号的斜线可能断开。只在已定位的 IGLOO 数值区补读整行，不把 ° 当成 %。
+            var softer = OnnxTextRecognizer.CreateWhiteMask(frame, roi, ct, minimumBrightness: 170);
+            return softer.AsSpan().SequenceEqual(binary) ? HistoryCompletion.Unknown : ClassifyPercent(Recognize(softer));
+
+            OcrTextRecognition Recognize(byte[] mask) => _ocr.RecognizeField(mask, roi.Width,
+                new(0, 0, roi.Width, roi.Height), NumericFormat.Percent, ct, minimum: .85, average: .90);
         }
     }
 

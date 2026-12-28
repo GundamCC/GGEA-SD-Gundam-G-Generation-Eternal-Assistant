@@ -105,7 +105,7 @@ public sealed class OnnxTextRecognizer : IDisposable
     }
 
     /// <summary>提取低饱和白色笔画，排除黄色光圈、橙色箭头和背景颜色。</summary>
-    internal static byte[] CreateWhiteMask(ScreenImage screen, Roi roi, CancellationToken ct)
+    internal static byte[] CreateWhiteMask(ScreenImage screen, Roi roi, CancellationToken ct, byte minimumBrightness = 180)
     {
         if (roi.Width <= 0 || roi.Height <= 0 || roi.X < 0 || roi.Y < 0 ||
             (long)roi.X + roi.Width > screen.Width || (long)roi.Y + roi.Height > screen.Height)
@@ -119,7 +119,7 @@ public sealed class OnnxTextRecognizer : IDisposable
                 var offset = ((roi.Y + y) * screen.Width + roi.X + x) * 4;
                 var b = screen.Bgra[offset]; var g = screen.Bgra[offset + 1]; var r = screen.Bgra[offset + 2];
                 var minimum = Math.Min(r, Math.Min(g, b));
-                if (minimum >= 180 && Math.Max(r, Math.Max(g, b)) - minimum <= 50) binary[y * roi.Width + x] = 255;
+                if (minimum >= minimumBrightness && Math.Max(r, Math.Max(g, b)) - minimum <= 50) binary[y * roi.Width + x] = 255;
             }
         }
         return binary;

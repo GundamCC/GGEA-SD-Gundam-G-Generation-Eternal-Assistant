@@ -14,13 +14,55 @@ public sealed class HistoryRecognitionReplayTests
         HistoryStageCatalog.Load(ConfigService.ResolvePath("resources/history_stages.json")),
         ConfigService.ResolvePath("resources/templates/stage"));
 
-    private static ScreenImage Read(ZipArchive report, string frame)
+    private static ScreenImage Read(ZipArchive report, string frame, int width = 1920, int height = 1080)
     {
         using var stream = report.GetEntry(frame + ".png")!.Open();
         using var data = new MemoryStream();
         stream.CopyTo(data);
-        // 诊断帧已经过设备归一化，不能再次缩小到 720P。
-        return ImageCodec.DecodePng(data.ToArray());
+        // 诊断包保存归一化原帧。只有显式指定其他尺寸时才模拟额外一次设备缩放。
+        var png = data.ToArray();
+        return width == GameResolution.BaseWidth && height == GameResolution.BaseHeight
+            ? ImageCodec.DecodePng(png) : ResolutionReplay.Screen(png, width, height);
+    }
+
+    /// <summary>MS IGLOO 的左侧事件关卡为 0%，右侧评测实验为 100%。从真实列表进入后不能误报完成。</summary>
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(1600, 900)]
+    [InlineData(1920, 1080)]
+    [InlineData(2560, 1440)]
+    public async Task IglooOverview_RecognizesLeftProgressAfterEnteringOnce(int width, int height)
+    {
+        var path = Environment.GetEnvironmentVariable("GGEA_TEST_IGLOO_OVERVIEW_ZIP");
+        if (string.IsNullOrWhiteSpace(path)) return;
+        using var report = ZipFile.OpenRead(path);
+        using var vision = CreateVision();
+        var catalog = HistoryStageCatalog.Load(ConfigService.ResolvePath("resources/history_stages.json"));
+        var work = catalog.Works.Single(w => w.Id == 11);
+        var list = vision.Inspect(Read(report, "before-click", width, height), work.Id, default);
+        Assert.Equal(HistoryPageKind.List, list.Page);
+        Assert.Equal(work.Id, list.SelectedWorkId);
+        var pages = new Queue<HistoryStageObservation>();
+        foreach (var name in new[] { "after-click", "frame", "recovery" })
+        {
+            var screen = Read(report, name, width, height);
+            var page = vision.Inspect(screen, work.Id, default);
+            Assert.Equal(HistoryPageKind.Overview, page.Page);
+            Assert.True(page.HistoryTitle);
+            Assert.Equal(work.Id, page.DetailWorkId);
+            Assert.Equal(new HistoryProgressObservation(HistoryCompletion.Incomplete, HistoryCompletion.Unknown), page.Progress);
+            Assert.Equal(HistoryProgressStep.Stage, HistoryProgressDecision.Decide(page.Progress));
+            pages.Enqueue(page);
+        }
+
+        var taps = new List<(int X, int Y)>();
+        var navigation = new HistoryStageNavigationService((_, _) => Task.FromResult(taps.Count == 0 ? list : pages.Dequeue()),
+            (x, y, _) => { taps.Add((x, y)); return Task.CompletedTask; },
+            (_, _) => throw new InvalidOperationException("已选中作品，不应滚动列表。"), new TestLog(), (_, _) => Task.CompletedTask);
+        var result = await navigation.OpenAsync(work, catalog.Works.Count);
+        Assert.True(result.Success, result.Message);
+        Assert.Equal((1675, 894), Assert.Single(taps));
+        Assert.True(pages.Count <= 1);
     }
 
     /// <summary>末屏只有 5 到 1。0083 必须找回，其他目标不在本屏时不能把相似作品当成可点候选。</summary>

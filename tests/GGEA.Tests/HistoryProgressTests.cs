@@ -1,4 +1,5 @@
 using System.IO;
+using GGEA.App.Config;
 using GGEA.App.Tasks;
 using GGEA.App.Vision;
 
@@ -11,6 +12,7 @@ public sealed class HistoryProgressTests
     [Theory]
     [InlineData("100%", .99)]
     [InlineData("27", .99)]
+    [InlineData("0°", .99)]
     [InlineData("O%", .99)]
     [InlineData("27%", .80)]
     public void OcrUncertainPercent_RemainsUnknown(string text, double confidence)
@@ -18,6 +20,71 @@ public sealed class HistoryProgressTests
             HistoryProgressVision.ClassifyPercent(new(text, confidence, confidence)));
 
     private static HistoryProgressVision Vision() => new(Path.Combine(AppContext.BaseDirectory, "resources/common/templates/stage"));
+
+    /// <summary>旧版原图和同一素材平移后的新版布局。先替换数值再模拟设备缩放，覆盖完成模板的重采样。</summary>
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(1600, 900)]
+    [InlineData(1920, 1080)]
+    [InlineData(2560, 1440)]
+    public void IglooOverview_BothLayoutsKeepIncompleteAndCompleteDistinct(int width, int height)
+    {
+        var old = HistoryPipelineTests.Frame(("igoverview.png", 0, 0));
+        var full = ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath("resources/templates/stage/igloo_progress_100.png")));
+        using var vision = new HistoryProgressVision(ConfigService.ResolvePath("resources/templates/stage"), TapToNextOcrSamples.SharedOcr);
+        foreach (var shifted in new[] { false, true })
+        {
+            var screen = HistoryPipelineTests.Frame(("igoverview.png", 0, 0));
+            var x = shifted ? 1276 : 1260;
+            var y = shifted ? 586 : 624;
+            if (shifted)
+            {
+                Clear(screen, new(1035, 624, 335, 36));
+                Copy(old, new(1035, 624, 335, 36), screen.Bgra, screen.Width, 1051, 586);
+            }
+            void Check(HistoryCompletion expected)
+            {
+                var png = ImageCodec.EncodePng(screen.Bgra, screen.Width, screen.Height);
+                var frame = ResolutionReplay.Screen(png, width, height);
+                Assert.True(vision.IsOverview(frame, default, another: true));
+                Assert.Equal(new HistoryProgressObservation(expected, HistoryCompletion.Unknown),
+                    vision.Inspect(frame, default, another: true));
+            }
+            Check(HistoryCompletion.Incomplete);
+            Copy(full, new(0, 0, full.Width, full.Height), screen.Bgra, screen.Width, x + 8, y);
+            Check(HistoryCompletion.Complete);
+        }
+    }
+
+    /// <summary>另一布局的数字、右侧进度和缺百分号的残字都不能授权进入关卡。</summary>
+    [Fact]
+    public void IglooOverview_RequiresOneLayoutAndItsOwnPercent()
+    {
+        var screen = HistoryPipelineTests.Frame(("igoverview.png", 0, 0));
+        using var vision = new HistoryProgressVision(ConfigService.ResolvePath("resources/templates/stage"), TapToNextOcrSamples.SharedOcr);
+        var label = new Roi(1035, 626, 154, 30);
+        var digits = new Roi(1260, 624, 110, 36);
+        Copy(screen, digits, screen.Bgra, screen.Width, 1276, 586);
+        Copy(screen, digits, screen.Bgra, screen.Width, 1720, 586);
+        Clear(screen, new(1338, 624, 32, 36));
+        Assert.True(vision.IsOverview(screen, default, another: true));
+        Assert.Equal(HistoryCompletion.Unknown, vision.Inspect(screen, default, another: true).Stage);
+        Clear(screen, digits);
+        Assert.Equal(HistoryCompletion.Unknown, vision.Inspect(screen, default, another: true).Stage);
+        Copy(screen, label, screen.Bgra, screen.Width, 1051, 588);
+        Assert.False(vision.IsOverview(screen, default, another: true));
+        Assert.Equal(HistoryCompletion.Unknown, vision.Inspect(screen, default, another: true).Stage);
+        Clear(screen, label);
+        Assert.Equal(HistoryCompletion.Incomplete, vision.Inspect(screen, default, another: true).Stage);
+        Clear(screen, new(1051, 588, 154, 30));
+        Assert.False(vision.IsOverview(screen, default, another: true));
+    }
+
+    private static void Clear(ScreenImage frame, Roi area)
+    {
+        for (var row = 0; row < area.Height; row++)
+            Array.Clear(frame.Bgra, ((row + area.Y) * frame.Width + area.X) * 4, area.Width * 4);
+    }
 
     /// <summary>完整页为双 100%；用户提供的未解锁页为关卡未完成且 BOSS 锁定。</summary>
     [Theory]
