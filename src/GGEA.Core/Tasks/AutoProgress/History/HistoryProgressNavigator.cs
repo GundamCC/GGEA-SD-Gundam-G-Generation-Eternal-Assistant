@@ -197,6 +197,16 @@ public sealed class HistoryProgressNavigator(AutomationService automation, Histo
     public void Require(ScreenImage screen, HistoryPageKind page, CancellationToken ct)
         => Require(vision.Inspect(screen, work.Id, ct), page);
 
+    // 入口已经确认轨道与页签。换关时标题和出击按钮可能消失，节点仍须与本帧左下作品一致。
+    internal void RequireTrackIdentity(ScreenImage screen, CancellationToken ct)
+    {
+        var id = vision.ReadTrackWorkId(screen, ct);
+        if (id == work.Id) return;
+        var message = L.Text("历史作品身份或当前页面不符，停止后续点击。");
+        if (id is null) throw new MissingPageEvidenceException(message);
+        throw new InvalidOperationException(message);
+    }
+
     private void Require(HistoryStageObservation observation, HistoryPageKind page)
     {
         if (observation.DetailWorkId == work.Id && observation.Page == page) return;

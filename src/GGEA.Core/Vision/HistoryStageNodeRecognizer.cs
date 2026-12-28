@@ -43,8 +43,10 @@ public sealed class HistoryStageNodeRecognizer(AutomationService automation, Sta
             var screen = await automation.CaptureScreenAsync(serial, ct);
             return await Task.Run(() =>
             {
-                navigation.Require(screen, HistoryPageKind.StageNodes, ct);
-                return nodes.RecognizeSelected(screen, work, ct);
+                var selected = nodes.RecognizeSelected(screen, work, ct);
+                if (selected?.Position is not null) navigation.RequireTrackIdentity(screen, ct);
+                else navigation.Require(screen, HistoryPageKind.StageNodes, ct);
+                return selected;
             }, ct);
         }
     }
@@ -66,7 +68,12 @@ public sealed class HistoryStageNodeRecognizer(AutomationService automation, Sta
     /// <summary>NEXT 授权仍来自当前作品的完整标记与编号，其他页面即使外观相似也不能使用。</summary>
     public StageNextNodeRecognition? RecognizeNext(ScreenImage screen, HardStageEntry work, CancellationToken ct = default)
     {
-        navigation.Require(screen, HistoryPageKind.StageNodes, ct);
-        return nodes.RecognizeNext(screen, work, ct);
+        navigation.RequireTrackIdentity(screen, ct);
+        var next = nodes.RecognizeNext(screen, work, ct);
+        if (next is null) return null;
+        // 等待 NEXT 时游戏可能已经自动换关。用同帧光圈、编号和台座判断是否还需要点击。
+        var selected = nodes.RecognizeSelected(screen, work, ct);
+        if (selected?.Position != next.Position) return next;
+        return selected.HasPassed || selected.State == WorkStageNodeState.Locked ? null : next with { AlreadySelected = true };
     }
 }

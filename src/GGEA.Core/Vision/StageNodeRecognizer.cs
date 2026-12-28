@@ -43,7 +43,11 @@ public interface IStageNodeRecognizer
 
 /// <summary>NEXT 标记和其正下方完整编号授权的待选节点；坐标落在实际编号上，不猜测台座位置。</summary>
 public sealed record StageNextNodeRecognition(int CenterX, int CenterY, WorkStagePosition Position,
-    Roi MarkerRegion, Roi NumberRegion);
+    Roi MarkerRegion, Roi NumberRegion)
+{
+    // 仅用于避免重复点击。允许出击前还要重新读出实际选中的关卡和状态。
+    internal bool AlreadySelected { get; init; }
+}
 
 /// <summary>已校验截图的 NEXT 观察边界；截图安全检查、两帧确认和点击后选中复核由导航流程负责。</summary>
 public interface IStageNextNodeRecognizer
@@ -763,12 +767,32 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         // NEW 覆盖普通关台座的中央纹理；只在当前台座中央核对完整标记。
         var badgeArea = Clip(new Roi(roi.CenterX - 55, roi.Y, 110, roi.Height), screen.Width, screen.Height);
         if (Match(screen, badgeArea, templates, "new_badge", .95) is not null ||
+            HasResampledNewBadge(screen, badgeArea, templates) ||
             HasNormalGrayBase(screen, roi, templates, default) ||
             Match(screen, badgeArea, templates, "normal_selected_pedestal", .95) is not null ||
             Match(screen, pedestalArea, templates, "incomplete_selected", .90) is not null ||
             Match(screen, roi, templates, "incomplete_unselected", .90) is not null)
             return WorkStageNodeState.Incomplete;
         return WorkStageNodeState.Unknown;
+    }
+
+    // 设备缩放会模糊 NEW 的细笔画。只在普通关台座中央按相同尺度复核原字形，
+    // 仍用原遮罩和 95% 门槛，并要求亮黄色笔画与间隙吻合，避免把选中光柱当成新关。
+    private bool HasResampledNewBadge(ScreenImage screen, Roi area, IReadOnlyDictionary<string, NodeTemplate> templates)
+    {
+        if (!templates.TryGetValue("new_badge", out var badge)) return false;
+        var observed = TemplateMatcher.PrepareFixedRegion(screen, area, reference: false);
+        foreach (var template in badge.Candidates)
+        {
+            var bounds = new Roi(0, 0, template.Width, template.Height);
+            var original = new ScreenImage { Bgra = template.Bgra, Width = template.Width, Height = template.Height };
+            var expected = TemplateMatcher.PrepareFixedRegion(original, bounds, reference: true);
+            var hit = _matcher.Match(observed.Bgra, observed.Width, observed.Height, expected.Bgra,
+                expected.Width, expected.Height, .95, mask: template.Mask);
+            if (hit is not null && HasBadgeColors(screen, new(area.X + hit.X, area.Y + hit.Y, hit.Width, hit.Height),
+                template, static (r, g, b) => r >= 210 && g >= 180 && g - b >= 50)) return true;
+        }
+        return false;
     }
 
     // 黄色选中光会改变台座亮度。用材质纹理与亮度共同区分灰台座和青色通关台座。
@@ -795,18 +819,20 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
     }
 
     /// <summary>青色标记既要覆盖模板的有效图案，也不能只是同色背景；与标签校验使用相同覆盖/精度要求。</summary>
-    private static bool HasCompleteBadgeColors(ScreenImage screen, Roi region, NodeTemplate template)
+    private static bool HasCompleteBadgeColors(ScreenImage screen, Roi region, NodeTemplate template) =>
+        HasBadgeColors(screen, region, template, static (r, g, b) => g >= 130 && b >= 150 && g - r >= 25 && b - r >= 25);
+
+    private static bool HasBadgeColors(ScreenImage screen, Roi region, NodeTemplate template, Func<byte, byte, byte, bool> matches)
     {
-        static bool IsCyan(byte r, byte g, byte b) => g >= 130 && b >= 150 && g - r >= 25 && b - r >= 25;
         var expected = 0; var actual = 0; var overlap = 0;
         for (var y = 0; y < template.Height; y++)
             for (var x = 0; x < template.Width; x++)
             {
                 var index = y * template.Width + x;
                 var offset = index * 4;
-                var target = template.Mask[index] != 0 && IsCyan(template.Bgra[offset + 2], template.Bgra[offset + 1], template.Bgra[offset]);
+                var target = template.Mask[index] != 0 && matches(template.Bgra[offset + 2], template.Bgra[offset + 1], template.Bgra[offset]);
                 offset = ((region.Y + y) * screen.Width + region.X + x) * 4;
-                var observed = IsCyan(screen.Bgra[offset + 2], screen.Bgra[offset + 1], screen.Bgra[offset]);
+                var observed = matches(screen.Bgra[offset + 2], screen.Bgra[offset + 1], screen.Bgra[offset]);
                 if (target) expected++;
                 if (observed) actual++;
                 if (target && observed) overlap++;
@@ -914,7 +940,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         return new Roi(x, y, right - x, bottom - y);
     }
 
-    private static string GetKindText(WorkStageKind kind) => kind switch
+    internal static string GetKindText(WorkStageKind kind) => kind switch
     {
         WorkStageKind.Hard => "HARD",
         WorkStageKind.Boss => "BOSS",
@@ -922,7 +948,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         _ => "NORMAL",
     };
 
-    private static string GetStateText(WorkStageNodeState state) => state switch
+    internal static string GetStateText(WorkStageNodeState state) => state switch
     {
         WorkStageNodeState.Locked => "未解锁",
         WorkStageNodeState.Completed => "已通过",

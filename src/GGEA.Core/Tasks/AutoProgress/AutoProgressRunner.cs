@@ -1,3 +1,4 @@
+using GGEA.App.Automation;
 using GGEA.App.Localization;
 using GGEA.App.Config;
 using GGEA.App.Vision;
@@ -22,6 +23,10 @@ public sealed class AutoProgressRunner
     private readonly Func<HardStageEntry, CancellationToken, Task<StageNodeRecognition>> _readCurrentWork;
     private readonly Func<StageNodeRecognition, CancellationToken, Task<AutoProgressBattleResult>> _runStage;
     private readonly Func<HardStageEntry, CancellationToken, Task<bool>>? _restoreWork;
+
+    // 与关卡读取器共用设备的有效时间；一次读取本身也可能用掉整个等待窗口。
+    internal Func<long> ActiveTickCount { get; init; } = static () => Environment.TickCount64;
+    internal int ProgressTimeoutMs { get; init; } = GameTiming.RecognitionTimeoutMs;
 
     /// <summary>首次进入、原页选关复核与战斗分别注入；原页读取不能暗中回退为主界面导航。</summary>
     public AutoProgressRunner(Func<HardStageEntry, CancellationToken, Task<StageNodeRecognition>> openWork,
@@ -66,6 +71,7 @@ public sealed class AutoProgressRunner
             var recoveries = 0;
             WorkStagePosition? waitingAfter = null;
             bool waitingForSelection = false;
+            long? progressDeadline = null;
             // 只记录本作品最近一次成功结算的已知节点；未知编号或失败战斗不提供推进依据。
             WorkStagePosition? lastBattlePosition = null;
             for (var visit = 0; visit <= total + 3;)
@@ -81,10 +87,14 @@ public sealed class AutoProgressRunner
                     report(L.Format($"作品 {work.Work} 恢复后已确认关卡攻略度 100%。"));
                     break;
                 }
-                if (work.HardCount == 0) report(L.Format($"读取 {work.Work} 当前页签进度，目标第 {work.NormalCount} 关。"));
-                else report(needsWorkNavigation ? L.Format($"进入作品 {work.Work}，目标 HARD {work.HardCount}…")
-                    : L.Format($"在当前选关页读取作品 {work.Work} 的进度，目标 HARD {work.HardCount}…"));
+                if (progressDeadline is null)
+                {
+                    if (work.HardCount == 0) report(L.Format($"读取 {work.Work} 当前页签进度，目标第 {work.NormalCount} 关。"));
+                    else report(needsWorkNavigation ? L.Format($"进入作品 {work.Work}，目标 HARD {work.HardCount}…")
+                        : L.Format($"在当前选关页读取作品 {work.Work} 的进度，目标 HARD {work.HardCount}…"));
+                }
                 // 战斗返回的页面证据决定是否重入；识别失败不能触发每关回主界面的隐式兜底。
+                var readStarted = ActiveTickCount();
                 var node = needsWorkNavigation ? await _openWork(work, ct) : await _readCurrentWork(work, ct);
                 ct.ThrowIfCancellationRequested();
                 if (node.State == WorkStageNodeState.Locked)
@@ -105,13 +115,7 @@ public sealed class AutoProgressRunner
                     (!known || position == lastBattlePosition && !retrySelected);
                 bool stillWaitingForNext = waitingForSelection && (!known && !node.HasPassed ||
                     waitingAfter is not null && known && position!.OverallIndex <= waitingAfter.OverallIndex);
-                if (stillAtSettledStage || stillWaitingForNext)
-                {
-                    needsWorkNavigation = false;
-                    await Task.Delay(1000, ct);
-                    continue;
-                }
-                if (node.HasPassed)
+                if (node.HasPassed && !stillWaitingForNext)
                 {
                     // 只有已通关证据才触发历史总览完成复核；单纯缺号继续跟随游戏推进，绝不据此停止。
                     if (!known && _restoreWork is not null && await _restoreWork(work, ct))
@@ -129,13 +133,32 @@ public sealed class AutoProgressRunner
                             : L.Format($"作品 {work.Work} 已确认完成 {node.Kind} {node.Number}。"));
                         break;
                     }
+                    // 已确认推进到更靠后的通过节点时才换一段等待。缺号和状态抖动不能刷新时限。
+                    if (known && waitingAfter is not null && position!.OverallIndex > waitingAfter.OverallIndex)
+                        progressDeadline = null;
+                    if (!waitingForSelection || progressDeadline is null)
+                        report($"当前 {node.Kind} {node.Number} 已通过，正在等待 NEXT，可手动选择下一关或中止。");
                     waitingForSelection = true;
-                    waitingAfter = position ?? waitingAfter;
+                    if (known) waitingAfter = position;
+                }
+                // 已读到编号但台座不明时，即使首次进入也不沿用缺号回退。后续短暂缺号不能解除该保护。
+                bool unresolvedState = !known && (position is not null || progressDeadline is not null);
+                if (stillAtSettledStage || stillWaitingForNext || node.HasPassed || unresolvedState)
+                {
+                    // 首次打开作品还包含从主页导航和加载的时间，给首次未知台座留出独立的复核窗口。
+                    progressDeadline ??= (needsWorkNavigation && unresolvedState ? ActiveTickCount() : readStarted)
+                        + ProgressTimeoutMs;
                     needsWorkNavigation = false;
-                    report($"当前 {node.Kind} {node.Number} 已通过，正在等待 NEXT，可手动选择下一关或中止。");
-                    await Task.Delay(1000, ct);
+                    if (!await GameTiming.WaitForNextObservationAsync(progressDeadline.Value, 1000, ct, ActiveTickCount()))
+                    {
+                        var kind = node.Kind == WorkStageKind.Unknown ? L.Text("未识别") : StageNodeRecognizer.GetKindText(node.Kind);
+                        var number = node.Number?.ToString() ?? "?";
+                        var state = L.Text(StageNodeRecognizer.GetStateText(node.State));
+                        return progress.Failed(L.Format($"作品 {work.Work} 等待关卡推进超时，期望确认下一关、NEXT 或通关状态，最后观察到 {kind} {number}，状态 {state}，已停止出击。"));
+                    }
                     continue;
                 }
+                progressDeadline = null;
                 waitingForSelection = false;
                 waitingAfter = null;
                 if (retrySelected && !retriedPositions.Add(position!))

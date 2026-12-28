@@ -1,5 +1,6 @@
 using GGEA.App.Automation;
 using GGEA.App.Config;
+using GGEA.App.Localization;
 using GGEA.App.Logging;
 using GGEA.App.Vision;
 
@@ -10,6 +11,9 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
     IGgeaLog log, StageNavigationOptions options, Func<string, CancellationToken, Task> clearContinuations)
 {
     internal bool Challenge { get; init; } = nodes is StageNodeRecognizer { IsChallenge: true };
+    internal bool History { get; init; } = nodes is HistoryStageNodeRecognizer;
+    internal long ActiveTickCount => automation.ActiveTickCount;
+    internal int ProgressTimeoutMs => options.TitleWaitTimeoutMs;
 
     private static bool IsFinalNode(StageNodeRecognition node, HardStageEntry work) =>
         work.HardCount > 0 ? node.Kind == WorkStageKind.Hard && node.Number == work.HardCount :
@@ -55,7 +59,9 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
             // 结算后仍在原关可能是过渡帧，也可能游戏明确要求重打。只接受本轮的 NEXT 证据。
             var sameUncleared = node.State == WorkStageNodeState.Incomplete &&
                 settled?.Position is not null && settled.Position == node.Position;
-            if (sameUncleared || node.HasPassed && !IsFinalNode(node, work))
+            // 历史轨道的 NEW 可能被过场光效遮挡。只借本轮 NEXT 复核实际选择，不靠未知状态选别的关卡。
+            var verifyHistory = History && node.State == WorkStageNodeState.Unknown;
+            if (verifyHistory || sameUncleared || node.HasPassed && !IsFinalNode(node, work))
                 return await SelectNextForProgressAsync(serial, work, node, ct,
                     requireConfirmation: sameUncleared || node.Position is null);
             return node;
@@ -94,8 +100,9 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
     {
         if (nodes is not IStageNextNodeRecognizer nextRecognizer) return current;
         StageNextNodeRecognition? previous = null;
-        var until = automation.ActiveTickCount + (Challenge ? options.TitleWaitTimeoutMs : 0);
-        for (var attempt = 0; attempt < 10 || Challenge && automation.ActiveTickCount < until; attempt++)
+        var verifyOnly = current.State == WorkStageNodeState.Unknown;
+        var until = ActiveTickCount + ProgressTimeoutMs;
+        for (var attempt = 0; ; attempt++)
         {
             var next = await PageObservation.ReadAsync(async () =>
             {
@@ -106,15 +113,25 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
             {
                 var first = previous;
                 previous = next;
-                // 挑战模式的 NEXT 会闪烁，当前帧已有完整编号、类型及未通关台座即可选关。
-                // 选中后的编号独立核对，原主线与历史轨道保留已有的移动检查。
-                if ((Challenge || first is not null && first.Position == next.Position &&
+                // 历史与挑战的 NEXT 会闪烁。历史适配器在同帧核对作品、唯一 NEXT 和当前选中项。
+                // 主线滚动时编号仍可能移动，沿用原有的落点位移检查。
+                if ((Challenge || History || first is not null && first.Position == next.Position &&
                     Math.Abs(first.NumberRegion.CenterX - next.NumberRegion.CenterX) <= 8 &&
                     Math.Abs(first.NumberRegion.CenterY - next.NumberRegion.CenterY) <= 12) &&
                     WorkStageSequencePlanner.TryGetPosition(work, next.Position.Kind, next.Position.Number,
                         out var expected) && expected == next.Position)
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (History && current.Position is { } observed && next.Position.OverallIndex < observed.OverallIndex)
+                        return current;
+                    if (verifyOnly || next.AlreadySelected && next.Position != current.Position)
+                    {
+                        if (!next.AlreadySelected && next.Position != current.Position) return current;
+                        // 不用旧帧或 NEXT 单独授权出击。同关重打仍须由下轮明确的未通过状态触发。
+                        var actual = await ReadSelectedNodeAsync(serial, work, ct);
+                        return actual?.Position == next.Position && actual.State != WorkStageNodeState.Unknown
+                            ? actual : current;
+                    }
                     if (next.Position == current.Position)
                     {
                         if (current.State != WorkStageNodeState.Incomplete)
@@ -135,7 +152,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                     await automation.TapAsync(serial, next.CenterX, next.CenterY, ct);
                     await GameTiming.DelayIfPositiveAsync(options.PageSettleMs, ct);
                     // 点击只发送一次。持续观察过渡帧，直到目标被选中，或明确留在旧关后重新定位 NEXT。
-                    var started = automation.ActiveTickCount;
+                    var confirmUntil = ActiveTickCount + ProgressTimeoutMs;
                     for (var confirmation = 0; ; confirmation++)
                     {
                         ct.ThrowIfCancellationRequested();
@@ -147,25 +164,28 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                         if (selected?.Position is { } moved && current.Position is { } old &&
                             moved.OverallIndex > old.OverallIndex && selected.State == WorkStageNodeState.Incomplete)
                             return selected;
-                        if (Challenge && automation.ActiveTickCount - started >= options.TitleWaitTimeoutMs)
-                            throw new TimeoutException($"挑战模式已点击 NEXT，等待 {next.Position.Kind} {next.Position.Number} 选中超时，最后观察到 {selected?.Message ?? "无选中节点"}。");
                         if (confirmation == 4) log.Info("已点击 NEXT，等待新帧确认下一关。");
-                        await Task.Delay(Math.Max(GameTiming.ConfirmationIntervalMs, options.TitlePollIntervalMs), ct);
+                        if (!await GameTiming.WaitForNextObservationAsync(confirmUntil,
+                            Math.Max(GameTiming.ConfirmationIntervalMs, options.TitlePollIntervalMs), ct, ActiveTickCount))
+                        {
+                            var last = selected?.Message ?? L.Text("无选中节点");
+                            throw new TimeoutException(L.Format($"已点击 NEXT，等待 {next.Position.Kind} {next.Position.Number} 选中超时，最后观察到 {last}，已停止出击。"));
+                        }
                     }
                 }
                 if (first is not null) log.Info("NEXT 目标或编号位置已变化，重新核对当前目标。");
             }
-            // 标记闪烁时保留最近一次可信目标；只有新帧独立命中同一编号和落点才点击。
-            await GameTiming.DelayIfPositiveAsync(previous is null ? options.TitlePollIntervalMs : GameTiming.ConfirmationIntervalMs, ct);
+            // 已有编号时将未知状态交回外层统一计时，不能每轮再等待一个完整的 NEXT 窗口。
+            if (verifyOnly) return current;
+            if (!Challenge && attempt >= 9 || !await GameTiming.WaitForNextObservationAsync(until,
+                previous is null ? options.TitlePollIntervalMs : GameTiming.ConfirmationIntervalMs, ct, ActiveTickCount)) break;
         }
-        if (Challenge)
-        {
-            // 动画期间游戏可能已经自动切到下一关。没有新的已选关卡证据时不能无限等待或重打旧关。
-            var fresh = await ReadSelectedNodeAsync(serial, work, ct);
-            if (fresh?.Position is { } moved && current.Position is { } old && moved.OverallIndex > old.OverallIndex)
-                return fresh;
-            throw new TimeoutException($"挑战模式等待 NEXT 超时，最后观察到 {fresh?.Message ?? "无选中节点"}，停止出击。");
-        }
+        // NEXT 消失可能是游戏已自动切关。用最后一帧的实际选择收尾，不把进入等待前的旧关当成超时现场。
+        var final = await ReadSelectedNodeAsync(serial, work, ct);
+        if (final?.Position is { } movedTo && current.Position is { } from && movedTo.OverallIndex > from.OverallIndex &&
+            (!Challenge || final.State == WorkStageNodeState.Incomplete || final.HasPassed))
+            return final;
+        if (Challenge) throw new TimeoutException($"挑战模式等待 NEXT 超时，最后观察到 {final?.Message ?? "无选中节点"}，停止出击。");
         log.Info("当前页未找到可确认的 NEXT 目标，不执行恢复点击。");
         return current;
     }

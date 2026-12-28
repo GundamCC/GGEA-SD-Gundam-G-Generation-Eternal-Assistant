@@ -62,6 +62,41 @@ public sealed class StageNextNodeTests
     }
 
     [Fact]
+    public async Task History_SingleFrameNextTapsOnceAndChecksSelection()
+    {
+        using var scene = new Scene("intermittent", afterBattleState: WorkStageNodeState.Completed);
+        var selected = await scene.ReadHistory();
+        Assert.Equal(2, selected.Number);
+        Assert.Equal(1, scene.NextCalls);
+        Assert.Single(scene.Adb.Taps);
+        Assert.True(scene.SelectedCalls >= 2);
+    }
+
+    [Fact]
+    public async Task MissingNext_WhenGameMovesDuringWaitUsesFinalSelection()
+    {
+        using var scene = new Scene("auto-advance");
+        var selected = await scene.Read();
+        Assert.Equal(20, selected.Number);
+        Assert.Equal(WorkStageNodeState.Incomplete, selected.State);
+        Assert.Empty(scene.Adb.Taps);
+    }
+
+    /// <summary>普通轨道也要在点击后停止无界等待。编号缺失、编号正确但状态未知都不补点。</summary>
+    [Theory]
+    [InlineData("absent", "无选中节点")]
+    [InlineData("unknown", "状态未知")]
+    public async Task NextConfirmation_TimeoutAfterOnlyOneTap(string problem, string lastObservation)
+    {
+        using var scene = new Scene(problem);
+        var failure = await Assert.ThrowsAsync<TimeoutException>(scene.ReadWithShortTimeout);
+        Assert.Contains("选中超时", failure.Message);
+        Assert.Contains(lastObservation, failure.Message);
+        Assert.Single(scene.Adb.Taps);
+        Assert.True(scene.SelectedCalls >= 2);
+    }
+
+    [Fact]
     public async Task IntermittentNext_ClicksOnceAndVerifiesSelectedNode()
     {
         using var scene = new Scene("intermittent", afterBattleState: WorkStageNodeState.Completed);
@@ -69,6 +104,32 @@ public sealed class StageNextNodeTests
         Assert.Equal(2, selected.Number);
         Assert.Equal(3, scene.NextCalls);
         Assert.Single(scene.Adb.Taps);
+    }
+
+    [Fact]
+    public async Task SharedProgressSession_ConfirmsReturnOnlyOnceWhileStateSettles()
+    {
+        var three = new StageNodeRecognition(320, 602, WorkStageKind.Normal, 3, WorkStageNodeState.Incomplete,
+            new(WorkStageKind.Normal, 3, 3), "NORMAL 3");
+        var four = three with { Number = 4, Position = new(WorkStageKind.Normal, 4, 4), Message = "NORMAL 4" };
+        var nodes = new FakeStageNodeRecognizer();
+        nodes.EnqueueResults(three, four with { State = WorkStageNodeState.Unknown }, four);
+        var log = new TestLog();
+        using var automation = new AutomationService(new FakeAdbService([]), new TemplateMatcher(), log);
+        var reader = new StageProgressReader(automation, nodes, log, new(), (_, _) => Task.CompletedTask);
+        var returned = 0;
+        var battles = new List<StageNodeRecognition>();
+        var session = new StageProgressSession("test", reader, (_, _) => Task.CompletedTask,
+            (node, _) =>
+            {
+                battles.Add(node);
+                return Task.FromResult(new AutoProgressBattleResult(battles.Count == 1, "模拟出击入口"));
+            }, _ => { returned++; return Task.CompletedTask; });
+        var result = await session.RunAsync([Work], _ => { }, default);
+        Assert.Equal("模拟出击入口", result.Message);
+        Assert.Equal(1, returned);
+        Assert.Equal(1, result.CompletedStages);
+        Assert.Equal(new[] { three, four }, battles);
     }
 
     [Fact]
@@ -395,6 +456,18 @@ public sealed class StageNextNodeTests
                 (_, _) => Task.CompletedTask) { Challenge = true }
             .ReadCurrentWorkForProgressAsync("test", Work, _cts.Token);
 
+        public Task<StageNodeRecognition> ReadHistory() =>
+            new StageProgressReader(_automation, this, new TestLog(),
+                new StageNavigationOptions { PageSettleMs = 0, TitlePollIntervalMs = 1 },
+                (_, _) => Task.CompletedTask) { History = true }
+            .ReadCurrentWorkForProgressAsync("test", Work, _cts.Token);
+
+        public Task<StageNodeRecognition> ReadWithShortTimeout() =>
+            new StageProgressReader(_automation, this, new TestLog(),
+                new StageNavigationOptions { PageSettleMs = 0, TitlePollIntervalMs = 1, TitleWaitTimeoutMs = 1500 },
+                (_, _) => Task.CompletedTask)
+            .ReadCurrentWorkForProgressAsync("test", Work, _cts.Token);
+
         /// <summary>先保留候选，再模拟流程异常后的新帧诊断；诊断不能授权消费候选。</summary>
         public async Task CheckAbnormalNextFrame()
         {
@@ -411,6 +484,12 @@ public sealed class StageNextNodeTests
         public Task<StageNodeRecognition?> RecognizeSelectedAsync(string serial, HardStageEntry work, CancellationToken ct = default)
         {
             SelectedCalls++;
+            if (_problem == "auto-advance" && NextCalls > 0)
+                return Task.FromResult<StageNodeRecognition?>(Node(WorkStageKind.Boss, 20, WorkStageNodeState.Incomplete));
+            if (Adb.Taps.Count > 0 && _problem == "absent") return Task.FromResult<StageNodeRecognition?>(null);
+            if (Adb.Taps.Count > 0 && _problem == "unknown")
+                return Task.FromResult<StageNodeRecognition?>(Node(WorkStageKind.Boss, 20, WorkStageNodeState.Unknown)
+                    with { Message = "BOSS 20 状态未知" });
             if (SelectedCalls >= 8 && _problem is "missing-after-click" or "wrong-selection")
                 return Task.FromResult<StageNodeRecognition?>(Node(WorkStageKind.Boss, 20, WorkStageNodeState.Incomplete));
             if ((_problem is "after-battle" or "intermittent") && Adb.Taps.Count > 0)
@@ -428,7 +507,7 @@ public sealed class StageNextNodeTests
             if (_problem == "intermittent" && NextCalls == 2) return null;
             if (_problem is "after-battle" or "intermittent")
                 return new(784, 664, new(WorkStageKind.Hard, 2, 22), new(738, 456, 91, 40), new(772, 639, 24, 50));
-            if (_problem == "missing") return null;
+            if (_problem is "missing" or "auto-advance") return null;
             var shift = _problem == "moving" && NextCalls % 2 == 0 ? 20 : 0;
             return new(784 + shift, 664, new(WorkStageKind.Boss, 20, 20), new(738 + shift, 456, 91, 40), new(752 + shift, 639, 64, 50));
         }

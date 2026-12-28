@@ -101,6 +101,123 @@ public sealed class AutoProgressRunnerTests
         Assert.Single(battles);
     }
 
+    /// <summary>首次进入已知编号但状态不明，后续丢帧也不能改为无编号出击。</summary>
+    [Fact]
+    public async Task EntryStateUnknown_DoesNotAuthorizeSortieOnLostNumber()
+    {
+        long now = 0;
+        var runner = new AutoProgressRunner((_, _) =>
+        {
+            now = 45_000;
+            return Task.FromResult(Node(WorkStageKind.Normal, 1, WorkStageNodeState.Unknown));
+        }, (_, _) =>
+        {
+            now = 45_100;
+            return Task.FromResult(StageNodeRecognition.Unidentified);
+        }, (_, _) => throw new InvalidOperationException("未知台座不应出击"))
+        { ActiveTickCount = () => now, ProgressTimeoutMs = 100 };
+        var result = await runner.RunAsync([Work], _ => { }, default);
+        Assert.False(result.Completed);
+        Assert.Equal(45_100, now);
+        Assert.Contains("等待关卡推进超时", result.Message);
+    }
+
+    /// <summary>IGLOO 读到 NORMAL 4 的编号却读不出台座。一次慢读取已耗尽预算时，不再发起下一轮。</summary>
+    [Fact]
+    public async Task HistoryUnknownStateAfterBattle_TimesOutOnSlowReadWithoutAnotherSortie()
+    {
+        var work = new HardStageEntry
+        {
+            Work = "Mobile Suit Gundam MS IGLOO", NormalCount = 7, HardCount = 0, InferFinalBoss = false
+        };
+        var three = new StageNodeRecognition(400, 565, WorkStageKind.Normal, 3, WorkStageNodeState.Incomplete,
+            new(WorkStageKind.Normal, 3, 3), "NORMAL 3");
+        var four = three with { Number = 4, Position = new(WorkStageKind.Normal, 4, 4), State = WorkStageNodeState.Unknown };
+        long now = 0;
+        var reads = 0;
+        var battles = new List<StageNodeRecognition>();
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(three), (_, _) =>
+        {
+            Assert.Equal(1, ++reads);
+            now += GameTiming.RecognitionTimeoutMs;
+            return Task.FromResult(four);
+        }, (node, _) =>
+        {
+            battles.Add(node);
+            return Task.FromResult(new AutoProgressBattleResult(true, "结算"));
+        }) { ActiveTickCount = () => now };
+
+        var result = await runner.RunAsync([work], _ => { }, default);
+
+        Assert.False(result.Completed);
+        Assert.Equal((0, 0), (result.CompletedWorks, result.CompletedStages));
+        Assert.Equal(three, Assert.Single(battles));
+        Assert.Contains("MS IGLOO", result.Message);
+        Assert.Contains("等待关卡推进超时", result.Message);
+        Assert.Contains("NEXT", result.Message);
+        Assert.Contains("NORMAL 4，状态 未知", result.Message);
+    }
+
+    /// <summary>战后旧节点、通过标记和缺号交替出现，共用一次等待；同一场结算只核销一次。</summary>
+    [Fact]
+    public async Task WaitingForNext_ChangingObservationsCannotRestartDeadline()
+    {
+        var one = Node(WorkStageKind.Normal, 1);
+        var passed = one with { State = WorkStageNodeState.Completed };
+        var frames = new Queue<StageNodeRecognition>([one, passed, StageNodeRecognition.Unidentified, passed]);
+        long now = 0;
+        var battles = 0;
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(one), (_, _) =>
+        {
+            now = 30_001 - frames.Count;
+            return Task.FromResult(frames.Dequeue());
+        }, (_, _) =>
+        {
+            battles++;
+            return Task.FromResult(new AutoProgressBattleResult(true, "结算"));
+        }) { ActiveTickCount = () => now, ProgressTimeoutMs = 30_000 };
+
+        var result = await runner.RunAsync([Work], _ => { }, default);
+
+        Assert.Empty(frames);
+        Assert.False(result.Completed);
+        Assert.Equal(1, battles);
+        Assert.Equal(1, result.CompletedStages);
+        Assert.Contains("等待关卡推进超时", result.Message);
+        Assert.Contains("NORMAL 1，状态 已通过", result.Message);
+    }
+
+    /// <summary>短暂未知后仅一次读到可出击的新关。下一场结算应得到独立预算，不沿用上一场期限。</summary>
+    [Fact]
+    public async Task TransientUnknown_ConfirmedAdvanceGivesNextSettlementItsOwnDeadline()
+    {
+        var one = Node(WorkStageKind.Normal, 1);
+        var two = Node(WorkStageKind.Boss, 2);
+        var final = Node(WorkStageKind.Hard, 1, WorkStageNodeState.Completed);
+        var frames = new Queue<(long At, StageNodeRecognition Node)>([
+            (19_999, two with { State = WorkStageNodeState.Unknown }), (20_000, two),
+            (39_999, StageNodeRecognition.Unidentified), (40_000, final)]);
+        var battles = new List<StageNodeRecognition>();
+        long now = 0;
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(one), (_, _) =>
+        {
+            var frame = frames.Dequeue();
+            now = frame.At;
+            return Task.FromResult(frame.Node);
+        }, (node, _) =>
+        {
+            battles.Add(node);
+            return Task.FromResult(new AutoProgressBattleResult(true, "结算"));
+        }) { ActiveTickCount = () => now, ProgressTimeoutMs = 20_000 };
+
+        var result = await runner.RunAsync([Work], _ => { }, default);
+
+        Assert.True(result.Completed);
+        Assert.Equal(2, result.CompletedStages);
+        Assert.Equal(new[] { one, two }, battles);
+        Assert.Empty(frames);
+    }
+
     /// <summary>已通过状态可独立于编号存在，历史终点以总览 100% 收口；未达 100% 不能冒充完成或重打。</summary>
     [Theory]
     [InlineData(false)]
