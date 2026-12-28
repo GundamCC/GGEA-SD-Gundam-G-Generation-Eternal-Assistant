@@ -135,7 +135,9 @@ COMPLETE 遮住选中环时，历史轨道还会在两排台座的原帧上检�
 
 MS IGLOO 的 NORMAL 和 ANOTHER 独立编号。战后在读取节点和 NEXT 的同一帧核对左下作品及页签，ANOTHER 可用或已选中即可结束 NORMAL。历史轨道的一侧黄弧与亮背景重叠时，另一侧仍须有清晰亮边，并核对两侧椭圆轮廓。NEW 受流光影响时，用原遮罩复核去均值纹理及黄色字形。
 
-将 `GGEA_TEST_IGLOO_ANOTHER_ZIP` 指向包含 ANOTHER 1 的 `frame.png` 和 `recovery.png` 的诊断包，`GGEA_TEST_IGLOO_NORMAL5` 指向 NORMAL 5 台座发亮时的原图，运行 `HistoryBrightHaloTests` 和 `IglooAutoSwitch`。四种尺寸分别核对原帧、缺弧、缺台座和旧页签延迟切换，NORMAL 7 使用模拟结算，ANOTHER 1 在出击入口结束回放。
+ANOTHER 沿用普通关的编号顺序。识别已选节点与 NEXT 时，共用现有的 `hard_base_lock_glyph`、`hard_base` 和 `hard_base_rim`。先检查锁定、COMPLETE 和 CLEAR，再核对台座的纹理、红色轮廓及横向位置，保留 NEW 字形识别。历史轨道的宽连通区域须有原图双侧黄边，避免把单侧黄弧和下沿当作另一关的光圈。
+
+将 `GGEA_TEST_IGLOO_ANOTHER_ZIP` 和 `GGEA_TEST_IGLOO_ANOTHER_NO_NEW_ZIP` 分别指向 ANOTHER 1 有、无 NEW 的诊断包，每包读取 `frame.png` 和 `recovery.png`。`GGEA_TEST_IGLOO_NORMAL5` 指向 NORMAL 5 台座发亮时的原图。运行 `HistoryBrightHaloTests`、`HistoryThinHaloTests`、`IglooAutoSwitch` 和 `IglooResumeAnother`，检查四种尺寸下的选中状态、NEXT、锁定及通关标记。NORMAL 7 使用模拟结算，ANOTHER 1 在出击入口结束回放。
 
 在 1920×1080 归一化画面中，旧版「综合攻略度」标签和进度分别位于 (1035,626,154,30) 和 (1260,624,110,36)，新版分别位于 (1051,588,154,30) 和 (1276,586,110,36)。先核对作品，再以完整标签配对同帧左侧进度。标签均未命中或同时命中时等待新帧，不从另一布局补取数字。白字笔画变细时用同一标签的灰度结构复核。
 

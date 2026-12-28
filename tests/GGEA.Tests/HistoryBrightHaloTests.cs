@@ -44,13 +44,17 @@ public sealed class HistoryBrightHaloTests
     }
 
     [Theory]
-    [InlineData(1280, 720)]
-    [InlineData(1600, 900)]
-    [InlineData(1920, 1080)]
-    [InlineData(2560, 1440)]
-    public void AnotherOne_RequiresBothArcsAndIndependentUnclearedEvidence(int width, int height)
+    [InlineData(1280, 720, true)]
+    [InlineData(1600, 900, true)]
+    [InlineData(1920, 1080, true)]
+    [InlineData(2560, 1440, true)]
+    [InlineData(1280, 720, false)]
+    [InlineData(1600, 900, false)]
+    [InlineData(1920, 1080, false)]
+    [InlineData(2560, 1440, false)]
+    public void AnotherOne_RequiresBothArcsAndIndependentUnclearedEvidence(int width, int height, bool withNew)
     {
-        var path = Environment.GetEnvironmentVariable("GGEA_TEST_IGLOO_ANOTHER_ZIP");
+        var path = Environment.GetEnvironmentVariable(withNew ? "GGEA_TEST_IGLOO_ANOTHER_ZIP" : "GGEA_TEST_IGLOO_ANOTHER_NO_NEW_ZIP");
         if (string.IsNullOrWhiteSpace(path)) return;
         using var report = ZipFile.OpenRead(path);
         var work = HistoryStageCatalog.Load(ConfigService.ResolvePath("resources/history_stages.json"))
@@ -69,10 +73,11 @@ public sealed class HistoryBrightHaloTests
             var selected = Assert.IsType<StageNodeRecognition>(nodes.RecognizeSelected(frame, work));
             Assert.Equal(first, selected.Position);
             Assert.NotNull(selected.NumberRegion);
+            Assert.Contains("ANOTHER 1", selected.Message);
             Assert.Equal(WorkStageNodeState.Incomplete, selected.State);
             Assert.Equal(first, nodes.RecognizeNext(frame, work)?.Position);
 
-            // 保留 NEXT、编号与 NEW，遮住左弧后不能沿用选中位置。
+            // 保留 NEXT、编号与台座，遮住左弧后不能沿用选中位置。
             var hidden = (byte[])frame.Bgra.Clone();
             TestImageFactory.PasteBlock(hidden, frame.Width, 90, 110, 92, 510, 0);
             Assert.Null(nodes.RecognizeSelected(new ScreenImage
@@ -83,5 +88,37 @@ public sealed class HistoryBrightHaloTests
             Assert.Equal(WorkStageNodeState.Unknown, nodes.RecognizeSelected(frame, work)?.State);
             Assert.Null(nodes.RecognizeNext(frame, work));
         }
+    }
+
+    /// <summary>红台座仍在时，锁或通关标记优先。只改本地回放内存，不保存用户画面。</summary>
+    [Theory]
+    [InlineData("hard_base_lock_glyph", WorkStageNodeState.Locked)]
+    [InlineData("complete_badge", WorkStageNodeState.Completed)]
+    [InlineData("clear_badge", WorkStageNodeState.Cleared)]
+    public void AnotherOne_StopEvidenceOverridesRedBaseAndNext(string glyph, WorkStageNodeState expected)
+    {
+        var path = Environment.GetEnvironmentVariable("GGEA_TEST_IGLOO_ANOTHER_NO_NEW_ZIP");
+        if (string.IsNullOrWhiteSpace(path)) return;
+        using var report = ZipFile.OpenRead(path);
+        using var stream = report.GetEntry("frame.png")!.Open();
+        using var data = new MemoryStream();
+        stream.CopyTo(data);
+        var frame = ImageCodec.DecodePng(data.ToArray());
+        var series = HistoryStageCatalog.Load(ConfigService.ResolvePath("resources/history_stages.json")).Works.Single(w => w.Id == 11);
+        var track = series.ForHistoryTab(true);
+        var directory = ConfigService.ResolvePath(new AppConfig().StageNodeTemplateDirectory);
+        using var numbers = new OnnxStageNumberRecognizer(TapToNextOcrSamples.SharedOcr);
+        using var nodes = new StageNodeRecognizer(new FakeAdbService([]), new TemplateMatcher(), new TestLog(),
+            directory, numberRecognizer: numbers, layout: StageNodeLayout.History);
+        // 同一张截图按 NORMAL 读取时，红色台座不能充当灰台座的证据。
+        Assert.Null(nodes.RecognizeNext(frame, series.ForHistoryTab(false)));
+        var stamp = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(directory, glyph + ".png")));
+        var x = 224 - stamp.Width / 2;
+        var y = expected == WorkStageNodeState.Locked ? 514 : 585;
+        for (var row = 0; row < stamp.Height; row++)
+            Buffer.BlockCopy(stamp.Bgra, row * stamp.Width * 4, frame.Bgra,
+                ((y + row) * frame.Width + x) * 4, stamp.Width * 4);
+        Assert.Equal(expected, nodes.RecognizeSelected(frame, track)?.State);
+        Assert.Null(nodes.RecognizeNext(frame, track));
     }
 }

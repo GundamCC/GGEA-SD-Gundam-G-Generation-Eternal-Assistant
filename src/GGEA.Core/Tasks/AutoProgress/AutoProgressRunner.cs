@@ -92,7 +92,7 @@ public sealed class AutoProgressRunner
 
     private static string ProgressTimeout(HardStageEntry work, StageNodeRecognition node)
     {
-        var kind = node.Kind == WorkStageKind.Unknown ? L.Text("未识别") : StageNodeRecognizer.GetKindText(node.Kind);
+        var kind = node.Kind == WorkStageKind.Unknown ? L.Text("未识别") : StageNodeRecognizer.GetKindText(node.Kind, work.Track);
         var number = node.Number?.ToString() ?? "?";
         var state = L.Text(StageNodeRecognizer.GetStateText(node.State));
         return L.Format($"作品 {work.Work} 等待关卡推进超时，期望确认下一关、NEXT 或通关状态，最后观察到 {kind} {number}，状态 {state}，已停止出击。");
@@ -157,6 +157,7 @@ public sealed class AutoProgressRunner
                 if (node.State == WorkStageNodeState.Locked)
                     return progress.Failed(L.Text("当前关卡已确认锁定，已停止。"));
                 var position = node.Position;
+                var stageLabel = StageNodeRecognizer.ProgressLabel(node.Kind, work.Track);
                 var known = node.State is WorkStageNodeState.Incomplete or WorkStageNodeState.Completed or WorkStageNodeState.Cleared &&
                     position is not null && node.Number is int value &&
                     WorkStageSequencePlanner.TryGetPosition(work, node.Kind, value, out var expected) && expected == position;
@@ -187,14 +188,14 @@ public sealed class AutoProgressRunner
                         progress.CompletedWorks++;
                         finished = true;
                         report(node.Kind == WorkStageKind.Hard ? L.Format($"作品 {work.Work} 已确认完成 HARD {node.Number}。")
-                            : L.Format($"作品 {work.Work} 已确认完成 {node.Kind} {node.Number}。"));
+                            : L.Format($"作品 {work.Work} 已确认完成 {stageLabel} {node.Number}。"));
                         break;
                     }
                     // 已确认推进到更靠后的通过节点时才换一段等待。缺号和状态抖动不能刷新时限。
                     if (known && waitingAfter is not null && position!.OverallIndex > waitingAfter.OverallIndex)
                         progressDeadline = null;
                     if (!waitingForSelection || progressDeadline is null)
-                        report($"当前 {node.Kind} {node.Number} 已通过，正在等待 NEXT，可手动选择下一关或中止。");
+                        report($"当前 {stageLabel} {node.Number} 已通过，正在等待 NEXT，可手动选择下一关或中止。");
                     waitingForSelection = true;
                     if (known) waitingAfter = position;
                 }
@@ -217,14 +218,14 @@ public sealed class AutoProgressRunner
                 waitingForSelection = false;
                 waitingAfter = null;
                 if (retrySelected && !retriedPositions.Add(position!))
-                    return progress.Failed(L.Format($"已重新出击，NEXT 仍指向未通关的 {node.Kind} {node.Number}，停止继续消耗 AP。"));
+                    return progress.Failed(L.Format($"已重新出击，NEXT 仍指向未通关的 {stageLabel} {node.Number}，停止继续消耗 AP。"));
                 // 编号可能持续未知，仍以作品关卡总数限制实际战斗次数，不能无限消耗 AP 或把次数当作通关证据。
                 if (workBattles >= total)
                     return progress.Failed(L.Text("已达到当前作品的战斗次数上限，尚未确认作品完成，停止继续消耗 AP。"));
 
                 // 必须先记录关卡再进入准备页；编制恢复过程中不改变当前战斗的归属。
                 report(known
-                    ? L.Format($"记录本轮：{work.Work} / {node.Kind} {node.Number}（{position!.OverallIndex}/{total}），准备出击。")
+                    ? L.Format($"记录本轮：{work.Work} / {stageLabel} {node.Number}（{position!.OverallIndex}/{total}），准备出击。")
                     : L.Format($"{work.Work} 当前编号未识别，跟随游戏当前选择检查出击入口（不推算关卡编号）。"));
                 visit++;
                 var battle = await _runStage(known ? node : StageNodeRecognition.Unidentified, ct);

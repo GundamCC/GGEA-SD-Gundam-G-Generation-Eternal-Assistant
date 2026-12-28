@@ -36,7 +36,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
         var node = await ReadSelectedNodeAsync(serial, work, ct);
         if (afterBattle && node?.State == WorkStageNodeState.Locked)
         {
-            log.Info($"关卡战后首次读到 {node.Kind} {node.Number} 锁定，在当前选关页等待解锁动画并复核。");
+            log.Info($"关卡战后首次读到 {StageNodeRecognizer.ProgressLabel(node.Kind, work.Track)} {node.Number} 锁定，在当前选关页等待解锁动画并复核。");
             var until = Environment.TickCount64 + GameTiming.ShortRecognitionTimeoutMs;
             do
             {
@@ -47,7 +47,8 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                 if (node?.Position is not null && node.State is WorkStageNodeState.Incomplete
                     or WorkStageNodeState.Cleared or WorkStageNodeState.Completed) break;
             } while (Environment.TickCount64 < until);
-            log.Info($"关卡战后复核：{node?.Kind} {node?.Number}，状态 {node?.State ?? WorkStageNodeState.Unknown}。");
+            var label = node is null ? null : StageNodeRecognizer.ProgressLabel(node.Kind, work.Track);
+            log.Info($"关卡战后复核：{label} {node?.Number}，状态 {node?.State ?? WorkStageNodeState.Unknown}。");
         }
         if (node is { NextTrackUnlocked: true }) return node;
         // 挑战模式与普通主线共用出击按钮。未读到关卡或状态时，不能沿用普通主线的入口回退。
@@ -154,8 +155,10 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                             throw new InvalidOperationException("战后无法确认挑战关卡编号，停止重复出击。");
                         return fresh ?? StageNodeRecognition.Unidentified;
                     }
-                    var reason = requireConfirmation ? $"结算后仍选中 {current.Kind} {current.Number}" : $"当前 {current.Kind} {current.Number} 已通过";
-                    log.Info($"{reason}，识别到 NEXT {next.Position.Kind} {next.Position.Number}，原页点击编号 ({next.CenterX},{next.CenterY})。");
+                    var fromLabel = StageNodeRecognizer.ProgressLabel(current.Kind, work.Track);
+                    var nextLabel = StageNodeRecognizer.ProgressLabel(next.Position.Kind, work.Track);
+                    var reason = requireConfirmation ? $"结算后仍选中 {fromLabel} {current.Number}" : $"当前 {fromLabel} {current.Number} 已通过";
+                    log.Info($"{reason}，识别到 NEXT {nextLabel} {next.Position.Number}，原页点击编号 ({next.CenterX},{next.CenterY})。");
                     await automation.TapAsync(serial, next.CenterX, next.CenterY, ct);
                     await GameTiming.DelayIfPositiveAsync(options.PageSettleMs, ct);
                     // 点击只发送一次。持续观察过渡帧，直到目标被选中，或明确留在旧关后重新定位 NEXT。
@@ -177,7 +180,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                             Math.Max(GameTiming.ConfirmationIntervalMs, options.TitlePollIntervalMs), ct, ActiveTickCount))
                         {
                             var last = selected?.Message ?? L.Text("无选中节点");
-                            throw new TimeoutException(L.Format($"已点击 NEXT，等待 {next.Position.Kind} {next.Position.Number} 选中超时，最后观察到 {last}，已停止出击。"));
+                            throw new TimeoutException(L.Format($"已点击 NEXT，等待 {nextLabel} {next.Position.Number} 选中超时，最后观察到 {last}，已停止出击。"));
                         }
                     }
                 }

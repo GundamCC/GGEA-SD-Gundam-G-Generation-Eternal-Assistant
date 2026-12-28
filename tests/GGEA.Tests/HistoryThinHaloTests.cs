@@ -6,6 +6,36 @@ namespace GGEA.Tests;
 
 public sealed class HistoryThinHaloTests
 {
+    /// <summary>实机黄环去掉左弧后，右弧和下沿仍有 140 像素以上，不能独立授权选中。</summary>
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(1600, 900)]
+    [InlineData(1920, 1080)]
+    [InlineData(2560, 1440)]
+    public void ConnectedLowerEdge_RequiresBothSidesAndRejectsTwoPedestals(int width, int height)
+    {
+        var png = TestImageFactory.StageFrame("Fixtures/StageNodes/event-hard1-unlocked-rail.png", 0, 160);
+        var source = ImageCodec.DecodePng(png);
+        var work = new HardStageEntry { NormalCount = 7, HardCount = 4 };
+        using var numbers = new OnnxStageNumberRecognizer(TapToNextOcrSamples.SharedOcr);
+        using var nodes = CreateNodes(numbers);
+        var single = nodes.RecognizeSelected(ResolutionReplay.Screen(png, width, height), work);
+        Assert.InRange(Assert.IsType<StageNodeRecognition>(single).CenterX, 506, 514);
+
+        // 在另一台座保留一份完整黄环，两者均有双侧证据时仍须拒绝。
+        var duplicate = (byte[])source.Bgra.Clone();
+        for (var y = 520; y < 606; y++)
+            Buffer.BlockCopy(source.Bgra, (y * source.Width + 390) * 4,
+                duplicate, (y * source.Width + 770) * 4, 240 * 4);
+        Assert.Null(Read(duplicate));
+
+        TestImageFactory.PasteBlock(source.Bgra, source.Width, 130, 105, 345, 515, 0);
+        Assert.Null(Read(source.Bgra));
+
+        StageNodeRecognition? Read(byte[] pixels) => nodes.RecognizeSelected(ResolutionReplay.Screen(
+            ImageCodec.EncodePng(pixels, source.Width, source.Height), width, height), work);
+    }
+
     [Theory]
     [InlineData(1280, 720)]
     [InlineData(1600, 900)]

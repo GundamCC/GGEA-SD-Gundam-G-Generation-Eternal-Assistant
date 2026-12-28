@@ -199,7 +199,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
                 position?.OverallIndex != overall) continue;
             // 复用 HARD 轨道的台座宽度，避免数字与 168px 通关标记中心稍有偏差便裁掉边缘。
             if (requirePassed && RecognizeState(frame, new Roi(digits.CenterX - 110, digits.Y + digits.Height,
-                    220, track.Y + track.Height - digits.Y - digits.Height), kind, templates)
+                    220, track.Y + track.Height - digits.Y - digits.Height), kind, templates, work.Track)
                     is not (WorkStageNodeState.Completed or WorkStageNodeState.Cleared)) continue;
             if (found is { } prior && Math.Abs(prior.CenterX - digits.CenterX) > 8) return null;
             found = digits;
@@ -276,7 +276,8 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
             Math.Max(1, digits.Y - labelTop)), screen.Width, screen.Height), marker.CenterX, templates, ct);
         if (work.InferFinalBoss && kind == WorkStageKind.Normal && value == work.NormalCount) kind = WorkStageKind.Boss;
         var state = RecognizeState(screen, Clip(new Roi(marker.CenterX - 110, digits.Y + digits.Height + 8,
-            220, _layout.Nodes.Y + _layout.Nodes.Height - digits.Y - digits.Height - 8), screen.Width, screen.Height), kind, templates);
+            220, _layout.Nodes.Y + _layout.Nodes.Height - digits.Y - digits.Height - 8), screen.Width, screen.Height),
+            kind, templates, work.Track);
         if (state != WorkStageNodeState.Incomplete ||
             !WorkStageSequencePlanner.TryGetPosition(work, kind, value, out var position) || position is null)
             return null;
@@ -324,7 +325,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
             kind = WorkStageKind.Boss;
         }
         var stateRoi = CreateStateRoi(selected.Value.CenterX, selected.Value.CenterY, roi, screen);
-        var state = RecognizeState(screen, stateRoi, kind);
+        var state = RecognizeState(screen, stateRoi, kind, templates, work.Track);
 
         WorkStagePosition? position = null;
         if (number is int stageNumber &&
@@ -335,7 +336,8 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
 
         var numberText = number?.ToString() ?? "未知编号";
         var positionText = position is null ? "未能映射至作品序列" : $"序号 {position.OverallIndex}";
-        var message = $"当前选中 {GetKindText(kind)} {numberText}，状态 {GetStateText(state)}，{positionText}";
+        var label = GetKindText(kind, work.Track);
+        var message = $"当前选中 {label} {numberText}，状态 {GetStateText(state)}，{positionText}";
         _log.Info(message);
         return new StageNodeRecognition(
             selected.Value.CenterX,
@@ -377,7 +379,8 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
     private List<Roi> FindConnectedYellowHalos(ScreenImage screen, Roi roi)
     {
         var original = ReadYellowPixels(screen.Bgra.AsSpan((roi.Y * screen.Width + roi.X) * 4), screen.Width, roi);
-        var rings = FindYellowHalos(original, roi);
+        var historyOriginal = _layout == StageNodeLayout.History ? original : null;
+        var rings = FindYellowHalos(original, roi, historyOriginal);
         if (rings.Count != 0 || (_layout != StageNodeLayout.History && _layout != StageNodeLayout.Main)) return rings;
 
         // 主线和历史关卡的细黄边经低分辨率插值会断成碎片。仅原帧无候选时，对同一区域补偿边缘对比度，
@@ -390,7 +393,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         Cv2.AddWeighted(patch, 2, blurred, -1, 0, restored);
         var pixels = new byte[roi.Width * roi.Height * 4];
         Marshal.Copy(restored.Data, pixels, 0, pixels.Length);
-        var recovered = FindYellowHalos(ReadYellowPixels(pixels, roi.Width, roi), roi);
+        var recovered = FindYellowHalos(ReadYellowPixels(pixels, roi.Width, roi), roi, historyOriginal);
         if (_layout == StageNodeLayout.Main)
         {
             // 锐化也可能把残留的暗边提亮。主线补偿出的每个台座都必须在原图上保有足够的双侧对称黄边。
@@ -426,7 +429,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         return pixels;
     }
 
-    private static List<Roi> FindYellowHalos(bool[] pixels, Roi roi)
+    private static List<Roi> FindYellowHalos(bool[] pixels, Roi roi, bool[]? historyOriginal)
     {
         var width = roi.Width;
         var height = roi.Height;
@@ -510,7 +513,14 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         {
             rings.Add(new Roi(roi.X + ring.X, roi.Y + ring.Y, ring.Width, ring.Height));
         }
-        foreach (var ring in components.Where(component => component.Width >= 140)) Consider(ring);
+        foreach (var ring in components.Where(component => component.Width >= 140))
+        {
+            // 历史轨道的 NEW 消失后，单侧黄弧与下沿可能连成宽块，中心偏到台座一侧。
+            // 原图和锐化候选均须在原图找到双侧对称行；亮底细环仍由独立的椭圆校验确认。
+            if (historyOriginal is not null &&
+                CountMirroredRows(historyOriginal, width, ring) < Math.Max(8, (ring.Height + 3) / 4)) continue;
+            Consider(ring);
+        }
 
         // 已通关的 COMPLETE 标记遮住环的中部：同高度、相近宽度的左右黄弧需合起来定位台座。
         // 外接宽高仍受原光圈范围限制，避免把远处分离的黄色装饰拼成选中效果。
@@ -731,26 +741,30 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         ScreenImage screen,
         Roi roi,
         WorkStageKind kind,
-        IReadOnlyDictionary<string, NodeTemplate> templates)
+        IReadOnlyDictionary<string, NodeTemplate> templates,
+        HistoryTrack track = HistoryTrack.Default)
     {
+        // ANOTHER 从 1 独立编号，采用红色台座和锁标。仅复用外观，不能映射成 HARD 关号。
+        var another = _layout == StageNodeLayout.History && track == HistoryTrack.Another && kind == WorkStageKind.Normal;
         // 各类台座造型不同，跨类型搜索会把未锁定 HARD 台座误命中为 locked_boss。
         // 类型已由当前编号上方的标签确认，只允许对应类型的锁定证据参与状态判断。
-        var lockedTemplate = kind switch
+        var redBase = kind == WorkStageKind.Hard || another;
+        if (redBase)
         {
-            WorkStageKind.Hard => "locked_hard",
-            WorkStageKind.Boss => "locked_boss",
-            _ => "locked_normal",
-        };
-        if (kind != WorkStageKind.Hard && Match(screen, roi, templates, lockedTemplate, StateThreshold,
-            accept: (match, template) => HasLockGlyph(screen, match.Region, template)) is not null)
-        {
-            return WorkStageNodeState.Locked;
+            // 先排锁，再读通关标记。锁标有时会与台座的红边同时出现。
+            if (templates.TryGetValue("hard_base_lock_glyph", out var glyph))
+            {
+                if (glyph.Texture.Value.Match(screen, roi, .85) is not null) return WorkStageNodeState.Locked;
+            }
+            else if (another) return WorkStageNodeState.Unknown;
         }
-
-        // HARD 节点范围已经确定；锁标命中一次即可，底座可能被选中光效遮盖。
-        if (kind == WorkStageKind.Hard && templates.TryGetValue("hard_base_lock_glyph", out var glyph) &&
-            glyph.Texture.Value.Match(screen, roi, .85) is not null)
-            return WorkStageNodeState.Locked;
+        else
+        {
+            var lockedTemplate = kind == WorkStageKind.Boss ? "locked_boss" : "locked_normal";
+            if (Match(screen, roi, templates, lockedTemplate, StateThreshold,
+                accept: (match, template) => HasLockGlyph(screen, match.Region, template)) is not null)
+                return WorkStageNodeState.Locked;
+        }
 
         var complete = Match(screen, roi, templates, "complete_badge", StateThreshold,
             accept: (match, template) => HasCompleteBadgeColors(screen, match.Region, template));
@@ -762,23 +776,36 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         var clear = Match(screen, roi, templates, "clear_badge", .90,
             accept: (match, template) => HasCompleteBadgeColors(screen, match.Region, template));
         if (clear is not null) return WorkStageNodeState.Cleared;
-        if (kind == WorkStageKind.Hard)
-            return templates.TryGetValue("hard_base", out var hardBase) && hardBase.Texture.Value.Match(screen, roi, .88) is not null
-                || templates.TryGetValue("hard_base_rim", out var rim) && rim.Texture.Value.Match(screen, roi, .81) is not null
-                ? WorkStageNodeState.Incomplete : WorkStageNodeState.Unknown;
+        if (redBase)
+        {
+            if (MatchesBase("hard_base", .88) || MatchesBase("hard_base_rim", .81))
+                return WorkStageNodeState.Incomplete;
+            if (!another) return WorkStageNodeState.Unknown;
+        }
         if (kind != WorkStageKind.Normal) return WorkStageNodeState.Incomplete;
         // 完整的选中态素材含上方光柱，光圈重心随动画下移时仍须容纳整张素材。
         var pedestalArea = Clip(new Roi(roi.X, roi.Y - 20, roi.Width, roi.Height + 20), screen.Width, screen.Height);
         // NEW 覆盖普通关台座的中央纹理；只在当前台座中央核对完整标记。
         var badgeArea = Clip(new Roi(roi.CenterX - 55, roi.Y, 110, roi.Height), screen.Width, screen.Height);
         if (Match(screen, badgeArea, templates, "new_badge", .95) is not null ||
-            HasResampledNewBadge(screen, badgeArea, templates) ||
-            HasNormalGrayBase(screen, roi, templates, default) ||
+            HasResampledNewBadge(screen, badgeArea, templates))
+            return WorkStageNodeState.Incomplete;
+        if (another) return WorkStageNodeState.Unknown;
+        if (HasNormalGrayBase(screen, roi, templates, default) ||
             Match(screen, badgeArea, templates, "normal_selected_pedestal", .95) is not null ||
             Match(screen, pedestalArea, templates, "incomplete_selected", .90) is not null ||
             Match(screen, roi, templates, "incomplete_unselected", .90) is not null)
             return WorkStageNodeState.Incomplete;
         return WorkStageNodeState.Unknown;
+
+        bool MatchesBase(string name, double threshold)
+        {
+            if (!templates.TryGetValue(name, out var template) ||
+                template.Texture.Value.Match(screen, roi, threshold) is not { } match) return false;
+            // 灰台座也能通过灰度纹理匹配。无 HARD 字样的 ANOTHER 必须在本槽复核红色轮廓。
+            return !another || Math.Abs(match.CenterX - roi.CenterX) <= 26 &&
+                HasBadgeColors(screen, match.Region, template, static (r, g, b) => IsExpectedLabelColor(r, g, b, "label_hard"));
+        }
     }
 
     // 设备缩放会模糊 NEW 的细笔画。只在普通关台座中央按相同尺度复核原字形，
@@ -977,8 +1004,13 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         return new Roi(x, y, right - x, bottom - y);
     }
 
-    internal static string GetKindText(WorkStageKind kind) => kind switch
+    // 日志沿用各流程原来的类型名，只有 ANOTHER 的内部顺序类型和页面名称不同。
+    internal static string ProgressLabel(WorkStageKind kind, HistoryTrack track) =>
+        track == HistoryTrack.Another && kind == WorkStageKind.Normal ? "ANOTHER" : kind.ToString();
+
+    internal static string GetKindText(WorkStageKind kind, HistoryTrack track = HistoryTrack.Default) => kind switch
     {
+        WorkStageKind.Normal when track == HistoryTrack.Another => "ANOTHER",
         WorkStageKind.Hard => "HARD",
         WorkStageKind.Boss => "BOSS",
         WorkStageKind.SideStory => "SIDE STORY",

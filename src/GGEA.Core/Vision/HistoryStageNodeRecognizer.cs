@@ -85,6 +85,8 @@ public sealed class HistoryStageNodeRecognizer(AutomationService automation, Sta
         if (next is null) return (null, false);
         // 等待 NEXT 时游戏可能已经自动换关。用同帧光圈、编号和台座判断是否还需要点击。
         var selected = nodes.RecognizeSelected(screen, work, ct);
+        // ANOTHER 缺弧、两个台座同时亮起或编号不清时，不能把未知选择当成尚未选中 NEXT。
+        if (work.Track == HistoryTrack.Another && selected?.Position is null) return (null, false);
         if (selected?.Position != next.Position) return (next, false);
         return (selected.HasPassed || selected.State == WorkStageNodeState.Locked ? null : next with { AlreadySelected = true }, false);
     }
