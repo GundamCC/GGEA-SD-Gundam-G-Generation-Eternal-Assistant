@@ -28,6 +28,9 @@ public sealed class AdbService : IAdbService
     private string? _lastTargetRoute;
     /// <summary>组合根绑定一次，覆盖普通与原生截图以及直接 ADB 调用；设备层不依赖具体异常识别实现。</summary>
     internal IAdbExecutionObserver? ExecutionObserver { get; set; }
+    internal BoundAdbTarget? BoundTarget { get; set; }
+    internal Task VerifyBoundDeviceAsync(string serial, CancellationToken ct) =>
+        BoundTarget?.VerifyAsync(this, serial, ct) ?? Task.CompletedTask;
     private readonly EnvironmentDiagnostics? _diagnostics;
     private readonly string _emulatorPath;
     private readonly string _adbPath;
@@ -425,38 +428,82 @@ public sealed class AdbService : IAdbService
     public async Task<string> GetBootIdAsync(string serial, CancellationToken ct = default)
         => (await DeviceTextAsync(["-s", serial, "shell", "cat", "/proc/sys/kernel/random/boot_id"], _commandTimeoutMs, ct)).Trim();
 
+    /// <summary>先确认所选实例和桌面入口，只向目标游戏投递一次启动请求。精简系统可能没有 monkey。</summary>
     public async Task LaunchAppAsync(string serial, string package, CancellationToken ct = default)
     {
         _log.Info($"打开应用: {package} (设备 {serial})");
         if (!Regex.IsMatch(package, @"\A[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+\z"))
-            throw new AdbException("游戏包名无效");
+            throw new AdbException(L.Text("游戏包名无效"));
         var display = await _mumuInput.TryResolveDisplayAsync(serial, ct, allowMissingGame: true);
-        if (display is > 0)
+        if (display is > 0 && _mumuScreenshot() is { } mumu)
         {
-            if (_mumuScreenshot() is not { } mumu || !await mumu.TryActivateTabAsync(serial, package, _commandTimeoutMs, ct))
+            await VerifyBoundDeviceAsync(serial, ct);
+            ct.ThrowIfCancellationRequested();
+            if (await mumu.TryActivateTabAsync(serial, package, _commandTimeoutMs, ct))
             {
-                // 其他模拟器允许 Android 将启动请求交给原有游戏显示屏，保留现有任务栈。
-                var resolved = await DeviceTextAsync(["-s", serial, "shell", "cmd", "package", "resolve-activity",
-                    "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", package], _commandTimeoutMs, ct);
-                var component = resolved.Trim().Split('\n')[^1].Trim();
-                if (!Regex.IsMatch(component, @"\A" + Regex.Escape(package) + @"/[A-Za-z0-9_.$]+\z"))
-                    throw new AdbException("无法确认目标游戏的启动 Activity");
-                if (await _mumuInput.ResolveDisplayAsync(serial, ct) != display)
-                    throw new AdbException("打开游戏前显示屏发生变化，请重试");
-                var output = await DeviceTextAsync(["-s", serial, "shell", "am", "start", "--display",
-                    display.Value.ToString(CultureInfo.InvariantCulture), "-a", "android.intent.action.MAIN",
-                    "-c", "android.intent.category.LAUNCHER", "-n", component], _commandTimeoutMs, ct);
-                if (Regex.IsMatch(output, @"(?im)^\s*(?:error|exception|securityexception)"))
-                    throw new AdbException("Android 未能在目标显示屏打开游戏");
+                ExecutionObserver?.OnInputCompleted(serial);
+                return;
             }
-            ExecutionObserver?.OnInputCompleted(serial);
-            return;
         }
-        await RunTextAsync(
-            new[] { "-s", serial, "shell", "monkey", "-p", package, "-c", "android.intent.category.LAUNCHER", "1" },
-            _commandTimeoutMs,
-            ct);
+
+        string[] intent = ["-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER"];
+        var component = await ResolveLauncherAsync(serial, package, intent, ct);
+        // 解析期间游戏可能已移到其他标签页。独立屏丢失时禁止降级到默认屏。
+        var current = await _mumuInput.TryResolveDisplayAsync(serial, ct, allowMissingGame: true);
+        if (current.GetValueOrDefault() != display.GetValueOrDefault())
+            throw new AdbException(L.Text("打开游戏前显示屏发生变化，请重试"));
+        string[] target = display is > 0 ? ["--display", display.Value.ToString(CultureInfo.InvariantCulture)] : [];
+        // adb shell 重新拼接参数，内部类名中的 $ 不能让远端 shell 展开。
+        var argument = component.Contains('$') ? $"'{component}'" : component;
+        await VerifyBoundDeviceAsync(serial, ct);
+        ct.ThrowIfCancellationRequested();
+        var output = await DeviceTextAsync(["-s", serial, "shell", "am", "start", .. target, .. intent, "-n", argument],
+            _commandTimeoutMs, ct);
+        ct.ThrowIfCancellationRequested();
+        if (!ConfirmedLaunch(output, package, component))
+            throw new AdbException(L.Text("Android 未能在目标显示屏打开游戏"));
         ExecutionObserver?.OnInputCompleted(serial);
+    }
+
+    /// <summary>仅在系统缺少 cmd 或其解析子命令时改用只读 pm。没有入口、跨包或多个候选均停止。</summary>
+    private async Task<string> ResolveLauncherAsync(string serial, string package, string[] intent, CancellationToken ct)
+    {
+        string[] query = ["resolve-activity", "--brief", .. intent, package];
+        static bool Unsupported(string message) => Regex.IsMatch(message,
+            @"(?i)(?:\bcmd:\s*(?:inaccessible or )?not found|unknown command:\s*resolve-activity)\s*\z");
+        string? result;
+        try
+        {
+            result = await DeviceTextAsync(["-s", serial, "shell", "cmd", "package", .. query], _commandTimeoutMs, ct);
+        }
+        catch (AdbException ex) when (ex.Fault == ScreenshotFault.Frame && Unsupported(ex.Message))
+        {
+            result = null;
+        }
+        ct.ThrowIfCancellationRequested();
+        if (result is null || Unsupported(result))
+            result = await DeviceTextAsync(["-s", serial, "shell", "pm", .. query], _commandTimeoutMs, ct);
+        ct.ThrowIfCancellationRequested();
+        var lines = result.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (!(lines.Length == 1 || lines.Length == 2 && lines[0].StartsWith("priority=", StringComparison.Ordinal))
+            || !Regex.IsMatch(lines[^1], @"\A" + Regex.Escape(package) + @"/\.?[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*\z"))
+            throw new AdbException(L.Text("无法确认目标游戏的启动 Activity"));
+        return lines[^1];
+    }
+
+    /// <summary>am 出错时也可能返回零并先打印 Starting。只接受目标组件的完整回执和复用现有任务的正常提示。</summary>
+    private static bool ConfirmedLaunch(string output, string package, string component)
+    {
+        var lines = output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length == 0 || !lines[0].StartsWith("Starting: Intent {", StringComparison.Ordinal) || !lines[0].EndsWith('}'))
+            return false;
+        var targets = Regex.Matches(lines[0], @"\bcmp=([^\s}]+)");
+        // 同一 Activity 在 resolve-activity 和 am 中可分别显示为包内短名及完整类名。
+        string Expand(string name) => name.Replace("/.", "/" + package + ".", StringComparison.Ordinal);
+        return targets.Count == 1 && Expand(targets[0].Groups[1].Value) == Expand(component)
+            && lines.Skip(1).All(line => line.TrimEnd('.') is
+                "Warning: Activity not started, its current task has been brought to the front" or
+                "Warning: Activity not started, intent has been delivered to currently running top-most instance");
     }
 
     public async Task<string> ConnectAsync(string host, int port, CancellationToken ct = default)
@@ -678,11 +725,20 @@ public sealed class AdbService : IAdbService
     }
 
     /// <summary>执行 ADB 命令；输入路由可合并 stderr 以检查 Android input 零退出码的参数错误。</summary>
-    internal Task<string> RunTextAsync(IReadOnlyList<string> args, int timeoutMs, CancellationToken ct, bool includeStandardError = false)
+    internal async Task<string> RunTextAsync(IReadOnlyList<string> args, int timeoutMs, CancellationToken ct, bool includeStandardError = false)
     {
-        if (_blueStacksShell is not null && args.Count > 3 && args[0] == "-s" && args[2] == "shell")
-            return _blueStacksShell.ExecuteAsync(args, timeoutMs, ct);
-        return RunRawTextAsync(args, timeoutMs, ct, includeStandardError);
+        var shell = args.Count > 3 && args[0] == "-s" && args[2] == "shell";
+        // 设备发现和截图仍可读取所有候选，只有启动与输入命令受原租约约束。
+        var target = shell && (args[3] is "input" or "am" or "sh" ||
+            args[3].StartsWith("CLASSPATH=", StringComparison.Ordinal)) ? BoundTarget : null;
+        if (target is not null)
+            args = ["-s", args[1], "shell", target.Guard(args[1], string.Join(' ', args.Skip(3)))];
+        var result = _blueStacksShell is not null && shell
+            ? await _blueStacksShell.ExecuteAsync(args, timeoutMs, ct)
+            : await RunRawTextAsync(args, timeoutMs, ct, includeStandardError);
+        if (target is not null && result.Contains(BoundAdbTarget.Rejected, StringComparison.Ordinal))
+            throw target.Invalidate();
+        return result;
     }
 
     /// <summary>原始文本通道供协议探测调用，避免兼容路由递归；截图字节通道保持独立。</summary>

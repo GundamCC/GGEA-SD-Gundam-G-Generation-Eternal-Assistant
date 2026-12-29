@@ -58,8 +58,6 @@ public partial class MainWindow
                 if (await GetOnlineTaskSerialAsync(execution, ConnectionStateText, ct) is null) return;
                 await SyncDeviceServicesAsync(selectedDevice.Serial, ct: ct);
                 await _adb.LaunchAppAsync(selectedDevice.Serial, _config.GamePackage, ct);
-                _preferredDeviceSerial = selectedDevice.Serial;
-                await RefreshDevicesAsync(ct);
                 await OpenGameAndEnterAsync(selectedDevice.Serial, ct);
             }
             catch (OperationCanceledException)
@@ -124,14 +122,8 @@ public partial class MainWindow
                 : L.Format($"启动失败: {result.Message}");
             _logger?.Info(L.Format($"一键启动完成: {result.Message}"));
 
-            if (result.Success)
-            {
-                _preferredDeviceSerial = result.Serial;
-                Guid.TryParse(await _adb.GetBootIdAsync(result.Serial!, launchCt), out _preferredDeviceBootId);
-            }
-
-            await RefreshDevicesAsync(launchCt);
             if (result.Success) await OpenGameAndEnterAsync(result.Serial!, launchCt);
+            else await RefreshDevicesAsync(launchCt);
         }
         catch (OperationCanceledException)
         {
@@ -156,13 +148,19 @@ public partial class MainWindow
     /// <summary>打开游戏并执行入口流程（tap to start → 确认主界面），支持取消。</summary>
     private async Task OpenGameAndEnterAsync(string serial, CancellationToken ct)
     {
-        if (_gameEntry is null)
+        if (_gameEntry is null || _adb is null)
         {
             return;
         }
 
+        // 不把启动后的新 boot_id 写回原选择。即使同一地址已经重新上线，也不能替换已获授权的目标。
+        _preferredDeviceSerial = serial;
+        _preferredDeviceBootId = _adb.Transport.BoundTarget?.BootId ?? Guid.Empty;
+        if (!await RefreshDevicesAsync(ct))
+            throw AdbException.Terminal(L.Text("请先刷新并选择可用的模拟器设备"));
         // 两个启动入口都先打开游戏并等待显示建立，再检查真实游戏画面；原生截图不能用于启动前检查。
         await Task.Delay(Math.Max(0, _config.SplashDelayMs), ct);
+        await _adb.VerifyLaunchSelectionAsync(serial, DeviceCombo.SelectedItem as AdbDevice, ct);
         if (!await EnsureDeviceCompatibilityAsync(serial, ct))
         {
             return;

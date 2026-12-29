@@ -56,10 +56,10 @@ public sealed class PersonalBaseService
     private readonly BattleshipLocator _battleshipLocator;
     private readonly IGgeaLog _log;
     internal RecognitionEvidence? HarvestEvidence { get; init; }
-    private const string MapTitle = "resources/templates/base/title_personal_base.png";
+    private const string MapTitle = BattleshipLocator.MapTitle;
     private const string CruiseTitle = "resources/templates/base/battleship_cruise/title_cruise.png";
     private const string BackArrow = "resources/templates/stage/history_back.png";
-    private static readonly Roi MapTitleArea = new(28, 4, 289, 89), CruiseTitleArea = new(199, 4, 309, 91),
+    private static readonly Roi MapTitleArea = BattleshipLocator.MapTitleArea, CruiseTitleArea = new(199, 4, 309, 91),
         BackArea = new(0, 0, 205, 110);
 
     public PersonalBaseService(

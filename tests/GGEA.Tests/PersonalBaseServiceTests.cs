@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text.Json;
 using GGEA.App.Automation;
 using GGEA.App.Config;
+using GGEA.App.Device;
 using GGEA.App.Tasks;
 using GGEA.App.UI;
 using GGEA.App.Vision;
@@ -262,6 +263,112 @@ public class PersonalBaseServiceTests
         else Assert.Equal((1460, 540, 460, 540, 700), Assert.Single(adb.Swipes));
         Assert.InRange(adb.Taps[^1].X, 986, 996);
         Assert.InRange(adb.Taps[^1].Y, 231, 241);
+    }
+
+    // 只替换 ADB 传输。模拟精确拖动被拒、已部分生效、重启复用相同端口以及回执丢失。
+    [Theory]
+    [InlineData("stationary", 0)]
+    [InlineData("stationary", 2)]
+    [InlineData("arrived", 0)]
+    [InlineData("reboot", 0)]
+    [InlineData("lost", 0)]
+    public async Task RejectedBasePan_OnlySwipesOnSameUnmovedMap(string scenario, int display)
+    {
+        const string serial = "emulator-5556";
+        const string rejected = "java.lang.IllegalStateException: touch injection rejected";
+        var boot = Guid.NewGuid();
+        var map = BaseFrame((BaseFixture("base_header"), 0, 0),
+            (ConfigService.ResolvePath(new AppConfig().BattleshipTemplate), 410, 300));
+        var target = BaseFrame((BaseFixture("character_requests_and_training"), 800, 200));
+        var log = new TestLog();
+        int precise = 0, swipe = 0, tap = 0, seen = 0, verified = 0;
+        var transport = new AdbService("missing-adb.exe", log)
+        {
+            DeviceTextAsync = (args, _, _) =>
+            {
+                Assert.Equal(serial, args[1]);
+                var command = args[^1];
+                if (command == "/proc/sys/kernel/random/boot_id")
+                {
+                    if (precise > 0) verified++;
+                    return Task.FromResult(boot.ToString());
+                }
+                if (command == "activities")
+                    return Task.FromResult($"Display #{display} (activities from top to bottom):\n topResumedActivity=ActivityRecord{{a u0 com.bandainamcoent.gget_WW/.Main t1}}");
+                if (command == "display") return Task.FromResult($"mBaseDisplayInfo=DisplayInfo{{displayId {display}, uniqueId \"local:123\"}}");
+                if (command.StartsWith("CLASSPATH="))
+                {
+                    precise++;
+                    if (scenario == "reboot") boot = Guid.NewGuid();
+                    if (scenario == "lost") return Task.FromResult("");
+                    if (display > 0) return Task.FromResult(rejected);
+                    throw new AdbException($"ADB 执行失败（exit 1）: {rejected}\n at org.ggea.input.PreciseDrag.send");
+                }
+                if (args.Contains("input"))
+                {
+                    Assert.Equal(display > 0, args.Contains("-d"));
+                    if (args.Contains("swipe"))
+                    {
+                        Assert.Equal("stationary", scenario);
+                        Assert.True(verified >= 2);
+                        Assert.Equal(new[] { "1460", "540", "460", "540", "700" }, args.TakeLast(5));
+                        swipe++;
+                    }
+                    else
+                    {
+                        Assert.Contains("tap", args);
+                        Assert.InRange(int.Parse(args[^2]), 986, 996);
+                        tap++;
+                    }
+                }
+                return Task.FromResult(command.EndsWith("echo READY") ? "READY" : "");
+            },
+            DeviceBytesAsync = (args, _, _) =>
+            {
+                Assert.Equal(serial, args[1]);
+                Assert.Equal(display > 0, args.Contains("-d"));
+                // 已经到达时，标题消失，入口仅出现一帧。迟到的入口前先返回一帧原地图。
+                if (swipe > 0 || precise > 0 && scenario == "arrived")
+                    return Task.FromResult(++seen == 2 ? target : map);
+                return Task.FromResult(map);
+            }
+        };
+        var adb = new AutomationDevice(transport);
+        adb.BindOperation(serial, boot);
+        var matcher = new TemplateMatcher();
+        var service = new PersonalBaseService(new AutomationService(adb, matcher, log),
+            new BattleshipLocator(adb, matcher, log), log);
+        Task Open() => service.OpenRequestsAsync(serial, CreateMainLayout(), default, fromHarvest: true);
+        if (scenario is "reboot" or "lost")
+        {
+            var error = await Assert.ThrowsAsync<AdbException>(Open);
+            if (scenario == "reboot") Assert.Equal(ScreenshotFault.Terminal, error.Fault);
+            else Assert.False(error.DragRejected);
+            Assert.Equal(0, tap);
+        }
+        else
+        {
+            await Open();
+            Assert.Equal(1, tap);
+        }
+        Assert.Equal(1, precise);
+        Assert.Equal(scenario == "stationary" ? 1 : 0, swipe);
+    }
+
+    [Fact]
+    public void RejectedBasePan_MotionMissingTitleOrBlankSceneForbidsSecondGesture()
+    {
+        var header = (BaseFixture("base_header"), 0, 0);
+        var ship = ConfigService.ResolvePath(new AppConfig().BattleshipTemplate);
+        var before = ImageCodec.DecodePng(BaseFrame(header, (ship, 410, 300)));
+        var moved = ImageCodec.DecodePng(BaseFrame(header, (ship, 450, 300)));
+        var noTitle = ImageCodec.DecodePng(BaseFrame((ship, 410, 300)));
+        var blank = ImageCodec.DecodePng(BaseFrame(header));
+        var locator = new BattleshipLocator(new FakeAdbService([]), new TemplateMatcher(), new TestLog());
+        Assert.True(locator.SameBaseView(before, before, default));
+        Assert.False(locator.SameBaseView(before, moved, default));
+        Assert.False(locator.SameBaseView(before, noTitle, default));
+        Assert.False(locator.SameBaseView(blank, blank, default));
     }
 
     // 返回后先保留一帧原列表。战舰仅在地图首帧或拖动结束后出现一次，后者不再显示地图标题。

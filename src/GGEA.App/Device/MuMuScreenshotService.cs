@@ -62,6 +62,9 @@ internal sealed class MuMuScreenshotService
         Instance instance;
         try { instance = await ResolveSelectedAsync(serial, timeoutMs, ct); }
         catch (AdbException) { ct.ThrowIfCancellationRequested(); return false; }
+        // 查询多开列表期间地址可能重映射。身份不符必须中止，不能当成管理器缺失再向原端口发起启动。
+        if (_adb.BoundTarget is { } target)
+            await target.VerifyAsync(_adb, serial, ct, instance.Serial);
         var manager = new AdbService(_manager, _log);
         var response = await manager.RunTextAsync(["control", "-v", instance.Index.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "app", "launch", "-pkg", package], timeoutMs, ct);

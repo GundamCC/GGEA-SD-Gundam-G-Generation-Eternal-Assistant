@@ -1,4 +1,5 @@
 using System.IO;
+using GGEA.App.Localization;
 using GGEA.App.Logging;
 using System.Security.Cryptography;
 
@@ -9,6 +10,7 @@ internal sealed class PreciseDragChannel(AdbService adb, MuMuInputService route,
 {
     private const string Digest = "a5f18604bdd698bd2e929161d96b80038b431c8229c3f78762f3cb7025128581";
     private const string Remote = "/data/local/tmp/ggea-drag-" + Digest + ".dex";
+    private const string Rejected = "java.lang.IllegalStateException: touch injection rejected";
 
     internal async Task DragAsync(string serial, int x1, int y1, int x2, int y2, int duration, CancellationToken ct,
         int? expectedDisplay = null, ulong? expectedPhysical = null)
@@ -16,6 +18,7 @@ internal sealed class PreciseDragChannel(AdbService adb, MuMuInputService route,
         if (duration is <= 0 or > 60000) throw new ArgumentOutOfRangeException(nameof(duration));
         if (x1 < 0 || x2 < 0 || y1 < 0 || y2 < 0 || (x1 == x2 && y1 == y2))
             throw new ArgumentException("精确拖动需要有效且不同的起点和终点");
+        await adb.VerifyBoundDeviceAsync(serial, ct);
         var display = await route.TryResolveDisplayAsync(serial, ct);
         if (expectedDisplay.HasValue && expectedDisplay != (display ?? 0)) throw new AdbException("游戏显示屏已变化");
         var lease = "/data/local/tmp/ggea-gesture-" + Guid.NewGuid().ToString("N");
@@ -43,21 +46,35 @@ internal sealed class PreciseDragChannel(AdbService adb, MuMuInputService route,
                 await route.ReadPhysicalDisplayAsync(serial, expectedDisplay.Value, ct) != expectedPhysical))
                 throw new AdbException("游戏显示屏已变化，请重新确认画面");
             var args = FormattableString.Invariant($"{display ?? -1} {x1} {y1} {x2} {y2} {duration} {lease}");
+            await adb.VerifyBoundDeviceAsync(serial, ct);
             ct.ThrowIfCancellationRequested();
             // 保持启动手势的连接，直到设备执行 UP/CANCEL。取消标记走独立 ADB sync 通道，
             // 因而不会被蓝叠 shell 的串行锁挡在正在执行的手势后面。
-            var running = Shell($"CLASSPATH={Remote} app_process /system/bin org.ggea.input.PreciseDrag {args}",
-                duration + 15000, CancellationToken.None);
+            Task<string>? running = null;
             string output;
-            try { output = await running.WaitAsync(ct); }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            try
+            {
+                running = Shell($"CLASSPATH={Remote} app_process /system/bin org.ggea.input.PreciseDrag {args}",
+                    duration + 15000, CancellationToken.None);
+                output = await running.WaitAsync(ct);
+                // 部分 ADB 把设备端异常混入标准输出，进程仍返回 0。
+                if (output.Contains(Rejected, StringComparison.Ordinal)) throw new AdbException(output);
+            }
+            catch (AdbException ex) when (ex.Message.Contains(Rejected, StringComparison.Ordinal))
+            {
+                ct.ThrowIfCancellationRequested();
+                throw new AdbException(L.Text("设备拒绝了精确拖动，手势可能已部分生效。"), ex) { DragRejected = true };
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested && running is not null)
             {
                 string? empty = null;
                 try
                 {
+                    await adb.VerifyBoundDeviceAsync(serial, CancellationToken.None);
                     empty = Path.GetTempFileName();
                     await adb.DeviceTextAsync(["-s", serial, "push", empty, lease], 5000, CancellationToken.None);
                 }
+                catch (AdbException ex) { log.Warn($"无法写入原设备手势取消标记，等待手势结束：{ex.Message}"); }
                 finally
                 {
                     try { await running; }
@@ -71,7 +88,11 @@ internal sealed class PreciseDragChannel(AdbService adb, MuMuInputService route,
         }
         finally
         {
-            try { await Shell($"rm -f {lease} {staged}", 5000, CancellationToken.None); }
+            try
+            {
+                await adb.VerifyBoundDeviceAsync(serial, CancellationToken.None);
+                await Shell($"rm -f {lease} {staged}", 5000, CancellationToken.None);
+            }
             catch (AdbException ex) { log.Warn($"设备端手势临时文件清理失败：{ex.Message}"); }
         }
     }

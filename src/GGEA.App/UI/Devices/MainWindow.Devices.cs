@@ -329,8 +329,10 @@ public partial class MainWindow
             catch (AdbException) { /* 部分模拟器不能读取 boot_id，仍按 ADB 地址互斥。 */ }
         }
         ct.ThrowIfCancellationRequested();
-        return execution.TryClaimDevice(serial, bootId) ? null
-            : L.Format($"设备正在使用：{serial}。请等待另一个 GGEA 窗口的任务结束，或选择其他模拟器。");
+        if (!execution.TryClaimDevice(serial, bootId))
+            return L.Format($"设备正在使用：{serial}。请等待另一个 GGEA 窗口的任务结束，或选择其他模拟器。");
+        _adb!.BindOperation(serial, bootId);
+        return null;
     }
 
     /// <summary>获取当前选中的设备序列号。</summary>

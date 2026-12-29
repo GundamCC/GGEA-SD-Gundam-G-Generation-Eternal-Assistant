@@ -2,7 +2,9 @@ using GGEA.App.Automation;
 using System.IO;
 using GGEA.App.Config;
 using GGEA.App.Device;
+using GGEA.App.Localization;
 using GGEA.App.Logging;
+using OpenCvSharp;
 
 namespace GGEA.App.Vision;
 
@@ -11,6 +13,8 @@ namespace GGEA.App.Vision;
 /// </summary>
 public sealed class BattleshipLocator
 {
+    internal const string MapTitle = "resources/templates/base/title_personal_base.png";
+    internal static readonly Roi MapTitleArea = new(28, 4, 289, 89);
     private readonly IAdbService _adb;
     private readonly TemplateMatcher _matcher;
     private readonly IGgeaLog _log;
@@ -78,11 +82,14 @@ public sealed class BattleshipLocator
     {
         using var matcher = new ProgressTemplateMatcher();
         ScreenImage? lastFrame = null;
+        IRecoverableScreenshotSource? recovery = null;
         int observations = 0;
         async Task<TemplateMatchResult?> Observe()
         {
             // 地图标题确认帧可能也是入口唯一可见的一帧。拖动或再次观察都必须取新图。
-            var frame = initial ?? ImageCodec.DecodePng(await _adb.ScreenshotAsync(serial, ct));
+            var frame = initial ?? ImageCodec.DecodePng(recovery is null
+                ? await _adb.ScreenshotAsync(serial, ct)
+                : await recovery.RetryScreenshotAsync(serial, alternateChannel: false, ct));
             initial = null;
             observations++;
             lastFrame = frame;
@@ -124,11 +131,31 @@ public sealed class BattleshipLocator
             var ex = 960 + dx / 2;
             var ey = 540 + dy / 2;
             _log.Info($"未找到{buttonName}，拖动画面 ({attempt + 1}/{maxDrags})…");
-            await _adb.DragAsync(serial, sx, sy, ex, ey, dragDurationMs, ct);
+            try
+            {
+                await _adb.DragAsync(serial, sx, sy, ex, ey, dragDurationMs, ct);
+            }
+            catch (AdbException error) when (error.DragRejected && _adb is IRecoverableScreenshotSource source)
+            {
+                ct.ThrowIfCancellationRequested();
+                _log.Warn(L.Text("个人基地拖动被拒绝，正在核验原设备和地图上的入口。"));
+                recovery = source;
+                var before = lastFrame!;
+                // 拒绝可能发生在 MOVE 或抬手阶段。先留出动画时间，任何一帧发现入口都直接采用。
+                match = await StableObservation.FirstAsync(Observe, GameTiming.RecognitionIntervalMs, ct);
+                if (match is not null) return match;
+                // 本次查找不再发送精确拖动。只有确认仍在原地图、原视野时才允许一次系统滑动。
+                maxDrags = attempt + 1;
+                if (SameBaseView(before, lastFrame!, ct))
+                {
+                    _log.Warn(L.Text("已确认个人基地地图没有移动，改用系统滑动一次。"));
+                    await _adb.SwipeAsync(serial, sx, sy, ex, ey, dragDurationMs, ct);
+                }
+            }
             await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
         }
 
-        _log.Warn($"基地定位超时：{buttonName}，已拖动 {maxDrags} 次，观察 {observations} 帧；素材 {Path.GetFileName(templatePath)}，阈值 {threshold:F2}");
+        _log.Warn($"基地定位超时：{buttonName}，已尝试拖动 {maxDrags} 次，观察 {observations} 帧；素材 {Path.GetFileName(templatePath)}，阈值 {threshold:F2}");
         if (lastFrame is not null)
         {
             var evidence = new RecognitionEvidence(Path.Combine(ConfigService.UserDirectory, "logs", "recognition"), _log);
@@ -136,6 +163,25 @@ public sealed class BattleshipLocator
                 new { buttonName, template = Path.GetFileName(templatePath), threshold, maxDrags, observations });
         }
         return null;
+    }
+
+    // 避开固定的标题和底栏，只核对地图上的建筑纹理，允许飞行物和闪光等局部变化。
+    internal bool SameBaseView(ScreenImage before, ScreenImage after, CancellationToken ct)
+    {
+        if (before.Width != 1920 || before.Height != 1080 || after.Width != before.Width || after.Height != before.Height ||
+            !File.Exists(ConfigService.ResolvePath(MapTitle))) return false;
+        var map = new TemplateImages(MapTitle, includeLowResolution: true);
+        if (map.Match(_matcher, after, .90, MapTitleArea, ct) is null) return false;
+        static Mat Canvas(ScreenImage frame)
+        {
+            using var image = Mat.FromPixelData(frame.Height, frame.Width, MatType.CV_8UC4, frame.Bgra);
+            using var center = image[new Rect(240, 180, 1440, 720)];
+            return center.CvtColor(ColorConversionCodes.BGRA2GRAY);
+        }
+        using var original = Canvas(before);
+        using var current = Canvas(after);
+        Cv2.MeanStdDev(original, out Scalar _, out Scalar contrast);
+        return contrast.Val0 > 2 && TemplateMatcher.MatchesFixedTexture(current, original, .90);
     }
 
     /// <summary>将遮罩图像转为参与标记数组：白色（R&gt;128）有效，黑色屏蔽。</summary>

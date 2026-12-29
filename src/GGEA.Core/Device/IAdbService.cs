@@ -60,7 +60,7 @@ public interface IAdbService
     /// <summary>读取本次 Android 启动的唯一标识，用于确认多个 ADB 地址是否指向同一实例。</summary>
     Task<string> GetBootIdAsync(string serial, CancellationToken ct = default);
 
-    /// <summary>通过 monkey 打开指定包名的应用。</summary>
+    /// <summary>在所选设备上激活游戏标签，或通过指定包名的桌面入口打开应用。</summary>
     Task LaunchAppAsync(string serial, string package, CancellationToken ct = default);
 
     /// <summary>通过 adb connect 连接指定 host:port 设备，返回 adb 输出。</summary>

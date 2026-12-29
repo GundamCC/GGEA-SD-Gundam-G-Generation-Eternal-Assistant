@@ -38,6 +38,7 @@ public partial class MainWindow
         if (_windowTasks.IsStopping || _busy) return null;
         var lease = _executionGate.TryEnter(() =>
         {
+            _adb?.EndOperation();
             _executionMonitor?.EndSession();
             UpdateBusyState();
         });

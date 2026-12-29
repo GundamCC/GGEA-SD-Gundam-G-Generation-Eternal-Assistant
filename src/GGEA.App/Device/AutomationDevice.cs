@@ -20,8 +20,27 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService, IRec
     // 主窗口执行租约互斥。新操作可采用用户在上次任务结束后选择的新尺寸。
     internal void BeginOperation()
     {
+        transport.BoundTarget = null;
         _targets.Clear();
         _bootIds.Clear();
+    }
+
+    /// <summary>只在设备互斥成功后绑定。探测其他设备及刷新列表不能重新认领本次任务的输入目标。</summary>
+    internal void BindOperation(string serial, Guid bootId)
+    {
+        if (transport.BoundTarget is { } existing) throw existing.Invalidate();
+        transport.BoundTarget = new BoundAdbTarget(serial, bootId);
+        if (bootId != Guid.Empty) _bootIds[serial] = bootId;
+    }
+
+    internal void EndOperation() => transport.BoundTarget = null;
+
+    internal async Task VerifyLaunchSelectionAsync(string serial, AdbDevice? selected, CancellationToken ct)
+    {
+        var target = transport.BoundTarget ?? throw AdbException.Terminal(L.Text("请先刷新并选择可用的模拟器设备"));
+        target.CheckSelection(selected);
+        // UI 可能只保留同一实例的另一个别名。继续使用已经取得互斥的原地址，重新核验该地址。
+        await target.VerifyAsync(transport, serial, ct);
     }
 
     private async Task<(Target Target, byte[] Png)> CaptureAsync(string serial, CancellationToken ct,
@@ -165,7 +184,8 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService, IRec
     {
         var value = await transport.GetBootIdAsync(serial, ct);
         ct.ThrowIfCancellationRequested();
-        if (Guid.TryParse(value, out var boot) && boot != Guid.Empty) _bootIds.TryAdd(serial, boot);
+        if (transport.BoundTarget is null && Guid.TryParse(value, out var boot) && boot != Guid.Empty)
+            _bootIds.TryAdd(serial, boot);
         return value;
     }
     public Task<string> GetSystemPropertyAsync(string serial, string property, CancellationToken ct = default) => transport.GetSystemPropertyAsync(serial, property, ct);
