@@ -878,7 +878,7 @@ public sealed class ThemeTests
             """{"lastSelectedProfile":"旧方案","profiles":[{"name":"旧方案","works":[{"workId":1,"hardStages":[1]}]}]}""");
         var testWindow = OpenAp();
         var controls = testWindow.ApConsumptionView;
-        var preset = controls.ApProfileCombo.Items.Cast<ApConsumptionProfile>().Single(p => p.Name == "历史关卡");
+        var preset = controls.ApProfileCombo.Items.OfType<ApConsumptionProfile>().Single(p => p.Name == "历史关卡");
         Assert.Equal("旧方案", ((ApConsumptionProfile)controls.ApProfileCombo.SelectedItem).Name);
         Assert.True(controls.ApOrderMode.IsChecked);
         controls.ApSelectMode.IsChecked = true;
@@ -900,6 +900,46 @@ public sealed class ThemeTests
         });
         Assert.Equal("历史关卡", controls.ApProfileNameBox.Text);
         RenderLocalizationPreview(testWindow, 1280, 820, "ap-history-preset");
+        var beforeNew = System.IO.File.ReadAllText(path);
+        Assert.Same(ApConsumptionView.NewProfileAction, controls.ApProfileCombo.Items[0]);
+        controls.ApHistoryScope.IsChecked = true;
+        controls.ApSearchBox.Text = "SEED";
+        controls.ApProfileCombo.SelectedIndex = 0;
+        Assert.True(controls.ApSelectMode.IsChecked);
+        Assert.True(controls.ApAllScope.IsChecked);
+        Assert.Empty(controls.ApSearchBox.Text);
+        Assert.Empty(controls.ApProfileNameBox.Text);
+        Assert.Null(controls.ApProfileCombo.SelectedItem);
+        Assert.Empty(controls.ApQueueList.Items);
+        Assert.False(controls.IsDirty);
+        Assert.False(controls.ApUndoButton.IsEnabled);
+        controls.ApMainScope.IsChecked = true;
+        Click(controls.ApSelectAllButton);
+        controls.ApProfileNameBox.Text = "草稿";
+        var draft = controls.ApQueueList.Items.Cast<ApConsumptionWorkItem>().ToArray();
+        Assert.NotEmpty(draft);
+        controls.ApProfileCombo.SelectedIndex = 0;
+        Assert.Equal(Visibility.Visible, controls.PendingBar.Visibility);
+        Click(controls.ApContinueButton);
+        Assert.Equal("草稿", controls.ApProfileNameBox.Text);
+        Assert.Equal(draft, controls.ApQueueList.Items.Cast<ApConsumptionWorkItem>());
+        controls.ApProfileCombo.SelectedIndex = 0;
+        Click(controls.ApDiscardButton);
+        Assert.Empty(controls.ApQueueList.Items);
+        Assert.False(controls.ApUndoButton.IsEnabled);
+        Assert.Equal(beforeNew, System.IO.File.ReadAllText(path));
+
+        // 同名的真实方案仍可保存并重新选中。
+        Click((Button)controls.ApColumnButtons.Children[0]);
+        controls.ApProfileNameBox.Text = "新增方案";
+        Click(controls.SaveApProfileButton);
+        Assert.Same(ApConsumptionView.NewProfileAction, controls.ApProfileCombo.Items[0]);
+        Assert.Equal("新增方案", Assert.IsType<ApConsumptionProfile>(controls.ApProfileCombo.SelectedItem).Name);
+        controls.ApProfileCombo.SelectedIndex = 0;
+        Assert.Empty(controls.ApQueueList.Items);
+        controls.ApProfileCombo.SelectedItem = controls.ApProfileCombo.Items.OfType<ApConsumptionProfile>().Single(p => p.Name == "新增方案");
+        Assert.Contains(controls.ApQueueList.Items.Cast<ApConsumptionWorkItem>(), row => row.IsHistory);
+        Assert.Contains(controls.ApQueueList.Items.Cast<ApConsumptionWorkItem>(), row => !row.IsHistory);
         // 后续用例从只有旧方案的原始配置开始。
         System.IO.File.WriteAllText(path, original);
 
@@ -1052,7 +1092,7 @@ public sealed class ThemeTests
         Assert.True(editor.ApWorkList.ActualHeight >= 74, $"中文 AP 作品列表高度 {editor.ApWorkList.ActualHeight}");
         Click(editor.ApClearButton);
         void SwitchTo(string name) => editor.ApProfileCombo.SelectedItem =
-            editor.ApProfileCombo.Items.Cast<ApConsumptionProfile>().Single(p => p.Name == name);
+            editor.ApProfileCombo.Items.OfType<ApConsumptionProfile>().Single(p => p.Name == name);
         SwitchTo("旧方案");
         Assert.Equal(Visibility.Visible, editor.PendingBar.Visibility);
         Assert.Equal("混合方案", ((ApConsumptionProfile)editor.ApProfileCombo.SelectedItem).Name);
@@ -1087,7 +1127,7 @@ public sealed class ThemeTests
         Assert.True((bool)missing.GetValue(unavailable)!);
         fallback.SaveApProfileButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(saved, System.IO.File.ReadAllText(path));
-        fallback.ApProfileCombo.SelectedItem = fallback.ApProfileCombo.Items.Cast<ApConsumptionProfile>().Single(p => p.Name == "旧方案");
+        fallback.ApProfileCombo.SelectedItem = fallback.ApProfileCombo.Items.OfType<ApConsumptionProfile>().Single(p => p.Name == "旧方案");
         Assert.False((bool)missing.GetValue(unavailable)!);
         Assert.True(Assert.Single(fallback.ApWorkList.Items.Cast<ApConsumptionWorkItem>(), item => item.HasSelectedStage).Hard1);
         // 删除方案需要单独确认，清空和撤销均不会删除硬盘上的方案。
@@ -1100,6 +1140,7 @@ public sealed class ThemeTests
         RequestDelete();
         Click(fallback.ApDiscardButton);
         Assert.Null(fallback.ApProfileCombo.SelectedItem);
+        Assert.Same(ApConsumptionView.NewProfileAction, fallback.ApProfileCombo.Items[0]);
         Assert.True(fallback.IsDirty);
         Assert.True(Assert.Single(fallback.ApQueueList.Items.Cast<ApConsumptionWorkItem>()).Hard1);
         Assert.Equal("混合方案", Assert.Single(new ApConsumptionProfileService(new TestLog()).Load(path).Profiles).Name);

@@ -63,9 +63,7 @@ public partial class MainWindow
         _loadingApProfile = true;
         try
         {
-            ApConsumptionView.ApProfileCombo.ItemsSource = _apProfiles.Profiles
-                .OrderBy(profile => profile.Name, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            ApConsumptionView.SetProfiles(_apProfiles.Profiles);
             var selected = _apProfiles.Profiles.FirstOrDefault(profile =>
                 string.Equals(profile.Name, selectedName, StringComparison.OrdinalIgnoreCase));
             if (selected is not null)
@@ -95,7 +93,7 @@ public partial class MainWindow
     {
         if (_busy || _windowTasks.IsStopping) return;
 
-        if (_loadingApProfile || _apProfileService is null || ApConsumptionView.ApProfileCombo.SelectedItem is not ApConsumptionProfile profile)
+        if (_loadingApProfile || _apProfileService is null || ApConsumptionView.ApProfileCombo.SelectedItem is not { } choice)
         {
             return;
         }
@@ -104,6 +102,16 @@ public partial class MainWindow
         _loadingApProfile = true;
         try { ApConsumptionView.ApProfileCombo.SelectedItem = e.RemovedItems.OfType<ApConsumptionProfile>().FirstOrDefault(); }
         finally { _loadingApProfile = false; }
+        if (ReferenceEquals(choice, ApConsumptionView.NewProfileAction))
+        {
+            if (ApConsumptionView.IsDirty)
+                ApConsumptionView.AskBeforeDiscard(L.Text("有未保存的修改，确定新建空白方案吗？"),
+                    L.Text("放弃并新建"), ApConsumptionView.BeginNewProfile);
+            else
+                ApConsumptionView.BeginNewProfile();
+            return;
+        }
+        if (choice is not ApConsumptionProfile profile) return;
         if (ApConsumptionView.IsDirty)
         {
             ApConsumptionView.AskBeforeDiscard(L.Format($"有未保存的修改，确定切换到「{profile.Name}」吗？"),
@@ -218,7 +226,7 @@ public partial class MainWindow
             {
                 var combo = ApConsumptionView.ApProfileCombo;
                 var selected = combo.SelectedItem as ApConsumptionProfile;
-                combo.ItemsSource = _apProfiles.Profiles.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ToList();
+                ApConsumptionView.SetProfiles(_apProfiles.Profiles);
                 if (selected != profile) combo.SelectedItem = selected;
                 else
                 {

@@ -233,10 +233,16 @@
                       Style="{StaticResource ComboBoxDark}">
                 <ComboBox.ItemTemplate>
                     <DataTemplate>
-                        <TextBlock Text="{Binding Name}"
+                        <TextBlock x:Name="ProfileLabel" Text="{Binding Name}"
                                    Foreground="{DynamicResource Brush.Text}"
                                    FontSize="12"
                                    VerticalAlignment="Center"/>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding}" Value="{x:Static ui:ApConsumptionView.NewProfileAction}">
+                                <Setter TargetName="ProfileLabel" Property="Foreground" Value="{DynamicResource Brush.Focus}"/>
+                                <Setter TargetName="ProfileLabel" Property="FontWeight" Value="SemiBold"/>
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
                     </DataTemplate>
                 </ComboBox.ItemTemplate>
                 <ComboBox.ItemContainerStyle>
@@ -260,7 +266,7 @@
                                             </Grid.ColumnDefinitions>
                                             <ContentPresenter Grid.Column="0"
                                                               VerticalAlignment="Center"/>
-                                            <Button Grid.Column="1"
+                                            <Button x:Name="DeleteProfileButton" Grid.Column="1"
                                                     Width="24"
                                                     Height="24"
                                                     Padding="0"
@@ -296,6 +302,10 @@
                                         </Grid>
                                     </Border>
                                     <ControlTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Content, RelativeSource={RelativeSource Self}}" Value="{x:Static ui:ApConsumptionView.NewProfileAction}">
+                                            <Setter TargetName="DeleteProfileButton" Property="Visibility" Value="Collapsed"/>
+                                            <Setter TargetName="ItemBorder" Property="MinHeight" Value="36"/>
+                                        </DataTrigger>
                                         <MultiTrigger>
                                             <MultiTrigger.Conditions>
                                                 <Condition Property="IsHighlighted" Value="True"/>

@@ -5,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using GGEA.App.Config;
 using GGEA.App.Localization;
 using GGEA.App.Tasks;
 
@@ -13,6 +14,13 @@ namespace GGEA.App.UI;
 /// <summary>目录与队列仅投影同一批作品。编辑、撤销和执行顺序由核心编辑器统一处理。</summary>
 public partial class ApConsumptionView : Grid
 {
+    // 按对象身份区分入口和用户保存的同名方案，入口只存在于下拉框。
+    private sealed class NewProfileEntry
+    {
+        public string Name => L.Text("新增方案");
+    }
+    public static object NewProfileAction { get; } = new NewProfileEntry();
+
     private ApConsumptionPlanEditor? _editor;
     private readonly ObservableCollection<ApConsumptionWorkItem> _queue = [];
     private IReadOnlyList<ApConsumptionWorkItem> _visible = [];
@@ -66,6 +74,27 @@ public partial class ApConsumptionView : Grid
         if (!hasHistory && ApHistoryScope.IsChecked == true) ApAllScope.IsChecked = true;
         Filter();
         AcceptProfile();
+    }
+
+    internal void SetProfiles(IEnumerable<ApConsumptionProfile> profiles)
+    {
+        object[] entries = [NewProfileAction, .. profiles.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)];
+        ApProfileCombo.ItemsSource = entries;
+    }
+
+    internal void BeginNewProfile()
+    {
+        if (_editor is null || !IsEnabled) return;
+        ApProfileCombo.SelectedIndex = -1;
+        ApProfileNameBox.Clear();
+        _editor.SetStages(_editor.Catalog, null, false);
+        _editor.RestoreOrder();
+        ApSearchBox.Clear();
+        ApAllScope.IsChecked = true;
+        ApSelectMode.IsChecked = true;
+        Filter();
+        AcceptProfile();
+        ApPlanStatusText.Text = L.Text("请先在「关卡选择」中勾选要略过的关卡。");
     }
 
     internal void AcceptProfile()
