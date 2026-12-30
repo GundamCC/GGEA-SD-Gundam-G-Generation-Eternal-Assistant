@@ -18,7 +18,11 @@ public sealed class ChallengeStageCatalogTests
         var works = catalog.CreateWorks(main);
         Assert.Equal(new[] { (1, 13, 3), (2, 15, 3), (13, 17, 3), (10, 16, 3), (3, 18, 3), (16, 23, 5), (4, 5, 3) },
             works.Select(w => (w.Id, w.NormalCount, w.HardCount)));
-        Assert.Equal(works.Select(w => w.Id), catalog.CreatePositions().Positions.Select(p => p.Id));
+        var positions = catalog.CreatePositions();
+        Assert.Equal(works.Select(w => w.Id), positions.Positions.Select(p => p.Id));
+        // 挑战地图只排列已开放的作品，00 的 Logo 另有横向偏移，不能沿用普通主线的列号和偏移。
+        Assert.Contains(positions.Positions, p => p is { Id: 16, CanvasX: 3532, CanvasY: 833 });
+        Assert.Contains(positions.Positions, p => p is { Id: 4, CanvasX: 3907, CanvasY: 533 });
         Assert.Equal(24, main.Single(w => w.Id == 16).NormalCount);
         Assert.All(main, w => Assert.Null(w.Hard1AfterNormal));
         foreach (var work in works)

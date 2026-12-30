@@ -36,7 +36,7 @@ public sealed class StageLogoIntegrationTests
         Assert.False(service.Context.IsReliable);
         Assert.Equal(fromMap ? 0 : 2, adb.Taps.Count);
         Assert.Empty(navigator.Requests);
-        Assert.Equal((2, 1408, 533), navigator.ChallengeTarget);
+        Assert.Equal((2, 1407, 533), navigator.ChallengeTarget);
         Assert.Equal(new[] { 1, 2, 13, 10, 3, 16, 4 }, StageService.ChallengeWorkIds);
     }
 
