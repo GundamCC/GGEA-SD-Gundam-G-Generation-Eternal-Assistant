@@ -8,7 +8,7 @@ using OpenCvSharp;
 
 namespace GGEA.Tests;
 
-public sealed class StageSkipBudgetTests
+public sealed partial class StageSkipBudgetTests
 {
     [Fact]
     public void SortieTitlePortraitAndProgressIdentifyTheSameOrder()
@@ -476,6 +476,86 @@ public sealed class StageSkipBudgetTests
         Assert.Equal((759, 477), adb.Taps[1]);
         Assert.InRange(adb.Taps[2].X, 1020, 1040);
         Assert.InRange(adb.Taps[2].Y, 840, 860);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SortieRequest_F91DailyCapContinuesWithOnlyOneSkipOnPreviousStage(bool refreshed)
+    {
+        // 诊断里没有执行后的画面。用已有选关轨道、数字和略过夹具补全 BOSS 5 → NORMAL 4，
+        // 第一批结算后将台座移至 X=220，短拖后才露出已通关的 4。
+        var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures");
+        var rail = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(fixtures, "StageNodes/normal3-1-mumu16416.png")));
+        ScreenImage Stage(bool boss, bool edge = false)
+        {
+            var stage = Frame();
+            Paste(stage, Path.Combine(fixtures, "ApConsumption/ld-zz-hard3-ready.png"), 0, 0);
+            int dx = edge ? 383 : 0;
+            for (int row = 0; row < rail.Height; row++)
+            {
+                int y = 980 - rail.Height + row;
+                int offset = y * stage.Width * 4;
+                Array.Clear(stage.Bgra, offset, rail.Width * 4);
+                Buffer.BlockCopy(rail.Bgra, (row * rail.Width + dx) * 4, stage.Bgra, offset, (750 - dx) * 4);
+            }
+            void Digit(int x, int y, int sourceX, int sourceY)
+            {
+                for (int row = 0; row < 60; row++)
+                    Buffer.BlockCopy(rail.Bgra, ((sourceY + row) * rail.Width + sourceX - 22) * 4,
+                        stage.Bgra, ((y + row) * stage.Width + x - dx - 22) * 4, 44 * 4);
+            }
+            Digit(603, 698, boss ? 984 : 794, boss ? 298 : 238);
+            Digit(413, 638, boss ? 794 : 603, boss ? 238 : 298);
+            return stage;
+        }
+        var bossReady = Stage(true);
+        var bossDone = Stage(true, edge: true);
+        var revealed = Stage(true);
+        foreach (var exhausted in new[] { bossDone, revealed })
+        {
+            for (int y = 627; y < 674; y++) Array.Clear(exhausted.Bgra, (1920 * y + 1660) * 4, 120 * 4);
+            Paste(exhausted, Resource("stage/skip/count_limit.png"), 1590, 680);
+        }
+        var normal = Stage(false);
+        var returned = Stage(false);
+        Draw(returned, new(1660, 627, 106, 44), "2/3", true);
+        var three = Frame();
+        Paste(three, Path.Combine(fixtures, "ApConsumption/ld-zz-preview-3.png"), 560, 205);
+        var one = Frame();
+        Paste(one, Path.Combine(fixtures, "ApConsumption/ld-zz-preview-1.png"), 560, 205);
+        var result = Frame();
+        Paste(result, Resource("stage/skip/skip_result.png"), 820, 30);
+        var adb = Replay(bossReady, three, result, bossDone, normal, three, one, result, returned);
+        var original = adb.ScreenshotProvider!;
+        var visible = ImageCodec.EncodePng(revealed.Bgra, 1920, 1080);
+        adb.ScreenshotProvider = () => adb.Taps.Count == 3 && adb.Swipes.Count == 1 ? visible : original();
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        var matcher = new TemplateMatcher();
+        using var auto = new AutomationService(adb, matcher, log, textOcr: ocr);
+        using var nodes = new StageNodeRecognizer(adb, matcher, log, Resource("stage/node_states"), delay: (_, _) => Task.CompletedTask);
+        var nav = new StageService(auto, new FakeStageWorkRecognizer(), log,
+            new StageNavigationOptions { PageSettleMs = 0 }, nodeRecognizer: nodes);
+        var layout = new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json"));
+        var work = new HardStageEntry { Id = 7, NormalCount = 5, HardCount = 3, Screenshot = "logo_l_series_1620.webp" };
+        var task = new SortieRequestService(auto, nav, CreateSkip(auto, log), layout, [work], ocr, log);
+        var order = new SortieOrder(Assert.IsType<SortieOffer>(DevelopmentRequestIndex.FindSortie("1162000204", 4)), 0);
+        Assert.Equal(refreshed ? 3 : 4, await task.RunAsync("replay", order, default,
+            isRequestCurrent: () => !refreshed || adb.Taps.Count < 3));
+        Assert.Equal(refreshed ? 4 : 9, adb.Taps.Count);
+        Assert.Equal((1674, 710), adb.Taps[0]);
+        Assert.Equal((1676, 988), adb.Taps[2]);
+        Assert.True(adb.Taps.Last().X < 220);
+        if (refreshed) Assert.Empty(adb.Swipes);
+        else
+        {
+            Assert.Equal((180, 540, 420, 540, 650), Assert.Single(adb.Swipes));
+            Assert.InRange(adb.Taps[3].X, 400, 425);
+            Assert.Equal((1674, 710), adb.Taps[4]);
+            Assert.Equal((630, 477), adb.Taps[5]);
+            Assert.Equal((1676, 988), adb.Taps[7]);
+        }
     }
 
     // 预览已显示不足时在原窗口减次；无法提前判明时关闭回复提示，在其下方继续。

@@ -45,6 +45,7 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         var token = budget.Token;
         using var path = new HomeRecoveryPath(detector.TextOcr);
         var itemDetail = activation is null ? null : new ItemDetailDialogRecognizer();
+        var pendingSkip = activation is null ? null : new SkipDialogRecovery();
         var grace = strict ? Math.Min(timeout / 4, 10000) : 0;
         // 只给已确认切换的导航动作留出观察时间。重复帧、未知页和普通轮询均不能续期。
         void AllowTransition()
@@ -61,15 +62,22 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         var activationClicked = false;
         RecognitionFrame? lastFrame = null;
         MainScreenButtonState? lastState = null;
-        // 只在主动恢复中处理道具详情。公告探测可能换帧，返回前也要检查该帧是否出现遮罩。
-        async Task<bool> HandleItemDetailAsync(RecognitionFrame? frame)
+        // 只在主动恢复中处理已知遮罩。公告探测可能换帧，返回前也要检查新帧。
+        async Task<bool> HandleDialogAsync(RecognitionFrame? frame)
         {
-            if (itemDetail is null || activationClicked || frame is null ||
-                await Task.Run(() => itemDetail.Observe(frame.Screen, token), token) is not { } detail) return false;
-            await detector.CheckFailureAsync(frame.Screen, token);
-            if (detail.Close is { } close)
+            if (itemDetail is null || pendingSkip is null || activationClicked || frame is null) return false;
+            var (detail, skip) = await Task.Run(() =>
             {
-                log.Info(L.Text("恢复主界面时发现道具详情，点击关闭后重新确认当前页面。"));
+                var item = itemDetail.Observe(frame.Screen, token);
+                return (item, item is null ? pendingSkip.Observe(frame.Screen, token) : null);
+            }, token);
+            if (detail is null && skip is null) return false;
+            await detector.CheckFailureAsync(frame.Screen, token);
+            if ((detail?.Close ?? skip?.Cancel) is { } close)
+            {
+                log.Info(detail is not null
+                    ? L.Text("恢复主界面时发现道具详情，点击关闭后重新确认当前页面。")
+                    : L.Text("恢复时发现略过确认窗口，点击取消后重新确认当前页面。"));
                 AllowTransition();
                 await adb.TapAsync(serial, close.CenterX, close.CenterY, token);
                 homeOrigin = null;
@@ -92,7 +100,7 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
                 lastFrame = observation.Frame;
                 lastState = observation.State;
                 token.ThrowIfCancellationRequested();
-                if (await HandleItemDetailAsync(lastFrame)) continue;
+                if (await HandleDialogAsync(lastFrame)) continue;
                 if (strict && lastFrame is not null && observation.State != MainScreenButtonState.NotFound)
                     await detector.CheckFailureAsync(lastFrame.Screen, token);
                 if (observation.State == MainScreenButtonState.Activated)
@@ -142,7 +150,7 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
                             observation = await detector.ObserveAsync(serial, includeBackButton: true, token);
                             lastFrame = observation.Frame;
                             lastState = observation.State;
-                            if (await HandleItemDetailAsync(lastFrame)) continue;
+                            if (await HandleDialogAsync(lastFrame)) continue;
                         }
                         if (await Task.Run(() => path.Next(observation, requireKnownPage, homeOrigin, token), token) is { } exit)
                         {

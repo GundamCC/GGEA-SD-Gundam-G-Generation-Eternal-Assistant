@@ -93,27 +93,8 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
     internal int? Cost(ScreenImage f, CancellationToken ct) => Number(f, CostArea, false, ct);
     internal int? Selected(ScreenImage f, CancellationToken ct) => Number(f, new(918, 437, 110, 75), true, ct);
     internal int? ProjectedAp(ScreenImage f, CancellationToken ct)
-    {
-        // 红色下降箭头随数值位数一起右对齐，尤其剩 0 时会移入旧的三位数区域。
-        // 箭头顶部的三行高于所有数码；定位完整的连续色带后只把右边的数值交给 OCR。
-        int left = -1, right = -1;
-        for (int x = 1250; x < 1436; x++)
-        {
-            bool red = true;
-            for (int y = 601; y <= 603; y++)
-            {
-                int i = (y * f.Width + x) * 4;
-                if (f.Bgra[i + 2] - f.Bgra[i] <= 26) red = false;
-            }
-            if (!red) continue;
-            if (left < 0) left = x;
-            else if (x != right + 1) return null;
-            right = x;
-        }
-        if (right - left is < 11 or > 19) return null;
-        var start = right + 4;
-        return Number(f, new(start, 592, 1446 - start, 44), true, ct);
-    }
+        => SkipExecutionDialogRecognizer.ProjectedApStart(f) is int start
+            ? Number(f, new(start, 592, 1446 - start, 44), true, ct) : null;
     internal int? OriginalAp(ScreenImage f, CancellationToken ct) => Number(f, new(911, 590, 133, 47), true, ct);
     private int? Number(ScreenImage f, Roi area, bool dark, CancellationToken ct) =>
         Parse(NumericOcr.Read(ocr, f, area, dark, NumericFormat.Integer, ct), out var n) ? n : null;

@@ -72,10 +72,11 @@ public sealed partial class StageSkipService
         if (string.IsNullOrWhiteSpace(_options.SkipResultTemplatePath))
             return StageSkipResult.Fail(L.Text("未配置略过结果识别素材，不能用固定等待确认执行结果。"));
         if (needed < 1) throw new ArgumentOutOfRangeException(nameof(needed));
-        if ((hard || capture is not null) && !await IsSkipEnabledAsync(serial, layout, ct))
+        // 请求出击回退到 BOSS 等关卡时也有每日上限。普通关允许没有计数器，弹窗再核对可调范围。
+        if (!await IsSkipEnabledAsync(serial, layout, ct))
             return StageSkipResult.Fail("略过不可用（次数上限）", isUnavailable: true);
         var before = await StableObservation.FirstAsync(async () => budget.ReadStage(
-            await _automation.CaptureScreenAsync(serial, ct), hard, ct, checkNormalLimit: capture is not null),
+            await _automation.CaptureScreenAsync(serial, ct), hard, ct, checkNormalLimit: true),
             GameTiming.RecognitionTimeoutMs, ct);
         if (before is null) return StageSkipResult.Fail(L.Text("无法确认关卡体力、单次消耗或可用次数。"));
         if (before.Remaining == 0) return StageSkipResult.Fail("略过不可用（次数上限）", isUnavailable: true);
@@ -96,6 +97,7 @@ public sealed partial class StageSkipService
     private async Task<StageSkipResult> FailBudgetReadAsync(string serial, string reason, bool daily, CancellationToken ct)
     {
         var failure = StageSkipResult.Fail(reason);
+        // 委托由本栏恢复统一取消并逐层返回，避免此处和列表恢复先后点击同一张旧帧。
         if (!daily) return failure;
         // 每日 AP 收尾的余量不可读时，只取消新帧中已确认的略过窗口，由队列恢复主界面。
         var reader = _executionDialog ?? new SkipExecutionDialogRecognizer();
@@ -112,17 +114,29 @@ public sealed partial class StageSkipService
         CaptureRequestBudget? capture, SkipExecutionDialog? openDialog = null, bool daily = false, bool rejected = false, Func<bool>? isRequestCurrent = null)
     {
         var dialogReader = _executionDialog ?? new SkipExecutionDialogRecognizer();
+        int? lastSelected = null;
+        bool? canIncrease = null;
         Task<SkipExecutionDialog?> Observe(int? expected) => StableObservation.FirstAsync(async () =>
         {
             var screen = await _automation.CaptureScreenAsync(serial, ct);
             var dialog = dialogReader.Recognize(screen, ct);
-            var value = dialog is null ? null : budget.Selected(screen, ct);
-            return value is > 0 && (expected is null || value == expected) ? dialog : null;
+            if (dialog is null || budget.Selected(screen, ct) is not int value || value < 1) return null;
+            lastSelected = value;
+            if (expected.HasValue && value != expected) return null;
+            // 需要增加才看右箭头。触摸光效或过渡遮挡时等新帧，不把未知状态当成到顶。
+            if (value < count && (!daily || expected.HasValue))
+            {
+                canIncrease = SkipExecutionDialogRecognizer.CanIncrease(screen);
+                if (!canIncrease.HasValue) return null;
+            }
+            return dialog;
         }, GameTiming.RecognitionTimeoutMs, ct);
 
         var current = openDialog ?? await Observe(null);
-        if (current is null) return await FailBudgetReadAsync(serial, L.Text("未能确认略过次数和执行弹窗。"), daily, ct);
-        if (budget.Selected(current.Screen, ct) is not int selected || selected < 1)
+        if (current is null && lastSelected is not null)
+            return await FailBudgetReadAsync(serial, L.Format($"未能确认略过加次按钮状态，当前 {lastSelected} 次，目标 {count} 次。"), daily, ct);
+        if (openDialog is not null) lastSelected = budget.Selected(openDialog.Screen, ct);
+        if (current is null || lastSelected is not int selected || selected < 1)
             return await FailBudgetReadAsync(serial, L.Text("未能确认略过次数和执行弹窗。"), daily, ct);
         if (daily)
         {
@@ -142,14 +156,26 @@ public sealed partial class StageSkipService
             current = await Observe(1);
             selected = 1;
         }
+        bool reachedDialogLimit = false;
         while (current is not null && selected != count)
         {
             var increase = selected < count;
+            if (increase && canIncrease is not true)
+            {
+                if (canIncrease is null)
+                    return await FailBudgetReadAsync(serial, L.Format($"未能确认略过加次按钮状态，当前 {selected} 次，目标 {count} 次。"), daily, ct);
+                _log.Info(L.Format($"略过已达本关上限，本批从 {count} 次调整为 {selected} 次。"));
+                count = selected;
+                reachedDialogLimit = true;
+                break;
+            }
             await _automation.TapAsync(serial, increase ? 1157 : 759, 477, ct);
             selected += increase ? 1 : -1;
             current = await Observe(selected);
         }
-        if (current is null || budget.OriginalAp(current.Screen, ct) is not int ap ||
+        if (current is null)
+            return await FailBudgetReadAsync(serial, L.Format($"略过调数超时，期望 {selected} 次，最后读到 {lastSelected} 次。"), daily, ct);
+        if (budget.OriginalAp(current.Screen, ct) is not int ap ||
             !before.MatchesPreviewBalance(ap) ||
             budget.ProjectedAp(current.Screen, ct) != ap - (long)count * before.Cost || ap < (long)count * before.Cost)
             return await FailBudgetReadAsync(serial, L.Text("略过次数或 AP 预览未通过核对。"), daily, ct);
@@ -167,7 +193,7 @@ public sealed partial class StageSkipService
         bool Returned(ScreenImage f, CancellationToken token)
         {
             if (!budget.OnStage(f, token)) return false;
-            var after = budget.ReadConfirmedStage(f, hard, token, checkNormalLimit: capture is not null);
+            var after = budget.ReadConfirmedStage(f, hard, token, checkNormalLimit: true);
             if (after is not null)
             {
                 if (after.Cost != before.Cost) return false;
@@ -179,7 +205,9 @@ public sealed partial class StageSkipService
                 // 有明确的余次读数时必须与本批扣减相符。
                 if (after.Remaining != int.MaxValue) return false;
             }
-            if (before.Remaining != count || string.IsNullOrEmpty(_options.SkipCountLimitTemplatePath)) return false;
+            // 关卡页未读到余次、弹窗确认已到顶时，结算后的上限暗态也能确认返回。
+            bool usedLast = before.Remaining == count || (before.Remaining == int.MaxValue && reachedDialogLimit);
+            if (!usedLast || string.IsNullOrEmpty(_options.SkipCountLimitTemplatePath)) return false;
             var limited = MatchCountLimit(f, LoadPostSkipTemplate(_options.SkipCountLimitTemplatePath),
                 layout.Require("skipCountLimit", "关卡布局缺少 skipCountLimit").Roi, new TemplateMatcher(), token) is not null;
             if (limited && daily)

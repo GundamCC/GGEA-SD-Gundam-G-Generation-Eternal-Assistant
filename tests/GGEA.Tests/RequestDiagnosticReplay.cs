@@ -8,8 +8,14 @@ namespace GGEA.Tests;
 internal static class RequestDiagnosticReplay
 {
     internal static byte[]? Frame(string entry, int width, int height)
+        => Read("GGEA_TEST_REQUEST_MATERIAL_SORTIE_ZIP", entry, width, height);
+
+    internal static byte[]? SkipFrame(string entry, int width, int height)
+        => Read("GGEA_TEST_REQUEST_SKIP_ZIP", entry, width, height);
+
+    private static byte[]? Read(string variable, string entry, int width, int height)
     {
-        var path = Environment.GetEnvironmentVariable("GGEA_TEST_REQUEST_MATERIAL_SORTIE_ZIP");
+        var path = Environment.GetEnvironmentVariable(variable);
         if (string.IsNullOrWhiteSpace(path)) return null;
         using var zip = ZipFile.OpenRead(path);
         using var stream = (zip.GetEntry(entry) ?? throw new InvalidDataException(entry)).Open();

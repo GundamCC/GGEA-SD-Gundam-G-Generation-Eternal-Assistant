@@ -304,20 +304,23 @@ public sealed partial class StageService
         int taps = 0;
         bool revealed = false;
         long retryAt = 0;
+        int? observed = null;
         do
         {
             if (isRequestCurrent?.Invoke() == false) return null;
             var screen = ImageCodec.DecodePng(await ClearStageContinuationsAsync(serial, ct));
             var selected = reader.RecognizeSelected(screen, work, ct);
-            if (selected?.Position?.OverallIndex != target)
+            observed = selected?.Position?.OverallIndex;
+            if (observed != target)
             {
                 // 留出切换动画时间。只有新画面明确选中了其他关卡，才允许按新坐标重选一次。
                 if (taps > 0 && (selected?.Position is null || _automation.ActiveTickCount < retryAt)) continue;
                 if (taps >= 2) break;
                 if (reader.FindVisiblePosition(screen, work, target, ct, requirePassed: true) is not { } digits)
                 {
-                    if (!revealed && selected is { Kind: WorkStageKind.Hard, Number: 1 } &&
-                        selected.CenterX < StagePedestalMargin + 190 && isRequestCurrent?.Invoke() != false)
+                    // BOSS 用尽后也可能贴在左侧，只在实际选中的是目标的右邻时短拖一次。
+                    if (!revealed && observed == target + 1 && selected is not null && selected.CenterX < StagePedestalMargin + 190 &&
+                        isRequestCurrent?.Invoke() != false)
                     {
                         await RevealLeftStageAsync(serial, ct);
                         revealed = true;
@@ -331,10 +334,12 @@ public sealed partial class StageService
                 retryAt = _automation.ActiveTickCount + _options.PageSettleMs;
             }
             var confirmed = await ReadRequestNodeAsync(serial, work, ct);
+            observed = confirmed?.Position?.OverallIndex;
             if (confirmed is { HasPassed: true, Kind: WorkStageKind.Normal or WorkStageKind.Boss or WorkStageKind.SideStory }
-                && confirmed.Position?.OverallIndex == target) return confirmed;
+                && observed == target) return confirmed;
         } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct, _automation.ActiveTickCount));
-        throw new InvalidOperationException(L.Text("未确认 HARD 1 前一关的选中编号与通关状态。"));
+        var last = observed?.ToString() ?? L.Text("未识别");
+        throw new InvalidOperationException(L.Format($"请求出击未确认序号 {target} 已选中且已通关，最后选中序号 {last}。"));
     }
 
     // 现有识别器的台座外圈最大宽度为 260px。槽位可能可点，但其两边未必都在轨道内。

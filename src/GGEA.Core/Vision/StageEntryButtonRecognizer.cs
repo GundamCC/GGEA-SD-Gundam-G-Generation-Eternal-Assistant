@@ -57,6 +57,24 @@ public sealed class StageEntryButtonRecognizer
         return blue >= button.Width * button.Height * .20;
     }
 
+    /// <summary>仅当业务已确认弹窗时，允许按完整原图定位，再在同一位置复核重采样后的整段文字。</summary>
+    internal TemplateMatchResult? MatchResampledLabel(ScreenImage screen, string path, Roi area, double threshold, CancellationToken ct)
+    {
+        return TemplateFallback.Match(path, candidate =>
+        {
+            var (full, text, _) = Load(candidate);
+            var button = _matcher.Match(screen.Bgra, screen.Width, screen.Height, full.Bgra,
+                full.Width, full.Height, threshold, area, ct: ct);
+            if (button is null) return null;
+            var actual = TemplateMatcher.PrepareFixedRegion(screen,
+                new(button.X + text.X, button.Y + text.Y, text.Width, text.Height), reference: false);
+            var expected = TemplateMatcher.PrepareFixedRegion(full, text, reference: true);
+            var match = _matcher.Match(actual.Bgra, actual.Width, actual.Height, expected.Bgra,
+                expected.Width, expected.Height, threshold, ct: ct);
+            return match is null ? null : button with { Confidence = Math.Min(button.Confidence, match.Confidence) };
+        }, ct);
+    }
+
     private TemplateMatchResult? MatchSingle(ScreenImage screen, string path, Roi searchArea, double threshold,
         CancellationToken ct, double templateScale)
     {

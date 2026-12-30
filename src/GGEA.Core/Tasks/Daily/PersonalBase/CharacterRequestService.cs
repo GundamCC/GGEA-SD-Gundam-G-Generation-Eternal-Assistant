@@ -656,6 +656,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         var inventory = ocr is null ? null : new DeliveryPage(ocr, protection ?? new(), 1);
         var methods = new ObtainMethodsNavigator(automation);
         var develop = development is null ? null : new RequestDevelopmentExit(automation, log, development);
+        var pendingSkip = allowStageBack ? new SkipDialogRecovery() : null;
         bool methodsClosed = false, canceled = false, returned = false;
         bool materialCancelSent = false, unitBackSent = false, upgradeListBackSent = false;
         bool stageBackSent = false;
@@ -669,7 +670,16 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             frame = await automation.CaptureScreenAsync(serial, ct);
             await automation.GlobalScreens.CheckAbnormalScreenAsync(frame, ct);
             Roi? exit = null;
-            if (_unlockTitle.Match(_matcher, frame, .90, new(820, 50, 280, 90), ct) is not null)
+            if (!stageBackSent && !returned && !canceled && pendingSkip?.Observe(frame, ct) is { } skip)
+            {
+                page = "略过确认窗口";
+                if (skip.Cancel is { } skipCancel)
+                {
+                    log.Info(L.Text("恢复时发现略过确认窗口，点击取消后重新确认当前页面。"));
+                    exit = skipCancel.Region;
+                }
+            }
+            else if (_unlockTitle.Match(_matcher, frame, .90, new(820, 50, 280, 90), ct) is not null)
             {
                 page = "新角色解放";
                 if (!unlockDismissed && _ok.Match(_matcher, frame, .87, DialogOkArea, ct) is { } ok)
@@ -767,7 +777,8 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct));
         log.Warn(L.Format($"恢复角色要求列表超时，最后画面：{L.Text(page)}；已取消库存：{canceled}，已点击详情返回：{returned}。"));
         await automation.RecognitionEvidence.SaveContextAsync("character-request-recovery", serial, frame,
-            new { step = "恢复角色要求列表", page, methodsClosed, canceled, returned, materialCancelSent, unitBackSent, upgradeListBackSent, stageBackSent, unlockDismissed });
+            new { step = "恢复角色要求列表", page, methodsClosed, canceled, returned, materialCancelSent, unitBackSent, upgradeListBackSent,
+                skipCancelSent = pendingSkip?.CancelSent ?? false, stageBackSent, unlockDismissed });
         return false;
     }
 

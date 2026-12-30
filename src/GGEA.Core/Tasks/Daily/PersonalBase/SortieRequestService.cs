@@ -74,35 +74,31 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
     {
         int done = 0;
         var node = await stages.ReadRequestNodeAsync(serial, work, ct);
-        // 已经解锁的较低编号 HARD 可以分摊超过单关日限的委托。
-        while (node is { Kind: WorkStageKind.Hard, Number: int hard, Position: not null } && done < needed && isRequestCurrent?.Invoke() != false)
+        // BOSS 等普通关也可能有日限。每个序号只尝试一批，换关后只补已核实结算之外的缺口。
+        while (node is { Position: { } position } && done < needed && isRequestCurrent?.Invoke() != false)
         {
-            stages.Context.SetWorkStageList(serial, StageMapMode.Main, work.Id, hard);
+            bool hard = position.Kind == WorkStageKind.Hard;
+            if (!hard && (!node.HasPassed || position.Kind is not (WorkStageKind.Normal or WorkStageKind.Boss or WorkStageKind.SideStory))) break;
+            stages.Context.SetWorkStageList(serial, StageMapMode.Main, work.Id, hard ? position.Number : null);
             if (node.HasPassed)
             {
-                var batch = await skip.SkipWithinBudgetAsync(serial, layout, _budget, needed - done, true, ct, isRequestCurrent: isRequestCurrent);
-                if (!batch.Success && !batch.IsUnavailable) throw new InvalidOperationException(batch.Message);
-                done += batch.ExecutedCount;
+                var batch = await skip.SkipWithinBudgetAsync(serial, layout, _budget, needed - done, hard, ct, isRequestCurrent: isRequestCurrent);
+                if (batch.SettledAtHome || (!batch.Success && !batch.IsUnavailable)) throw new InvalidOperationException(batch.Message);
+                if (batch.Success) done += batch.ExecutedCount;
                 if (isRequestCurrent?.Invoke() == false || done == needed || batch.IsApInsufficient || batch.RemainingAp == 0) break;
             }
-            if (hard == 1)
+            if (hard && position.Number > 1)
             {
-                // 结算后轨道可能重新居中。原节点只给出作品内序号，点击位置和选中结果均重新读取。
-                int target = node.Position.OverallIndex - 1;
-                if (target < 1) break;
-                node = await stages.SelectRequestStageAsync(serial, work, target, ct, isRequestCurrent);
-                break;
+                int targetHard = position.Number - 1;
+                var selected = await stages.SelectHardStageAsync(serial, layout, works, work.Id, targetHard, ct);
+                if (!selected.Success) throw new InvalidOperationException(selected.Message);
+                node = await stages.ReadRequestNodeAsync(serial, work, ct);
+                if (node?.Position is not { Kind: WorkStageKind.Hard } next || next.Number != targetHard) throw UnexpectedStage();
+                continue;
             }
-            var selected = await stages.SelectHardStageAsync(serial, layout, works, work.Id, hard - 1, ct);
-            if (!selected.Success) throw new InvalidOperationException(selected.Message);
-            node = await stages.ReadRequestNodeAsync(serial, work, ct);
-            if (node?.Kind != WorkStageKind.Hard || node.Number != hard - 1) throw UnexpectedStage();
-        }
-        if (isRequestCurrent?.Invoke() != false && done < needed && node is { HasPassed: true, Kind: WorkStageKind.Normal or WorkStageKind.Boss or WorkStageKind.SideStory })
-        {
-            var batch = await skip.SkipWithinBudgetAsync(serial, layout, _budget, needed - done, false, ct, isRequestCurrent: isRequestCurrent);
-            if (!batch.Success && !batch.IsUnavailable) throw new InvalidOperationException(batch.Message);
-            done += batch.ExecutedCount;
+            // 结算后轨道可能重新居中。原节点只给出作品内序号，点击位置和选中结果均重新读取。
+            if (position.OverallIndex <= 1) break;
+            node = await stages.SelectRequestStageAsync(serial, work, position.OverallIndex - 1, ct, isRequestCurrent);
         }
         return done;
     }

@@ -21,6 +21,47 @@ public partial class CharacterRequestPageTests
     [InlineData(1600, 900)]
     [InlineData(1920, 1080)]
     [InlineData(2560, 1440)]
+    public async Task RequestStageRecoveryCancelsPendingSkipOnceThenConfirmsList(int width, int height)
+    {
+        byte[] Device(byte[] png) => TestImageFactory.ThroughResolution(png, width);
+        var pending = RequestDiagnosticReplay.SkipFrame("frame.png", width, height) ?? Device(StageSample("preview"));
+        var stage = Device(StageSample("hard3"));
+        var list = Device(Encode(CreateList(false, true, true)));
+        // 取消和选关返回各有一帧残影。回到列表前不能重复输入，也不能重发略过。
+        var frames = new Queue<byte[]>([pending, pending, stage, stage, list]);
+        var adb = new FakeAdbService(pending) { ScreenshotProvider = frames.Dequeue };
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
+        var layout = new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json"));
+        using var service = new CharacterRequestService(auto, log, ocr)
+        {
+            Sortie = new(auto, new StageService(auto, new FakeStageWorkRecognizer(), log),
+                new StageSkipService(auto, log), layout, [], ocr, log)
+        };
+        var tappedAt = new List<int>();
+        adb.TapFailure = (_, _) => { tappedAt.Add(adb.ScreenshotCount); return null; };
+        Assert.True(await service.RecoverSlotListAsync("replay", default, allowStageBack: true));
+        Assert.Empty(frames);
+        Assert.Equal(new[] { 1, 3 }, tappedAt);
+        Assert.InRange(adb.Taps[0].X, 766, 778);
+        Assert.InRange(adb.Taps[0].Y, 844, 856);
+        Assert.InRange(adb.Taps[1].X, 1, 219);
+        Assert.InRange(adb.Taps[1].Y, 1, 129);
+
+        // 未发出挑战的其它委托不允许取消略过。
+        frames.Enqueue(pending);
+        frames.Enqueue(list);
+        Assert.True(await service.RecoverSlotListAsync("replay", default));
+        Assert.Empty(frames);
+        Assert.Equal(2, adb.Taps.Count);
+    }
+
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(1600, 900)]
+    [InlineData(1920, 1080)]
+    [InlineData(2560, 1440)]
     public async Task RequestStageRecoveryExitsOncePerLayerAndConfirmsList(int width, int height)
     {
         byte[] Device(byte[] png) => width == GameResolution.BaseWidth ? png : ResolutionReplay.Png(png, width, height);

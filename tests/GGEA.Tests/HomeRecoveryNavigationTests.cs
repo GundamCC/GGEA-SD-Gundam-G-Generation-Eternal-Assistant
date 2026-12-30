@@ -41,6 +41,46 @@ public sealed class HomeRecoveryNavigationTests
     [InlineData(1600, 900)]
     [InlineData(1920, 1080)]
     [InlineData(2560, 1440)]
+    public async Task FailureRecoveryCancelsPendingSkipOnOnlyActionableFrame(int width, int height)
+    {
+        var pending = RequestDiagnosticReplay.SkipFrame("final.png", width, height)
+            ?? Frame(width, ("Fixtures/Base/capture_preview.png", 0, 0));
+        var adb = new FakeAdbService(Frame(width));
+        var home = Frame(width, (Activated, 20, 978));
+        adb.EnqueueScreenshots(pending, Frame(width), Frame(width, (Inactive, 27, 984)), home, home);
+        Assert.Equal(new[] { 2, 4, 5 }, await Run(adb, strict: true));
+        Assert.InRange(adb.Taps[0].X, 766, 778);
+        Assert.InRange(adb.Taps[0].Y, 844, 856);
+        Assert.All(adb.Taps.Skip(1), tap => Assert.True(tap.Y > 950));
+        Assert.Equal(6, adb.ScreenshotCount);
+    }
+
+    [Fact]
+    public async Task PendingSkipNeedsQuantityControlsAndApArrowAndActiveRecovery()
+    {
+        var home = Frame(1920, (Activated, 20, 978));
+        var pending = Frame(1920, ("Fixtures/Base/capture_preview.png", 0, 0));
+        var readOnly = new FakeAdbService(pending);
+        readOnly.EnqueueScreenshots(home);
+        Assert.True(await Navigator(readOnly).WaitForMainScreenAsync("s", 10000, 1));
+        Assert.Empty(readOnly.Taps);
+
+        // 第一帧有双按钮和余额但没有次数控件。第二帧只有 AP 下降箭头缺失。
+        var other = Frame(1920, ("Fixtures/ApConsumption/sortie_dialog.png", 561, 206));
+        var noArrow = ImageCodec.DecodePng(pending);
+        for (var y = 592; y <= 638; y++) Array.Clear(noArrow.Bgra, (y * 1920 + 1250) * 4, 192 * 4);
+        var adb = new FakeAdbService(other);
+        adb.EnqueueScreenshots(ImageCodec.EncodePng(noArrow.Bgra, 1920, 1080), pending, pending, home, home);
+        Assert.Equal(new[] { 3, 5 }, await Run(adb));
+        Assert.InRange(adb.Taps[0].X, 766, 778);
+        Assert.InRange(adb.Taps[0].Y, 844, 856);
+    }
+
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(1600, 900)]
+    [InlineData(1920, 1080)]
+    [InlineData(2560, 1440)]
     public async Task UpgradeStageFadesWithoutSendingBackToAvatar(int width, int height)
     {
         var adb = new FakeAdbService(Frame(width, (Inactive, 27, 984)));
