@@ -2,123 +2,123 @@
   "positions": [
     {
       "id": 1,
-      "canvasX": 769,
-      "canvasY": 485,
+      "canvasX": 782,
+      "canvasY": 533,
       "verified": true
     },
     {
       "id": 2,
-      "canvasX": 1400,
-      "canvasY": 485,
-      "verified": true
+      "canvasX": 1407,
+      "canvasY": 533,
+      "verified": false
     },
     {
       "id": 3,
-      "canvasX": 2565,
-      "canvasY": 485,
-      "verified": true
+      "canvasX": 2657,
+      "canvasY": 533,
+      "verified": false
     },
     {
       "id": 4,
-      "canvasX": 5069,
-      "canvasY": 485,
-      "verified": true
+      "canvasX": 5142,
+      "canvasY": 533,
+      "verified": false
     },
     {
       "id": 5,
-      "canvasX": 5653,
-      "canvasY": 485,
-      "verified": true
+      "canvasX": 5782,
+      "canvasY": 533,
+      "verified": false
     },
     {
       "id": 6,
-      "canvasX": 6642,
-      "canvasY": 190,
-      "verified": true
+      "canvasX": 6701,
+      "canvasY": 238,
+      "verified": false
     },
     {
       "id": 7,
-      "canvasX": 7438,
-      "canvasY": 525,
-      "verified": true
+      "canvasX": 7657,
+      "canvasY": 533,
+      "verified": false
     },
     {
       "id": 8,
-      "canvasX": 6883,
-      "canvasY": 485,
-      "verified": true
+      "canvasX": 7032,
+      "canvasY": 533,
+      "verified": false
     },
     {
       "id": 9,
-      "canvasX": 4112,
-      "canvasY": 770,
-      "verified": true
+      "canvasX": 4201,
+      "canvasY": 833,
+      "verified": false
     },
     {
       "id": 10,
-      "canvasX": 2271,
-      "canvasY": 770,
-      "verified": true
+      "canvasX": 2313,
+      "canvasY": 833,
+      "verified": false
     },
     {
       "id": 11,
-      "canvasX": 2865,
-      "canvasY": 771,
-      "verified": true
+      "canvasX": 2891,
+      "canvasY": 833,
+      "verified": false
     },
     {
       "id": 12,
-      "canvasX": 3521,
-      "canvasY": 190,
-      "verified": true
+      "canvasX": 3576,
+      "canvasY": 238,
+      "verified": false
     },
     {
       "id": 13,
-      "canvasX": 1688,
-      "canvasY": 190,
-      "verified": true
+      "canvasX": 1663,
+      "canvasY": 238,
+      "verified": false
     },
     {
       "id": 14,
-      "canvasX": 2271,
-      "canvasY": 190,
-      "verified": true
+      "canvasX": 2326,
+      "canvasY": 238,
+      "verified": false
     },
     {
       "id": 15,
-      "canvasX": 2896,
-      "canvasY": 190,
-      "verified": true
+      "canvasX": 2951,
+      "canvasY": 238,
+      "verified": false
     },
     {
       "id": 16,
-      "canvasX": 4702,
-      "canvasY": 770,
-      "verified": true
+      "canvasX": 4826,
+      "canvasY": 833,
+      "verified": false
     },
     {
       "id": 17,
-      "canvasX": 6642,
-      "canvasY": 771,
-      "verified": true
+      "canvasX": 6701,
+      "canvasY": 833,
+      "verified": false
     },
     {
       "id": 18,
-      "canvasX": 4112,
-      "canvasY": 190,
-      "verified": true
+      "canvasX": 4201,
+      "canvasY": 238,
+      "verified": false
     },
     {
       "id": 19,
-      "canvasX": 3521,
-      "canvasY": 769,
-      "verified": true
+      "canvasX": 3576,
+      "canvasY": 833,
+      "verified": false
     },
     {
       "id": 20,
-      "canvasX": 7938,
-      "canvasY": 525,
-      "verified": true
+      "canvasX": 8282,
+      "canvasY": 533,
+      "verified": false
     }
   ]
 }
