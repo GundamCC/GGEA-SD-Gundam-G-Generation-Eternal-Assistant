@@ -1,3 +1,4 @@
+using GGEA.App.Config;
 using GGEA.App.Device;
 using GGEA.App.Localization;
 using GGEA.App.Logging;
@@ -46,6 +47,8 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         using var path = new HomeRecoveryPath(detector.TextOcr);
         var itemDetail = activation is null ? null : new ItemDetailDialogRecognizer();
         var pendingSkip = activation is null ? null : new SkipDialogRecovery();
+        var development = activation is null ? null : new DevelopmentDialogRecovery(
+            ConfigService.ResolvePath(new AppConfig().DevelopExecuteConfirmTemplate));
         var grace = strict ? Math.Min(timeout / 4, 10000) : 0;
         // 只给已确认切换的导航动作留出观察时间。重复帧、未知页和普通轮询均不能续期。
         void AllowTransition()
@@ -65,21 +68,28 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         // 只在主动恢复中处理已知遮罩。公告探测可能换帧，返回前也要检查新帧。
         async Task<bool> HandleDialogAsync(RecognitionFrame? frame)
         {
-            if (itemDetail is null || pendingSkip is null || activationClicked || frame is null) return false;
-            var (detail, skip) = await Task.Run(() =>
+            if (itemDetail is null || pendingSkip is null || development is null || activationClicked || frame is null)
+                return false;
+            var dialog = await Task.Run<(Roi? Button, string Message)?>(() =>
             {
-                var item = itemDetail.Observe(frame.Screen, token);
-                return (item, item is null ? pendingSkip.Observe(frame.Screen, token) : null);
+                if (itemDetail.Observe(frame.Screen, token) is { } item)
+                    return (item.Close?.Region, L.Text("恢复主界面时发现道具详情，点击关闭后重新确认当前页面。"));
+                if (pendingSkip.Observe(frame.Screen, token) is { } skip)
+                    return (skip.Cancel?.Region, L.Text("恢复时发现略过确认窗口，点击取消后重新确认当前页面。"));
+                var develop = development.ReadConfirmation(frame.Screen, token) ?? development.ReadDetail(frame.Screen, token);
+                if (develop is not null)
+                    return (develop.Button, L.Text("恢复时发现开发窗口，点击取消后重新确认当前页面。"));
+                return null;
             }, token);
-            if (detail is null && skip is null) return false;
+            if (dialog is not { } mask) return false;
             await detector.CheckFailureAsync(frame.Screen, token);
-            if ((detail?.Close ?? skip?.Cancel) is { } close)
+            if (mask.Button is { } close)
             {
-                log.Info(detail is not null
-                    ? L.Text("恢复主界面时发现道具详情，点击关闭后重新确认当前页面。")
-                    : L.Text("恢复时发现略过确认窗口，点击取消后重新确认当前页面。"));
+                log.Info(mask.Message);
                 AllowTransition();
                 await adb.TapAsync(serial, close.CenterX, close.CenterY, token);
+                // 退出开发后只沿已知页面返回，过渡帧露出的通用箭头不能单独授权点击。
+                if (development.ExitSent) requireKnownPage = true;
                 homeOrigin = null;
                 lastFrame = null;
                 await Task.Delay(Math.Max(0, settleDelayMs), token);

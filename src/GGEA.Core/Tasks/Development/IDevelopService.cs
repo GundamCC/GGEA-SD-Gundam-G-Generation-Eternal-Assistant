@@ -29,6 +29,8 @@ public enum DevelopResult
     InsufficientCoins,
     /// <summary>已对上锁的前置机体取消直接开发，重新确认目标详情后可改走全部开发。</summary>
     LockedPrototypeCanceled,
+    /// <summary>已取消使用多台库存原型的直接开发，只允许从目标详情改走全部开发。</summary>
+    MultiplePrototypesCanceled,
 }
 
 /// <summary>两种任务统一解释资源不足原因，未知失败不生成金币不足提示。</summary>

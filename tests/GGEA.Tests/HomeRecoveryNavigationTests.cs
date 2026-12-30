@@ -41,6 +41,58 @@ public sealed class HomeRecoveryNavigationTests
     [InlineData(1600, 900)]
     [InlineData(1920, 1080)]
     [InlineData(2560, 1440)]
+    public async Task FailureRecoveryCancelsDevelopmentLayersBeforeLeavingMap(int width, int height)
+    {
+        // 诊断包只记录了开发确认和警告，按取消后的退回顺序回放。未指定本地包时沿用上锁警告样本。
+        var warning = RequestDiagnosticReplay.MultiPrototypeFrame("final.png", width, height)
+            ?? Frame(width, ("Fixtures/Develop/locked_off.png", 0, 0));
+        var confirm = RequestDiagnosticReplay.MultiPrototypeFrame("before-click.png", width, height)
+            ?? Frame(width, ("Fixtures/Develop/locked_confirm.png", 0, 0));
+        var detail = Frame(width, ("resources/templates/develop/delivery/unit_detail.png", 108, 32),
+            ("resources/templates/develop/delivery/cancel.png", 718, 960));
+        var map = Frame(width, ("resources/templates/develop/title_develop.png", 219, 19), (Back, 30, 12));
+        var home = Frame(width, (Activated, 20, 978));
+        var adb = new FakeAdbService(warning);
+        adb.EnqueueScreenshots(warning, Frame(width), confirm, confirm, detail, detail, map, home, home);
+        Assert.Equal(new[] { 1, 4, 6, 8, 9 }, await Run(adb, strict: true));
+        Assert.All(adb.Taps.Take(3), tap =>
+        {
+            Assert.InRange(tap.X, 740, 790);
+            Assert.InRange(tap.Y, 965, 1015);
+        });
+        Assert.InRange(adb.Taps[3].X, 0, 225);
+        Assert.Equal((165, 1032), adb.Taps[4]);
+        Assert.Equal(10, adb.ScreenshotCount);
+    }
+
+    [Fact]
+    public async Task DevelopmentWarningBlocksUnderlyingNavigationAndReadOnlyWaitNeverCancels()
+    {
+        var home = Frame(1920, (Activated, 20, 978));
+        var warning = Frame(1920, ("Fixtures/Develop/locked_on.png", 0, 0));
+        var readOnly = new FakeAdbService(warning);
+        readOnly.EnqueueScreenshots(home);
+        Assert.True(await Navigator(readOnly).WaitForMainScreenAsync("s", 10000, 1));
+        Assert.Empty(readOnly.Taps);
+
+        // 只有通用按钮不能判定开发页。警告取消键尚未亮起或点击后旧帧重现时，底栏也不可点。
+        var obscured = ImageCodec.DecodePng(warning);
+        TestImageFactory.PasteBlock(obscured.Bgra, 1920, 425, 160, 555, 911, 20);
+        DismantleEntryTests.Paste(obscured.Bgra, Inactive, 27, 984);
+        var loading = ImageCodec.EncodePng(obscured.Bgra, 1920, 1080);
+        var adb = new FakeAdbService(Frame(1920, ("resources/templates/common/button_cancel.png", 587, 934),
+            ("resources/templates/develop/button/button_execute.png", 965, 934)));
+        adb.EnqueueScreenshots(loading, warning, loading, Frame(1920, (Back, 30, 12)), home, home);
+        Assert.Equal(new[] { 3, 6 }, await Run(adb));
+        Assert.InRange(adb.Taps[0].X, 740, 790);
+        Assert.InRange(adb.Taps[0].Y, 965, 1015);
+    }
+
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(1600, 900)]
+    [InlineData(1920, 1080)]
+    [InlineData(2560, 1440)]
     public async Task FailureRecoveryCancelsPendingSkipOnOnlyActionableFrame(int width, int height)
     {
         var pending = RequestDiagnosticReplay.SkipFrame("final.png", width, height)

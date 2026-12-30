@@ -85,7 +85,8 @@ internal sealed partial class DeliveryDevelopmentService(AutomationService autom
                 await CancelDetailAsync();
                 return false;
             }
-            if (result != DevelopResult.LockedPrototypeCanceled) throw Unknown();
+            if (result is not (DevelopResult.LockedPrototypeCanceled or DevelopResult.MultiplePrototypesCanceled))
+                throw Unknown();
             detail = await ReadDetailAsync(serial, unitId, request, true, ct);
             if (detail.InfoClose is not null) throw UnexpectedUnitInfo();
             if (request.IsRequestCurrent?.Invoke() == false) throw Unknown();

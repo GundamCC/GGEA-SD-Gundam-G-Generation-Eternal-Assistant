@@ -237,7 +237,7 @@ public sealed partial class DevelopService : IDevelopService
 
     // 返回值表示停止原因。只有第二层执行已发出才返回 null，结算由各入口单独确认。
     private async Task<DevelopResult?> SubmitDevelopmentAsync(string serial, DevelopRequest request,
-        CancellationToken ct, Roi? directButton, LockedPrototypeWarning? warning = null)
+        CancellationToken ct, Roi? directButton, DevelopmentWarningRecognizer? warning = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
@@ -301,10 +301,14 @@ public sealed partial class DevelopService : IDevelopService
             return await DevelopmentResourceRecovery.CancelLayersAsync(_automation, serial, 1, _log.Info, ct)
                 ? DevelopResult.Unavailable : DevelopResult.Failed;
         }
-        if (warning is not null && request.ProtectLockedDevelopment)
+        if (warning is not null)
         {
             var frame = ImageCodec.DecodePng(confirmed.Png);
-            if (warning.HasLockedSource(frame, ct))
+            // 已勾选警告和第二层确认共用「执行」。尚未确认正常顺序时只允许退回，不能借亮态授权。
+            if (warning.HasWarningMark(frame, ct))
+                return await warning.HandleAsync(_automation, serial, request with { ProtectLockedDevelopment = true },
+                    _log.Info, ct, frame);
+            if (request.ProtectLockedDevelopment && warning.HasLockedSource(frame, ct))
             {
                 _log.Info(L.Text("确认页的前置机体已上锁，正在取消直接开发。"));
                 return await warning.CancelConfirmationAsync(_automation, serial, request.DevelopWaitTimeoutMs, ct, frame);
@@ -319,7 +323,7 @@ public sealed partial class DevelopService : IDevelopService
     internal async Task<DevelopResult> ConfirmAsync(string serial, DevelopRequest request,
         CancellationToken ct, Roi? directButton)
     {
-        var warning = directButton is null ? null : new LockedPrototypeWarning(request.ExecuteConfirmTemplatePath);
+        var warning = directButton is null ? null : new DevelopmentWarningRecognizer(request.ExecuteConfirmTemplatePath);
         if (await SubmitDevelopmentAsync(serial, request, ct, directButton, warning) is { } blocked) return blocked;
         var networkSettleDelayMs = request.NetworkSettleDelayMs;
         await Task.Delay(Math.Max(0, networkSettleDelayMs), ct);

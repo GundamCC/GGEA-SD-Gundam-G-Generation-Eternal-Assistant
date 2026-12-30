@@ -42,6 +42,22 @@ public partial class CharacterRequestPageTests
             await ReplayLockedRecovery(frames.Confirm, frames.Warning, frames.Repeated, protect);
     }
 
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(1600, 900)]
+    [InlineData(1920, 1080)]
+    [InlineData(2560, 1440)]
+    public async Task RecoverMultiPrototype_CancelsOnceBeforeReturningToList(int width, int height)
+    {
+        var warning = RequestDiagnosticReplay.MultiPrototypeFrame("final.png", width, height)
+            ?? RequestDiagnosticReplay.CheckedMultiPrototype(width, height);
+        var confirm = RequestDiagnosticReplay.MultiPrototypeFrame("before-click.png", width, height)
+            ?? ResolutionReplay.Png(File.ReadAllBytes(Path.Combine(
+                AppContext.BaseDirectory, "Fixtures/Develop/locked_confirm.png")), width, height);
+        var stale = RequestDiagnosticReplay.MultiPrototypeFrame("frame.png", width, height) ?? warning;
+        await ReplayLockedRecovery(confirm, warning, stale, protect: false);
+    }
+
     private static async Task ReplayLockedRecovery(byte[] confirm, byte[] warning, byte[] repeated, bool protect)
     {
         var request = WorkerRequest() with { ProtectLockedDevelopment = protect };

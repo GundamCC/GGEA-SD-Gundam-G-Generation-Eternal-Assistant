@@ -20,6 +20,29 @@ public partial class CharacterRequestPageTests
         return Encode(frame);
     }
 
+    private static byte[] DeliveryMethodsPanel()
+    {
+        var panel = Empty();
+        PasteTemplate(panel, "title_obtain_methods.png", 830, 69);
+        Paste(panel, ConfigService.ResolvePath("resources/templates/common/close.png"), 779, 934);
+        PasteTemplate(panel, "source_develop.png", 772, 480);
+        PasteTemplate(panel, "source_move.png", 1534, 495);
+        return Encode(panel);
+    }
+
+    private static ScreenImage DeliveryLandingMap(string unitId, int left)
+    {
+        var frame = Empty();
+        using var art = Cv2.ImRead(ConfigService.ResolvePath(DevelopmentRequestIndex.DeliveryTemplate(unitId)), ImreadModes.Unchanged);
+        int width = (int)Math.Round(art.Width * RoadmapUnitTemplate.SmallScale);
+        using var sprite = art.Resize(new Size(width, (int)Math.Round(art.Height * (double)width / art.Width)));
+        using var mask = sprite.ExtractChannel(3);
+        using var canvas = Mat.FromPixelData(1080, 1920, MatType.CV_8UC4, frame.Bgra);
+        using var node = canvas[new Rect(left, 364, sprite.Width, sprite.Height)];
+        sprite.CopyTo(node, mask);
+        return frame;
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -30,22 +53,11 @@ public partial class CharacterRequestPageTests
         var cancel = ConfigService.ResolvePath("resources/templates/develop/delivery/cancel.png");
         byte[] Map(int left, string? overlay = null)
         {
-            var frame = Empty();
-            using var art = Cv2.ImRead(ConfigService.ResolvePath(DevelopmentRequestIndex.DeliveryTemplate(offer.UnitId)), ImreadModes.Unchanged);
-            using var sprite = art.Resize(new Size(182, 146));
-            using var mask = sprite.ExtractChannel(3);
-            using var canvas = Mat.FromPixelData(1080, 1920, MatType.CV_8UC4, frame.Bgra);
-            using var node = canvas[new Rect(left, 364, sprite.Width, sprite.Height)];
-            sprite.CopyTo(node, mask);
+            var frame = DeliveryLandingMap(offer.UnitId, left);
             if (overlay == cancel) Paste(frame, cancel, 718, 960);
             else if (overlay is not null) Paste(frame, overlay, 968, 935);
             return Encode(frame);
         }
-        var panel = Empty();
-        PasteTemplate(panel, "title_obtain_methods.png", 830, 69);
-        Paste(panel, ConfigService.ResolvePath("resources/templates/common/close.png"), 779, 934);
-        PasteTemplate(panel, "source_develop.png", 772, 480);
-        PasteTemplate(panel, "source_move.png", 1534, 495);
         var detail = Empty();
         Paste(detail, ConfigService.ResolvePath(DevelopExecutionButton.DisabledTemplate), 968, 935);
         var disabled = Encode(detail);
@@ -57,7 +69,7 @@ public partial class CharacterRequestPageTests
         var bulk = Empty();
         Paste(bulk, request.DevelopAllTemplatePath, 1598, 935);
         // 开发层按钮比标题早出现时，背后的棋子不能授权选点。重选时高达已换位置。
-        var adb = new FakeAdbService(Encode(panel));
+        var adb = new FakeAdbService(DeliveryMethodsPanel());
         adb.EnqueueScreenshots(Map(860, cancel), Map(900, ConfigService.ResolvePath(DevelopExecutionButton.DisabledTemplate)),
             Map(989), disabled, info, info, parent, parent,
             Map(1090), opensAgain ? info : Encode(bulk));
@@ -115,11 +127,6 @@ public partial class CharacterRequestPageTests
     {
         var dir = Environment.GetEnvironmentVariable("GGEA_TEST_DELIVERY_LANDING_DIR");
         var request = WorkerRequest();
-        var panel = Empty();
-        PasteTemplate(panel, "title_obtain_methods.png", 830, 69);
-        Paste(panel, ConfigService.ResolvePath("resources/templates/common/close.png"), 779, 934);
-        PasteTemplate(panel, "source_develop.png", 772, 480);
-        PasteTemplate(panel, "source_move.png", 1534, 495);
         var detail = Empty();
         Paste(detail, ConfigService.ResolvePath("resources/templates/develop/delivery/unit_detail.png"), 108, 32);
         Paste(detail, ConfigService.ResolvePath("resources/templates/develop/delivery/cancel.png"), 718, 960);
@@ -130,7 +137,7 @@ public partial class CharacterRequestPageTests
             return GameResolution.ReadPng(native).Normalize(native);
         }
         var offer = new DeliveryOffer("1150000600", "梅萨F01型", 1) { RoleId = "1150000500", Number = 6 };
-        var methods = Encode(panel);
+        var methods = DeliveryMethodsPanel();
         var dialog = Encode(detail);
         var map = Normalize(Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/ld-messer-landing.png"));
         if (!string.IsNullOrEmpty(dir))
@@ -187,6 +194,76 @@ public partial class CharacterRequestPageTests
                 DevelopmentRequestIndex.DeliveryTemplate("1210002300"), .86, .85, stop.Token));
         Assert.Equal(3, adb.ScreenshotCount);
         Assert.Empty(adb.Taps);
+        Assert.Empty(adb.Swipes);
+    }
+
+    [Theory]
+    [InlineData(1280, 720, true, false)]
+    [InlineData(1600, 900, false, false)]
+    [InlineData(1920, 1080, false, false)]
+    [InlineData(2560, 1440, true, false)]
+    [InlineData(1920, 1080, true, true)]
+    public async Task DeliveryLanding_RechecksBulkAfterPrototypeWarning(int width, int height, bool protect, bool refreshed)
+    {
+        // 31000 的警告涉及多台库存机体，关闭上锁保护也只能取消。
+        var warning = RequestDiagnosticReplay.MultiPrototypeFrame("after-click.png", width, height)
+            ?? RequestDiagnosticReplay.CheckedMultiPrototype(width, height);
+        var stale = RequestDiagnosticReplay.MultiPrototypeFrame("frame.png", width, height) ?? warning;
+        var confirm = RequestDiagnosticReplay.MultiPrototypeFrame("before-click.png", width, height)
+            ?? ResolutionReplay.Png(File.ReadAllBytes(Path.Combine(
+                AppContext.BaseDirectory, "Fixtures/Develop/locked_confirm.png")), width, height);
+        var offer = new DeliveryOffer("1200003100", "洗牌同盟·红心", 1) { RoleId = "1200000101", Number = 6 };
+        var methods = DeliveryMethodsPanel();
+        var map = Encode(DeliveryLandingMap(offer.UnitId, 980));
+        var adb = new FakeAdbService(methods);
+        var request = WorkerRequest() with
+        {
+            ProtectLockedDevelopment = protect,
+            DevelopWaitTimeoutMs = 4000,
+            IsRequestCurrent = () => !refreshed || adb.Taps.Count < 7
+        };
+        byte[] Detail(int bulkX)
+        {
+            var screen = Empty();
+            Paste(screen, ConfigService.ResolvePath("resources/templates/develop/delivery/unit_detail.png"), 108, 32);
+            Paste(screen, ConfigService.ResolvePath("resources/templates/develop/delivery/cancel.png"), 718, 960);
+            Paste(screen, request.ExecuteDevelopTemplatePath, 968, 935);
+            Paste(screen, request.DevelopAllTemplatePath, bulkX, 935);
+            return Encode(screen);
+        }
+        // 两次取消后各残留一帧旧弹窗。详情的执行开发仍亮，全部开发已移位，不能复用首次落点。
+        var initial = Detail(1598);
+        var returned = Detail(1520);
+        int afterWarning = 0, afterConfirm = 0;
+        adb.ScreenshotProvider = () => adb.Taps.Count switch
+        {
+            0 => methods,
+            1 or 3 => initial,
+            2 => map,
+            4 => confirm,
+            5 => warning,
+            6 => afterWarning++ == 0 ? stale : confirm,
+            7 => afterConfirm++ == 0 ? confirm : returned,
+            _ => throw new InvalidOperationException("不应继续提交开发")
+        };
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(18));
+        adb.TapFailure = (_, _) => adb.Taps.Count == 8 ? new OperationCanceledException(stop.Token) : null;
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log, textOcr: TapToNextOcrSamples.SharedOcr);
+        using var ocr = new OnnxTextRecognizer();
+        Task Run() => new DeliveryDevelopmentService(auto, log, ocr).FromMethodsAsync("test", offer, new(), request, stop.Token);
+        if (refreshed) await Assert.ThrowsAsync<InvalidOperationException>(Run);
+        else await Assert.ThrowsAnyAsync<OperationCanceledException>(Run);
+
+        Assert.Equal(refreshed ? 7 : 8, adb.Taps.Count);
+        Assert.InRange(adb.Taps[0].X, 1540, 1808);
+        Assert.InRange(adb.Taps[1].X, 710, 850);
+        Assert.InRange(adb.Taps[2].X, 1075, 1085);
+        Assert.Equal(WorkerButtonCenter(request.ExecuteDevelopTemplatePath, 968, 935), adb.Taps[3]);
+        Assert.InRange(adb.Taps[4].X, 1125, 1170);
+        Assert.All(adb.Taps.Skip(5).Take(2), tap => Assert.InRange(tap.X, 740, 790));
+        Assert.True(afterWarning >= 2 && afterConfirm >= 2);
+        if (!refreshed) Assert.Equal(WorkerButtonCenter(request.DevelopAllTemplatePath, 1520, 935), adb.Taps[7]);
         Assert.Empty(adb.Swipes);
     }
 
