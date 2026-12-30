@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using GGEA.App.Config;
 using GGEA.App.Device;
+using GGEA.App.Localization;
 using GGEA.App.Logging;
 using GGEA.App.Tasks;
 using OpenCvSharp;
@@ -105,7 +106,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
     private readonly StageNodeLayout _layout;
     internal bool IsChallenge => _layout.RedHalo;
     // 同一识别器由设备任务串行调用；只保留本次观察的失败帧，成功或下一次观察时清除。
-    private RecognitionFrame? _lastFailure;
+    private (RecognitionFrame Frame, string? Reason)? _lastFailure;
 
     /// <summary>复用现有 ADB/模板服务；帧间延时可替换，以确定性验证动画过渡与取消。</summary>
     public StageNodeRecognizer(
@@ -174,12 +175,15 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
                     SameSelection(prior, first) && SameSelection(prior, next))
                     return next;
             }
-            if (poll == 0) _log.Info("关卡编号或选中状态尚未稳定，等待重新识别。");
-            if (finalConfirmation) break;
+            if (poll == 0) _log.Info(IsChallenge
+                ? L.Format($"主线挑战选关时{DescribeChallengeIssue(next)}，等待重新识别。")
+                : "关卡编号或选中状态尚未稳定，等待重新识别。");
             prior = first;
             first = next;
+            if (finalConfirmation) break;
         }
-        _lastFailure = new(serial, png, screen, []);
+        // 原因只描述与证据包同一张末帧。观察失败仍返回 null，不能拿单帧编号继续出击。
+        _lastFailure = (new(serial, png, screen, []), IsChallenge ? DescribeChallengeIssue(first) : null);
         return null;
     }
 
@@ -225,8 +229,11 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
 
     /// <summary>由导航流程在需要诊断时取证；只保存同设备实际失败帧，不另行截图或写入成功帧。</summary>
     public Task SaveLastFailureAsync(string serial)
-        => _evidence is not null && _lastFailure is { } frame && frame.Serial == serial
+        => _evidence is not null && _lastFailure?.Frame is { } frame && frame.Serial == serial
             ? _evidence.SaveAsync("stage-selected-node", frame) : Task.CompletedTask;
+
+    internal string? LastFailureReason(string serial) =>
+        _lastFailure is { } failed && failed.Frame.Serial == serial ? failed.Reason : null;
 
     private static bool SameSelection(StageNodeRecognition a, StageNodeRecognition b)
         => a.Position is not null && a.Position == b.Position && a.Number == b.Number && a.Kind == b.Kind &&
@@ -884,7 +891,8 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
 
     /// <summary>青色标记既要覆盖模板的有效图案，也不能只是同色背景；与标签校验使用相同覆盖/精度要求。</summary>
     private static bool HasCompleteBadgeColors(ScreenImage screen, Roi region, NodeTemplate template) =>
-        HasBadgeColors(screen, region, template, static (r, g, b) => g >= 130 && b >= 150 && g - r >= 25 && b - r >= 25);
+        HasBadgeColors(screen, region, template, static (r, g, b) => g >= 130 && b >= 150 && g - r >= 25 && b - r >= 25)
+        && (!template.VerifyGlyphs || HasChallengeGlyphs(screen, region, template));
 
     private static bool HasBadgeColors(ScreenImage screen, Roi region, NodeTemplate template, Func<byte, byte, byte, bool> matches)
     {
@@ -978,6 +986,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         }
         var mask = new byte[image.Width * image.Height];
         for (var index = 0; index < mask.Length; index++) mask[index] = maskImage.Bgra[index * 4];
+        if (IsChallenge) return ChallengeBadge(Path.GetFileNameWithoutExtension(path), image, mask);
         return new(image.Bgra, image.Width, image.Height, mask);
     }
 
@@ -1026,7 +1035,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         _ => "未知",
     };
 
-    private sealed record NodeTemplate(byte[] Bgra, int Width, int Height, byte[] Mask)
+    private sealed record NodeTemplate(byte[] Bgra, int Width, int Height, byte[] Mask, bool VerifyGlyphs = false)
     {
         public Lazy<AlphaMaskedTemplateMatcher> Texture { get; } = new(() =>
             new(new ScreenImage { Width = Width, Height = Height, Bgra = Bgra }));

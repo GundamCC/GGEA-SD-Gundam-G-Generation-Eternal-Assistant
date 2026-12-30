@@ -1,4 +1,5 @@
 using System.IO;
+using GGEA.App.Automation;
 using GGEA.App.Config;
 using GGEA.App.Tasks;
 using GGEA.App.Vision;
@@ -14,11 +15,11 @@ public sealed class ChallengeNodeTests
             numberRecognizer: numbers, layout: layout);
 
     // 隔离光圈定位。即使编号可信，缺少唯一的同色光圈也不能确认选关页。
-    private sealed class KnownNumber(int number = 2) : IStageNumberRecognizer
+    private sealed class KnownNumber(int? number = 2) : IStageNumberRecognizer
     {
         public void Validate() { }
         public StageNumberRecognition Recognize(ScreenImage screen, Roi roi, int selectedCenterX,
-            CancellationToken ct = default) => new(number, number.ToString(), new Roi(selectedCenterX - 12, roi.Y + 10, 24, 49));
+            CancellationToken ct = default) => new(number, number?.ToString() ?? "?", new Roi(selectedCenterX - 12, roi.Y + 10, 24, 49));
     }
 
     private static ScreenImage Blank() => new()
@@ -116,16 +117,37 @@ public sealed class ChallengeNodeTests
         Assert.Empty(adb.Taps);
     }
 
-    [Fact]
-    public async Task ChallengeNumberAloneNeverConfirmsIncomplete()
+    [Theory]
+    [InlineData(false, 13, "未找到唯一的红色选中光圈")]
+    [InlineData(true, null, "未识别出关卡编号")]
+    [InlineData(true, 13, "已选中 NORMAL 13，未确认通关状态")]
+    [InlineData(true, 99, "关卡编号 NORMAL 99 与作品配置不符")]
+    public async Task ChallengeNumberAloneNeverConfirmsIncomplete(bool ring, int? number, string issue)
     {
-        var adb = new FakeAdbService(ChallengeFrame(1920, null));
-        using var reader = new StageNodeRecognizer(adb, new TemplateMatcher(), new TestLog(),
+        var blank = ImageCodec.EncodePng(Blank().Bgra, 1920, 1080);
+        var adb = new FakeAdbService(ring ? ChallengeFrame(1920, null) : blank);
+        var log = new TestLog();
+        using var reader = new StageNodeRecognizer(adb, new TemplateMatcher(), log,
             Path.Combine(AppContext.BaseDirectory, "resources/common/templates/stage/node_states"),
-            (_, _) => Task.CompletedTask, new KnownNumber(13), layout: StageNodeLayout.Challenge);
-        Assert.Null(await reader.RecognizeSelectedAsync("test", new HardStageEntry { NormalCount = 18, HardCount = 3 }));
-        Assert.InRange(adb.ScreenshotCount, 3, 22);
+            (_, _) => Task.CompletedTask, new KnownNumber(number), layout: StageNodeLayout.Challenge);
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
+        var progress = new StageProgressReader(auto, reader, log, new(), (_, _) => Task.CompletedTask);
+        var work = new HardStageEntry { NormalCount = 18, HardCount = 3 };
+        if (ring && number == 13)
+        {
+            Assert.Null(await reader.RecognizeSelectedAsync("test", work));
+            Assert.InRange(adb.ScreenshotCount, 3, 22);
+        }
+        int before = adb.ScreenshotCount;
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            progress.ReadAfterBattleAsync("test", work, default));
+        Assert.Contains(issue, failure.Message);
+        Assert.Contains("已停止出击", failure.Message);
+        Assert.Contains(log.Entries, entry => entry.Message.Contains(issue));
+        Assert.Null(reader.LastFailureReason("other"));
+        Assert.InRange(adb.ScreenshotCount - before, 3, 22);
         Assert.Empty(adb.Taps);
+        Assert.Empty(adb.Swipes);
     }
 
     /// <summary>隐藏战倒计时可能只剩一帧。残缺提示不能点击，旧帧不能再次提交。</summary>

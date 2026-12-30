@@ -55,7 +55,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
         if (Challenge && (node?.Position is null || node.State == WorkStageNodeState.Unknown))
         {
             if (nodes is StageNodeRecognizer failed) await failed.SaveLastFailureAsync(serial);
-            throw new InvalidOperationException("未确认挑战关卡编号或选中状态，已停止出击。");
+            throw new InvalidOperationException(L.Format($"主线挑战选关超时，{ChallengeIssue(serial, node)}，已停止出击。"));
         }
         if (node is not null && (node.Position is not null || node.HasPassed || node.State == WorkStageNodeState.Locked))
         {
@@ -152,7 +152,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                         if (fresh?.Position == current.Position && fresh.State == WorkStageNodeState.Incomplete)
                             return fresh with { SelectedByNext = true };
                         if (Challenge && fresh?.Position is null)
-                            throw new InvalidOperationException("战后无法确认挑战关卡编号，停止重复出击。");
+                            throw new InvalidOperationException(L.Format($"主线挑战选关超时，{ChallengeIssue(serial, fresh)}，已停止出击。"));
                         return fresh ?? StageNodeRecognition.Unidentified;
                     }
                     var fromLabel = StageNodeRecognizer.ProgressLabel(current.Kind, work.Track);
@@ -179,7 +179,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                         if (!await GameTiming.WaitForNextObservationAsync(confirmUntil,
                             Math.Max(GameTiming.ConfirmationIntervalMs, options.TitlePollIntervalMs), ct, ActiveTickCount))
                         {
-                            var last = selected?.Message ?? L.Text("无选中节点");
+                            var last = selected?.Message ?? (Challenge ? ChallengeIssue(serial, selected) : L.Text("无选中节点"));
                             throw new TimeoutException(L.Format($"已点击 NEXT，等待 {nextLabel} {next.Position.Number} 选中超时，最后观察到 {last}，已停止出击。"));
                         }
                     }
@@ -197,10 +197,13 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
         if (final?.Position is { } movedTo && current.Position is { } from && movedTo.OverallIndex > from.OverallIndex &&
             (!Challenge || final.State == WorkStageNodeState.Incomplete || final.HasPassed))
             return final;
-        if (Challenge) throw new TimeoutException($"挑战模式等待 NEXT 超时，最后观察到 {final?.Message ?? "无选中节点"}，停止出击。");
+        if (Challenge) throw new TimeoutException(L.Format($"挑战模式等待 NEXT 超时，最后观察到 {final?.Message ?? ChallengeIssue(serial, final)}，停止出击。"));
         log.Info("当前页未找到可确认的 NEXT 目标，不执行恢复点击。");
         return current;
     }
+
+    private string ChallengeIssue(string serial, StageNodeRecognition? node) =>
+        (nodes as StageNodeRecognizer)?.LastFailureReason(serial) ?? StageNodeRecognizer.DescribeChallengeIssue(node);
 
     /// <summary>共享继续遮罩处理后读取节点，避免动画或奖励遮挡授权选关。</summary>
     internal async Task<StageNodeRecognition?> ReadSelectedNodeAsync(string serial, HardStageEntry work, CancellationToken ct)
