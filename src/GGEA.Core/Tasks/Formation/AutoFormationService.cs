@@ -106,7 +106,9 @@ public sealed class AutoFormationService
     public async Task<TemplateMatchResult> WaitForSortieAsync(string serial, CancellationToken ct)
         => (await WaitForPreparationAsync(serial, ct)).Match;
 
-    private Task<(ScreenImage Screen, TemplateMatchResult Match)> WaitForPreparationAsync(string serial, CancellationToken ct,
+    internal bool IsChallenge => _paths.Challenge;
+
+    internal Task<(ScreenImage Screen, TemplateMatchResult Match)> WaitForPreparationAsync(string serial, CancellationToken ct,
         string target = "出击准备页的出击按钮", int timeoutMs = GameTiming.RecognitionTimeoutMs) =>
         WaitForAsync(serial, target, frame => Match(frame, _paths.Sortie, SortieRoi, ct), ct, timeoutMs);
 

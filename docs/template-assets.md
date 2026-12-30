@@ -46,6 +46,10 @@
 
 「主线挑战」默认勾选「挑战隐藏战斗」，由游戏在倒计时结束后自动参战。仅在取消勾选时，使用 `zh-CN/templates/stage/sortie` 的 `hidden_prompt.png`（890,753,357,38）和 `hidden_decline.png`（714,959,112,43），同一帧确认问题和左侧蓝色「不挑战」后按按钮中心点击一次。两项阈值均为 0.90，裁剪避开秒数。倒计时 10 秒和 3 秒的按钮得分分别为 0.997 和 1.000，战斗及选关页均未命中。普通主线与刷本不处理该询问。
 
+主线挑战的零 AP 准备页复用 `stage/sortie/button_sortie.png` 和 `button_auto-form.png`，在归一化画面的 (1476,908,398,164) 和 (1132,954,288,113) 内按 0.90 匹配。消耗 AP 的按钮外框也可能命中，因此还要确认居中文字纹理、字色、下方无 AP 图标的橙色底和可用的蓝色自动编制按钮。按压光效、遮罩和单个橙框均不授权操作。
+
+NORMAL（含末关 BOSS）补点只使用当帧的出击坐标。每次取帧分别比较系列部队、五张队员卡片、地形、战力及建议战力，排除滚动作品名与边缘流光。输入前利用设备预检帧撤销已经切页的操作。主动回主页须另有同帧返回箭头，只点击返回。设置 `GGEA_TEST_CHALLENGE_PREPARATION_ZIP` 指向包含点击前后及失败、恢复、终态画面的本地诊断包，运行 `ChallengeSortie_` 和 `ChallengePreparationRecoveryTests`，覆盖 720p、900p、1080p、1440p。
+
 本地实机回放可将 `GGEA_TEST_CHALLENGE_DIR` 指向含 `cleared.png`（HARD 1 已通关）、`track2.png`（HARD 2 未通关）的目录，另可提供 `next3.png` 和 `finish3.png` 验证 HARD 3 通关前后。运行 `ChallengeNodeTests` 时直接使用原帧。
 
 ## 商店免费培育包

@@ -24,7 +24,7 @@ public sealed class AutoProgressBattleService
     // 观看与 GUEST 出击确认共用底部 320 像素区域，不改变其他流程的底部通用按钮区域。
     private static readonly Roi ExecuteRoi = new(0, 760, 1920, 320);
     // 三个布尔参数分别为允许空位、允许地形不适和本关是否从观看进入；状态仅随本关传递。
-    private readonly Func<WorkStageKind, bool, bool, bool, CancellationToken, Task<SortieFlowResult>> _executeSortie;
+    private readonly Func<WorkStageKind, bool, bool, bool, ScreenImage?, CancellationToken, Task<SortieFlowResult>> _executeSortie;
 
     /// <summary>战斗入口以可等待函数注入，测试可覆盖弹窗重入与有限重试而不运行真实战斗。</summary>
     public AutoProgressBattleService(AutomationService automation, AutoFormationService formation,
@@ -37,6 +37,14 @@ public sealed class AutoProgressBattleService
     /// <summary>将实际观看入口传给本关流程，避免普通出击误触发跳过后的执行确认。</summary>
     public AutoProgressBattleService(AutomationService automation, AutoFormationService formation,
         string preparationTemplate, Func<WorkStageKind, bool, bool, bool, CancellationToken, Task<SortieFlowResult>> executeSortie,
+        string? directSortieTemplate = null, string? watchTemplate = null, string? executeTemplate = null)
+        : this(automation, formation, preparationTemplate,
+            (kind, empty, terrain, watch, _, token) => executeSortie(kind, empty, terrain, watch, token),
+            directSortieTemplate, watchTemplate, executeTemplate) { }
+
+    /// <summary>仅首次从已核实的挑战节点进入准备页时，向本轮出击传递点击前的编队画面。</summary>
+    internal AutoProgressBattleService(AutomationService automation, AutoFormationService formation,
+        string preparationTemplate, Func<WorkStageKind, bool, bool, bool, ScreenImage?, CancellationToken, Task<SortieFlowResult>> executeSortie,
         string? directSortieTemplate = null, string? watchTemplate = null, string? executeTemplate = null)
     {
         _automation = automation;
@@ -135,7 +143,7 @@ public sealed class AutoProgressBattleService
                 // GUEST 等直接出击关卡没有玩家编制页，不点击部队标签，也不尝试修改预设阵容。
                 var directResult = await _executeSortie(kind,
                     settings.EmptySlotAction == FormationIssueAction.ContinueSortie,
-                    settings.TerrainAction == FormationIssueAction.ContinueSortie, watchEntry, ct);
+                    settings.TerrainAction == FormationIssueAction.ContinueSortie, watchEntry, null, ct);
                 return ObservedResult(directResult) ?? new(false,
                     L.Format($"{(watchEntry ? L.Text("观看") : L.Text("直接出击"))}流程已停止：{directResult}。"));
             }
@@ -153,7 +161,9 @@ public sealed class AutoProgressBattleService
             var preflight = await _formation.PrepareForSortieAsync(serial, settings, session, report, ct);
             if (preflight == FormationPreflightResult.NoUnits)
                 return new(false, _formation.EmptyRosterMessage);
-            var sortie = await _formation.WaitForSortieAsync(serial, ct);
+            var (screen, sortie) = await _formation.WaitForPreparationAsync(serial, ct);
+            var firstChallenge = attempt == 0 && _formation.IsChallenge && !preparationAlreadyOpened &&
+                initialFormation is null && kind is WorkStageKind.Normal or WorkStageKind.Boss;
             report(L.Text("已确认出击前编制检查与准备页，点击出击并按设置处理后续提示…"));
             await _automation.TapAsync(serial, sortie.CenterX, sortie.CenterY, ct);
             // 只在本关确认过自动编制后回退为允许空位出击；不改写保存设置，也不改变地形策略。
@@ -161,13 +171,13 @@ public sealed class AutoProgressBattleService
             var result = await _executeSortie(
                 kind,
                 allowEmptySlots,
-                settings.TerrainAction == FormationIssueAction.ContinueSortie, false, ct);
-            // 请求已提交。准备页的迟到帧只续接结果观察，不能再次点击出击。
+                settings.TerrainAction == FormationIssueAction.ContinueSortie, false, firstChallenge ? screen : null, ct);
+            // 后续观察不再传入原帧。即使战后或巡查再次回到准备页，也不能重新获得补点机会。
             for (var observation = 0; result == SortieFlowResult.ProgressResumePreparation && observation < 3; observation++)
             {
                 report(L.Text("出击已发送，等待游戏切换或返回结算。"));
                 result = await _executeSortie(kind, allowEmptySlots,
-                    settings.TerrainAction == FormationIssueAction.ContinueSortie, false, ct);
+                    settings.TerrainAction == FormationIssueAction.ContinueSortie, false, null, ct);
             }
             if (ObservedResult(result) is { } observed) return observed;
             FormationIssue? issue = result switch
@@ -197,14 +207,19 @@ public sealed class AutoProgressBattleService
 
     /// <summary>各类入口复用原结算规则；点击按钮或跳过编制都不能代表本关已完成。</summary>
     private static AutoProgressBattleResult? ObservedResult(SortieFlowResult result)
-        => result == SortieFlowResult.Stalled
-            ? new(false, L.Text("连续两次 2 分钟检查仍无正常流程进展，已停止自动推图并保留当前画面。"))
-            : result == SortieFlowResult.ProgressStageCompleted
-                ? new(true, L.Text("已返回当前作品选关页，等待读取关卡进度。"))
-                : result == SortieFlowResult.ProgressWorkNavigationRequired
-                    ? new(true, L.Text("已返回主界面或主要关卡，需要重入当前作品核对进度。"), NeedsWorkNavigation: true)
-                    : result is SortieFlowResult.ProgressResumeStage or SortieFlowResult.ProgressResumeWork
-                        ? new(false, L.Text("已回到导航页，本次出击的结果未确认。"),
-                            NeedsWorkNavigation: result == SortieFlowResult.ProgressResumeWork)
-                        : null;
+        => result switch
+        {
+            SortieFlowResult.ProgressResumePreparation =>
+                new(false, L.Text("游戏仍在出击准备页，未能确认本关结果，已停止本关。请检查部队和出击条件。")),
+            SortieFlowResult.Stalled =>
+                new(false, L.Text("连续两次 2 分钟检查仍无正常流程进展，已停止自动推图并保留当前画面。")),
+            SortieFlowResult.ProgressStageCompleted =>
+                new(true, L.Text("已返回当前作品选关页，等待读取关卡进度。")),
+            SortieFlowResult.ProgressWorkNavigationRequired =>
+                new(true, L.Text("已返回主界面或主要关卡，需要重入当前作品核对进度。"), NeedsWorkNavigation: true),
+            SortieFlowResult.ProgressResumeStage or SortieFlowResult.ProgressResumeWork =>
+                new(false, L.Text("已回到导航页，本次出击的结果未确认。"),
+                    NeedsWorkNavigation: result == SortieFlowResult.ProgressResumeWork),
+            _ => null
+        };
 }

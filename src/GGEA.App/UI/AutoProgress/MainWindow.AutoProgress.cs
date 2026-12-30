@@ -441,7 +441,7 @@ public partial class MainWindow
         var formation = new AutoFormationService(automation, _matcher, _logger!, paths);
         return new(automation, formation,
                 ConfigService.ResolvePath("resources/templates/stage/sortie/button_sortie_preparations.png"),
-                async (kind, allowEmpty, allowTerrain, watchEntry, token) => kind == WorkStageKind.Hard && !watchEntry
+                async (kind, allowEmpty, allowTerrain, watchEntry, initialPreparation, token) => kind == WorkStageKind.Hard && !watchEntry
                     ? await sortieFlow.ConfirmHardProgressReturnAsync(serial,
                         await sortieFlow.ExecuteAfterSortieAsync(serial,
                             allowDownload: _config.AllowGgeaDownload, allowEmptySlotSortie: allowEmpty,
@@ -458,7 +458,7 @@ public partial class MainWindow
                     // BOSS 已由队列按作品 NORMAL 数量校验，沿用本轮记录，不重新导航来推断终点。
                     requireSeriesCompleteClose: requireSeriesReward && kind == WorkStageKind.Boss,
                     confirmPreparation: formation.IsPreparationPageAsync,
-                    confirmSelectedNode: confirmStageNodes, watchEntry: watchEntry),
+                    confirmSelectedNode: confirmStageNodes, watchEntry: watchEntry, initialPreparation: initialPreparation),
                 directSortieTemplate: ConfigService.ResolvePath("resources/templates/stage/sortie/button_sortie.png"),
                 watchTemplate: ConfigService.ResolvePath("resources/templates/stage/sortie/watch.png"),
                 // 观看与直接出击确认统一使用对话框执行素材，沿用当前语言及通用回退。

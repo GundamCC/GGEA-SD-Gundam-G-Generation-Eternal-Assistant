@@ -950,12 +950,13 @@ public sealed partial class AutoProgressFlowTests
             TimeProvider? recoveryTime = null,
             Func<ScreenImage, CancellationToken, Task<bool>>? confirmPreparation = null,
             Func<ScreenImage, CancellationToken, bool>? confirmSelectedNode = null, bool watchEntry = false,
-            bool detectHome = true)
+            bool detectHome = true, ScreenImage? initialPreparation = null)
             => _service.ExecuteForProgressAsync("test", allowDownload, allowFormation, allowFormation, _templates,
                 timeoutMs: timeout, pollIntervalMs: 1, actionDelayMs: 1, skipWaitTimeoutMs: skipTimeout,
                 confirmHome: detectHome ? token => _homeDetector.IsMainScreenAsync("test", token) : null, ct: ct,
                 requireSeriesCompleteClose: requireSeriesCompleteClose,
-                recoveryTimeProvider: recoveryTime, confirmPreparation: confirmPreparation, confirmSelectedNode: confirmSelectedNode, watchEntry: watchEntry);
+                recoveryTimeProvider: recoveryTime, confirmPreparation: confirmPreparation, confirmSelectedNode: confirmSelectedNode,
+                watchEntry: watchEntry, initialPreparation: initialPreparation);
 
         /// <summary>复用生产返回页门禁，只替换单调时钟和轮询间隔，不缩短生产等待上限。</summary>
         public Task<SortieFlowResult> ConfirmHardReturn(TimeProvider clock, CancellationToken ct = default,

@@ -338,6 +338,13 @@ public sealed partial class AutomationService : IDisposable
     internal Task<bool> TryTapBeforeAsync(string serial, int x, int y, long expiresAt, CancellationToken ct)
         => _adb.TryTapBeforeAsync(serial, x, y, expiresAt, ct);
 
+    /// <summary>借用设备输入预检帧撤销过期导航。只核对页面身份，不重新寻找或改点按钮。</summary>
+    internal Task<bool> TryTapNavigationAsync(string serial, int x, int y, long expiresAt,
+        Func<ScreenImage, bool> pageStillVisible, CancellationToken ct)
+        => _adb is INavigationTapGuard guard
+            ? guard.TryTapNavigationAsync(serial, x, y, expiresAt, pageStillVisible, ct)
+            : _adb.TryTapBeforeAsync(serial, x, y, expiresAt, ct);
+
     /// <summary>截取并校验一帧 PNG；购买最终授权等要求连续可靠观察的场景可明确禁止重试。</summary>
     public async Task<byte[]> ScreenshotAsync(string serial, CancellationToken ct = default, bool retryOnFailure = true)
     {

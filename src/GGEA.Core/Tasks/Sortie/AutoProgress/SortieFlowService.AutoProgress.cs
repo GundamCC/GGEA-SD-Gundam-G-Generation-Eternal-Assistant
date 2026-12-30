@@ -1,4 +1,5 @@
 using GGEA.App.Automation;
+using GGEA.App.Localization;
 using GGEA.App.Vision;
 
 namespace GGEA.App.Tasks;
@@ -19,11 +20,13 @@ public sealed partial class SortieFlowService
         bool requireSeriesCompleteClose = false,
         Func<ScreenImage, CancellationToken, Task<bool>>? confirmPreparation = null,
         TimeProvider? recoveryTimeProvider = null,
-        Func<ScreenImage, CancellationToken, bool>? confirmSelectedNode = null, bool watchEntry = false)
+        Func<ScreenImage, CancellationToken, bool>? confirmSelectedNode = null, bool watchEntry = false,
+        ScreenImage? initialPreparation = null)
         // WPF 调用方保留自己的续接上下文，识别和原生计算在后台执行，不能占用界面线程。
         => Task.Run(() => ExecuteForProgressCoreAsync(serial, allowDownload, allowEmptySlotSortie,
             allowTerrainUnsuitableSortie, templates, timeoutMs, pollIntervalMs, actionDelayMs,
-            skipWaitTimeoutMs, confirmHome, ct, requireSeriesCompleteClose, confirmPreparation, recoveryTimeProvider, confirmSelectedNode, watchEntry), ct);
+            skipWaitTimeoutMs, confirmHome, ct, requireSeriesCompleteClose, confirmPreparation, recoveryTimeProvider,
+            confirmSelectedNode, watchEntry, initialPreparation), ct);
 
     /// <summary>单关识别及点击仍串行运行；后台执行只改变计算位置，不新增并发点击或延长安全等待。</summary>
     private async Task<SortieFlowResult> ExecuteForProgressCoreAsync(
@@ -31,7 +34,8 @@ public sealed partial class SortieFlowService
         AutoProgressFlowTemplates templates, int timeoutMs, int pollIntervalMs, int actionDelayMs,
         int skipWaitTimeoutMs, Func<CancellationToken, Task<bool>>? confirmHome, CancellationToken ct,
         bool requireSeriesCompleteClose, Func<ScreenImage, CancellationToken, Task<bool>>? confirmPreparation,
-        TimeProvider? recoveryTimeProvider, Func<ScreenImage, CancellationToken, bool>? confirmSelectedNode, bool watchEntry)
+        TimeProvider? recoveryTimeProvider, Func<ScreenImage, CancellationToken, bool>? confirmSelectedNode, bool watchEntry,
+        ScreenImage? initialPreparation)
     {
         ValidateAutoProgressFlow(templates);
         if (watchEntry) _progressButtons.Validate(WatchExecuteTemplate, WatchSkipExecuteRoi);
@@ -65,6 +69,9 @@ public sealed partial class SortieFlowService
         var watchdog = new SortieStallWatchdog(recoveryTimeProvider);
         var clock = recoveryTimeProvider ?? TimeProvider.System;
         var preparationCheckAt = clock.GetTimestamp();
+        var retry = templates.Challenge && !watchEntry && confirmPreparation is not null
+            ? ChallengeSortieRetry.Create(initialPreparation, ct) : null;
+        double? retryUntilMs = null;
         var controls = new ProgressBattleControls(this, serial, watchdog, actionDelayMs, pollIntervalMs);
 
         // 新模板仅在本次关卡内缓存；普通刷本匹配、阈值和等待路径不受此入口影响。
@@ -87,6 +94,11 @@ public sealed partial class SortieFlowService
         {
             ct.ThrowIfCancellationRequested();
             controls.BeginFrame();
+            // 默认作废，只有本帧没有进入任何弹窗、剧情、战斗或恢复分支且编队不变，才可带到下一帧。
+            var candidate = retry;
+            retry = null;
+            var sinceSortie = candidate is null ? 0 : clock.GetElapsedTime(preparationCheckAt).TotalMilliseconds;
+            var captureStarted = Environment.TickCount64;
             var screen = pendingFrame ?? await CaptureProgressScreenAsync(serial, ct);
             pendingFrame = null;
             // 共享截图保留网络错误保护；失败/AP 不足优先于故事、菜单及自动按钮。
@@ -111,6 +123,7 @@ public sealed partial class SortieFlowService
 
             if (recoveryFramesLeft > 0 || watchdog.TryInspect())
             {
+                candidate = null;
                 if (recoveryFramesLeft == 0)
                 {
                     recoveryFramesLeft = 3;
@@ -439,6 +452,28 @@ public sealed partial class SortieFlowService
                 continue;
             }
             if (auto is { State: not AutoButtonState.Unknown }) watchdog.Observe(SortiePage.Battle);
+            // 先给游戏完整切页时间，再用新帧定位一次。后续仍须真实结算，不能因补点而重置总时限。
+            if (candidate is not null && (retryUntilMs is null || sinceSortie < retryUntilMs) &&
+                auto is null && menu is null && !returnEvidence && !skipObserved &&
+                candidate.CanContinue(screen, ct))
+            {
+                // 首次识别冷启动可能已超过 20 秒，从首张满足切页等待的新帧起计算有限的定位时间。
+                if (sinceSortie >= GameTiming.MinimumRecognitionWindowMs)
+                    retryUntilMs ??= sinceSortie + GameTiming.MinimumRecognitionWindowMs;
+                if (retryUntilMs is not null && candidate.Locate(screen, ct) is { } sortie)
+                {
+                    if (!await candidate.TryTapAsync(_automation, serial, sortie,
+                        Math.Min(deadline, captureStarted + GameTiming.RecognitionIntervalMs), ct))
+                        continue;
+                    _log.Info(L.Text("主线挑战仍在原出击准备页，已确认消耗 0 AP，补点一次「出击」，等待游戏切换。"));
+                    preparationCheckAt = clock.GetTimestamp();
+                    await Task.Delay(Math.Max(1, actionDelayMs), ct);
+                    continue;
+                }
+                retry = candidate;
+                await Task.Delay(Math.Max(1, pollIntervalMs), ct);
+                continue;
+            }
             // 慢设备发出出击输入后可能仍在准备页。先处理弹窗和剧情，短等待后再交回原编制会话。
             if (!watchEntry && !returnEvidence && !skippedEndingStory && auto is null && menu is null &&
                 confirmPreparation is not null && clock.GetElapsedTime(preparationCheckAt).TotalMilliseconds >= GameTiming.MinimumRecognitionWindowMs)

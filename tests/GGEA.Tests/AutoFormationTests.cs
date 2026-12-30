@@ -93,6 +93,11 @@ public sealed class AutoFormationTests
             WorkStageKind.Normal, _ => { }, default);
         Assert.Equal(!persistent, result.Completed);
         Assert.Equal(persistent ? 4 : 2, calls);
+        if (persistent)
+        {
+            Assert.Contains("出击准备页", result.Message);
+            Assert.DoesNotContain(nameof(SortieFlowResult.ProgressResumePreparation), result.Message);
+        }
         Assert.Single(scene.Adb.Taps, tap => tap == Scene.SortieButton);
         Assert.DoesNotContain(Scene.AutoButton, scene.Adb.Taps);
     }
