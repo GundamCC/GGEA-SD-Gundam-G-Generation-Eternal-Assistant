@@ -83,10 +83,96 @@ public sealed class BattleControlRecoveryReplayTests
         var on = TestImageFactory.ThroughResolution(scene.Frame(("speed_on", 1630, 14)), width);
         var off = TestImageFactory.ThroughResolution(scene.Frame(("speed_off", 1630, 14)), width);
         var hidden = scene.Frame();
-        var hits = await Replay(scene, (on, 0), (off, 1), (hidden, 2), (off, 6), (off, 5),
-            (on, 1), (off, 1), (hidden, 2), (on, 2));
-        Assert.Equal(new[] { (2, 1712, 50), (7, 1712, 50) }, hits);
+        // 首次明确关闭立即开启。旧帧或动画结束时残留的灰色都不能重发。
+        // 确认开启后，单帧灰色不能切换，隐藏前的观察时间也不能累计到下一段灰色中。
+        var hits = await Replay(scene, (off, 0), (off, 5), (hidden, 2), (off, 6), (on, 1),
+            (off, 1), (hidden, 2), (off, 6), (off, 4), (off, 1), (off, 5), (on, 1));
+        Assert.Equal(new[] { (1, 1712, 50), (10, 1712, 50) }, hits);
         Assert.Equal(2, scene.Log.Entries.Count(e => e.Message.Contains("二倍速点击后复查：颜色确认已开启")));
+    }
+
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(1600)]
+    [InlineData(1920)]
+    [InlineData(2560)]
+    public async Task AutoClosedAtEntry_ThenOnlySustainedGrayAfterBlueCanToggleAgain(int width)
+    {
+        using var scene = new Scene(replayFrameMs: 500);
+        var all = TestImageFactory.ThroughResolution(scene.Frame(("auto_all", 1425, 10)), width);
+        var close = TestImageFactory.ThroughResolution(scene.Frame(("auto_close", 1425, 10)), width);
+        var enemy = TestImageFactory.ThroughResolution(scene.Frame(("auto_enemy", 1425, 10)), width);
+        // 红转灰但尚未操作时，不能把两种模式的时间相加。失去字形时同样中断冲突。
+        var hits = await Replay(scene, (close, 0), (close, 5), (all, 1), (enemy, 1), (close, 5),
+            (scene.Frame(), 1), (close, 6), (close, 4), (close, 1), (close, 6), (all, 1));
+        Assert.Equal(new[] { (1, 1508, 50), (9, 1508, 50) }, hits);
+    }
+
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(1600)]
+    [InlineData(1920)]
+    [InlineData(2560)]
+    public async Task ConfirmedControls_TransientGrayAroundStoryOnlyClicksSkip(int width)
+    {
+        using var scene = new Scene(replayFrameMs: 500);
+        var enabled = TestImageFactory.ThroughResolution(scene.Frame(("auto_all", 1425, 10), ("speed_on", 1630, 14)), width);
+        var gray = TestImageFactory.ThroughResolution(scene.Frame(("auto_close", 1425, 10), ("speed_off", 1630, 14)), width);
+        var skip = TestImageFactory.ThroughResolution(scene.Frame(("skip", 1603, 356)), width);
+        // 按反馈的相对时间还原灰色、SKIP、按钮消失和再次变灰。剧情也必须独立切断前一次观察。
+        var hits = await Replay(scene, (enabled, 0), (gray, 1), (skip, 4), (scene.Frame(), 3), (gray, 7),
+            (enabled, 1), (gray, 5), (skip, 4), (gray, 1), (enabled, 1));
+        Assert.Equal(new[] { 3, 8 }, hits.Select(hit => hit.Frame));
+        Assert.All(hits, hit =>
+        {
+            Assert.InRange(hit.X, 1700, 1704);
+            Assert.InRange(hit.Y, 389, 393);
+        });
+    }
+
+    [Fact]
+    public async Task StoryInput_RemembersEnabledModesVisibleOnlyOnTheInputFrame()
+    {
+        using var scene = new Scene(replayFrameMs: 500);
+        var menu = scene.Frame(("menu", 1700, 10), ("auto_all", 1425, 10));
+        var grayMenu = scene.Frame(("menu", 1700, 10), ("auto_close", 1425, 10));
+        var skip = scene.Frame(("skip", 1603, 356), ("speed_on", 1630, 14));
+        var gray = scene.Frame(("speed_off", 1630, 14), ("auto_close", 1425, 10));
+        var hits = await Replay(scene, (menu, 0), (grayMenu, 1), (skip, 1), (gray, 1));
+        var menuCenter = scene.Center("menu", 1700, 10);
+        var skipCenter = scene.Center("skip", 1603, 356);
+        Assert.Equal(new[] { (1, menuCenter.Item1, menuCenter.Item2), (3, skipCenter.Item1, skipCenter.Item2) }, hits);
+    }
+
+    [Fact]
+    public async Task UncertainColor_InterruptsBothConflictsEvenWhenGlyphsRemain()
+    {
+        using var scene = new Scene(replayFrameMs: 500);
+        var enabled = scene.Frame(("auto_all", 1425, 10), ("speed_on", 1630, 14));
+        var gray = scene.Frame(("auto_close", 1425, 10), ("speed_off", 1630, 14));
+        var frame = ImageCodec.DecodePng(gray);
+        // 沿用两个识别器已有的异常颜色用例，保留真实字形。颜色不明与按钮消失都要中断计时。
+        for (var y = 15; y < 85; y++)
+        for (var x = 1448; x < 1796; x++)
+        {
+            var i = (y * frame.Width + x) * 4;
+            var p = frame.Bgra;
+            if (x < 1568)
+            {
+                p[i] = (byte)Math.Max(0, p[i] - 22);
+                p[i + 1] = (byte)Math.Max(0, p[i + 1] - 22);
+                p[i + 2] = (byte)Math.Min(255, p[i + 2] + 45);
+            }
+            else if (x >= 1630 && !(p[i] >= 200 && p[i + 1] >= 200 && p[i + 2] >= 90))
+            {
+                p[i] = 60;
+                p[i + 1] = 60;
+                p[i + 2] = 180;
+            }
+        }
+        var uncertain = ImageCodec.EncodePng(frame.Bgra, frame.Width, frame.Height);
+        Assert.Empty(await Replay(scene, (enabled, 0), (gray, 1), (uncertain, 4), (gray, 1), (enabled, 1)));
+        Assert.Contains(scene.Log.Entries, entry => entry.Message.Contains("AUTO 字形但状态证据不足"));
     }
 
     [Fact]

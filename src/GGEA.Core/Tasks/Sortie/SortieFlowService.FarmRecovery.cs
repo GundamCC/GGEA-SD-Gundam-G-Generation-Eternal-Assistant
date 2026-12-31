@@ -15,6 +15,8 @@ public sealed partial class SortieFlowService
     {
         internal SortieStallWatchdog Watchdog { get; } = new(time);
         internal TimeProvider Clock { get; } = time ?? TimeProvider.System;
+        internal BattleModeGuard<AutoButtonState> AutoMode { get; } = new(time ?? TimeProvider.System);
+        internal bool SpeedConfirmed { get; set; }
         internal bool AllowDownload { get; } = allowDownload;
         internal bool AllowEmpty { get; } = allowEmpty;
         internal bool AllowTerrain { get; } = allowTerrain;
@@ -48,11 +50,11 @@ public sealed partial class SortieFlowService
             if (!recovery.Watchdog.TryInspect()) return new();
             _log.Info("自动刷本等待战斗结束，定期检查 AUTO 是否为蓝色全部自动。");
             var configured = await EnsureAllAutoAsync(serial, screen, recovery.Auto(_matcher),
-                GGEA.App.Automation.GameTiming.RecognitionIntervalMs, ct, AutoObservation.FarmRecovery);
+                GGEA.App.Automation.GameTiming.RecognitionIntervalMs, ct, recovery, inspection: true);
             if (configured.Confirmed) recovery.Watchdog.ConfirmProgress();
             return new(Acted: configured.Acted, Terminal: configured.Terminal,
                 ObservedAutoBattle: stage == FarmRecoveryStage.Battle && !recovery.ForAutoProgress &&
-                    configured.Confirmed && !configured.Acted && HasBattleControls(configured.Screen) ? configured.Screen : null);
+                    configured.Confirmed && !configured.Acted && ObserveBattleControls(configured.Screen, recovery) ? configured.Screen : null);
         }
         if (!recovery.Watchdog.TryInspect()) return new();
         _log.Info("自动刷本连续 2 分钟无阶段进展，重新检测当前画面以恢复运行；保持本轮与剩余次数。");
@@ -70,6 +72,7 @@ public sealed partial class SortieFlowService
         recovery.Watchdog.ObserveDuringInspection(page);
         if (page == SortiePage.Battle && auto!.State == AutoButtonState.All)
         {
+            recovery.AutoMode.SetConfirmed(true);
             recovery.Watchdog.ConfirmProgress();
             _log.Info("恢复检测确认刷本战斗仍为全部自动，保持当前战斗并等待真实结算。");
             return new();
@@ -116,7 +119,7 @@ public sealed partial class SortieFlowService
         if (page == SortiePage.Battle && auto!.State is AutoButtonState.Close or AutoButtonState.Enemy)
         {
             var configured = await EnsureAllAutoAsync(serial, screen, recovery.Auto(_matcher),
-                GGEA.App.Automation.GameTiming.RecognitionIntervalMs, ct, AutoObservation.FarmRecovery);
+                GGEA.App.Automation.GameTiming.RecognitionIntervalMs, ct, recovery, inspection: true);
             if (configured.Confirmed) recovery.Watchdog.ConfirmProgress();
             return new(Acted: configured.Acted, Terminal: configured.Terminal);
         }

@@ -15,7 +15,7 @@ public sealed partial class SortieFlowService
                 more, options.AllowTerrainUnsuitableSortie, ct: token, recoverySortieTemplate: options.SortieTemplate),
             (more, token) => ExecuteNextRoundAsync(serial, more, ct: token, allowDownload: options.AllowDownload,
                 allowEmptySlotSortie: options.AllowEmptySlotSortie, allowTerrainUnsuitableSortie: options.AllowTerrainUnsuitableSortie,
-                recoverySortieTemplate: options.SortieTemplate), report, ct);
+                recoverySortieTemplate: options.SortieTemplate), report, _log, ct);
         if (!result.Succeeded) return result;
         return await WaitForFarmExitAsync(serial, ct) ? result : new(false, L.Text("刷取已结算，未确认返回选择关卡页。"));
     }

@@ -717,6 +717,38 @@ public class SortieFlowServiceTests
         Assert.Equal(state == "noap" ? (1132, 909) : (1670, 980), adb.Taps[^1]);
     }
 
+    // 开场提示可能只出现一帧，已开启的图标也可能在前一帧就出现，配置时不能被灰色过渡帧覆盖。
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task FirstSortie_EnabledBeforeConfiguration_OnlyAdvancesOpeningAndSettlement(bool hard, bool sameFrame)
+    {
+        using var temp = new TempDirectory();
+        var dialog = CreateDialogTemplates(temp);
+        var sortie = CreateSortieTemplates(temp);
+        var enabled = CreateIconsScreen(AutoBlue, 70);
+        var opening = ImageCodec.DecodePng(CreateTapToNextScreen());
+        if (sameFrame)
+            Buffer.BlockCopy(ImageCodec.DecodePng(enabled).Bgra, 0, opening.Bgra, 0, 115 * ScreenWidth * 4);
+        var tap = ImageCodec.EncodePng(opening.Bgra, ScreenWidth, ScreenHeight);
+        var adb = new FakeAdbService(sameFrame ? tap : enabled);
+        if (!sameFrame) adb.EnqueueScreenshots(tap);
+        var speedGray = CreateIconsScreen(AutoBlue, 160);
+        adb.EnqueueScreenshots(CreateIconsScreen(AutoGray, 160), speedGray, speedGray, CreateResultScreen());
+        var service = CreateService(adb, dialog.Download, dialog.Cancel, sortie.Tap, sortie.SpeedOn, sortie.SpeedOff,
+            sortie.Continue, sortie.Again, sortie.AgainClose, sortie.Failed, sortie.EmptySlotHint,
+            sortie.DialogSortie, sortie.DialogCancel, sortie.NoAp, sortie.PlayerLevelUp, sortie.Reward,
+            sortie.TapToNextReward, sortie.SelectStage);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var result = await service.ExecuteAfterSortieAsync("serial", allowDownload: false, allowEmptySlotSortie: false,
+            moreRoundsRemaining: false, pollIntervalMs: 1, iconClickIntervalMs: 1, battleIconDelayMs: 1,
+            tapToNextClickDelayMs: 1, continueStartDelayMs: 1, continuePollIntervalMs: 1, againStartDelayMs: 1,
+            againPollIntervalMs: 1, ct: timeout.Token, forAutoProgress: hard);
+        Assert.Equal(SortieFlowResult.AllRoundsCompleted, result);
+        Assert.Equal(new[] { (959, 968), hard ? (1731, 1011) : (1670, 980) }, adb.Taps);
+    }
+
     [Fact]
     public async Task ExecuteAfterSortieAsync_TapToNextFirst_RoundCompletedAndTapsInOrder()
     {

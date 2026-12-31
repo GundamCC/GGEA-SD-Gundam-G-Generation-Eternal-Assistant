@@ -285,6 +285,7 @@ public sealed partial class SortieFlowService
             }
 
             var tapToNext = unchangedBattle ? null : await MatchTapToNextAsync(screen, ct, recovery.ForAutoProgress);
+            if (tapToNext is not null) ObserveOpeningFrame(screen, recovery);
             pendingDialog = null;
             // 卡顿可能跳过开场帧。已看到结算时，HARD 也不能再等待或走画面中央的回退点击。
             if (!unchangedBattle && tapToNext is null && IsSettlementPage(screen, forAutoProgress))
@@ -300,15 +301,13 @@ public sealed partial class SortieFlowService
                 _log.Info($"{action}已发送出击，{current}（已等待 {elapsed / 1000}s，上限 {downloadDetectTimeoutMs / 1000}s）。");
                 nextProgressMs = elapsed + 15_000;
             }
+            // HARD 等待开场提示时也可能先看到已开启的图标，后续灰帧不能覆盖这次观察。
+            if (tapToNext is null)
+                controls = unchangedBattle || ObserveBattleControls(screen, recovery, allowClosedAuto: true);
             if (!forAutoProgress)
             {
-                if (tapToNext is not null)
+                if (tapToNext is null)
                 {
-                    recovery.Watchdog.Observe(SortiePage.TapToNext);
-                }
-                else
-                {
-                    controls = unchangedBattle || HasBattleControls(screen, allowClosedAuto: true);
                     if (controls || openingFrames > 0) openingFrames++;
                     if (openingFrames < OpeningObservationFrames || !controls)
                     {
@@ -320,7 +319,7 @@ public sealed partial class SortieFlowService
                     _log.Info("首轮出击后已确认 AUTO 和速度控件，开始配置战斗并等待结算。");
                 }
                 var configured = await ConfigureAndAdvanceOpeningAsync(serial, tapToNext, iconClickIntervalMs,
-                    battleIconDelayMs, 0, ct);
+                    battleIconDelayMs, 0, recovery, ct);
                 if (configured.Terminal is { } farmTerminal) return farmTerminal;
                 return await CompleteRound(configured.SettlementReady);
             }
@@ -328,8 +327,7 @@ public sealed partial class SortieFlowService
             // TAP TO NEXT 先出现：先完成右上角按钮配置，再点击提示开始战斗。
             if (tapToNext is not null)
             {
-                recovery.Watchdog.Observe(SortiePage.TapToNext);
-                var configured = await ConfigureBattleIconsAsync(serial, iconClickIntervalMs, battleIconDelayMs, ct);
+                var configured = await ConfigureBattleIconsAsync(serial, iconClickIntervalMs, battleIconDelayMs, recovery, ct);
                 if (configured.Terminal is { } configurationTerminal) return configurationTerminal;
                 // 按钮配置完成后等待画面稳定（默认 0.8 秒）再点击，避免点击无效。
                 await Task.Delay(Math.Max(1, tapToNextClickDelayMs), ct);
@@ -359,7 +357,7 @@ public sealed partial class SortieFlowService
         _log.Warn(
             $"点击出击后 {downloadDetectTimeoutMs}ms 内未识别到地形、空位、AP 不足、下载提示或 TAP TO NEXT，" +
             "开始配置战斗图标，并点击画面中央进入战斗");
-        var (battleScreen, terminal) = await ConfigureBattleIconsAsync(serial, iconClickIntervalMs, battleIconDelayMs, ct);
+        var (battleScreen, terminal) = await ConfigureBattleIconsAsync(serial, iconClickIntervalMs, battleIconDelayMs, recovery, ct);
         if (terminal is { } fallbackTerminal) return fallbackTerminal;
         var centerX = battleScreen.Width / 2;
         var centerY = battleScreen.Height / 2;
@@ -412,10 +410,14 @@ public sealed partial class SortieFlowService
             var screen = await _automation.CaptureSortieScreenAsync(serial, ct);
             if (await HandleTerminalStateAsync(serial, screen, ct) is { } terminal) return terminal;
             tapToNext = await MatchTapToNextAsync(screen, ct, recovery.ForAutoProgress);
-            if (tapToNext is not null) { recovery.Watchdog.Observe(SortiePage.TapToNext); break; }
+            if (tapToNext is not null)
+            {
+                ObserveOpeningFrame(screen, recovery);
+                break;
+            }
             if (openingFrames > 0) openingFrames++;
             if (openingFrames > 0 && (IsSettlementPage(screen) ||
-                openingFrames >= OpeningObservationFrames && HasBattleControls(screen)))
+                openingFrames >= OpeningObservationFrames && ObserveBattleControls(screen, recovery)))
             {
                 battleReady = true;
                 recovery.Watchdog.Observe(SortiePage.Battle);
@@ -427,7 +429,7 @@ public sealed partial class SortieFlowService
             if (recovered.Terminal is { } recoveryTerminal) return recoveryTerminal;
             // 恢复操作改变了画面，只有未经操作的同帧战斗控件能触发下一帧复查。
             if (recovered.Acted) openingFrames = 0;
-            else if (openingFrames == 0 && HasBattleControls(screen)) openingFrames = 1;
+            else if (openingFrames == 0 && ObserveBattleControls(screen, recovery)) openingFrames = 1;
             var now = Environment.TickCount64;
             if (now >= nextProgressAt)
             {

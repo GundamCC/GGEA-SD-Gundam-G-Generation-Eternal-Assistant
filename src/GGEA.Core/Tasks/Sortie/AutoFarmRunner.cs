@@ -1,4 +1,5 @@
 using GGEA.App.Localization;
+using GGEA.App.Logging;
 
 namespace GGEA.App.Tasks;
 
@@ -12,10 +13,11 @@ internal static class AutoFarmRunner
 {
     internal static async Task<AutoFarmResult> RunAsync(int rounds, Func<CancellationToken, Task<bool>> start,
         Func<bool, CancellationToken, Task<SortieFlowResult>> firstRound,
-        Func<bool, CancellationToken, Task<SortieFlowResult>> nextRound, Action<string> report, CancellationToken ct)
+        Func<bool, CancellationToken, Task<SortieFlowResult>> nextRound, Action<string> report, IGgeaLog log, CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(rounds, 1);
         ct.ThrowIfCancellationRequested();
+        log.Info(L.Format($"自动刷本计划刷取 {rounds} 轮，首轮计入总数。"));
         report(L.Format($"第 {1}/{rounds} 轮：正在识别出击按钮…"));
         if (!await start(ct)) return new(false, L.Text("未识别到出击按钮，请确认处于出击准备页面。"), true);
 
@@ -25,6 +27,9 @@ internal static class AutoFarmRunner
             report(L.Format($"第 {round}/{rounds} 轮：等待关卡完成 × {rounds}"));
             bool more = round < rounds;
             var result = await (round == 1 ? firstRound : nextRound)(more, ct);
+            // 只有上轮结算确认后才会进入下一轮，直接沿用轮次，避免按再次出击次数或 AP 差值推断。
+            if (result is SortieFlowResult.RoundCompleted or SortieFlowResult.AllRoundsCompleted)
+                log.Info(L.Format($"自动刷本第 {round} 轮已结算，累计完成 {round}/{rounds} 轮。"));
             if (result == SortieFlowResult.AllRoundsCompleted)
                 return new(true, L.Format($"全部 {rounds} 轮刷取完成，已退出。"));
             if (result != SortieFlowResult.RoundCompleted) return Stopped(result);

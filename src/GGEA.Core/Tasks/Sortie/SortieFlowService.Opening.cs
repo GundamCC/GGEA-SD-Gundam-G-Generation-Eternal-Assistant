@@ -1,4 +1,5 @@
 using GGEA.App.Automation;
+using GGEA.App.Localization;
 using GGEA.App.Vision;
 
 namespace GGEA.App.Tasks;
@@ -46,14 +47,18 @@ public sealed partial class SortieFlowService
             // 专属开场目标由本流程点击；全局恢复不能抢先吃掉文字，绕过 AUTO/速度配置。
             // 首张下载后截图也参与识别，避免丢掉短暂出现的开场帧。
             tapToNext = await MatchTapToNextAsync(screen, ct, recovery.ForAutoProgress);
-            if (tapToNext is not null) { recovery.Watchdog.Observe(SortiePage.TapToNext); break; }
+            if (tapToNext is not null)
+            {
+                ObserveOpeningFrame(screen, recovery);
+                break;
+            }
             settlementReady = IsSettlementPage(screen, recovery.ForAutoProgress);
             if (settlementReady)
             {
                 _log.Info("下载后已识别到结算页面，接续本轮结算，不再等待开场 TAP TO NEXT。");
                 break;
             }
-            var controls = HasBattleControls(screen);
+            var controls = ObserveBattleControls(screen, recovery);
             if (controls || openingFrames > 0) openingFrames++;
             battleReady = controls && (recovery.ForAutoProgress || openingFrames >= OpeningObservationFrames);
             if (battleReady)
@@ -83,7 +88,7 @@ public sealed partial class SortieFlowService
         if (!settlementReady)
         {
             var configured = await ConfigureAndAdvanceOpeningAsync(serial, tapToNext, iconClickIntervalMs,
-                battleIconDelayMs, tapToNextClickDelayMs, ct);
+                battleIconDelayMs, tapToNextClickDelayMs, recovery, ct);
             if (configured.Terminal is { } configurationTerminal) return configurationTerminal;
             settlementReady = configured.SettlementReady;
         }
@@ -105,9 +110,9 @@ public sealed partial class SortieFlowService
     /// <summary>开场提示可能闪烁，先保留 OCR 命中位置。点击提示会触发剧情，必须先处理仍可见的 AUTO 和倍速。</summary>
     private async Task<(bool SettlementReady, SortieFlowResult? Terminal)> ConfigureAndAdvanceOpeningAsync(
         string serial, TemplateMatchResult? opening, int iconClickIntervalMs, int battleIconDelayMs,
-        int clickDelayMs, CancellationToken ct)
+        int clickDelayMs, FarmRecoverySession recovery, CancellationToken ct)
     {
-        var configured = await ConfigureBattleIconsAsync(serial, iconClickIntervalMs, battleIconDelayMs, ct,
+        var configured = await ConfigureBattleIconsAsync(serial, iconClickIntervalMs, battleIconDelayMs, recovery, ct,
             stopAtSettlement: true);
         if (configured.Terminal is { } terminal) return (false, terminal);
         if (IsSettlementPage(configured.Screen)) return (true, null);
@@ -129,6 +134,7 @@ public sealed partial class SortieFlowService
         string serial,
         int iconClickIntervalMs,
         int battleIconDelayMs,
+        FarmRecoverySession recovery,
         CancellationToken ct,
         bool stopAtSettlement = false)
     {
@@ -140,7 +146,7 @@ public sealed partial class SortieFlowService
         if (stopAtSettlement && IsSettlementPage(screen)) return (screen, null);
 
         // 统一使用字形与颜色证据，每次点击后重新截图；未确认蓝色时不能声称已开启自动。
-        var configuredAuto = await EnsureAllAutoAsync(serial, screen, BattleAutoRecognizer(), iconClickIntervalMs, ct, AutoObservation.FarmOpening);
+        var configuredAuto = await EnsureAllAutoAsync(serial, screen, BattleAutoRecognizer(), iconClickIntervalMs, ct, recovery);
         if (configuredAuto.Terminal is { } autoTerminal) return (configuredAuto.Screen, autoTerminal);
         if (IsSettlementPage(configuredAuto.Screen)) return (configuredAuto.Screen, null);
         // AUTO 已操作时复用刚取得的确认帧；未操作时按原间隔取新帧，避免额外等待使证据变旧。
@@ -151,14 +157,16 @@ public sealed partial class SortieFlowService
         if (await HandleTerminalStateAsync(serial, speedScreen, ct) is { } speedTerminal) return (speedScreen, speedTerminal);
         if (stopAtSettlement && IsSettlementPage(speedScreen)) return (speedScreen, null);
         var speed = RecognizeSpeed(speedScreen, ct);
-        if (speed?.State == SpeedButtonState.Off)
+        if (speed?.State == SpeedButtonState.Off && !recovery.SpeedConfirmed)
         {
-            await _automation.TapAsync(serial, SpeedButtonCenter.X, SpeedButtonCenter.Y, ct);
+            await TapSpeedAsync(serial, speedScreen, speed, ct);
             _speedVerificationSerial = serial;
             _log.Info("颜色确认二倍速关闭，已点击，等待后续画面确认开启。");
         }
         else if (speed?.State == SpeedButtonState.On)
             _log.Info("颜色确认二倍速已开启，无需操作");
+        else if (speed?.State == SpeedButtonState.Off)
+            _log.Info(L.Text("本轮开场已确认二倍速开启，当前灰色与先前状态冲突，不切换。"));
         else if (speed is not null)
             _log.Warn("二倍速字形存在但颜色证据不足，暂不切换速度");
         else
@@ -168,12 +176,22 @@ public sealed partial class SortieFlowService
         return (speedScreen, null);
     }
 
-    /// <summary>同时确认 AUTO 与速度的字形、颜色；首轮要配置 AUTO，因此也接受已识别的关闭态。</summary>
-    private bool HasBattleControls(ScreenImage screen, bool allowClosedAuto = false)
+    // 开场提示与已开启的图标可能只同框一次。记下当帧模式，不影响提示的点击条件或落点。
+    private void ObserveOpeningFrame(ScreenImage screen, FarmRecoverySession recovery)
+    {
+        recovery.Watchdog.Observe(SortiePage.TapToNext);
+        ObserveBattleControls(screen, recovery);
+    }
+
+    /// <summary>分别记下已开启的模式。只有两个控件都明确时，才可用它们代替开场提示。</summary>
+    private bool ObserveBattleControls(ScreenImage screen, FarmRecoverySession recovery, bool allowClosedAuto = false)
     {
         var auto = BattleAutoRecognizer().Recognize(screen, AutoToggleRoi)?.State;
+        if (auto == AutoButtonState.All) recovery.AutoMode.SetConfirmed(true);
+        var speed = RecognizeSpeed(screen)?.State;
+        if (speed == SpeedButtonState.On) recovery.SpeedConfirmed = true;
         return (auto is AutoButtonState.All or AutoButtonState.Enemy || allowClosedAuto && auto == AutoButtonState.Close)
-            && RecognizeSpeed(screen)?.State is SpeedButtonState.On or SpeedButtonState.Off;
+            && speed is SpeedButtonState.On or SpeedButtonState.Off;
     }
 
     /// <summary>按需缓存真实速度字形；所有战斗入口共用颜色状态判定。</summary>

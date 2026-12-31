@@ -4,6 +4,77 @@ namespace GGEA.Tests;
 
 public sealed partial class AutoProgressFlowTests
 {
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(1600)]
+    [InlineData(1920)]
+    [InlineData(2560)]
+    public async Task ProgressRecovery_PreviouslyEnabledControlsIgnoreGrayDuringInspection(int width)
+    {
+        using var scene = new Scene(replayFrameMs: 500);
+        var clock = new ManualProgressTime();
+        var enabled = TestImageFactory.ThroughResolution(scene.Frame(("auto_all", 1425, 10), ("speed_on", 1630, 14)), width);
+        var gray = TestImageFactory.ThroughResolution(scene.Frame(("auto_close", 1425, 10), ("speed_off", 1630, 14)), width);
+        var story = scene.Frame(("story", 1500, 930));
+        var stage = scene.Frame(("title", 200, 20));
+        var index = 0;
+        scene.Adb.ScreenshotProvider = () =>
+        {
+            // 巡查正好看到灰色按钮。复核时恢复蓝色，不能在恢复入口或常规轮询里点开关。
+            if (++index == 2) clock.Advance(120);
+            return index switch { 1 or 3 => enabled, 2 => gray, 4 => story, _ => stage };
+        };
+        Assert.Equal(SortieFlowResult.ProgressStageCompleted, await scene.Run(recoveryTime: clock, detectHome: false));
+        Assert.Single(scene.Log.Entries, e => e.Message.Contains("连续 2 分钟"));
+        Assert.Equal(new[] { scene.Center("story", 1500, 930) }, scene.Adb.Taps);
+    }
+
+    [Fact]
+    public async Task ProgressRecovery_ResamplingMissingAuto_RemembersSpeedFromFirstFrame()
+    {
+        using var scene = new Scene(replayFrameMs: 500);
+        var clock = new ManualProgressTime();
+        var on = scene.Frame(("speed_on", 1630, 14));
+        var conflict = scene.Frame(("auto_all", 1425, 10), ("speed_off", 1630, 14));
+        var story = scene.Frame(("story", 1500, 930));
+        var stage = scene.Frame(("title", 200, 20));
+        int index = 0;
+        scene.Adb.ScreenshotProvider = () =>
+        {
+            if (++index == 1) clock.Advance(120);
+            return index switch { 1 => on, 2 => conflict, 3 => story, _ => stage };
+        };
+        Assert.Equal(SortieFlowResult.ProgressStageCompleted, await scene.Run(recoveryTime: clock, detectHome: false));
+        Assert.Single(scene.Log.Entries, e => e.Message.Contains("连续 2 分钟"));
+        Assert.Equal(new[] { scene.Center("story", 1500, 930) }, scene.Adb.Taps);
+    }
+
+    [Theory]
+    [InlineData("auto_close")]
+    [InlineData("auto_enemy")]
+    public async Task FarmInspection_PreviouslyConfirmedAutoRejectsMomentaryChange(string mode)
+    {
+        using var scene = new Scene();
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var clock = new ManualProgressTime();
+        var opening = scene.Frame(("tap", 818, 940));
+        var blue = scene.Frame(("auto_all", 1425, 10));
+        var changed = scene.Frame((mode, 1425, 10));
+        var index = 0;
+        scene.Adb.ScreenshotProvider = () =>
+        {
+            if (scene.Adb.Taps.Count == 0) return opening;
+            // 首帧只检查终止状态，之后的两次巡查分别看到蓝色、短暂变色。
+            if (++index is 2 or 3) clock.Advance(120);
+            if (index > 4) stop.Cancel();
+            return index == 3 ? changed : blue;
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scene.RunFarmNext(clock, stop.Token));
+        Assert.Equal(2, scene.Log.Entries.Count(e => e.Message.Contains("检查 AUTO 是否为蓝色全部自动")));
+        Assert.Equal(2, scene.Log.Entries.Count(e => e.Message.Contains("已确认蓝色 AUTO")));
+        Assert.Equal(new[] { scene.Center("tap", 818, 940) }, scene.Adb.Taps);
+    }
+
     [Fact]
     public async Task ConfirmedBlueThenRedDuringStory_DoesNotToggle()
     {

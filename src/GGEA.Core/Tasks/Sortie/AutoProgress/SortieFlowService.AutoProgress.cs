@@ -147,6 +147,7 @@ public sealed partial class SortieFlowService
                     var fresh = await CaptureProgressScreenAsync(serial, ct);
                     if (!screen.Bgra.AsSpan().SequenceEqual(fresh.Bgra))
                     {
+                        controls.ObserveEnabledModes(screen, observed.Auto, ct);
                         pendingFrame = fresh;
                         break; // 新画面从主循环重新检查终止、弹窗和剧情优先级。
                     }
@@ -157,25 +158,10 @@ public sealed partial class SortieFlowService
                     observed = new(SortiePage.Unknown);
                 recoveryFramesLeft = 0;
                 watchdog.ObserveDuringInspection(observed.Page);
-                if (observed.Page == SortiePage.Battle && !observed.HealthyBattle &&
-                    watchdog.Attempts < SortieStallWatchdog.MaximumAttempts)
-                {
-                    // 恢复入口直接复查到蓝色，不依赖后续旧阶段状态是否允许走到常规 AUTO 分支。
-                    var configured = await EnsureAllAutoAsync(serial, screen, autoRecognizer, actionDelayMs, ct);
-                    if (configured.Terminal is { } autoTerminal) return autoTerminal;
-                    if (configured.Confirmed) watchdog.ConfirmProgress();
-                    if (configured.Acted || configured.Confirmed) controls.RecordAutoConfirmation(configured.Confirmed);
-                    if (configured.Acted)
-                    {
-                        controls.AutoToggleAttempts = configured.Confirmed ? 0 : 3;
-                        continue; // 点击后丢弃本轮旧截图，不能继续点旧 MENU 或结算位置。
-                    }
-                }
                 if (observed.HealthyBattle)
                 {
                     // 战斗长于两分钟是正常情况；不退出战斗、不重复出击，也不重置整关总时限。
                     watchdog.ConfirmProgress();
-                    controls.RecordAutoConfirmation(true);
                     _log.Info("恢复检测确认战斗仍为全部自动，保持当前战斗并继续等待结算。");
                 }
                 else if (watchdog.Attempts >= SortieStallWatchdog.MaximumAttempts)
@@ -220,6 +206,8 @@ public sealed partial class SortieFlowService
                             };
                         }
                         _log.Info("恢复复核时页面已变化，继续观察新画面，不使用旧截图点击。");
+                        if (confirmed.Page is SortiePage.Battle or SortiePage.Unknown)
+                            controls.ObserveEnabledModes(fresh, confirmed.Auto, ct);
                         continue;
                     }
                 }
@@ -229,7 +217,8 @@ public sealed partial class SortieFlowService
                 if (observed.Page == SortiePage.Menu) { menuAttempted = false; skipDeadline = null; }
                 if (observed.Page == SortiePage.Download) downloadAccepted = false;
                 if (observed.Page == SortiePage.Reward) seriesCloseRetryLimit++;
-                if (observed.Page == SortiePage.Battle) controls.AutoToggleAttempts = 0;
+                // 巡查不单独切换 AUTO；本帧先通过下方弹窗和剧情检查，再由同一个战斗控制器处理。
+                if (observed.Page == SortiePage.Battle) controls.BeginRecovery();
                 if (observed.Page == SortiePage.StoryOk)
                 {
                     // 巡查可恢复当前会话未记录 SKIP 的奖励弹窗；点击仍交给下方共享的安全顺序。
@@ -406,6 +395,7 @@ public sealed partial class SortieFlowService
             var skip = FindProgressSkip(progressVision, screen, templates.Skip, ct);
             if (skip is not null)
             {
+                controls.ObserveEnabledModes(screen, autoRecognizer.Recognize(screen, AutoToggleRoi, ct)?.State, ct);
                 await Click(skip, "SKIP，略过当前剧情", SortiePage.Skip);
                 skipObserved = true;
                 okClickAttempts = 0;
@@ -431,6 +421,7 @@ public sealed partial class SortieFlowService
             }
             if (menu is not null && !menuAttempted)
             {
+                controls.ObserveEnabledModes(screen, autoRecognizer.Recognize(screen, AutoToggleRoi, ct)?.State, ct);
                 await Click(menu, "MENU", SortiePage.Menu);
                 menuAttempted = true;
                 skipDeadline = ProgressRoundTick() + Math.Max(0, skipWaitTimeoutMs);
