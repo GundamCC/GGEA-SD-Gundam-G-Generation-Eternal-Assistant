@@ -14,6 +14,12 @@
 
 本机将 `GGEA_TEST_HOME_RECOVERY_ZIP` 指向包含 `before-click.png`、`after-click.png`、`frame.png` 和 `final.png` 的回主页诊断包后，运行 `HomeRecoveryNavigationTests`、`HomeRecoveryTitleTests` 和 `PlayerProfileRecognizerTests`。回放保留 1080p 原帧，另模拟 720p、900p、1440p 截图及输入坐标。诊断包和玩家截图不入库。
 
+## 普通强敌来袭入口
+
+复用 `stage/event/fierce_enemy_assault/fierce_enemy_assault.png` 透明 Logo。在 1920×1080 基准画面的左上 400×980 区域校正卡片倾斜，先用英文副标题「FIERCE ENEMY ASSAULT」定位，再在同一位置核对完整 Logo 的不透明区域和字形。普通卡和特殊模式共用主标题，不能只按主标题相似度选取。多行同时通过时停止点击。
+
+入场时确认事件标题，直接在该帧查找普通卡。点击卡片后重新定位普通卡，要求同一行的青色选中箭头和右下「前往事件」按钮出现在同一帧。将 `GGEA_TEST_FIERCE_BANNER_ZIP` 指向含 `frame.png` 和 `recovery.png` 的本机诊断包，运行 `FierceEnemyBannerReplayTests` 回放四档分辨率。包中两帧均为切换前画面，选中状态使用既有实机裁片 `fierce-event-left.png` 验证。
+
 ## 主要关卡的挑战模式
 
 主线挑战在 `resources/common/challenge_stages.json` 按下拉显示顺序维护。每项的 `id` 对应 `hard_stages.json` 中的作品，`normalCount` 含末关，`hardCount` 指定挑战终点，`canvasX`、`canvasY` 是挑战地图上的作品中心。2.9.0 的 7 部作品包含 107 个普通关和 23 个 HARD 关。00 的 `hard1AfterNormal: 10` 表示普通第 10 关同时解锁 HARD 1 和普通第 11 关。进度按表中顺序记录，选关跟随游戏实际选中状态与 NEXT。

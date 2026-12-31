@@ -23,14 +23,6 @@ public sealed partial class FierceEnemyAssaultRecognizer
     /// <summary>物理路径构造不再次解析语言，防止通用回退重新指回语言素材。</summary>
     private FierceEnemyAssaultRecognizer(string path, bool physical) => _template = ImageCodec.DecodePng(File.ReadAllBytes(path));
 
-    /// <summary>沿用已有 OpenCV 依赖，以透明遮罩、亮度相关性和字形相关性共同确认入口。</summary>
-    public TemplateMatchResult? Match(ScreenImage screen, CancellationToken ct)
-        => Match(screen, new Roi(0, 0, 400, 980), AssaultScales, ct);
-
-    private static readonly (double X, double Y)[] AssaultScales =
-        (from x in new[] { .35, .36, .37, .38, .39 }
-         from y in new[] { .33, .34, .35, .36, .37 } select (x,y)).ToArray();
-
     internal TemplateMatchResult? Match(ScreenImage screen, Roi area, (double X, double Y)[] scales, CancellationToken ct)
         => MatchSingle(screen, area, scales, ct) ?? _fallback?.Value.MatchSingle(screen, area, scales, ct);
 

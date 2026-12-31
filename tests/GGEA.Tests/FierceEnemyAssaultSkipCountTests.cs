@@ -68,33 +68,25 @@ public sealed class FierceEnemyAssaultSkipCountTests
         Assert.Empty(adb.Taps);
     }
 
-    /// <summary>事件页按钮命中后只点击一次，再读取次数；标题缺失则不得点击。</summary>
+    /// <summary>事件标题已在入场时核验。只有当前普通强敌已选中且存在按钮时才点击一次，再读取次数。</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task EnterAndRead_TitleGateAndButton_ProtectNavigation(bool hasTitle)
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task EnterAndRead_SelectedCardAndButton_ProtectNavigation(bool hasTitle, bool selected)
     {
         using var ocr = new OnnxTextRecognizer();
-        var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
-        void Paste(string path, int x, int y)
-        {
-            var image = ImageCodec.DecodePng(File.ReadAllBytes(GGEA.App.Config.ConfigService.ResolvePath(path)));
-            for (var row = 0; row < image.Height; row++)
-                Buffer.BlockCopy(image.Bgra, row * image.Width * 4, pixels,
-                    ((y + row) * 1920 + x) * 4, image.Width * 4);
-        }
-        Paste(FierceEnemyAssaultEntryService.ButtonTemplate, 1496, 832);
-        if (hasTitle) Paste(FierceEnemyAssaultService.TitleTemplate, 220, 20);
-        var eventFrame = ImageCodec.EncodePng(pixels, 1920, 1080);
+        var eventFrame = FierceEnemyBannerReplayTests.EventFrame(hasTitle, selected);
         var count = Frame();
         var countFrame = ImageCodec.EncodePng(count.Bgra, count.Width, count.Height);
         var adb = new FakeAdbService(eventFrame);
         adb.ScreenshotProvider = () => adb.Taps.Count == 0 ? eventFrame : countFrame;
         var log = new TestLog();
         var result = await new FierceEnemyAssaultEntryService(new AutomationService(adb, new TemplateMatcher(), log),
-            log, new(ocr), timeoutMs: hasTitle ? 15000 : 150, pollIntervalMs: 10).EnterAndReadAsync("serial");
-        Assert.Equal(hasTitle, result.CanSkip);
-        if (hasTitle) Assert.Equal(new[] { (1675, 891) }, adb.Taps);
+            log, new(ocr), timeoutMs: selected ? 15000 : 150, pollIntervalMs: 10).EnterAndReadAsync("serial");
+        Assert.Equal(selected, result.CanSkip);
+        if (selected) Assert.Equal(new[] { (1675, 891) }, adb.Taps);
         else Assert.Empty(adb.Taps);
     }
 

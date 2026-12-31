@@ -12,6 +12,7 @@ public sealed class FierceEnemyAssaultEntryService(AutomationService automation,
 {
     public const string ButtonTemplate = "resources/templates/stage/event/button_to_event.png";
     public static readonly Roi ButtonRegion = new(1400, 780, 500, 200);
+    internal static string EntryFailure => L.Text("未能同时确认普通「强敌来袭」的选中箭头和「前往事件」按钮，已停止导航。");
 
     /// <summary>预检按钮与模型，使资源错误在完整导航开始前暴露。</summary>
     public void Validate()
@@ -20,12 +21,12 @@ public sealed class FierceEnemyAssaultEntryService(AutomationService automation,
         counter.Validate();
     }
 
-    /// <summary>确认事件标题和按钮同帧出现后进入；按当前画面读取通过置信度和范围核对的次数。</summary>
+    /// <summary>确认普通强敌选中和按钮同帧出现后进入，再核对剩余次数。</summary>
     public async Task<FierceEnemyAssaultSkipCount> EnterAndReadAsync(string serial, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         Validate();
-        if (!await EnterAsync(serial, ct)) return new(null, L.Text("未确认事件界面的前往事件按钮，已停止任务。"));
+        if (!await EnterAsync(serial, ct)) return new(null, EntryFailure);
         return await ReadCountAsync(serial, ct);
     }
 
@@ -35,9 +36,16 @@ public sealed class FierceEnemyAssaultEntryService(AutomationService automation,
         ct.ThrowIfCancellationRequested();
         var options = new WaitOptions { Roi = ButtonRegion, Threshold = .85, TimeoutMs = timeoutMs,
             PollIntervalMs = pollIntervalMs, AllowGlobalContinuation = false };
-        return await EnterSelectedAsync(automation, serial, options, async (screen, token) =>
-            await automation.MatchImageAsync(screen, ConfigService.ResolvePath(FierceEnemyAssaultService.TitleTemplate),
-                options with { Region = RecognitionRegion.PageTitle }, token) is not null, ct);
+        // 各活动共享标题和跳转按钮，切换期间上一活动的按钮可能仍在。必须在新帧确认箭头指向普通卡。
+        var recognizer = new FierceEnemyAssaultRecognizer(ConfigService.ResolvePath(FierceEnemyAssaultService.EntryTemplate));
+        var selected = false;
+        var entered = await EnterSelectedAsync(automation, serial, options, async (screen, token) =>
+            selected = await Task.Run(() => recognizer.IsAssaultSelected(screen, token), token), ct);
+        if (!entered)
+            log.Warn(L.Text(selected
+                ? "等待进入强敌来袭超时，最后一帧已选中普通卡，未确认「前往事件」按钮。"
+                : "等待进入强敌来袭超时，最后一帧未确认选中箭头指向普通卡。"));
+        return entered;
     }
 
     internal static async Task<bool> EnterSelectedAsync(AutomationService automation, string serial, WaitOptions options,

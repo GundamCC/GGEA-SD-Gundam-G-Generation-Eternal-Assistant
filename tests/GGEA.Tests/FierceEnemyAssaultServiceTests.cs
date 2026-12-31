@@ -67,17 +67,25 @@ public sealed class FierceEnemyAssaultServiceTests
         Assert.Empty(adb.Taps);
     }
 
-    /// <summary>标题在下一帧消失时，旧帧授权不得继续生效。</summary>
-    [Fact]
-    public async Task SelectFromEvent_TitleDisappears_DoesNotTap()
+    /// <summary>标题仅在入场时可见。下一帧只有左栏出现完整普通卡才能点击，右侧海报仍不得点击。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SelectFromEvent_AfterTitleDisappears_RequiresCurrentLeftCard(bool moveEntry)
     {
-        var adb = new FakeAdbService(Frame());
-        adb.EnqueueScreenshots(Frame(hideTitle: true));
+        var adb = new FakeAdbService(Frame(moveEntry: true));
+        adb.EnqueueScreenshots(Frame(hideTitle: true, moveEntry: moveEntry), Frame(hideTitle: true, moveEntry: true));
         var log = new TestLog();
-        var result = await new FierceEnemyAssaultService(new AutomationService(adb, new TemplateMatcher(), log), log,
-            timeoutMs: 150, pollIntervalMs: 10).SelectFromEventAsync("serial");
-        Assert.False(result.Success);
-        Assert.Empty(adb.Taps);
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        var result = await new FierceEnemyAssaultService(automation, log,
+            timeoutMs: moveEntry ? 150 : 5000, pollIntervalMs: 10).SelectFromEventAsync("serial");
+        Assert.Equal(!moveEntry, result.Success);
+        if (moveEntry) Assert.Empty(adb.Taps);
+        else
+        {
+            Assert.InRange(Assert.Single(adb.Taps).Y, 320, 410);
+            Assert.Equal(2, adb.ScreenshotCount);
+        }
     }
 
     /// <summary>取消和缺失素材必须在导航点击之前终止。</summary>

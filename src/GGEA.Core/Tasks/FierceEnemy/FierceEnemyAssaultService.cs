@@ -56,28 +56,38 @@ public sealed class FierceEnemyAssaultService
         return await SelectFromEventAsync(serial, ct);
     }
 
-    /// <summary>标题和活动在同一帧确认，防止页面切换后沿用旧标题授权点击。</summary>
+    /// <summary>入场时确认事件标题，保留命中帧用于首次定位，避免漏掉仅短暂清晰的普通卡。</summary>
     public async Task<FierceEnemyAssaultResult> SelectFromEventAsync(string serial, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         Validate();
         var options = new WaitOptions { Region = RecognitionRegion.PageTitle, Threshold = .85,
             TimeoutMs = _timeoutMs, PollIntervalMs = _pollIntervalMs, AllowGlobalContinuation = false };
-        if (!await WaitEventListAsync(_automation, serial, _titlePath, options, ct))
+        ScreenImage? first = null;
+        if (!await WaitEventListAsync(_automation, serial, _titlePath, options, ct, (frame, token) =>
+        {
+            first = frame;
+            return _automation.MatchImageAsync(frame, _titlePath, options, token);
+        }))
             return Fail(L.Text("未识别到事件标题，已停止强敌来袭导航。"));
         if (!await SelectEventBannerAsync(_automation, serial, _titlePath, options,
-            (screen, token) => Task.Run(() => _recognizer!.Match(screen, token), token), ct))
-            return Fail(L.Text("左上角 400×980 区域未识别到强敌来袭，已停止，未点击。"));
+            (screen, token) => Task.Run(() => _recognizer!.Match(screen, token), token), ct, first))
+            return Fail(L.Text("事件左栏未确认带英文副标题的普通「强敌来袭」，已停止，未点击。"));
         return new(true, L.Text("已确认事件界面，并点击左侧强敌来袭活动。"));
     }
 
     internal static async Task<bool> SelectEventBannerAsync(AutomationService automation, string serial,
-        string title, WaitOptions options, Func<ScreenImage,CancellationToken,Task<TemplateMatchResult?>> recognize, CancellationToken ct)
+        string title, WaitOptions options, Func<ScreenImage,CancellationToken,Task<TemplateMatchResult?>> recognize,
+        CancellationToken ct, ScreenImage? confirmedList = null)
     {
+        // 普通卡在确认入场后直接按独有副标题和完整字形定位，首次未命中就换新帧。限时活动沿用原检查。
+        var entered = confirmedList is not null;
         var entry = await StableObservation.FirstAsync(async () =>
         {
-            var frame = await automation.CaptureScreenAsync(serial, ct);
-            return await automation.MatchImageAsync(frame, title, options, ct) is null ? null : await recognize(frame, ct);
+            var frame = confirmedList ?? await automation.CaptureScreenAsync(serial, ct);
+            confirmedList = null;
+            if (!entered && await automation.MatchImageAsync(frame, title, options, ct) is null) return null;
+            return await recognize(frame, ct);
         }, options.TimeoutMs, ct);
         if (entry is null) return false;
         await automation.TapAsync(serial, entry.CenterX, entry.CenterY, ct);
@@ -89,11 +99,12 @@ public sealed class FierceEnemyAssaultService
         => automation.TapAsync(serial, 1165, 400, ct);
 
     internal static async Task<bool> WaitEventListAsync(AutomationService automation, string serial,
-        string title, WaitOptions options, CancellationToken ct)
+        string title, WaitOptions options, CancellationToken ct,
+        Func<ScreenImage, CancellationToken, Task<TemplateMatchResult?>>? matchTitle = null)
     {
-        if (await automation.WaitForImageAsync(serial, title, options, ct) is not null) return true;
+        if (await automation.WaitForImageAsync(serial, title, options, ct, matchTitle) is not null) return true;
         await automation.HandleTapToNextAsync(serial, ct);
-        return await automation.WaitForImageAsync(serial, title, options, ct) is not null;
+        return await automation.WaitForImageAsync(serial, title, options, ct, matchTitle) is not null;
     }
 
     /// <summary>预期识别失败保留画面，由界面显示停止范围。</summary>

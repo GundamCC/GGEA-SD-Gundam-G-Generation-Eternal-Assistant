@@ -18,9 +18,11 @@ public sealed partial class FierceEnemyAssaultRecognizer
         => Match(screen, StoryCards, PhaseScales, ct);
 
     internal bool IsPhaseBannerSelected(ScreenImage screen, CancellationToken ct)
+        => MatchPhaseBanner(screen, ct) is { } card && HasSelectionArrow(screen, card);
+
+    // 左侧青色选中箭头随当前行移动。只依据本帧重新定位的卡片检查，不沿用点击前的行号。
+    private static bool HasSelectionArrow(ScreenImage screen, TemplateMatchResult card)
     {
-        if (MatchPhaseBanner(screen, ct) is not { } card) return false;
-        // 卡片左边缘的青色选中箭头随选中行移动。横幅换行后才允许进入共用海报。
         for (int y = Math.Max(0, card.CenterY - 28); y < Math.Min(screen.Height, card.CenterY + 16); y++)
         {
             int cyan = 0;
