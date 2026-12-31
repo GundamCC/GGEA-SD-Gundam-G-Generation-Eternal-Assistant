@@ -290,7 +290,11 @@ public partial class MainWindow
             _logger?.Warn(L.Format($"无法加载 AP 消耗的历史作品目录：{ex.Message}"));
         }
 
-        if (_apProfileService is not null) _apProfileService.HistoryWorks = historyWorks;
+        if (_apProfileService is not null)
+        {
+            _apProfileService.MainWorks = _hardStages;
+            _apProfileService.HistoryWorks = historyWorks;
+        }
         var historyCount = _apWorkItems.Count - _hardStages.Count;
         ApConsumptionView.SetCatalog(_apWorkItems);
         ApConsumptionView.ApPlanStatusText.Text = historyCount > 0

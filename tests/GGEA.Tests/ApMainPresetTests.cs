@@ -59,6 +59,76 @@ public sealed class ApMainPresetTests : IDisposable
     }
 
     [Fact]
+    public void NewestFirst_MovesSavedReconguistaAheadOfCustomOrderAndHistory_OnLoadAndSave()
+    {
+        const string name = "作品倒序";
+        var data = Bundled();
+        var plan = data.Profiles.Single(p => p.Name == name);
+        var g = plan.Works[0];
+        Assert.Equal(21, g.WorkId);
+        plan.Works.RemoveAt(0);
+        (plan.Works[15], plan.Works[16]) = (plan.Works[16], plan.Works[15]);
+        plan.Works.AddRange(Enumerable.Range(1, 10).Select(id => new ApConsumptionProfileWork { HistoryWorkId = id }));
+        var tail = JsonSerializer.Serialize(plan.Works);
+        plan.Works.Add(g);
+        _service.Save(data, FilePath);
+        var before = File.ReadAllText(FilePath);
+        var loaded = _service.Load(FilePath).Profiles.Single(p => p.Name == name);
+        Assert.Equal(before, File.ReadAllText(FilePath));
+        Assert.Equal(21, loaded.Works[0].WorkId);
+        Assert.Equal(tail, JsonSerializer.Serialize(loaded.Works.Skip(1)));
+        Assert.Equal(66, loaded.Works.Sum(w => w.HardStages.Count));
+        Assert.All(loaded.Works, w => Assert.False(w.Expert));
+
+        // 另一个方案被选中时不顺带写回；覆盖同名方案时须在文件锁内校正新提交的工作项。
+        _service.EditProfile(FilePath, "UC", latest => latest.LastSelectedProfile = "UC");
+        Assert.Equal(21, Read(FilePath).Profiles.Single(p => p.Name == name).Works[^1].WorkId);
+        g.HardStages = [2, 4];
+        _service.EditProfile(FilePath, name, latest =>
+        {
+            ApConsumptionProfileService.CheckProfile(loaded, ApConsumptionProfileService.Find(latest, name));
+            _service.Upsert(latest, plan);
+        });
+        var stored = Read(FilePath).Profiles.Single(p => p.Name == name);
+        Assert.Equal(21, stored.Works[0].WorkId);
+        Assert.Equal(new[] { 2, 4 }, stored.Works[0].HardStages);
+        Assert.Equal(tail, JsonSerializer.Serialize(stored.Works.Skip(1)));
+        Assert.Equal(JsonSerializer.Serialize(stored), JsonSerializer.Serialize(_service.Load(FilePath).Profiles.Single(p => p.Name == name)));
+    }
+
+    [Fact]
+    public void NewestFirst_AddsNewMainWorksFromCatalog_InReverseReleaseOrder_WithoutExpert()
+    {
+        const string name = "作品倒序";
+        var catalog = new HardStagesService(new TestLog()).Load(
+            Path.Combine(AppContext.BaseDirectory, "resources", "common", "hard_stages.json")).HardStages;
+        // 一次跨两次更新，按目录追加顺序处理，不按编号排序，也不与同号历史作品混淆。
+        catalog.Add(new() { Id = 25, HardCount = 2, HasExpert = true });
+        catalog.Add(new() { Id = 22, HardCount = 3, HasExpert = true });
+        _service.MainWorks = catalog;
+        var data = Bundled();
+        var plan = data.Profiles.Single(p => p.Name == name);
+        plan.Works.RemoveAll(w => w.WorkId == 21);
+        plan.Works.Insert(1, new() { HistoryWorkId = 21, HardStages = [1] });
+        var copy = new ApConsumptionProfile { Name = "作品倒序副本", Works = [.. plan.Works] };
+        data.Profiles.Add(copy);
+        _service.Save(data, FilePath);
+        var loaded = _service.Load(FilePath);
+        Assert.Equal(JsonSerializer.Serialize(copy), JsonSerializer.Serialize(loaded.Profiles.Single(p => p.Name == copy.Name)));
+        var rows = catalog.Select(w => new ApConsumptionWorkItem
+            { WorkId = w.Id, HardCount = w.HardCount, HasExpert = w.HasExpert }).ToList();
+        rows.Add(new() { IsHistory = true, WorkId = 21, HardCount = 1 });
+        ApConsumptionPlanner.ApplyProfile(loaded.Profiles.Single(p => p.Name == name), rows);
+        var queue = ApConsumptionPlanner.BuildExecutionPlan(rows);
+        Assert.Equal(new[] { 22, 25, 21, 20, 21, 7 }, queue.Take(6).Select(w => w.WorkId));
+        Assert.True(queue[4].IsHistory);
+        Assert.Equal(new[] { 3, 2, 1, 2, 1, 4, 3, 2, 1 }, queue.Take(3).SelectMany(w => w.SelectedStages.OrderDescending()));
+        Assert.All(queue, w => Assert.False(w.Expert));
+        _service.EditProfile(FilePath, name, latest => latest.Profiles.RemoveAll(p => p.Name == name));
+        Assert.DoesNotContain(_service.Load(FilePath).Profiles, p => p.Name == name);
+    }
+
+    [Fact]
     public void Budget300_UpgradesThePreviousTenToLatestHardStagesWithoutExpert()
     {
         const string name = "300AP方案";

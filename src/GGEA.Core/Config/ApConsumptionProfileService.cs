@@ -58,6 +58,8 @@ public sealed class ApConsumptionProfileWork
 public sealed class ApConsumptionProfileService
 {
     internal const string HistoryPresetName = "历史关卡";
+    private const string NewestFirstName = "作品倒序";
+    internal IReadOnlyList<HardStageEntry>? MainWorks { private get; set; }
     internal IReadOnlyList<HardStageEntry> HistoryWorks { private get; set; } = [];
     private readonly IGgeaLog _log;
 
@@ -78,7 +80,6 @@ public sealed class ApConsumptionProfileService
         ["武装强化零件[特殊射击]"] = "13:2 12:2,4 4:3 5:2,4 8:2 17:1,3 3 14 10 11 15 9 16 1 19 18 7 2 6",
         ["武装强化零件[觉醒]"] = "2:3 3:2 9:3 12:3 16:5 4:1 1 13 15 6 17 7 10 14 11 19 18 5 8",
         ["300AP方案"] = "20:1,2,3 7:1,2,3 8:1,2 6:1 17:1 1 2 3 13 15 16 10 14 11 9 12 19 18 4 5",
-        ["作品倒序"] = "20:1,2,3 7:1,2,3 8:1,2 6:1 17:1,2,3,4 5:1,2,3,4 4:1,2,3 16:1,2,3,4,5 9:1,2,3 18:1,2,3,4,5 12:1,2,3,4 19:1,2,3 15:1,2,3 11:1,2,3 3:1,2,3 14:1 10:1,2,3 13:1,2,3 2:1,2,3 1:1,2,3",
         ["UC"] = "20:1,2,3 7:1,2,3 8:1,2 6:1 17 5:1,2,3,4 4:1,2,3 16 9 18 12 19 15 11 3:1,2,3 14 10 13 2:1,2,3 1:1,2,3",
         ["独立世界"] = "20 7 8 6 17:1,2,3,4 5 4 16:1,2,3,4,5 9:1,2,3 18:1,2,3,4,5 12:1,2,3,4 19:1,2,3 15:1,2,3 11:1,2,3 3 14:1 10:1,2,3 13:1,2,3 2 1",
         ["角色需求的俘获机体"] = "20:1 7:1,2,3 8:1 6:1 17:1,3 5:2,4 4:1,2,3 16:1 9:1,3 18:1,4 12:1,3 19:1,2 15:1 11:3 3:1,2,3 14 10:1,3 13:2,3 2:1,2,3 1:1,2,3",
@@ -102,16 +103,44 @@ public sealed class ApConsumptionProfileService
         return preset?.Name[prefix.Length..^1];
     }
 
-    /// <summary>只替换完全匹配的旧内置主线方案。复制工作项，避免编辑时污染同进程的其他窗口和掉落提示。</summary>
-    private static void UpgradeMainPresets(ApConsumptionProfilesData data, string? onlyName)
+    /// <summary>从 G 复国起，按主线目录的追加顺序逐个置顶。旧作品的开放顺序不等于编号顺序。</summary>
+    private void UpgradeNewestFirst(ApConsumptionProfile saved)
+    {
+        // 没有运行时目录的独立配置读取沿用随包倒序。窗口使用实际目录，热更新后也能补入新作。
+        var catalog = MainWorks?.Select(w => (Id: w.Id, Count: w.HardCount))
+            ?? BundledPresets.FirstOrDefault(p => p.Name == NewestFirstName)?.Works
+                .AsEnumerable().Reverse().Select(w => (Id: w.WorkId, Count: w.HardStages.Count)) ?? [];
+        const int reconguistaId = 21;
+        foreach (var (id, count) in catalog.Where(w => w.Id >= reconguistaId && w.Count is >= 1 and <= 5))
+        {
+            // 旧版保存时可能已将新作追加在历史作品之后。移动原项，保留手选关卡，新增项只选 HARD。
+            var index = saved.Works.FindIndex(w => !w.IsHistory && w.WorkId == id);
+            var work = index >= 0 ? saved.Works[index] : new ApConsumptionProfileWork
+            {
+                WorkId = id,
+                HardStages = Enumerable.Range(1, count).ToList()
+            };
+            if (index >= 0) saved.Works.RemoveAt(index);
+            saved.Works.Insert(0, work);
+        }
+    }
+
+    /// <summary>「作品倒序」跟随主线目录，其余预设只替换完全匹配的旧内置方案。</summary>
+    private void UpgradeMainPresets(ApConsumptionProfilesData data, string? onlyName)
     {
         foreach (var saved in data.Profiles)
         {
             if (string.IsNullOrEmpty(saved.Name) || (onlyName is not null && saved.Name != onlyName) ||
-                !OriginalMainPresets.TryGetValue(saved.Name, out var original) ||
-                saved.Works is not { Count: 19 or 20 } ||
-                saved.Works.Any(w => w is null || w.HardStages is null || w.IsHistory || w.Expert) ||
+                saved.Works is null || saved.Works.Any(w => w is null || w.HardStages is null) ||
                 data.Profiles.Count(p => string.Equals(p.Name, saved.Name, StringComparison.OrdinalIgnoreCase)) != 1)
+                continue;
+            if (saved.Name == NewestFirstName)
+            {
+                UpgradeNewestFirst(saved);
+                continue;
+            }
+            if (!OriginalMainPresets.TryGetValue(saved.Name, out var original) ||
+                saved.Works.Count is not (19 or 20) || saved.Works.Any(w => w.IsHistory || w.Expert))
                 continue;
             var snapshot = string.Join(" ", saved.Works.Select(w => w.HardStages.Count == 0
                 ? w.WorkId.ToString() : $"{w.WorkId}:{string.Join(",", w.HardStages)}"));
@@ -173,6 +202,8 @@ public sealed class ApConsumptionProfileService
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(profile);
+        // 覆盖保存时传进来的是编辑区刚生成的新对象，落盘前和重新加载时使用同一顺序。
+        if (profile.Name == NewestFirstName) UpgradeNewestFirst(profile);
         var index = data.Profiles.FindIndex(item =>
             string.Equals(item.Name, profile.Name, StringComparison.OrdinalIgnoreCase));
         if (index >= 0)
