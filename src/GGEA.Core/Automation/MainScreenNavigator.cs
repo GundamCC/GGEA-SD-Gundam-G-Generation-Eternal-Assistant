@@ -49,6 +49,8 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         var screens = detector.GlobalScreens ?? ownedScreens;
         using var path = new HomeRecoveryPath(screens?.TextOcr);
         var seriesRewardSent = false;
+        var clearReward = new SeriesClearReward();
+        var clock = screens?.Clock ?? TimeProvider.System;
         var gift = activation is null ? null : new GiftResultDialogRecognizer();
         var itemDetail = activation is null ? null : new ItemDetailDialogRecognizer();
         var pendingSkip = activation is null ? null : new SkipDialogRecovery();
@@ -66,6 +68,9 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         }
         // 主画面请求仅在当前页面防重。若被弹窗或子页截住，完成有证据的关闭或返回后才允许重新定位入口。
         ScreenImage? homeOrigin = null;
+        long homeSentAt = 0;
+        var homeRetried = false;
+        SelectStageTitleRecognizer? stageTitle = null;
         var requireKnownPage = strict;
         var activationClicked = false;
         RecognitionFrame? lastFrame = null;
@@ -75,6 +80,23 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         {
             if (itemDetail is null || pendingSkip is null || development is null || activationClicked || frame is null)
                 return false;
+            if (screens is not null)
+            {
+                var result = await clearReward.HandleAsync(serial, frame.Screen, screens, token, detector.CheckFailureAsync);
+                if (result == GlobalScreenResult.ActionSent)
+                {
+                    log.Info(L.Text("恢复主界面时已点击系列通关奖励的继续提示，等待新画面。"));
+                    AllowTransition();
+                    homeOrigin = null;
+                    lastFrame = null;
+                    return true;
+                }
+                if (result == GlobalScreenResult.Blocked)
+                {
+                    await Task.Delay(Math.Max(1, pollIntervalMs), token);
+                    return true;
+                }
+            }
             if (screens is not null && SeriesRewardPanel.HasEdges(frame.Screen))
             {
                 var reward = await Task.Run(() => SeriesRewardPanel.Read(frame.Screen, screens, seriesRewardSent, token), token);
@@ -160,12 +182,30 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
 
                 if (activation is not null && !activationClicked)
                 {
-                    if (observation.State == MainScreenButtonState.Inactive && homeOrigin is null)
+                    if (observation.State == MainScreenButtonState.Inactive)
                     {
+                        // 奖励关闭后的选关动画可能吞掉第一次主页请求。只有前后均为选关页、
+                        // 当前仍命中未激活入口时补一次，绝不据残留底栏或旧坐标盲点。
+                        if (homeOrigin is { } origin)
+                        {
+                            if (homeRetried || clock.GetElapsedTime(homeSentAt).TotalMilliseconds < GameTiming.RecognitionIntervalMs ||
+                                !await Task.Run(() =>
+                                {
+                                    stageTitle ??= new SelectStageTitleRecognizer("resources/templates/stage/sortie/title_select_stage.png");
+                                    return stageTitle.Recognize(origin, token) && stageTitle.Recognize(lastFrame!.Screen, token);
+                                }, token))
+                            {
+                                await Task.Delay(Math.Max(1, pollIntervalMs), token);
+                                continue;
+                            }
+                            homeRetried = true;
+                            log.Info(L.Text("点击主画面后仍停留在选择关卡页，按当前入口位置重试一次。"));
+                        }
                         var match = observation.Match!;
                         log.Info($"识别到未选中主界面按钮（{match.Confidence:P1}），点击: ({match.CenterX}, {match.CenterY})");
                         AllowTransition();
                         await adb.TapAsync(serial, match.CenterX, match.CenterY, token);
+                        homeSentAt = clock.GetTimestamp();
                         homeOrigin = lastFrame!.Screen;
                         requireKnownPage = true;
                         lastFrame = null;

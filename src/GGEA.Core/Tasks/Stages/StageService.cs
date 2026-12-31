@@ -108,7 +108,7 @@ public sealed partial class StageService
         => new(_automation, nodes, _log, _options, (serial, token) =>
         {
             Context.Invalidate();
-            return ClearStageContinuationsAsync(serial, token);
+            return ClearStageContinuationsAsync(serial, token, nodes is StageNodeRecognizer { IsMainTrack: true });
         });
 
     internal StageProgressReader ProgressReader => _progressReader ?? throw new InvalidOperationException("推图节点识别未配置。");

@@ -40,6 +40,8 @@ public sealed class GlobalScreenHandler : IDisposable
     private readonly IGgeaLog _log;
     private readonly ConnectionErrorDetector? _connectionErrorDetector;
     private readonly TimeProvider _time;
+    // 主动回主页的导航补点与继续提示共用会话的单调时钟。
+    internal TimeProvider Clock => _time;
     private readonly SkipButtonRecognizer _skipRecognizer;
     private readonly ConcurrentDictionary<string, long> _lastActionAt = new();
 

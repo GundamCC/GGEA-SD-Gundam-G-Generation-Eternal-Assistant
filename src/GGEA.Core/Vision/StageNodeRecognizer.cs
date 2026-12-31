@@ -159,6 +159,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         // 奖励可能晚于入场过渡，甚至插在两帧编号之间。只有推图主动传入处理器，
         // AP 略过及其他只读调用保持原有边界。整个窗口最多补一次转场时间。
         var allowanceUsed = false;
+        var resumed = false;
         async Task<(byte[] Png, ScreenImage Screen, bool Interrupted)> CaptureNodeAsync()
         {
             var interrupted = false;
@@ -167,7 +168,17 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
                 ct.ThrowIfCancellationRequested();
                 var bytes = await _adb.ScreenshotAsync(serial, ct);
                 var image = ImageCodec.DecodePng(bytes);
-                if (handleReward is null || !await handleReward(image)) return (bytes, image, interrupted);
+                if (handleReward is null || !await handleReward(image))
+                {
+                    // 补点后奖励消失时可能仍在解锁转场。仅为新节点保留一次短复核窗口，
+                    // 不跨遮罩沿用旧选中项，不因重复奖励续期，仍受整关进度时限约束。
+                    if (interrupted && !resumed)
+                    {
+                        resumed = true;
+                        deadline = Math.Max(deadline, Environment.TickCount64 + GameTiming.RecognitionIntervalMs);
+                    }
+                    return (bytes, image, interrupted);
+                }
                 interrupted = true;
                 if (!allowanceUsed)
                 {
@@ -231,7 +242,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
     // 奖励超时后保留实际遮挡帧，禁止再走无 NEXT 时的收尾重读，避免对同一奖励重复输入。
     internal async Task<InvalidOperationException> RewardTimeoutAsync(string serial, byte[] png, ScreenImage screen)
     {
-        var reason = L.Text("等待关卡奖励关闭超时，最后一帧仍有 TAP TO NEXT，已停止出击。");
+        var reason = L.Text("等待关卡奖励关闭超时，最后一帧仍有奖励标题或 TAP TO NEXT，已停止出击。");
         _lastFailure = (new(serial, png, screen, []), reason);
         await SaveLastFailureAsync(serial);
         return new InvalidOperationException(reason);

@@ -245,14 +245,21 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
     private string ChallengeIssue(string serial, StageNodeRecognition? node) =>
         (nodes as StageNodeRecognizer)?.LastFailureReason(serial) ?? StageNodeRecognizer.DescribeChallengeIssue(node);
 
-    // 首次进入作品时，系列奖励可能在选关轨道开始加载后才出现。只在主线推图授权继续，
-    // 同一遮罩仍可见时只等新画面；设备冷却还未结束时仍需保留下一帧的处理机会。
+    // 奖励可能晚于轨道出现。仅系列通关奖励允许有限补点，初始部队等其他提示仍只点一次。
     private Func<ScreenImage, Task<bool>>? CreateRewardHandler(string serial, CancellationToken ct)
     {
         if (nodes is not StageNodeRecognizer { IsMainTrack: true }) return null;
         var sent = false;
+        var clear = new SeriesClearReward();
         return async screen =>
         {
+            var reward = await clear.HandleAsync(serial, screen, automation.GlobalScreens, ct);
+            if (reward != GlobalScreenResult.None)
+            {
+                // 只出现标题或设备仍在冷却时没有发送输入，保留下一帧首次点击的机会。
+                sent |= reward == GlobalScreenResult.ActionSent;
+                return true;
+            }
             var prompt = await Task.Run(() => automation.TapToNext.RecognizeFullText(screen, ct), ct);
             if (prompt is null)
             {

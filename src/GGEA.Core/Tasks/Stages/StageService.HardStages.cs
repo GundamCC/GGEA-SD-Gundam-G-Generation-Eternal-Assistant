@@ -100,17 +100,23 @@ public sealed partial class StageService
     }
 
     /// <summary>关卡识别授权关闭完整底部继续文字；复用会话冷却和安全规则，未知帧、略过按钮均不点击。</summary>
-    private async Task<byte[]> ClearStageContinuationsAsync(string serial, CancellationToken ct)
+    private async Task<byte[]> ClearStageContinuationsAsync(string serial, CancellationToken ct, bool mainProgress = false)
     {
+        // 入场时已出现的通关奖励与节点读取期间迟到的奖励使用同样的补点上限。
+        var clear = mainProgress ? new SeriesClearReward() : null;
         var window = Math.Max(0, _options.TitleWaitTimeoutMs);
         var deadline = Environment.TickCount64 + window;
         var firstActionSent = false;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            var png = await _automation.ScreenshotAsync(serial, ct);
-            var result = await _automation.GlobalScreens.HandleContinuationAsync(serial, png, ct,
-                waitingMessage: "确认当前作品关卡", allowSkip: false);
+            var (png, screen) = await _automation.CaptureValidatedAsync(serial, ct);
+            var result = clear is null ? GlobalScreenResult.None :
+                await clear.HandleAsync(serial, screen, _automation.GlobalScreens, ct);
+            var seriesClear = result != GlobalScreenResult.None;
+            if (!seriesClear)
+                result = await _automation.GlobalScreens.HandleContinuationAsync(serial, png, ct,
+                    waitingMessage: "确认当前作品关卡", allowSkip: false);
             if (result == GlobalScreenResult.None) return png;
             // 连续奖励共用设备冷却。首击后再计一次观察时限，避免首帧识别耗时挤掉第二次点击机会。
             // 后续点击或冷却阻塞都不能续期，以免卡住的遮罩无限延长等待。
@@ -122,12 +128,14 @@ public sealed partial class StageService
             // 动作发送或冷却阻塞都不能交给节点识别器；必须用新截图确认遮罩已经消失。
             if (Environment.TickCount64 >= deadline)
             {
-                var fresh = await _automation.ScreenshotAsync(serial, ct);
-                if (!await _automation.GlobalScreens.IsTapToNextVisibleAsync(fresh, ct)) return fresh;
+                var (fresh, observed) = await _automation.CaptureValidatedAsync(serial, ct);
+                if (!(seriesClear && await Task.Run(() => SeriesClearReward.HasTitle(observed, _automation.GlobalScreens.TextOcr, ct), ct)) &&
+                    !await _automation.GlobalScreens.IsTapToNextVisibleAsync(fresh, ct)) return fresh;
                 Context.Invalidate();
                 throw new InvalidOperationException("关卡继续遮罩未在限定时间内关闭，停止当前关卡导航；请检查游戏画面。");
             }
-            await GameTiming.DelayIfPositiveAsync(Math.Max(1, _options.TitlePollIntervalMs), ct);
+            var poll = seriesClear ? GameTiming.ConfirmationIntervalMs : _options.TitlePollIntervalMs;
+            await GameTiming.DelayIfPositiveAsync(Math.Max(1, poll), ct);
         }
     }
 
