@@ -151,12 +151,73 @@ public sealed class ApMainPresetTests : IDisposable
         plan.Works.Single(w => w.WorkId == 8).HardStages = [1, 2];
         plan.Works.Single(w => w.WorkId == 6).HardStages = [1];
         plan.Works.Single(w => w.WorkId == 17).HardStages = [1];
-        _service.Save(data, FilePath);
+        // 直接写入旧格式，避免当前版本的保存逻辑提前修正旧方案。
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(data));
         CheckTargets(_service.Load(FilePath).Profiles.Single(p => p.Name == name));
         plan.Works.Single(w => w.WorkId == 17).HardStages = [2];
+        plan.Works.Reverse();
+        plan.Works.Add(new() { HistoryWorkId = 21, HardStages = [1, 2] });
+        plan.Works.Add(new() { WorkId = 21, HardStages = [2], Expert = true });
+        var copy = new ApConsumptionProfile { Name = "300AP方案副本", Works = [.. plan.Works] };
+        data.Profiles.Add(copy);
+        var original = JsonSerializer.Serialize(data);
+        File.WriteAllText(FilePath, original);
+        var loaded = _service.Load(FilePath);
+        CheckTargets(loaded.Profiles.Single(p => p.Name == name));
+        Assert.Equal(original, File.ReadAllText(FilePath));
+        Assert.Equal(JsonSerializer.Serialize(copy), JsonSerializer.Serialize(loaded.Profiles.Single(p => p.Name == copy.Name)));
+
+        // 切换同名方案会写回当前十关，不能连带清除副本中的 EX 或历史关卡。
+        _service.EditProfile(FilePath, name, latest => latest.LastSelectedProfile = name);
+        var saved = Read(FilePath);
+        CheckTargets(saved.Profiles.Single(p => p.Name == name));
+        Assert.Equal(JsonSerializer.Serialize(copy), JsonSerializer.Serialize(saved.Profiles.Single(p => p.Name == copy.Name)));
+        _service.EditProfile(FilePath, name, latest => latest.Profiles.RemoveAll(p => p.Name == name));
+        Assert.DoesNotContain(_service.Load(FilePath).Profiles, p => p.Name == name);
+    }
+
+    [Fact]
+    public void Budget300_NewHardStagesDisplaceOldest_AndPartialWorkStartsWithHighestNumber()
+    {
+        const string name = "300AP方案";
+        var catalog = new HardStagesService(new TestLog()).Load(
+            Path.Combine(AppContext.BaseDirectory, "resources", "common", "hard_stages.json")).HardStages;
+        _service.MainWorks = catalog;
+        var data = Bundled();
         _service.Save(data, FilePath);
-        var custom = _service.Load(FilePath).Profiles.Single(p => p.Name == name);
-        Assert.Equal(JsonSerializer.Serialize(plan), JsonSerializer.Serialize(custom));
+        var before = _service.Load(FilePath).Profiles.Single(p => p.Name == name);
+        // 新作品两关，旧作品补一关。作品编号不能用作开放时间。
+        catalog.Add(new() { Id = 25, HardCount = 2, HasExpert = true });
+        catalog.Single(w => w.Id == 1).HardCount = 4;
+        var updated = _service.Load(FilePath).Profiles.Single(p => p.Name == name);
+        Assert.Empty(updated.Works.Single(w => w.WorkId == 7).HardStages);
+        Assert.Equal(new[] { 4 }, updated.Works.Single(w => w.WorkId == 1).HardStages);
+        Assert.Equal(new[] { 1, 2, 3 }, before.Works.Single(w => w.WorkId == 7).HardStages);
+
+        // 再加一部，旧方案最后只剩 V 高达的 HARD 3、2。覆盖保存时故意传入乱序和 EX。
+        catalog.Add(new() { Id = 22, HardCount = 1, HasExpert = true });
+        var input = new ApConsumptionProfile
+        {
+            Name = name,
+            Works = [new() { HistoryWorkId = 22, HardStages = [1] }, new() { WorkId = 21, Expert = true }]
+        };
+        _service.EditProfile(FilePath, name, latest => _service.Upsert(latest, input));
+        var saved = Read(FilePath).Profiles.Single(p => p.Name == name);
+        Assert.Equal(JsonSerializer.Serialize(saved), JsonSerializer.Serialize(_service.Load(FilePath).Profiles.Single(p => p.Name == name)));
+        Assert.All(saved.Works, w => Assert.False(w.Expert || w.IsHistory));
+        var rows = catalog.Select(w => new ApConsumptionWorkItem
+            { WorkId = w.Id, HardCount = w.HardCount, HasExpert = w.HasExpert, Expert = w.HasExpert }).ToList();
+        rows.Add(new() { IsHistory = true, WorkId = 22, HardCount = 1, Hard1 = true });
+        ApConsumptionPlanner.ApplyProfile(saved, rows);
+        var chain = new ApConsumptionTaskChain("test", ApConsumptionPlanner.BuildExecutionPlan(rows));
+        var actual = new List<(int, int)>();
+        while (chain.CurrentItem is { } work)
+        {
+            Assert.False(work.IsHistory || work.Expert);
+            actual.AddRange(work.SelectedStages.OrderDescending().Select(stage => (work.WorkId, stage)));
+            chain.MarkCurrentCompleted();
+        }
+        Assert.Equal(new[] { (22, 1), (25, 2), (25, 1), (1, 4), (21, 4), (21, 3), (21, 2), (21, 1), (20, 3), (20, 2) }, actual);
     }
 
     // 上一版的两个实际预设，分别包含 19、20 个作品。保留其他方案已被用户删除的状态。

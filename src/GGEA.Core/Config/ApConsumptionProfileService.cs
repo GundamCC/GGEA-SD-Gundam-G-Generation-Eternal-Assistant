@@ -59,6 +59,7 @@ public sealed class ApConsumptionProfileService
 {
     internal const string HistoryPresetName = "历史关卡";
     private const string NewestFirstName = "作品倒序";
+    private const string Budget300Name = "300AP方案";
     internal IReadOnlyList<HardStageEntry>? MainWorks { private get; set; }
     internal IReadOnlyList<HardStageEntry> HistoryWorks { private get; set; } = [];
     private readonly IGgeaLog _log;
@@ -79,7 +80,6 @@ public sealed class ApConsumptionProfileService
         ["武装强化零件[光束射击]"] = "1:3 2:2 3:3 13:3 15:2 16:3 6:1 17:2,4 7:1,3 10 14 11 9 12 19 18 4 5 8",
         ["武装强化零件[特殊射击]"] = "13:2 12:2,4 4:3 5:2,4 8:2 17:1,3 3 14 10 11 15 9 16 1 19 18 7 2 6",
         ["武装强化零件[觉醒]"] = "2:3 3:2 9:3 12:3 16:5 4:1 1 13 15 6 17 7 10 14 11 19 18 5 8",
-        ["300AP方案"] = "20:1,2,3 7:1,2,3 8:1,2 6:1 17:1 1 2 3 13 15 16 10 14 11 9 12 19 18 4 5",
         ["UC"] = "20:1,2,3 7:1,2,3 8:1,2 6:1 17 5:1,2,3,4 4:1,2,3 16 9 18 12 19 15 11 3:1,2,3 14 10 13 2:1,2,3 1:1,2,3",
         ["独立世界"] = "20 7 8 6 17:1,2,3,4 5 4 16:1,2,3,4,5 9:1,2,3 18:1,2,3,4,5 12:1,2,3,4 19:1,2,3 15:1,2,3 11:1,2,3 3 14:1 10:1,2,3 13:1,2,3 2 1",
         ["角色需求的俘获机体"] = "20:1 7:1,2,3 8:1 6:1 17:1,3 5:2,4 4:1,2,3 16:1 9:1,3 18:1,4 12:1,3 19:1,2 15:1 11:3 3:1,2,3 14 10:1,3 13:2,3 2:1,2,3 1:1,2,3",
@@ -87,6 +87,8 @@ public sealed class ApConsumptionProfileService
     };
 
     private static readonly IReadOnlyList<ApConsumptionProfile> BundledPresets = ReadBundledPresets();
+    private static readonly IReadOnlyList<ApConsumptionProfileWork> BundledNewestFirst =
+        BundledPresets.FirstOrDefault(p => p.Name == NewestFirstName)?.Works ?? [];
 
     private static IReadOnlyList<ApConsumptionProfile> ReadBundledPresets()
     {
@@ -103,15 +105,16 @@ public sealed class ApConsumptionProfileService
         return preset?.Name[prefix.Length..^1];
     }
 
+    // 窗口使用实际主线目录，独立读取配置时以随包的完整 HARD 列表为准。
+    private IEnumerable<(int Id, int Count)> MainCatalog() =>
+        MainWorks?.Where(w => w.HardCount is >= 1 and <= 5).DistinctBy(w => w.Id).Select(w => (w.Id, w.HardCount))
+        ?? BundledNewestFirst.Reverse().Select(w => (w.WorkId, w.HardStages.Count));
+
     /// <summary>从 G 复国起，按主线目录的追加顺序逐个置顶。旧作品的开放顺序不等于编号顺序。</summary>
     private void UpgradeNewestFirst(ApConsumptionProfile saved)
     {
-        // 没有运行时目录的独立配置读取沿用随包倒序。窗口使用实际目录，热更新后也能补入新作。
-        var catalog = MainWorks?.Select(w => (Id: w.Id, Count: w.HardCount))
-            ?? BundledPresets.FirstOrDefault(p => p.Name == NewestFirstName)?.Works
-                .AsEnumerable().Reverse().Select(w => (Id: w.WorkId, Count: w.HardStages.Count)) ?? [];
         const int reconguistaId = 21;
-        foreach (var (id, count) in catalog.Where(w => w.Id >= reconguistaId && w.Count is >= 1 and <= 5))
+        foreach (var (id, count) in MainCatalog().Where(w => w.Id >= reconguistaId))
         {
             // 旧版保存时可能已将新作追加在历史作品之后。移动原项，保留手选关卡，新增项只选 HARD。
             var index = saved.Works.FindIndex(w => !w.IsHistory && w.WorkId == id);
@@ -125,20 +128,52 @@ public sealed class ApConsumptionProfileService
         }
     }
 
-    /// <summary>「作品倒序」跟随主线目录，其余预设只替换完全匹配的旧内置方案。</summary>
+    /// <summary>每关按 10 AP × 3 次预算。按关取最新十个，最后一部作品可能只选末尾几关。</summary>
+    private void RefreshBudget300(ApConsumptionProfile saved)
+    {
+        // 旧作按随包开放次序（如 V、F91、NT），不能由作品编号或用户拖动后的顺序推断。
+        // 目录热更新时，新作品和旧作追加的 HARD 可能还没有写入随包列表。
+        var catalog = MainCatalog().ToArray();
+        var releaseOrder = BundledNewestFirst.SelectMany(w =>
+                w.HardStages.OrderDescending().Select(stage => (w.WorkId, stage)))
+            .Select((key, rank) => (key, rank)).ToDictionary(x => x.key, x => x.rank);
+        // 新关统一排在已知关卡前，稳定排序保留目录倒序和同作大号优先的次序。
+        var targets = catalog.Reverse().SelectMany(w =>
+                Enumerable.Range(1, w.Count).Reverse().Select(stage => (w.Id, Stage: stage)))
+            .OrderBy(x => releaseOrder.GetValueOrDefault(x, -1))
+            .Take(10).GroupBy(x => x.Id).ToArray();
+
+        // 从主线重新生成，旧方案曾勾选的历史关卡、EX 和已滚出十关的 HARD 均不进入队列。
+        saved.Works = [
+            .. targets.Select(group => new ApConsumptionProfileWork
+            {
+                WorkId = group.Key,
+                HardStages = group.Select(x => x.Stage).Order().ToList()
+            }),
+            .. catalog.Select(w => w.Id).Except(targets.Select(group => group.Key))
+                .Select(id => new ApConsumptionProfileWork { WorkId = id })
+        ];
+    }
+
+    private bool ApplyAutomaticPreset(ApConsumptionProfile profile)
+    {
+        if (profile.Name == NewestFirstName) UpgradeNewestFirst(profile);
+        else if (string.Equals(profile.Name, Budget300Name, StringComparison.OrdinalIgnoreCase)) RefreshBudget300(profile);
+        else return false;
+        return true;
+    }
+
+    /// <summary>两个自动方案跟随主线目录，其余预设只替换完全匹配的旧内置方案。</summary>
     private void UpgradeMainPresets(ApConsumptionProfilesData data, string? onlyName)
     {
         foreach (var saved in data.Profiles)
         {
-            if (string.IsNullOrEmpty(saved.Name) || (onlyName is not null && saved.Name != onlyName) ||
+            if (string.IsNullOrEmpty(saved.Name) ||
+                (onlyName is not null && !string.Equals(saved.Name, onlyName, StringComparison.OrdinalIgnoreCase)) ||
                 saved.Works is null || saved.Works.Any(w => w is null || w.HardStages is null) ||
                 data.Profiles.Count(p => string.Equals(p.Name, saved.Name, StringComparison.OrdinalIgnoreCase)) != 1)
                 continue;
-            if (saved.Name == NewestFirstName)
-            {
-                UpgradeNewestFirst(saved);
-                continue;
-            }
+            if (ApplyAutomaticPreset(saved)) continue;
             if (!OriginalMainPresets.TryGetValue(saved.Name, out var original) ||
                 saved.Works.Count is not (19 or 20) || saved.Works.Any(w => w.IsHistory || w.Expert))
                 continue;
@@ -203,7 +238,7 @@ public sealed class ApConsumptionProfileService
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(profile);
         // 覆盖保存时传进来的是编辑区刚生成的新对象，落盘前和重新加载时使用同一顺序。
-        if (profile.Name == NewestFirstName) UpgradeNewestFirst(profile);
+        ApplyAutomaticPreset(profile);
         var index = data.Profiles.FindIndex(item =>
             string.Equals(item.Name, profile.Name, StringComparison.OrdinalIgnoreCase));
         if (index >= 0)
@@ -253,6 +288,7 @@ public sealed class ApConsumptionProfileService
     /// <summary>以缩进 JSON 保存全部方案，目录不存在时自动创建。</summary>
     public void Save(ApConsumptionProfilesData data, string path)
     {
+        UpgradeMainPresets(data, Budget300Name);
         var options = new JsonSerializerOptions { WriteIndented = true };
         using var file = new SharedConfigFile(path);
         file.Write(JsonSerializer.Serialize(data, options));
