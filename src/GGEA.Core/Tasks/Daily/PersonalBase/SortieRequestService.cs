@@ -78,18 +78,25 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
         while (node is { Position: { } position } && done < needed && isRequestCurrent?.Invoke() != false)
         {
             bool hard = position.Kind == WorkStageKind.Hard;
-            if (!hard && (!node.HasPassed || position.Kind is not (WorkStageKind.Normal or WorkStageKind.Boss or WorkStageKind.SideStory))) break;
+            bool expert = position.Kind == WorkStageKind.Expert;
+            if (!hard && !expert && (!node.HasPassed || position.Kind is not (WorkStageKind.Normal or WorkStageKind.Boss or WorkStageKind.SideStory))) break;
             stages.Context.SetWorkStageList(serial, StageMapMode.Main, work.Id, hard ? position.Number : null);
-            if (node.HasPassed)
+            if (!expert && node.HasPassed)
             {
-                var batch = await skip.SkipWithinBudgetAsync(serial, layout, _budget, needed - done, hard, ct, isRequestCurrent: isRequestCurrent);
+                // 入场动画可能切回 EX，读取略过次数时须确认仍选中已通关的目标 HARD。
+                var budget = hard && work.HasExpert
+                    ? new StageSkipBudget(ocr, automation.Resources,
+                        (frame, token) => stages.IsPassedMainTargetSelected(frame, work, position.Number, layout, token))
+                    : _budget;
+                var batch = await skip.SkipWithinBudgetAsync(serial, layout, budget, needed - done, hard, ct, isRequestCurrent: isRequestCurrent);
                 if (batch.SettledAtHome || (!batch.Success && !batch.IsUnavailable)) throw new InvalidOperationException(batch.Message);
                 if (batch.Success) done += batch.ExecutedCount;
                 if (isRequestCurrent?.Invoke() == false || done == needed || batch.IsApInsufficient || batch.RemainingAp == 0) break;
             }
-            if (hard && position.Number > 1)
+            // EXPERT 1 紧接在最后一个 HARD 右侧。保留 EX 次数，从左邻继续原有的回退流程。
+            if (expert || hard && position.Number > 1)
             {
-                int targetHard = position.Number - 1;
+                int targetHard = expert ? work.HardCount : position.Number - 1;
                 var selected = await stages.SelectHardStageAsync(serial, layout, works, work.Id, targetHard, ct);
                 if (!selected.Success) throw new InvalidOperationException(selected.Message);
                 node = await stages.ReadRequestNodeAsync(serial, work, ct);

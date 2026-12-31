@@ -479,6 +479,80 @@ public sealed partial class StageSkipBudgetTests
     }
 
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task SortieRequest_GReconguistaStartsLeftOfExpert(bool passed, bool returnsToExpert)
+    {
+        // 用已有选关轨道与略过窗口重现阿依达的 0/1 委托。注入末段编号，保留实机光圈和 HARD 通关标记。
+        var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures");
+        ScreenImage Stage(string rail)
+        {
+            var frame = Frame();
+            Paste(frame, Path.Combine(fixtures, "ApConsumption/ld-zz-hard3-ready.png"), 0, 0);
+            Paste(frame, Path.Combine(fixtures, $"StageNodes/{rail}.png"), 0, 400);
+            Paste(frame, Resource("stage/node_states/label_expert.png"), 696, 634);
+            if (passed)
+            {
+                TestImageFactory.PasteColoredBlock(frame.Bgra, frame.Width, 150, 138, 715, 490, 0, 0, 0);
+                Paste(frame, Resource("stage/node_states/complete_badge.png"), 706, 900);
+            }
+            else Paste(frame, Resource("stage/node_states/new_badge.png"), 755, 881);
+            return frame;
+        }
+        var expert = Stage("hard3-1-mumu16416");
+        var hard = Stage("hard2-complete-2-mumu16416");
+        // 切关后标题暂时消失，按当前光圈、通关标记和预算决定能否略过。
+        TestImageFactory.PasteColoredBlock(hard.Bgra, hard.Width, 1000, 120, 0, 0, 0, 0, 0);
+        var three = Frame();
+        Paste(three, Path.Combine(fixtures, "ApConsumption/ld-zz-preview-3.png"), 560, 205);
+        var one = Frame();
+        Paste(one, Path.Combine(fixtures, "ApConsumption/ld-zz-preview-1.png"), 560, 205);
+        var result = Frame();
+        Paste(result, Resource("stage/skip/skip_result.png"), 820, 30);
+        var returned = Stage("hard2-complete-2-mumu16416");
+        Draw(returned, new(1660, 627, 106, 44), "2/3", true);
+        var adb = Replay(expert, hard, three, one, result, returned);
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        var matcher = new TemplateMatcher();
+        using var auto = new AutomationService(adb, matcher, log, textOcr: ocr);
+        using var nodes = new StageNodeRecognizer(adb, matcher, log, Resource("stage/node_states"),
+            delay: (_, _) => Task.CompletedTask,
+            numberRecognizer: new StageNodeRecognizerTests.RailNumbers((409, 703, 3), (600, 643, 4), (790, 703, 1)));
+        var nav = new StageService(auto, new FakeStageWorkRecognizer(), log,
+            new StageNavigationOptions { PageSettleMs = 0 }, nodeRecognizer: nodes);
+        var layout = new UiLayoutService(log).Load(ConfigService.ResolvePath("resources/ui_layout/stage.json"));
+        var works = new HardStagesService(log).Load(Path.Combine(AppContext.BaseDirectory, "resources/common/hard_stages.json")).HardStages;
+        var work = Assert.Single(works, w => w.Id == 21);
+        var start = Assert.IsType<StageNodeRecognition>(nodes.RecognizeSelected(expert, work));
+        Assert.Equal(new WorkStagePosition(WorkStageKind.Expert, 1, 21), start.Position);
+        Assert.Equal(passed, start.HasPassed);
+        var task = new SortieRequestService(auto, nav, CreateSkip(auto, log), layout, works, ocr, log);
+        var order = new SortieOrder(Assert.IsType<SortieOffer>(DevelopmentRequestIndex.FindSortie("1420000200", 1)), 0);
+        if (returnsToExpert)
+        {
+            // 选关已核对，但进入本批预算时又回到有余次的 EX，不能打开略过窗口。
+            var initial = adb.ScreenshotProvider!();
+            bool IsCurrent()
+            {
+                if (adb.Taps.Count == 1) adb.ScreenshotProvider = () => initial;
+                return true;
+            }
+            await Assert.ThrowsAsync<InvalidOperationException>(() => task.RunAsync("replay", order, default, isRequestCurrent: IsCurrent));
+            Assert.Equal((600, 668), Assert.Single(adb.Taps));
+            return;
+        }
+        Assert.Equal(1, await task.RunAsync("replay", order, default));
+        Assert.Equal(6, adb.Taps.Count);
+        Assert.Equal((600, 668), adb.Taps[0]); // HARD 4
+        Assert.Equal((1674, 710), adb.Taps[1]);
+        Assert.Equal((630, 477), adb.Taps[2]); // 只补所需的 1 次
+        Assert.Equal((1676, 988), adb.Taps[4]);
+        Assert.True(adb.Taps[5].X < 220);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task SortieRequest_F91DailyCapContinuesWithOnlyOneSkipOnPreviousStage(bool refreshed)

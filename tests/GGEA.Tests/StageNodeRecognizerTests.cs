@@ -124,7 +124,7 @@ public sealed class StageNodeRecognizerTests : IDisposable
         return frame;
     }
 
-    private sealed class RailNumbers(params (int X, int Y, int Number)[] nodes) : IStageNumberRecognizer
+    internal sealed class RailNumbers(params (int X, int Y, int Number)[] nodes) : IStageNumberRecognizer
     {
         public void Validate() { }
         public StageNumberRecognition Recognize(ScreenImage screen, Roi roi, int selectedCenterX, CancellationToken ct = default)
