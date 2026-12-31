@@ -1,4 +1,5 @@
 using GGEA.App.Automation;
+using GGEA.App.Localization;
 using GGEA.App.Logging;
 using GGEA.App.UI;
 using GGEA.App.Vision;
@@ -7,7 +8,7 @@ namespace GGEA.App.Tasks;
 
 /// <summary>
 /// 礼物服务：收取礼物箱中的全部礼物。
-/// 流程：主界面 → 礼物 → 全部领取 → 领取结果 OK → 关闭礼物页。
+/// 流程：主界面 → 礼物 → 全部领取 → 确认、可选的获得演出及领取结果 → 关闭礼物页。
 /// </summary>
 public sealed class GiftService
 {
@@ -71,7 +72,7 @@ public sealed class GiftService
             Roi = bottom,
         };
         var deadline = Environment.TickCount64 + waitTimeoutMs;
-        var stateFound = false;
+        var claimed = false;
         while (Environment.TickCount64 < deadline)
         {
             ct.ThrowIfCancellationRequested();
@@ -79,48 +80,104 @@ public sealed class GiftService
             var enabled = await _automation.FindImageAsync(serial, collectAllTemplatePath, checkWait, ct);
             if (enabled is not null)
             {
-                stateFound = true;
                 await _automation.TapAsync(serial, enabled.CenterX, enabled.CenterY, ct);
                 _log.Info($"已点击全部领取: ({enabled.CenterX},{enabled.CenterY})");
                 await Task.Delay(networkSettleDelayMs, ct);
 
-                // 3. 领取结果弹窗 OK
-                if (!await _navigation.ClickWhenAppearsAsync(
-                        serial, okTemplatePath, bottom, "领取结果 OK 按钮", waitTimeoutMs, threshold, ct))
-                {
-                    return false;
-                }
-
-                await Task.Delay(networkSettleDelayMs, ct);
+                // 3. 首次确认之后可能播放获得机体演出，再出现居中的领取结果。
+                if (!await FinishClaimAsync(serial, okTemplatePath, closeTemplatePath, bottom, threshold,
+                        waitTimeoutMs, networkSettleDelayMs, ct)) return false;
+                claimed = true;
                 break;
             }
 
             var disabled = await _automation.FindImageAsync(serial, collectAllDisabledTemplatePath, checkWait, ct);
             if (disabled is not null)
             {
-                stateFound = true;
                 _log.Info("礼物已领取完毕（全部领取为灰色），跳过领取");
+                if (!await _navigation.ClickWhenAppearsAsync(
+                        serial, closeTemplatePath, bottom, "礼物页关闭按钮", waitTimeoutMs, stateThreshold, ct))
+                    return false;
+                claimed = true;
                 break;
             }
 
             await Task.Delay(checkWait.PollIntervalMs, ct);
         }
 
-        if (!stateFound)
+        if (!claimed)
         {
             _log.Warn("未能确认礼物页状态（全部领取按钮未出现），流程中断");
-            return false;
-        }
-
-        // 4. 关闭礼物页，回到主界面
-        if (!await _navigation.ClickWhenAppearsAsync(
-                serial, closeTemplatePath, bottom, "礼物页关闭按钮", waitTimeoutMs, stateThreshold, ct))
-        {
             return false;
         }
 
         await Task.Delay(networkSettleDelayMs, ct);
         _log.Info("收取礼物完成");
         return true;
+    }
+
+    /// <summary>每次操作后重新取图。初次确认、演出和结果只能各延长一次等待，残留帧不能重发领取或确认。</summary>
+    private async Task<bool> FinishClaimAsync(string serial, string okPath, string closePath, Roi bottom,
+        double threshold, int timeoutMs, int settleMs, CancellationToken ct)
+    {
+        var result = new GiftResultDialogRecognizer();
+        // 第一次确认可能居中或靠右。两侧的演出高光会超过旧 OK 模板阈值，不参与搜索。
+        var okWait = new WaitOptions { Roi = new Roi(670, bottom.Y, 940, bottom.Height), Threshold = threshold };
+        var closeWait = new WaitOptions { Roi = bottom, Threshold = RecognitionRegions.BottomButtonThreshold };
+        var deadline = _automation.ActiveTickCount + timeoutMs;
+        var firstOkSent = false;
+        var animationSent = false;
+        var resultVisible = false;
+        do
+        {
+            var screen = await _automation.CaptureScreenAsync(serial, ct);
+            var receipt = await Task.Run(() => result.Observe(screen, okPath, ct), ct);
+            resultVisible = receipt is not null;
+            if (receipt?.Button is { } ok)
+            {
+                await _automation.TapAsync(serial, ok.CenterX, ok.CenterY, ct);
+                _log.Info(L.Text("已确认礼物领取结果，点击 OK 后重新检查礼物页。"));
+                firstOkSent = true;
+                await GameTiming.DelayIfPositiveAsync(settleMs, ct);
+                deadline = _automation.ActiveTickCount + timeoutMs;
+                continue;
+            }
+            if (!resultVisible)
+            {
+                // 演出可以先于首次确认出现。处理继续提示后直接等专属结果，不能再匹配通用 OK。
+                // 必须保留点击后的第一张截图，领取结果的按钮可能只在这一帧完整可见。
+                if (!animationSent && await Task.Run(() => _automation.TapToNext.RecognizeFullText(screen, ct), ct) is { } prompt)
+                {
+                    if (await _automation.GlobalScreens.SendTapToNextAsync(serial, prompt, ct) == GlobalScreenResult.ActionSent)
+                    {
+                        animationSent = true;
+                        deadline = _automation.ActiveTickCount + timeoutMs;
+                        continue;
+                    }
+                }
+                else if (!firstOkSent && !animationSent &&
+                         await _automation.MatchImageAsync(screen, okPath, okWait, ct) is { } first)
+                {
+                    await _automation.TapAsync(serial, first.CenterX, first.CenterY, ct);
+                    _log.Info($"已点击领取结果 OK 按钮: ({first.CenterX},{first.CenterY})");
+                    firstOkSent = true;
+                    await GameTiming.DelayIfPositiveAsync(settleMs, ct);
+                    deadline = _automation.ActiveTickCount + timeoutMs;
+                    continue;
+                }
+                else if (firstOkSent && await _automation.MatchImageAsync(screen, closePath, closeWait, ct) is { } close)
+                {
+                    await _automation.TapAsync(serial, close.CenterX, close.CenterY, ct);
+                    _log.Info($"已点击礼物页关闭按钮: ({close.CenterX},{close.CenterY})");
+                    return true;
+                }
+            }
+            if (!await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct,
+                    _automation.ActiveTickCount)) break;
+        } while (true);
+        _log.Warn(resultVisible
+            ? L.Text("领取礼物后等待超时，最后仍停留在领取结果弹窗，已停止本次领取。")
+            : L.Text("领取礼物后等待超时，最后未能确认礼物页关闭按钮，已停止本次领取。"));
+        return false;
     }
 }

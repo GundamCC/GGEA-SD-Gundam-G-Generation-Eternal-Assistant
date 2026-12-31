@@ -286,9 +286,19 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
     internal string? LastFailureReason(string serial) =>
         _lastFailure is { } failed && failed.Frame.Serial == serial ? failed.Reason : null;
 
-    private static bool SameSelection(StageNodeRecognition a, StageNodeRecognition b)
-        => a.Position is not null && a.Position == b.Position && a.Number == b.Number && a.Kind == b.Kind &&
-           Math.Abs(a.CenterX - b.CenterX) <= 8 && HasStableNumberPosition(a, b);
+    private bool SameSelection(StageNodeRecognition a, StageNodeRecognition b)
+    {
+        if (a.Position is null || a.Position != b.Position || a.Number != b.Number || a.Kind != b.Kind ||
+            !HasStableNumberPosition(a, b)) return false;
+        if (Math.Abs(a.CenterX - b.CenterX) <= 8) return true;
+
+        // 主线 NORMAL 的光圈在 720p 可能单侧变亮，外接框漂移而编号没有移动。
+        // 仅当两次都确认未通过、完整编号框完全一致且两个光圈均紧贴编号中线，才按编号定位。
+        return _layout == StageNodeLayout.Main && a.Kind == WorkStageKind.Normal &&
+            a.State == WorkStageNodeState.Incomplete && b.State == WorkStageNodeState.Incomplete &&
+            a.NumberRegion is Roi digits && b.NumberRegion == digits &&
+            Math.Abs(a.CenterX - digits.CenterX) <= 12 && Math.Abs(b.CenterX - digits.CenterX) <= 12;
+    }
 
     /// <summary>光圈呼吸动画会改变外接框中心；以完整编号笔画验证位置，保持 8/12 像素容差。</summary>
     private static bool HasStableNumberPosition(StageNodeRecognition first, StageNodeRecognition next)
@@ -852,7 +862,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         // NEW 覆盖普通关台座的中央纹理；只在当前台座中央核对完整标记。
         var badgeArea = Clip(new Roi(roi.CenterX - 55, roi.Y, 110, roi.Height), screen.Width, screen.Height);
         if (Match(screen, badgeArea, templates, "new_badge", .95) is not null ||
-            HasResampledNewBadge(screen, badgeArea, templates))
+            HasResampledNewBadge(screen, badgeArea, kind, templates))
             return WorkStageNodeState.Incomplete;
         if (another || kind == WorkStageKind.Expert) return WorkStageNodeState.Unknown;
         if (HasNormalGrayBase(screen, roi, templates, default) ||
@@ -874,7 +884,8 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
 
     // 设备缩放会模糊 NEW 的细笔画。只在普通关台座中央按相同尺度复核原字形，
     // 仍用原遮罩和 95% 门槛，并要求亮黄色笔画与间隙吻合，避免把选中光柱当成新关。
-    private bool HasResampledNewBadge(ScreenImage screen, Roi area, IReadOnlyDictionary<string, NodeTemplate> templates)
+    private bool HasResampledNewBadge(ScreenImage screen, Roi area, WorkStageKind kind,
+        IReadOnlyDictionary<string, NodeTemplate> templates)
     {
         if (!templates.TryGetValue("new_badge", out var badge)) return false;
         var observed = TemplateMatcher.PrepareFixedRegion(screen, area, reference: false);
@@ -887,16 +898,17 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
                 expected.Width, expected.Height, .95, mask: template.Mask);
             if (hit is not null && HasBadgeColors(screen, new(area.X + hit.X, area.Y + hit.Y, hit.Width, hit.Height),
                 template, static (r, g, b) => r >= 210 && g >= 180 && g - b >= 50)) return true;
-            // 历史轨道的流光能把橙色底板照成亮黄色。复核原遮罩内的纹理，并区分浅黄文字与橙色间隙。
-            if (_layout == StageNodeLayout.History &&
-                MatchHistoryNewTexture(observed, expected, template.Mask) is { } lit &&
+            // 主线 NORMAL 和历史关卡的流光能把 NEW 底板照亮。仍须在本槽看清字形和笔画间隙，
+            // 避免相邻帧明暗变化导致选关失败，也不能仅凭黄色光柱判为未通过。
+            if ((_layout == StageNodeLayout.History || _layout == StageNodeLayout.Main && kind == WorkStageKind.Normal) &&
+                MatchLitNewTexture(observed, expected, template.Mask) is { } lit &&
                 HasBadgeColors(screen, new(area.X + lit.X, area.Y + lit.Y, lit.Width, lit.Height),
                     template, static (r, g, b) => r >= 210 && g >= 180 && b >= 70 && g - b >= 50)) return true;
         }
         return false;
     }
 
-    private static TemplateMatchResult? MatchHistoryNewTexture(ScreenImage observed, ScreenImage expected, byte[] mask)
+    private static TemplateMatchResult? MatchLitNewTexture(ScreenImage observed, ScreenImage expected, byte[] mask)
     {
         if (observed.Width < expected.Width || observed.Height < expected.Height) return null;
         using var frame = Mat.FromPixelData(observed.Height, observed.Width, MatType.CV_8UC4, observed.Bgra);
@@ -909,6 +921,13 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         ReadLetterContrast(badge, reference);
         Cv2.MatchTemplate(search, reference, scores, TemplateMatchModes.CCoeffNormed, glyph);
         Cv2.MinMaxLoc(scores, out _, out double score, out _, out var at);
+        // 纯色区的方差为零，遮罩相关系数可能为无穷大。仅从有效分数中重新选峰值。
+        if (!double.IsFinite(score) || score > 1.001)
+        {
+            using var valid = new Mat();
+            Cv2.InRange(scores, new Scalar(.95), new Scalar(1.001), valid);
+            Cv2.MinMaxLoc(scores, out _, out score, out _, out at, valid);
+        }
         return score is >= .95 and <= 1.001
             ? new(new Roi(at.X, at.Y, expected.Width, expected.Height), score) : null;
 

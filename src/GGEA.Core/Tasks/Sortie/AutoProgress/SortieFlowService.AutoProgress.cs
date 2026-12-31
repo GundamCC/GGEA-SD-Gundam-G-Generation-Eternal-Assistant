@@ -7,6 +7,9 @@ namespace GGEA.App.Tasks;
 /// <summary>自动推图的单关卡轮询；所有动作共用截图与取消链，不启动并发点击任务。</summary>
 public sealed partial class SortieFlowService
 {
+    // 单关总预算和剧情等待使用同一单调时钟。停滞巡查独立计时，回放推进巡查时间不能挤占本关预算。
+    internal Func<long> ProgressRoundTick { get; init; } = static () => Environment.TickCount64;
+
     /// <summary>
     /// 从点击出击开始持续检查 AUTO、MENU→SKIP、继续/故事与选关标题。
     /// 复用刷本的安全和弹窗处理；系列完成提示关闭后也可确认主界面或主要关卡。
@@ -43,7 +46,7 @@ public sealed partial class SortieFlowService
         var hiddenBattle = ChallengeHiddenBattle.CreateForSkip(templates.Challenge, templates.ChallengeHiddenBattle);
         var storyPlayback = StoryPlaybackDialog.Create(templates.Challenge);
         var autoRecognizer = new AutoButtonRecognizer(_matcher, templates.AutoAll, templates.AutoEnemy, templates.AutoClose);
-        var deadline = Environment.TickCount64 + Math.Max(0, timeoutMs);
+        var deadline = ProgressRoundTick() + Math.Max(0, timeoutMs);
         var waitingForStageReturn = false;
         // 结束证据与临时等待分开保存；恢复重开按钮检测不能遗忘本关已经观察到的结束流程。
         var returnEvidence = false;
@@ -72,7 +75,7 @@ public sealed partial class SortieFlowService
         var retry = templates.Challenge && !watchEntry && confirmPreparation is not null
             ? ChallengeSortieRetry.Create(initialPreparation, ct) : null;
         double? retryUntilMs = null;
-        var controls = new ProgressBattleControls(this, serial, watchdog, actionDelayMs, pollIntervalMs);
+        var controls = new ProgressBattleControls(this, serial, watchdog, actionDelayMs, pollIntervalMs, clock);
 
         // 新模板仅在本次关卡内缓存；普通刷本匹配、阈值和等待路径不受此入口影响。
         TemplateMatchResult? Find(ScreenImage screen, string path, Roi roi)
@@ -90,7 +93,7 @@ public sealed partial class SortieFlowService
         ScreenImage? pendingFrame = null;
         int recoveryFramesLeft = 0;
         bool recoverySawEnemy = false;
-        while (Environment.TickCount64 < deadline)
+        while (ProgressRoundTick() < deadline)
         {
             ct.ThrowIfCancellationRequested();
             controls.BeginFrame();
@@ -98,7 +101,9 @@ public sealed partial class SortieFlowService
             var candidate = retry;
             retry = null;
             var sinceSortie = candidate is null ? 0 : clock.GetElapsedTime(preparationCheckAt).TotalMilliseconds;
-            var captureStarted = Environment.TickCount64;
+            // 设备预检接收系统时钟下的绝对期限，只传递本关剩余时间，截图和识别也计入落点有效期。
+            var tapDeadline = candidate is null ? 0 : Environment.TickCount64 +
+                Math.Min(deadline - ProgressRoundTick(), GameTiming.RecognitionIntervalMs);
             var screen = pendingFrame ?? await CaptureProgressScreenAsync(serial, ct);
             pendingFrame = null;
             // 共享截图保留网络错误保护；失败/AP 不足优先于故事、菜单及自动按钮。
@@ -410,7 +415,7 @@ public sealed partial class SortieFlowService
                 menuAttempted = false;
                 continue;
             }
-            var menu = Find(screen, templates.Menu, ProgressMenuRoi);
+            var menu = FindProgressMenu(progressVision, screen, templates.Menu, ct);
             // MENU 消失后才允许下一次打开；局部等待不会屏蔽同帧 AUTO、TAP TO NEXT 或结算检测。
             if (menu is null)
             {
@@ -419,7 +424,7 @@ public sealed partial class SortieFlowService
                 skipDeadline = null;
                 menuAttempted = false;
             }
-            else if (skipDeadline is not null && Environment.TickCount64 >= skipDeadline.Value)
+            else if (skipDeadline is not null && ProgressRoundTick() >= skipDeadline.Value)
             {
                 skipDeadline = null;
                 _log.Info("自动推图点击 MENU 后未识别到 SKIP，结束本次菜单等待，继续检测战斗、剧情及结算画面。");
@@ -428,7 +433,7 @@ public sealed partial class SortieFlowService
             {
                 await Click(menu, "MENU", SortiePage.Menu);
                 menuAttempted = true;
-                skipDeadline = Environment.TickCount64 + Math.Max(0, skipWaitTimeoutMs);
+                skipDeadline = ProgressRoundTick() + Math.Max(0, skipWaitTimeoutMs);
                 continue;
             }
 
@@ -462,8 +467,7 @@ public sealed partial class SortieFlowService
                     retryUntilMs ??= sinceSortie + GameTiming.MinimumRecognitionWindowMs;
                 if (retryUntilMs is not null && candidate.Locate(screen, ct) is { } sortie)
                 {
-                    if (!await candidate.TryTapAsync(_automation, serial, sortie,
-                        Math.Min(deadline, captureStarted + GameTiming.RecognitionIntervalMs), ct))
+                    if (!await candidate.TryTapAsync(_automation, serial, sortie, tapDeadline, ct))
                         continue;
                     _log.Info(L.Text("主线挑战仍在原出击准备页，已确认消耗 0 AP，补点一次「出击」，等待游戏切换。"));
                     preparationCheckAt = clock.GetTimestamp();

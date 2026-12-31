@@ -41,11 +41,11 @@ public sealed partial class AutoProgressFlowTests
         Assert.Single(scene.Log.Entries, e => e.Message.Contains("连续 2 分钟"));
     }
 
-    /// <summary>推图前几次点击未生效时，满两分钟重新检查并逐帧纠正；不能把发出点击当作蓝色确认。</summary>
+    /// <summary>首次点击未生效时，满两分钟重新检查并逐帧纠正；不能把发出点击当作蓝色确认。</summary>
     [Fact]
     public async Task ProgressRecovery_AutoAtTwoMinutes_RechecksUntilBlue()
     {
-        using var scene = new Scene();
+        using var scene = new Scene(replayFrameMs: 500);
         using var cancellation = new CancellationTokenSource();
         var clock = new ManualProgressTime();
         var enemy = scene.Frame(("auto_enemy", 1420, 10));
@@ -55,20 +55,21 @@ public sealed partial class AutoProgressFlowTests
         scene.Adb.ScreenshotProvider = () =>
         {
             var clicks = scene.Adb.Taps.Count;
-            if (clicks == 3 && waiting++ == 0) clock.Advance(119);
-            else if (clicks == 3 && waiting == 2)
+            if (clicks == 1 && waiting++ == 0) clock.Advance(119);
+            else if (clicks == 1 && waiting == 2)
             {
                 Assert.DoesNotContain(scene.Log.Entries, e => e.Message.Contains("连续 2 分钟"));
                 clock.Advance(1);
             }
+            if (clicks > 1) Assert.Contains(scene.Log.Entries, e => e.Message.Contains("连续 2 分钟"));
             if (scene.Log.Entries.Any(e => e.Message.Contains("已确认蓝色 AUTO"))) cancellation.Cancel();
-            return clicks >= 5 ? all : clicks == 4 ? close : enemy;
+            return clicks >= 3 ? all : clicks == 2 ? close : enemy;
         };
         var error = await Record.ExceptionAsync(() => scene.Run(recoveryTime: clock,
             ct: cancellation.Token, detectHome: false));
         Assert.True(error is OperationCanceledException,
             $"点击数 {scene.Adb.Taps.Count}；异常 {error}；" + string.Join("\n", scene.Log.Entries.Select(e => e.Message)));
-        Assert.Equal(5, scene.Adb.Taps.Count);
+        Assert.Equal(3, scene.Adb.Taps.Count);
         Assert.All(scene.Adb.Taps, tap => Assert.Equal((1508, 50), tap));
         Assert.Single(scene.Log.Entries, e => e.Message.Contains("连续 2 分钟"));
         Assert.Contains(scene.Log.Entries, e => e.Message.Contains("已确认蓝色 AUTO"));

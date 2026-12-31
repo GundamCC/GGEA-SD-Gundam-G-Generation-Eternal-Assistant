@@ -135,18 +135,23 @@ public sealed partial class AutoProgressFlowTests
     [Fact]
     public async Task AutoToggleWithoutStateChange_StopsAfterBoundedRetries()
     {
-        using var scene = new Scene();
+        using var scene = new Scene(replayFrameMs: 500);
         var clock = new ManualProgressTime();
         var off = scene.OffAutoFixtureFrame();
         scene.Adb.ScreenshotProvider = () => off;
+        var polls = 0;
         scene.Adb.BeforeScreenshotAsync = (_, _) =>
         {
-            if (scene.Adb.Taps.Count == 3 || scene.Adb.Taps.Count == 4) clock.Advance(120);
+            if (scene.Adb.Taps.Count == 0) return Task.CompletedTask;
+            // 持续的旧截图在首次巡查前不允许重发；两次巡查仍必须各自遵守完整时限。
+            if (++polls <= 3) Assert.Single(scene.Adb.Taps);
+            if (polls is 3 or 5) clock.Advance(120);
             return Task.CompletedTask;
         };
-        Assert.Equal(SortieFlowResult.Stalled, await scene.Run(recoveryTime: clock));
-        // 初次三次尝试；第一轮恢复一次后确认状态未变，不再叠加点击，下一轮检查停止。
-        Assert.Equal(Enumerable.Repeat((1508, 50), 4), scene.Adb.Taps);
+        Assert.Equal(SortieFlowResult.Stalled, await scene.Run(recoveryTime: clock, detectHome: false));
+        // 首次点击一次，第一轮恢复一次，下一轮必须停止。
+        Assert.Equal(Enumerable.Repeat((1508, 50), 2), scene.Adb.Taps);
+        Assert.Equal(2, scene.Log.Entries.Count(entry => entry.Message.Contains("连续 2 分钟")));
         Assert.Contains(scene.Log.Entries, entry => entry.Level == "WARN" && entry.Message.Contains("连续两次 2 分钟"));
     }
 
@@ -237,9 +242,10 @@ public sealed partial class AutoProgressFlowTests
     [InlineData(1400, 540)]
     public async Task SkipOutsideRequestedRegion_UsesRoundTimeoutWithoutClickingIt(int x, int y)
     {
-        using var scene = new Scene();
+        using var scene = new Scene(replayFrameMs: 500);
         scene.Steps(scene.Frame(("menu", 1700, 10)), scene.Frame(("menu", 1700, 10), ("skip", x, y)));
         Assert.Equal(SortieFlowResult.ProgressTimeout, await scene.Run(timeout: 1000, skipTimeout: 0));
+        Assert.Equal(2, scene.Adb.ScreenshotCount);
         Assert.Equal(new[] { scene.Center("menu", 1700, 10) }, scene.Adb.Taps);
         Assert.Single(scene.Log.Entries, entry => entry.Level == "INFO" && entry.Message.Contains("结束本次菜单等待"));
     }
@@ -843,7 +849,7 @@ public sealed partial class AutoProgressFlowTests
         Assert.Equal(expected, scene.Adb.Taps);
     }
 
-    private sealed class Scene : IDisposable
+    internal sealed class Scene : IDisposable
     {
         private readonly string _directory = Path.Combine(Path.GetTempPath(), "ggea-progress-" + Guid.NewGuid().ToString("N"));
         private readonly Dictionary<string, string> _paths = new();
@@ -857,7 +863,7 @@ public sealed partial class AutoProgressFlowTests
 
         /// <summary>新增识别使用原始素材；其余提示使用互不相似的隔离字形，避免单色模板假阳性。</summary>
         public Scene(bool eventAttempts = false, bool realResultButtons = false,
-            bool challenge = false, bool challengeHiddenBattle = true)
+            bool challenge = false, bool challengeHiddenBattle = true, int? replayFrameMs = null)
         {
             Directory.CreateDirectory(_directory);
             foreach (var name in new[] { "menu", "skip", "story", "auto_close", "auto_all", "auto_enemy", "continue",
@@ -877,12 +883,16 @@ public sealed partial class AutoProgressFlowTests
             foreach (var name in new[] { "speed_on", "speed_off", "again", "select", "again_close", "failed", "empty", "confirm", "cancel",
                          "no_ap", "level", "reward", "reward_tap", "terrain", "download_hint", "download" })
             {
-                var pixels = TestImageFactory.CreateBgra(64, 48, 0);
+                // 将模拟文字排成横条，保留随机种子和像素总数。这样会像游戏文字一样走精确剪枝，
+                // 避免在纯色回放背景上逐帧穷举，耗尽原本用于核验页面切换的时间。
+                var (width, height) = name is "again" or "select" or "again_close" or "failed" or "empty"
+                    or "no_ap" or "level" or "terrain" or "download_hint" ? (128, 24) : (64, 48);
+                var pixels = TestImageFactory.CreateBgra(width, height, 0);
                 var random = new Random(seed++);
                 for (var i = 0; i < pixels.Length; i += 4)
                     pixels[i] = pixels[i + 1] = pixels[i + 2] = (byte)(random.Next(2) * 255);
                 var path = Path.Combine(_directory, name + ".png");
-                File.WriteAllBytes(path, ImageCodec.EncodePng(pixels, 64, 48));
+                File.WriteAllBytes(path, ImageCodec.EncodePng(pixels, width, height));
                 _paths[name] = path;
             }
             _paths["speed_on"] = ConfigService.ResolvePath("resources/templates/stage/sortie/double_speed_on.png");
@@ -905,7 +915,11 @@ public sealed partial class AutoProgressFlowTests
             _service = new SortieFlowService(automation, matcher, Log, download, _paths["tap"], _paths["speed_on"], _paths["speed_off"],
                 _paths["continue"], _paths["again"], _paths["select"], _paths["again_close"], _paths["failed"], _paths["empty"],
                 _paths["confirm"], _paths["cancel"], _paths["no_ap"], _paths["level"], _paths["reward"], _paths["reward_tap"], .90,
-                _paths["terrain"], _paths["download_hint"]);
+                _paths["terrain"], _paths["download_hint"])
+            {
+                // 用取帧进度模拟回放时间，避免 Debug 识图耗时改变脚本中各次输入的先后关系。
+                ProgressRoundTick = () => replayFrameMs is { } step ? (long)Adb.ScreenshotCount * step : Environment.TickCount64
+            };
             _templates = new(_paths["menu"], _paths["skip"], _paths["story"], _paths["title"], _paths["auto_close"], _paths["auto_all"], _paths["auto_enemy"], _paths["series_close"], _paths["main_title"], _paths["series_title"])
             { Challenge = challenge, ChallengeHiddenBattle = challengeHiddenBattle };
         }

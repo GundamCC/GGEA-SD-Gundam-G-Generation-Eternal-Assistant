@@ -47,12 +47,30 @@ public sealed partial class SortieFlowService
     private static readonly Roi ProgressMenuRoi = new(1595, 0, 325, 100);
     // 标准 1920×1080 画面的右上四分之一；正常轮询与超时恢复共用此区域。
     private static readonly Roi ProgressSkipRoi = new(960, 0, 960, 540);
-    // 雷电 720p 菜单放大后细笔画会变软；在展开菜单的 SKIP 行用文字、箭头与邻近暗底补认。
+    // 剧情和战斗共用顶部栏。SKIP 不能借剧情权限切换开关；MENU 在部分布局与倍速同位，
+    // 必须按当帧字形区分，不能封死整个右上角，也不能用上一帧是否有 AUTO 来判断。
+    private static bool InBattleButton(TemplateMatchResult match, (int X, int Y) center) =>
+        Math.Abs(match.CenterX - center.X) <= 85 && Math.Abs(match.CenterY - center.Y) <= 36;
+
+    private TemplateMatchResult? FindProgressMenu(ProgressTemplateMatcher vision, ScreenImage frame,
+        string path, CancellationToken ct)
+    {
+        var menu = vision.MatchStoryLabel(frame, path, ProgressMenuRoi, StageSortieTemplateThreshold, ct);
+        if (menu is not null && InBattleButton(menu, SpeedButtonCenter) && RecognizeSpeed(frame, ct) is not null)
+            return null;
+        return menu;
+    }
+
     private static TemplateMatchResult? FindProgressSkip(ProgressTemplateMatcher vision, ScreenImage frame,
-        string path, CancellationToken ct) =>
-        vision.Match(frame, path, ProgressSkipRoi, StageSortieTemplateThreshold, ct) ??
-        vision.Match(frame, ConfigService.ResolvePath("resources/templates/stage/sortie/skip_menu_720p.png"),
+        string path, CancellationToken ct)
+    {
+        var skip = vision.MatchStoryLabel(frame, path, ProgressSkipRoi, StageSortieTemplateThreshold, ct);
+        if (skip is not null && !InBattleButton(skip, AutoButtonCenter) && !InBattleButton(skip, SpeedButtonCenter))
+            return skip;
+        // 雷电 720p 另有包含暗底的专属裁片，范围限定在展开菜单的 SKIP 行。
+        return vision.Match(frame, ConfigService.ResolvePath("resources/templates/stage/sortie/skip_menu_720p.png"),
             new Roi(1660, 365, 255, 130), StageSortieTemplateThreshold, ct);
+    }
 
     // 系列完成奖励包正文标题位于画面上部居中，不使用普通页面的左上角标题区域。
     private static readonly Roi SeriesCompleteTitleRoi = new(536, 100, 850, 150);

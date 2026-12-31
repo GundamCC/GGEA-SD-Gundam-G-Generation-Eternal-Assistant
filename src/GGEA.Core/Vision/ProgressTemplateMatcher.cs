@@ -29,6 +29,51 @@ public sealed class ProgressTemplateMatcher : IDisposable
         string? maskPath)
         => TemplateFallback.Match(path, candidate => MatchSingle(screen, candidate, roi, threshold, ct, maskPath), ct);
 
+    /// <summary>剧情 MENU、SKIP 的透明素材只留下白字。连同字间空隙搜索形状，避免闪白或战斗亮光被判成剧情。</summary>
+    internal TemplateMatchResult? MatchStoryLabel(ScreenImage screen, string path, Roi roi, double threshold,
+        CancellationToken ct) => TemplateFallback.Match(path, candidate =>
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ct.ThrowIfCancellationRequested();
+        var template = Load(candidate, null);
+        if (template.Mask is null || template.Count == 0) return null;
+        var width = Math.Min(screen.Width - roi.X, roi.Width) - template.Width;
+        var height = Math.Min(screen.Height - roi.Y, roi.Height) - template.Height;
+        if (width < 0 || height < 0) return null;
+
+        // 只取字形与箭头的包围框，包含笔画间的暗底，排除会随剧情变化的外框和背景。
+        // 在整个搜索区直接按形状选峰值，避免高亮色块抢占唯一一次出现的真实按钮。
+        var box = Cv2.BoundingRect(template.Mask);
+        using var glyph = new Mat(template.Mask, box);
+        using var region = new Mat(GrayFrame(screen, ct),
+            new Rect(roi.X + box.X, roi.Y + box.Y, width + box.Width, height + box.Height));
+        using var scores = new Mat();
+        Cv2.MatchTemplate(region, glyph, scores, TemplateMatchModes.CCoeffNormed);
+        ct.ThrowIfCancellationRequested();
+        Cv2.MinMaxLoc(scores, out _, out var score, out _, out var location);
+        if (!double.IsFinite(score) || score < threshold) return null;
+
+        // 归一化相关性不约束亮度，淡入时还需有清楚的白字和深色间隙才允许点击。
+        using var hit = new Mat(region, new Rect(location.X, location.Y, box.Width, box.Height));
+        var ink = Cv2.Mean(hit, glyph).Val0;
+        var gaps = box.Width * box.Height - template.Count;
+        if (gaps <= 0 || ink < 175 || (Cv2.Sum(hit).Val0 - ink * template.Count) / gaps > 135) return null;
+        return new TemplateMatchResult(new Roi(roi.X + location.X, roi.Y + location.Y,
+            template.Width, template.Height), score);
+    }, ct);
+
+    private Mat GrayFrame(ScreenImage screen, CancellationToken ct)
+    {
+        if (!ReferenceEquals(screen.Bgra, _lastFrame))
+        {
+            _gray?.Dispose();
+            _grayPixels = ToGray(screen.Bgra, ct);
+            _gray = Mat.FromPixelData(screen.Height, screen.Width, MatType.CV_8UC1, _grayPixels);
+            _lastFrame = screen.Bgra;
+        }
+        return _gray!;
+    }
+
     /// <summary>完整验证当前物理素材，复合条件不得跨候选拼接。</summary>
     private TemplateMatchResult? MatchSingle(ScreenImage screen, string path, Roi roi, double threshold, CancellationToken ct, string? maskPath)
     {
@@ -42,14 +87,7 @@ public sealed class ProgressTemplateMatcher : IDisposable
         var right = Math.Min(screen.Width, roi.X + roi.Width);
         var bottom = Math.Min(screen.Height, roi.Y + roi.Height);
         if (right - left < template.Width || bottom - top < template.Height || template.Count == 0) return null;
-        if (!ReferenceEquals(screen.Bgra, _lastFrame))
-        {
-            _gray?.Dispose();
-            _grayPixels = ToGray(screen.Bgra, ct);
-            _gray = Mat.FromPixelData(screen.Height, screen.Width, MatType.CV_8UC1, _grayPixels);
-            _lastFrame = screen.Bgra;
-        }
-        using var region = new Mat(_gray!, new Rect(left, top, right - left, bottom - top));
+        using var region = new Mat(GrayFrame(screen, ct), new Rect(left, top, right - left, bottom - top));
         using var scores = new Mat();
         if (template.Mask is { } mask)
             Cv2.MatchTemplate(region, template.Gray, scores, TemplateMatchModes.SqDiff, mask);

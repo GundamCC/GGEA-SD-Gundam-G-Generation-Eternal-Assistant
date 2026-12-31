@@ -49,6 +49,7 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         var screens = detector.GlobalScreens ?? ownedScreens;
         using var path = new HomeRecoveryPath(screens?.TextOcr);
         var seriesRewardSent = false;
+        var gift = activation is null ? null : new GiftResultDialogRecognizer();
         var itemDetail = activation is null ? null : new ItemDetailDialogRecognizer();
         var pendingSkip = activation is null ? null : new SkipDialogRecovery();
         var development = activation is null ? null : new DevelopmentDialogRecovery(
@@ -95,6 +96,10 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
             }
             var dialog = await Task.Run<(Roi? Button, string Message)?>(() =>
             {
+                if (gift?.ObserveRecovery(frame.Screen, token) is { } reward)
+                    return (reward.Button?.Region, reward.IsList
+                        ? L.Text("已确认礼物页底栏，点击关闭后重新检查主界面。")
+                        : L.Text("已确认礼物领取结果，点击 OK 后重新检查礼物页。"));
                 if (itemDetail.Observe(frame.Screen, token) is { } item)
                     return (item.Close?.Region, L.Text("恢复主界面时发现道具详情，点击关闭后重新确认当前页面。"));
                 if (pendingSkip.Observe(frame.Screen, token) is { } skip)

@@ -78,16 +78,21 @@ public sealed partial class SortieFlowService
 
         if (_speedVerificationSerial == serial)
         {
-            var state = RecognizeSpeed(screen, ct)?.State;
-            if (state == SpeedButtonState.On)
-                _log.Info("二倍速点击后复查：颜色确认已开启。");
-            else if (state == SpeedButtonState.Off)
-                _log.Warn("二倍速点击后复查：仍为关闭，尚未确认开启。");
-            else
-                _log.Info("二倍速点击后复查：按钮消失或颜色不明确，尚未确认开启。");
+            LogSpeedVerification(RecognizeSpeed(screen, ct)?.State ?? SpeedButtonState.Unknown);
             _speedVerificationSerial = null;
         }
         return null;
+    }
+
+    // 刷本与推图共用状态说明，推图待复查的生命周期由本关控制器管理。
+    private void LogSpeedVerification(SpeedButtonState state)
+    {
+        if (state == SpeedButtonState.On)
+            _log.Info("二倍速点击后复查：颜色确认已开启。");
+        else if (state == SpeedButtonState.Off)
+            _log.Warn("二倍速点击后复查：仍为关闭，尚未确认开启。");
+        else
+            _log.Info("二倍速点击后复查：按钮消失或颜色不明确，尚未确认开启。");
     }
 
     /// <summary>空位出击对话框的处理结果。</summary>
