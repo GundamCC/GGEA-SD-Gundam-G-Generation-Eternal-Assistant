@@ -115,16 +115,42 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
         StageNextNodeRecognition? previous = null;
         var verifyOnly = current.State == WorkStageNodeState.Unknown;
         var until = ActiveTickCount + ProgressTimeoutMs;
-        for (var attempt = 0; ; attempt++)
+        var handleReward = CreateRewardHandler(serial, ct);
+        var allowanceUsed = false;
+        var attempts = 0;
+        while (true)
         {
-            var (next, unlocked) = await PageObservation.ReadAsync(async () =>
+            StageNextNodeRecognition? next;
+            if (handleReward is not null && nodes is StageNodeRecognizer recognizer)
             {
-                var screen = await automation.CaptureScreenAsync(serial, ct);
-                return await Task.Run(() => nextRecognizer is HistoryStageNodeRecognizer history
-                    ? history.ObserveNext(screen, work, ct)
-                    : (nextRecognizer.RecognizeNext(screen, work, ct), false), ct);
-            }, ct);
-            if (unlocked) return StageNodeRecognition.AnotherUnlocked;
+                var (png, screen) = await automation.CaptureValidatedAsync(serial, ct);
+                if (await handleReward(screen))
+                {
+                    // 遮挡帧不计入 NEXT 搜索次数。末帧才出现奖励时，也只补一次转场时间。
+                    previous = null;
+                    if (!allowanceUsed)
+                    {
+                        allowanceUsed = true;
+                        until = Math.Max(until, ActiveTickCount + GameTiming.MinimumRecognitionWindowMs);
+                    }
+                    if (!await GameTiming.WaitForNextObservationAsync(until, GameTiming.ConfirmationIntervalMs, ct, ActiveTickCount))
+                        throw await recognizer.RewardTimeoutAsync(serial, png, screen);
+                    continue;
+                }
+                next = await Task.Run(() => nextRecognizer.RecognizeNext(screen, work, ct), ct);
+            }
+            else
+            {
+                bool unlocked;
+                (next, unlocked) = await PageObservation.ReadAsync(async () =>
+                {
+                    var screen = await automation.CaptureScreenAsync(serial, ct);
+                    return await Task.Run(() => nextRecognizer is HistoryStageNodeRecognizer history
+                        ? history.ObserveNext(screen, work, ct)
+                        : (nextRecognizer.RecognizeNext(screen, work, ct), false), ct);
+                }, ct);
+                if (unlocked) return StageNodeRecognition.AnotherUnlocked;
+            }
             if (next is not null)
             {
                 var first = previous;
@@ -202,7 +228,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
             }
             // 已有编号时将未知状态交回外层统一计时，不能每轮再等待一个完整的 NEXT 窗口。
             if (verifyOnly) return current;
-            if (!Challenge && attempt >= 9 || !await GameTiming.WaitForNextObservationAsync(until,
+            if (!Challenge && ++attempts >= 10 || !await GameTiming.WaitForNextObservationAsync(until,
                 previous is null ? options.TitlePollIntervalMs : GameTiming.ConfirmationIntervalMs, ct, ActiveTickCount)) break;
         }
         // NEXT 消失可能是游戏已自动切关。用最后一帧的实际选择收尾，不把进入等待前的旧关当成超时现场。
@@ -219,10 +245,30 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
     private string ChallengeIssue(string serial, StageNodeRecognition? node) =>
         (nodes as StageNodeRecognizer)?.LastFailureReason(serial) ?? StageNodeRecognizer.DescribeChallengeIssue(node);
 
+    // 首次进入作品时，系列奖励可能在选关轨道开始加载后才出现。只在主线推图授权继续，
+    // 同一遮罩仍可见时只等新画面；设备冷却还未结束时仍需保留下一帧的处理机会。
+    private Func<ScreenImage, Task<bool>>? CreateRewardHandler(string serial, CancellationToken ct)
+    {
+        if (nodes is not StageNodeRecognizer { IsMainTrack: true }) return null;
+        var sent = false;
+        return async screen =>
+        {
+            var prompt = await Task.Run(() => automation.TapToNext.RecognizeFullText(screen, ct), ct);
+            if (prompt is null)
+            {
+                sent = false;
+                return false;
+            }
+            if (!sent)
+                sent = await automation.GlobalScreens.SendTapToNextAsync(serial, prompt, ct) == GlobalScreenResult.ActionSent;
+            return true;
+        };
+    }
+
     // 终点证据可结束推图，但不能冒充 AP 略过所需的实际选中项。
     private Task<StageNodeRecognition?> ObserveProgressAsync(string serial, HardStageEntry work, CancellationToken ct) =>
-        work.HasExpert && nodes is StageNodeRecognizer recognizer
-            ? recognizer.ReadNodeAsync(serial, work, ct, forProgress: true)
+        nodes is StageNodeRecognizer recognizer
+            ? recognizer.ReadNodeAsync(serial, work, ct, forProgress: work.HasExpert, handleReward: CreateRewardHandler(serial, ct))
             : nodes.RecognizeSelectedAsync(serial, work, ct);
 
     private async Task<StageNodeRecognition?> ReadProgressNodeAsync(string serial, HardStageEntry work, CancellationToken ct)

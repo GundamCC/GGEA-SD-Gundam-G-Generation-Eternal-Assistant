@@ -61,7 +61,8 @@ public sealed class ScoutService
     public static Roi NoCharactersRegion => new(0, 0, 900, 500);
 
     /// <summary>同帧页面身份确认后的互斥状态：可招募、资源不足或已无可招募角色。</summary>
-    private sealed record ScoutPageState(TemplateMatchResult? Button, bool NoCharacters, bool InsufficientResources = false);
+    private sealed record ScoutPageState(TemplateMatchResult? Button, bool NoCharacters,
+        bool InsufficientResources = false, ScreenImage? Selection = null);
 
     /// <summary>无可招募角色时正常结束；返回招募页后才计入完成轮次，中止和失败不伪装为成功。</summary>
     public async Task<ScoutResult> RunAsync(string serial, ScoutTemplates templates, UiLayout developLayout,
@@ -106,20 +107,53 @@ public sealed class ScoutService
             await automation.TapAsync(serial, page.Button!.CenterX, page.Button.CenterY, ct);
             report(completed, L.Text("已点击招募，正在确认执行提示…"));
             await _delay(GameTiming.RecognitionIntervalMs, ct);
-            // 提示与执行按钮始终匹配同一帧；捕获失败直接撤销确认，不自动重试旧授权。
+            // 首击只打开确认窗。已等过切页时间，只有新帧仍为原角色和原费用时才能补点入口一次。
+            // 任一确认控件出现后不再补点；消费动作始终只由同一帧的完整确认窗授权。
+            var canReopen = true;
+            var last = L.Text("尚未取得确认画面");
             var execute = await WaitAsync(async token =>
             {
-                var png = await CaptureAsync(serial, token, retryOnFailure: false);
-                if (await MatchAsync(png, templates.ExecuteHint, ExecuteHintRegion, 0.85, token) is null) return null;
-                return await MatchAsync(png, templates.Execute, ExecuteRegion, 0.85, token);
-            }, L.Text("招募确认提示与执行按钮"), ct);
+                var frame = await CaptureAsync(serial, token, retryOnFailure: false);
+                // 日文确认文案带透明遮罩，全区搜索可能耗尽本轮等待。先匹配实机居中位置，
+                // 其他布局或素材尺寸不符时在同一截图回退到原区域，不降低阈值。
+                var hint = await MatchAsync(frame, templates.ExecuteHint, new(646, 329, 629, 96), .85, token)
+                    ?? await MatchAsync(frame, templates.ExecuteHint, ExecuteHintRegion, .85, token);
+                var button = await MatchAsync(frame, templates.Execute, new(963, 783, 371, 134), .85, token)
+                    ?? await MatchAsync(frame, templates.Execute, ExecuteRegion, .85, token);
+                if (hint is not null && button is not null) return button;
+                if (hint is not null || button is not null)
+                {
+                    canReopen = false;
+                    last = hint is null ? L.Text("仅见执行按钮") : L.Text("仅见招募确认提示");
+                    return null;
+                }
+                last = L.Text("未见招募确认提示和执行按钮");
+                if (page.Selection is null ||
+                    await MatchAsync(frame, templates.Title, titleRegion, titleThreshold, token) is null ||
+                    await MatchAsync(frame, templates.Button, ButtonRegion, .85, token) is not { } retry)
+                {
+                    canReopen = false;
+                    return null;
+                }
+                if (!SameSelection(page.Selection, frame))
+                    throw new InvalidOperationException(L.Text("无法核对原角色、招募费用或余额，已停止自动招募。"));
+                last = L.Text("仍停留在原招募页");
+                if (!canReopen) return null;
+                canReopen = false;
+                token.ThrowIfCancellationRequested();
+                await automation.TapAsync(serial, retry.CenterX, retry.CenterY, token);
+                report(completed, L.Text("招募页未切换，已复核角色、费用和余额，补点一次招募入口。"));
+                return null;
+            }, L.Text("招募确认提示与执行按钮"), ct, intervalMs: GameTiming.ConfirmationIntervalMs, lastObservation: () => last);
             ct.ThrowIfCancellationRequested();
             await automation.TapAsync(serial, execute.CenterX, execute.CenterY, ct);
             report(completed, L.Text("已点击执行，正在等待招募结果…"));
             // 招募演出中的属性图标会早于继续提示出现，须等到文字可见再点击。
             var next = await WaitAsync(async token =>
-                await automation.TapToNext.RecognizeAsync(await CaptureAsync(serial, token), token, allowRewardIcon: false),
-                L.Text("招募结果 TAP TO NEXT"), ct, awaitingResult: true);
+            {
+                var frame = await CaptureAsync(serial, token);
+                return await Task.Run(() => automation.TapToNext.Recognize(frame, token, allowRewardIcon: false), token);
+            }, L.Text("招募结果 TAP TO NEXT"), ct, awaitingResult: true);
             ct.ThrowIfCancellationRequested();
             await automation.TapAsync(serial, next.CenterX, next.CenterY, ct);
             report(completed, L.Text("已点击 TAP TO NEXT，正在确认返回招募页面…"));
@@ -133,7 +167,8 @@ public sealed class ScoutService
 
     /// <summary>每个识别阶段使用独立超时；截图、匹配和轮询等待均受同一取消令牌约束。</summary>
     private async Task<T> WaitAsync<T>(Func<CancellationToken, Task<T?>> observe,
-        string target, CancellationToken ct, bool awaitingResult = false) where T : class
+        string target, CancellationToken ct, bool awaitingResult = false, int intervalMs = GameTiming.RecognitionIntervalMs,
+        Func<string>? lastObservation = null) where T : class
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(awaitingResult ? GameTiming.ReceiptWindow(_recognitionTimeoutMs) : _recognitionTimeoutMs);
@@ -145,43 +180,71 @@ public sealed class ScoutService
                 var match = await observe(timeout.Token);
                 timeout.Token.ThrowIfCancellationRequested();
                 if (match is not null) return match;
-                await _delay(GameTiming.RecognitionIntervalMs, timeout.Token);
+                await _delay(intervalMs, timeout.Token);
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new TimeoutException(L.Format($"等待{target}超时，已停止自动招募。"));
+            throw new TimeoutException(lastObservation is null ? L.Format($"等待{target}超时，已停止自动招募。")
+                : L.Format($"等待{target}超时，最后观察到{lastObservation()}，已停止自动招募。"));
         }
     }
 
     /// <summary>只读截图保留全局网络错误拦截，不允许全局继续动作抢走招募阶段的点击。</summary>
-    private async Task<byte[]> CaptureAsync(string serial, CancellationToken ct, bool retryOnFailure = true)
+    private async Task<ScreenImage> CaptureAsync(string serial, CancellationToken ct, bool retryOnFailure = true)
     {
-        var png = await automation.ScreenshotAsync(serial, ct, retryOnFailure);
-        var screen = ImageCodec.DecodePng(png);
+        var screen = await automation.CaptureScreenAsync(serial, ct, retryOnFailure);
         if (screen.Width != 1920 || screen.Height != 1080)
             throw new InvalidOperationException(L.Text("招募页面识别需要 1920×1080 横屏，请先调整模拟器分辨率。"));
-        return png;
+        return screen;
+    }
+
+    // 避开列表选中流光和招募按钮动画。分别核对立绘、姓名、所需 CAPITAL 和余额，
+    // 以免单个数字的变化被整张图片稀释。空白、过渡或缺少可核对内容的区域不放行。
+    private static bool SameSelection(ScreenImage before, ScreenImage after)
+    {
+        return Unchanged(new(1115, 220, 400, 300)) && Unchanged(new(1020, 562, 355, 65))
+            && Unchanged(new(1355, 856, 104, 69)) && Unchanged(new(1615, 29, 295, 56));
+
+        bool Unchanged(Roi region)
+        {
+            var light = 0;
+            var dark = 0;
+            var changed = 0;
+            var limit = region.Width * region.Height / 500;
+            var a = before.Bgra;
+            var b = after.Bgra;
+            for (int y = region.Y; y < region.Y + region.Height; y++)
+            for (int x = region.X; x < region.X + region.Width; x++)
+            {
+                var i = (y * before.Width + x) * 4;
+                if (a[i] > 175 && a[i + 1] > 175 && a[i + 2] > 175) light++;
+                if (a[i] < 130 && a[i + 1] < 130 && a[i + 2] < 130) dark++;
+                if ((Math.Abs(a[i] - b[i]) > 32 || Math.Abs(a[i + 1] - b[i + 1]) > 32 ||
+                     Math.Abs(a[i + 2] - b[i + 2]) > 32) && ++changed > limit) return false;
+            }
+            return light >= 80 && dark >= 80;
+        }
     }
 
     /// <summary>在指定帧和区域中匹配，保持同帧多目标确认，不产生额外截图或点击。</summary>
-    private Task<TemplateMatchResult?> MatchAsync(byte[] png, string path, Roi region, double threshold, CancellationToken ct)
-        => automation.MatchImageAsync(png, path, new WaitOptions { Threshold = threshold, Roi = region }, ct);
+    private Task<TemplateMatchResult?> MatchAsync(ScreenImage screen, string path, Roi region, double threshold, CancellationToken ct)
+        => automation.MatchImageAsync(screen, path, new WaitOptions { Threshold = threshold, Roi = region }, ct);
 
     /// <summary>先确认标题和正常按钮；未命中按钮时优先检查同帧空列表，再判断资源不足。</summary>
     private async Task<ScoutPageState?> ObservePageAsync(string serial, string titlePath, string buttonPath,
         Roi titleRegion, double threshold, string? noCharactersPath, string? closedButtonPath, CancellationToken ct)
     {
-        var png = await CaptureAsync(serial, ct);
-        if (await MatchAsync(png, titlePath, titleRegion, threshold, ct) is null) return null;
-        var button = await MatchAsync(png, buttonPath, ButtonRegion, 0.85, ct);
-        if (button is not null) return new ScoutPageState(button, false);
+        var screen = await CaptureAsync(serial, ct);
+        if (await MatchAsync(screen, titlePath, titleRegion, threshold, ct) is null) return null;
+        var button = await MatchAsync(screen, buttonPath, ButtonRegion, 0.85, ct);
+        if (button is not null) return new ScoutPageState(button, false, Selection: screen);
         // 无角色时招募按钮也会变暗，先识别专属空列表证据；调用方仍须连续两帧确认才完成。
         if (noCharactersPath is not null &&
-            await MatchAsync(png, noCharactersPath, NoCharactersRegion, 0.85, ct) is not null)
+            await MatchAsync(screen, noCharactersPath, NoCharactersRegion, 0.85, ct) is not null)
             return new ScoutPageState(null, true);
         if (closedButtonPath is not null &&
-            await MatchAsync(png, closedButtonPath, ButtonRegion, 0.85, ct) is not null)
+            await MatchAsync(screen, closedButtonPath, ButtonRegion, 0.85, ct) is not null)
             return new ScoutPageState(null, false, true);
         return null;
     }

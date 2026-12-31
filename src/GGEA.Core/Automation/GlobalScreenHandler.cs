@@ -119,17 +119,27 @@ public sealed class GlobalScreenHandler : IDisposable
         // 登录奖励/继续目标优先于略过；一帧最多一个动作，不能把略过误报为继续目标完成。
         var skip = match is null && allowSkip ? await RecognizeSkipAsync(png, ct) : null;
         if (match is null && skip is null) return GlobalScreenResult.None;
+        return await SendContinuationAsync(serial, match ?? skip!, match is not null, ct, sessionActive);
+    }
+
+    /// <summary>专属流程已在当前截图核对继续提示，沿用同一设备的全局点击冷却。</summary>
+    internal Task<GlobalScreenResult> SendTapToNextAsync(string serial, TemplateMatchResult match, CancellationToken ct)
+        => SendContinuationAsync(serial, match, true, ct, null);
+
+    private async Task<GlobalScreenResult> SendContinuationAsync(string serial, TemplateMatchResult target,
+        bool tapToNext, CancellationToken ct, Func<bool>? sessionActive)
+    {
+        ct.ThrowIfCancellationRequested();
         if (_lastActionAt.TryGetValue(serial, out var last) && _time.GetElapsedTime(last).TotalMilliseconds < CooldownMs)
             return GlobalScreenResult.Blocked;
 
-        var x = match?.CenterX ?? skip!.CenterX;
-        var y = match?.CenterY ?? skip!.CenterY;
-        ct.ThrowIfCancellationRequested();
+        var x = target.CenterX;
+        var y = target.CenterY;
         if (sessionActive?.Invoke() == false) return GlobalScreenResult.None;
         await _adb.TapAsync(serial, x, y, ct);
         _lastActionAt[serial] = _time.GetTimestamp();
-        _log.Info($"全局检测到 {(match is not null ? "TAP TO NEXT" : "右上角略过")}，已发送点击，等待新截图确认: ({x},{y})");
+        _log.Info($"全局检测到 {(tapToNext ? "TAP TO NEXT" : "右上角略过")}，已发送点击，等待新截图确认: ({x},{y})");
         await Task.Delay(SettleDelayMs, ct);
-        return match is not null ? GlobalScreenResult.ActionSent : GlobalScreenResult.SkipActionSent;
+        return tapToNext ? GlobalScreenResult.ActionSent : GlobalScreenResult.SkipActionSent;
     }
 }

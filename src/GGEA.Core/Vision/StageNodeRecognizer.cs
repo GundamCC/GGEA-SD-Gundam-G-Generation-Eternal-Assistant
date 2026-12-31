@@ -108,6 +108,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
     private readonly RecognitionEvidence? _evidence;
     private readonly StageNodeLayout _layout;
     internal bool IsChallenge => _layout.RedHalo;
+    internal bool IsMainTrack => _layout == StageNodeLayout.Main || _layout == StageNodeLayout.Challenge;
     // 同一识别器由设备任务串行调用；只保留本次观察的失败帧，成功或下一次观察时清除。
     private (RecognitionFrame Frame, string? Reason)? _lastFailure;
 
@@ -149,14 +150,38 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         CancellationToken ct = default) => ReadNodeAsync(serial, work, ct, forProgress: false);
 
     internal async Task<StageNodeRecognition?> ReadNodeAsync(string serial, HardStageEntry work,
-        CancellationToken ct, bool forProgress)
+        CancellationToken ct, bool forProgress, Func<ScreenImage, Task<bool>>? handleReward = null)
     {
         StageNodeRecognition? Observe(ScreenImage frame) => forProgress
             ? RecognizeProgress(frame, work, ct) : RecognizeSelected(frame, work, ct);
         _lastFailure = null;
         var deadline = Environment.TickCount64 + GameTiming.MinimumRecognitionWindowMs;
-        var png = await _adb.ScreenshotAsync(serial, ct);
-        var screen = ImageCodec.DecodePng(png);
+        // 奖励可能晚于入场过渡，甚至插在两帧编号之间。只有推图主动传入处理器，
+        // AP 略过及其他只读调用保持原有边界。整个窗口最多补一次转场时间。
+        var allowanceUsed = false;
+        async Task<(byte[] Png, ScreenImage Screen, bool Interrupted)> CaptureNodeAsync()
+        {
+            var interrupted = false;
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                var bytes = await _adb.ScreenshotAsync(serial, ct);
+                var image = ImageCodec.DecodePng(bytes);
+                if (handleReward is null || !await handleReward(image)) return (bytes, image, interrupted);
+                interrupted = true;
+                if (!allowanceUsed)
+                {
+                    allowanceUsed = true;
+                    deadline = Environment.TickCount64 + GameTiming.MinimumRecognitionWindowMs;
+                }
+                if (Environment.TickCount64 >= deadline)
+                {
+                    throw await RewardTimeoutAsync(serial, bytes, image);
+                }
+                await _delay(GameTiming.ConfirmationIntervalMs, ct);
+            }
+        }
+        var (png, screen, _) = await CaptureNodeAsync();
         var first = Observe(screen);
         // 旧节点、空轨道和新节点可能依次出现。编号和位置须连续一致，不能沿用换关前的状态。
         StageNodeRecognition? prior = null;
@@ -164,14 +189,21 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         for (var poll = 0; ; poll++)
         {
             var remaining = deadline - Environment.TickCount64;
-            var finalConfirmation = remaining <= 0 || poll == intervals;
+            var finalConfirmation = remaining <= 0 || poll >= intervals;
             if (finalConfirmation && first?.Position is null) break;
             // 窗口末帧才首次看清编号时，再用一帧完成核对。不同编号不能重开窗口。
             var pause = finalConfirmation ? GameTiming.ConfirmationIntervalMs : (int)Math.Min(GameTiming.ConfirmationIntervalMs, remaining);
             await _delay(pause, ct);
-            png = await _adb.ScreenshotAsync(serial, ct);
-            screen = ImageCodec.DecodePng(png);
+            bool interrupted;
+            (png, screen, interrupted) = await CaptureNodeAsync();
             var next = Observe(screen);
+            if (interrupted)
+            {
+                // 光圈和编号可能已经换关，不能跨奖励拼接两帧，也不能沿用挑战模式的第三帧证据。
+                prior = null;
+                first = next;
+                continue;
+            }
             if (first is not null && next is not null && SameSelection(first, next))
             {
                 // 挑战的红色台座可能在相邻帧中交替可见。未知不能授权出击，也不能提前结束观察。
@@ -194,6 +226,15 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         // 原因只描述与证据包同一张末帧。观察失败仍返回 null，不能拿单帧编号继续出击。
         _lastFailure = (new(serial, png, screen, []), IsChallenge ? DescribeChallengeIssue(first) : null);
         return null;
+    }
+
+    // 奖励超时后保留实际遮挡帧，禁止再走无 NEXT 时的收尾重读，避免对同一奖励重复输入。
+    internal async Task<InvalidOperationException> RewardTimeoutAsync(string serial, byte[] png, ScreenImage screen)
+    {
+        var reason = L.Text("等待关卡奖励关闭超时，最后一帧仍有 TAP TO NEXT，已停止出击。");
+        _lastFailure = (new(serial, png, screen, []), reason);
+        await SaveLastFailureAsync(serial);
+        return new InvalidOperationException(reason);
     }
 
     // 拖动后的节点横坐标取自完整数字笔画；这里只授权重选，不授权略过或出击。

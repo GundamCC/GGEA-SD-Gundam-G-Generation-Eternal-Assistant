@@ -102,7 +102,9 @@ public sealed partial class StageService
     /// <summary>关卡识别授权关闭完整底部继续文字；复用会话冷却和安全规则，未知帧、略过按钮均不点击。</summary>
     private async Task<byte[]> ClearStageContinuationsAsync(string serial, CancellationToken ct)
     {
-        var deadline = Environment.TickCount64 + Math.Max(0, _options.TitleWaitTimeoutMs);
+        var window = Math.Max(0, _options.TitleWaitTimeoutMs);
+        var deadline = Environment.TickCount64 + window;
+        var firstActionSent = false;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -110,6 +112,13 @@ public sealed partial class StageService
             var result = await _automation.GlobalScreens.HandleContinuationAsync(serial, png, ct,
                 waitingMessage: "确认当前作品关卡", allowSkip: false);
             if (result == GlobalScreenResult.None) return png;
+            // 连续奖励共用设备冷却。首击后再计一次观察时限，避免首帧识别耗时挤掉第二次点击机会。
+            // 后续点击或冷却阻塞都不能续期，以免卡住的遮罩无限延长等待。
+            if (!firstActionSent && result == GlobalScreenResult.ActionSent)
+            {
+                firstActionSent = true;
+                deadline = Environment.TickCount64 + window;
+            }
             // 动作发送或冷却阻塞都不能交给节点识别器；必须用新截图确认遮罩已经消失。
             if (Environment.TickCount64 >= deadline)
             {

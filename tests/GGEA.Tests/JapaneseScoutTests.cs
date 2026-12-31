@@ -24,15 +24,18 @@ public sealed class JapaneseScoutTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
         var completed = 0;
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        var observations = new List<string>();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new ScoutService(automation)
-            .RunAsync("replay", Templates(), Layout(), (count, _) =>
+            .RunAsync("replay", Templates(), Layout(), (count, message) =>
             {
+                observations.Add($"{timer.Elapsed.TotalSeconds:F1}s {message}");
                 completed = count;
                 if (count == 2) limit.Cancel();
             }, ct: limit.Token));
 
-        Assert.False(timeout.IsCancellationRequested);
+        Assert.False(timeout.IsCancellationRequested, string.Join(Environment.NewLine, observations));
         Assert.Equal(2, completed);
         Assert.Equal(6, adb.Taps.Count);
         for (var index = 0; index < 6; index += 3)

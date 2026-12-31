@@ -57,7 +57,6 @@ public sealed class MainScreenDetector
         ConfirmationIntervalMs: GameTiming.ConfirmationIntervalMs);
 
     private readonly ScreenshotCapture _capture;
-    private readonly GlobalScreenHandler? _failureDiagnostics;
     private readonly ConnectionErrorDetector? _connectionErrorDetector;
     private readonly TemplateMatcher _matcher;
     private readonly MainScreenDetectorOptions _options;
@@ -65,7 +64,7 @@ public sealed class MainScreenDetector
 
     /// <summary>等待器读取同一组确认参数，避免表现层复制帧数与间隔。</summary>
     internal MainScreenDetectorOptions Options => _options;
-    internal OnnxTextRecognizer? TextOcr => _failureDiagnostics?.TextOcr;
+    internal GlobalScreenHandler? GlobalScreens { get; }
 
     /// <summary>创建只读检测器；取证和导航由流程服务负责，检测器不保存任何流程状态。</summary>
     public MainScreenDetector(IAdbService adb, TemplateMatcher matcher, IGgeaLog log,
@@ -74,7 +73,7 @@ public sealed class MainScreenDetector
     {
         _capture = new ScreenshotCapture(adb, log);
         // 借用组合根持有的诊断器；只读主界面检测不再创建和持有未使用的继续提示 OCR 会话。
-        _failureDiagnostics = globalScreens;
+        GlobalScreens = globalScreens;
         _connectionErrorDetector = connectionErrorDetector;
         _matcher = matcher;
         _options = options ?? DefaultOptions;
@@ -84,8 +83,8 @@ public sealed class MainScreenDetector
     internal async Task CheckFailureAsync(ScreenImage screen, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (_failureDiagnostics is not null)
-            await _failureDiagnostics.CheckAbnormalScreenAsync(screen, ct);
+        if (GlobalScreens is not null)
+            await GlobalScreens.CheckAbnormalScreenAsync(screen, ct);
         else if (_connectionErrorDetector is not null &&
             await Task.Run(() => _connectionErrorDetector.IsVisible(screen, ct), ct))
             throw new ConnectionErrorException();

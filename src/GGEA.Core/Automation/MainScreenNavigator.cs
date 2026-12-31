@@ -44,7 +44,11 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(timeout);
         var token = budget.Token;
-        using var path = new HomeRecoveryPath(detector.TextOcr);
+        using var ownedScreens = activation is not null && detector.GlobalScreens is null
+            ? new GlobalScreenHandler(adb, log) : null;
+        var screens = detector.GlobalScreens ?? ownedScreens;
+        using var path = new HomeRecoveryPath(screens?.TextOcr);
+        var seriesRewardSent = false;
         var itemDetail = activation is null ? null : new ItemDetailDialogRecognizer();
         var pendingSkip = activation is null ? null : new SkipDialogRecovery();
         var development = activation is null ? null : new DevelopmentDialogRecovery(
@@ -70,6 +74,25 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         {
             if (itemDetail is null || pendingSkip is null || development is null || activationClicked || frame is null)
                 return false;
+            if (screens is not null && SeriesRewardPanel.HasEdges(frame.Screen))
+            {
+                var reward = await Task.Run(() => SeriesRewardPanel.Read(frame.Screen, screens, seriesRewardSent, token), token);
+                if (reward.Visible)
+                {
+                    await detector.CheckFailureAsync(frame.Screen, token);
+                    if (reward.Prompt is { } prompt &&
+                        await screens.SendTapToNextAsync(serial, prompt, token) == GlobalScreenResult.ActionSent)
+                    {
+                        log.Info(L.Text("恢复主界面时已点击系列初始部队奖励的继续提示，等待新画面。"));
+                        seriesRewardSent = true;
+                        AllowTransition();
+                        homeOrigin = null;
+                        lastFrame = null;
+                    }
+                    else await Task.Delay(Math.Max(1, pollIntervalMs), token);
+                    return true;
+                }
+            }
             var dialog = await Task.Run<(Roi? Button, string Message)?>(() =>
             {
                 if (itemDetail.Observe(frame.Screen, token) is { } item)

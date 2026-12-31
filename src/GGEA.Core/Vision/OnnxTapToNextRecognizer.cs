@@ -28,6 +28,15 @@ public sealed class OnnxTapToNextRecognizer(OnnxTextRecognizer ocr, IGgeaLog log
     /// <summary>在同一帧返回提示的可点击位置，避免额外截图改变判断依据。</summary>
     public TemplateMatchResult? Recognize(ScreenImage screen, CancellationToken ct = default,
         RecognitionRegion region = RecognitionRegion.BottomButtons, bool sortieOpening = false, bool allowRewardIcon = true)
+        => RecognizeCore(screen, ct, region, sortieOpening, allowRewardIcon, allowWord: true);
+
+    /// <summary>选关和主动恢复中，地图 NEXT、单个提示词和奖励属性图标都不能授权点击。</summary>
+    internal TemplateMatchResult? RecognizeFullText(ScreenImage screen, CancellationToken ct,
+        RecognitionRegion region = RecognitionRegion.BottomButtons)
+        => RecognizeCore(screen, ct, region, sortieOpening: false, allowRewardIcon: false, allowWord: false);
+
+    private TemplateMatchResult? RecognizeCore(ScreenImage screen, CancellationToken ct, RecognitionRegion region,
+        bool sortieOpening, bool allowRewardIcon, bool allowWord)
     {
         ct.ThrowIfCancellationRequested();
         var roi = RecognitionRegions.Resolve(region, screen.Width, screen.Height);
@@ -51,7 +60,7 @@ public sealed class OnnxTapToNextRecognizer(OnnxTextRecognizer ocr, IGgeaLog log
         if (sortieOpening && matches.Count == 0)
             FindDimOpening(screen, roi, matches, ct);
         ct.ThrowIfCancellationRequested();
-        if (matches.Count == 0 && screen.Width == 1920 && screen.Height == 1080 &&
+        if (allowWord && matches.Count == 0 && screen.Width == 1920 && screen.Height == 1080 &&
             region is RecognitionRegion.BottomButtons or RecognitionRegion.ProgressTapToNext)
         {
             // 避免遮挡字母把整行粘成一个连通块。只在三个词各自的提示位置读取完整词。

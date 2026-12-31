@@ -455,7 +455,7 @@ public sealed partial class AutomationService : IDisposable
     }
 
     /// <summary>与主界面检测共用截图校验和错误语义。</summary>
-    private Task<(byte[] Png, ScreenImage Screen)> CaptureValidatedAsync(string serial, CancellationToken ct)
+    internal Task<(byte[] Png, ScreenImage Screen)> CaptureValidatedAsync(string serial, CancellationToken ct)
         => _capture.CaptureAsync(serial, ct);
 
     /// <summary>恢复入口只处理已识别遮罩；true 仅表示动作已发送，调用方必须重新观察页面。</summary>
