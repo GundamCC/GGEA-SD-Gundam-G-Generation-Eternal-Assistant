@@ -432,6 +432,20 @@ public class StageServiceTests
         Assert.Equal(StagePageState.Unknown, service.Context.PageState);
     }
 
+    /// <summary>EXPERT 占用末端槽位，缺少轨道识别器时不按旧坐标点击。</summary>
+    [Fact]
+    public async Task ExpertEntry_NoTrackReaderRejectsLegacySlots()
+    {
+        var adb = new FakeAdbService(CreateStageMenuPng());
+        var service = CreateService(adb, new FakeStageWorkRecognizer(), new TestLog());
+        var work = new HardStageEntry { Id = 21, HardCount = 4, HasExpert = true };
+        service.Context.SetWorkStageList("serial", StageMapMode.Main, work.Id, 4);
+        var result = await service.SelectHardStageAsync("serial", CreateStageLayout(), [work], work.Id, 3);
+        Assert.Equal(StageNavigationFailure.InvalidContext, result.Failure);
+        Assert.Empty(adb.Taps);
+        Assert.Empty(adb.Swipes);
+    }
+
     /// <summary>只有 1 个 HARD 关卡时，选中流程不应使用五槽位点击。</summary>
     [Fact]
     public async Task SelectHardStageAsync_SingleHardWork_NoSlotTap()

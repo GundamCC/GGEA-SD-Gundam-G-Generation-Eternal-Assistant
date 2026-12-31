@@ -33,7 +33,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
         if (nodes is null) throw new InvalidOperationException("推图节点识别未配置。");
         if (nodes is StageNodeRecognizer recognizer) recognizer.ValidateForProgress();
         // 观察窗口内仍无法确认编号时，交由真实出击入口判断，不能猜测关卡。
-        var node = await ReadSelectedNodeAsync(serial, work, ct);
+        var node = await ReadProgressNodeAsync(serial, work, ct);
         if (afterBattle && node?.State == WorkStageNodeState.Locked)
         {
             log.Info($"关卡战后首次读到 {StageNodeRecognizer.ProgressLabel(node.Kind, work.Track)} {node.Number} 锁定，在当前选关页等待解锁动画并复核。");
@@ -42,7 +42,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
             {
                 await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
                 // 只读取新帧。复用选中节点的多帧确认，不点击 NEXT 或重新进入作品。
-                node = await nodes.RecognizeSelectedAsync(serial, work, ct);
+                node = await ObserveProgressAsync(serial, work, ct);
                 if (node is { NextTrackUnlocked: true }) return node;
                 if (node?.Position is not null && node.State is WorkStageNodeState.Incomplete
                     or WorkStageNodeState.Cleared or WorkStageNodeState.Completed) break;
@@ -51,6 +51,11 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
             log.Info($"关卡战后复核：{label} {node?.Number}，状态 {node?.State ?? WorkStageNodeState.Unknown}。");
         }
         if (node is { NextTrackUnlocked: true }) return node;
+        if (work.HasExpert && node?.Position is null)
+        {
+            if (nodes is StageNodeRecognizer failed) await failed.SaveLastFailureAsync(serial);
+            throw new InvalidOperationException(L.Text("未确认当前主线关卡或最终 HARD 通关状态，已停止出击。"));
+        }
         // 挑战模式与普通主线共用出击按钮。未读到关卡或状态时，不能沿用普通主线的入口回退。
         if (Challenge && (node?.Position is null || node.State == WorkStageNodeState.Unknown))
         {
@@ -87,7 +92,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
         await GameTiming.DelayIfPositiveAsync(GameTiming.ConfirmationIntervalMs, ct);
         var current = await StableObservation.FirstAsync(async () =>
         {
-            var observed = await ReadSelectedNodeAsync(serial, work, ct);
+            var observed = await ReadProgressNodeAsync(serial, work, ct);
             return observed?.Position is not null || observed?.HasPassed == true || observed?.State == WorkStageNodeState.Locked ? observed : null;
         }, GameTiming.MinimumRecognitionWindowMs, ct);
         if (current is null) return StageNodeRecognition.Unidentified;
@@ -129,13 +134,13 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                         out var expected) && expected == next.Position)
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (History && current.Position is { } observed && next.Position.OverallIndex < observed.OverallIndex)
+                    if ((History || work.HasExpert) && current.Position is { } observed && next.Position.OverallIndex < observed.OverallIndex)
                         return current;
                     if (verifyOnly || next.AlreadySelected && next.Position != current.Position)
                     {
                         if (!next.AlreadySelected && next.Position != current.Position) return current;
                         // 不用旧帧或 NEXT 单独授权出击。同关重打仍须由下轮明确的未通过状态触发。
-                        var actual = await ReadSelectedNodeAsync(serial, work, ct);
+                        var actual = await ReadProgressNodeAsync(serial, work, ct);
                         if (actual is { NextTrackUnlocked: true }) return actual;
                         return actual?.Position == next.Position && actual.State != WorkStageNodeState.Unknown
                             ? actual : current;
@@ -148,7 +153,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                             return current;
                         }
                         // NEXT 自带未通关台座证据。再读取当前选择，避免解锁动画期间游戏已经自动切关。
-                        var fresh = await ReadSelectedNodeAsync(serial, work, ct);
+                        var fresh = await ReadProgressNodeAsync(serial, work, ct);
                         if (fresh?.Position == current.Position && fresh.State == WorkStageNodeState.Incomplete)
                             return fresh with { SelectedByNext = true };
                         if (Challenge && fresh?.Position is null)
@@ -166,8 +171,9 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                     for (var confirmation = 0; ; confirmation++)
                     {
                         ct.ThrowIfCancellationRequested();
-                        var selected = await ReadSelectedNodeAsync(serial, work, ct);
+                        var selected = await ReadProgressNodeAsync(serial, work, ct);
                         if (selected is { NextTrackUnlocked: true }) return selected;
+                        if (work.HasExpert && selected?.HasPassed == true && IsFinalNode(selected, work)) return selected;
                         if (selected?.Position == next.Position && (selected.State == WorkStageNodeState.Incomplete || selected.HasPassed))
                             return selected;
                         if (!Challenge && confirmation >= 4 && current.Position is not null && selected?.Position == current.Position)
@@ -192,7 +198,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                 previous is null ? options.TitlePollIntervalMs : GameTiming.ConfirmationIntervalMs, ct, ActiveTickCount)) break;
         }
         // NEXT 消失可能是游戏已自动切关。用最后一帧的实际选择收尾，不把进入等待前的旧关当成超时现场。
-        var final = await ReadSelectedNodeAsync(serial, work, ct);
+        var final = await ReadProgressNodeAsync(serial, work, ct);
         if (final is { NextTrackUnlocked: true }) return final;
         if (final?.Position is { } movedTo && current.Position is { } from && movedTo.OverallIndex > from.OverallIndex &&
             (!Challenge || final.State == WorkStageNodeState.Incomplete || final.HasPassed))
@@ -204,6 +210,18 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
 
     private string ChallengeIssue(string serial, StageNodeRecognition? node) =>
         (nodes as StageNodeRecognizer)?.LastFailureReason(serial) ?? StageNodeRecognizer.DescribeChallengeIssue(node);
+
+    // 终点证据可结束推图，但不能冒充 AP 略过所需的实际选中项。
+    private Task<StageNodeRecognition?> ObserveProgressAsync(string serial, HardStageEntry work, CancellationToken ct) =>
+        work.HasExpert && nodes is StageNodeRecognizer recognizer
+            ? recognizer.ReadNodeAsync(serial, work, ct, forProgress: true)
+            : nodes.RecognizeSelectedAsync(serial, work, ct);
+
+    private async Task<StageNodeRecognition?> ReadProgressNodeAsync(string serial, HardStageEntry work, CancellationToken ct)
+    {
+        await clearContinuations(serial, ct);
+        return await ObserveProgressAsync(serial, work, ct);
+    }
 
     /// <summary>共享继续遮罩处理后读取节点，避免动画或奖励遮挡授权选关。</summary>
     internal async Task<StageNodeRecognition?> ReadSelectedNodeAsync(string serial, HardStageEntry work, CancellationToken ct)

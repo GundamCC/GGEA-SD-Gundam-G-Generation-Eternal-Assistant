@@ -80,7 +80,58 @@ public sealed class HardStageTrackTests
         Assert.Equal(new[] { (255, 728), (348, 728) }, adb.Taps);
     }
 
-    private static async Task<FakeAdbService> Replay(int count, int start, int target, bool success, params Frame[] frames)
+    /// <summary>首次进场和结算回家重开都停在 EXPERT。节点仅一帧可点，旧标题不能冒充点击结果。</summary>
+    [Fact]
+    public async Task ExpertEntry_ApPlanSelectsPassedHardAndResumesOnlyRemainingTargets()
+    {
+        var adb = new FakeAdbService(TestImageFactory.CreateStageMenuPng());
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        var work = new HardStagesService(log).Load(ConfigService.ResolvePath("resources/hard_stages.json"))
+            .HardStages.Single(w => w.Id == 21);
+        var expert = new Frame(null, null, 3, 4, UnmappedHalo: true);
+        var reader = new Reader([
+            expert, expert with { Title = 4, PassedX = 553 }, expert with { Title = 4 }, new(null, 4, 3, 4),
+            expert, expert with { PassedX = 295 }, new(null, 3, 3, 4),
+            expert with { Title = 3, PassedX = 301 }, new(null, 3, 3, 4, 309)
+        ]);
+        var stages = new StageService(automation, new FakeStageWorkRecognizer(), log,
+            new StageNavigationOptions { PageSettleMs = 0, TitlePollIntervalMs = 1 }, reader, reader, new Navigator());
+        var skipped = new List<int>();
+        var service = new ApConsumptionService(stages, (_, _, _) =>
+        {
+            skipped.Add(Assert.IsType<int>(stages.Context.CurrentHardIndex));
+            return Task.FromResult(StageSkipResult.Ok("已结算") with { SettledAtHome = skipped.Count == 1 });
+        }, log);
+        var plan = new ApConsumptionWorkItem { WorkId = work.Id, Work = work.Work, HardCount = work.HardCount, Hard3 = true, Hard4 = true };
+        var result = await service.ExecuteAsync("serial", [plan],
+            new() { Anchors = [new() { Name = "navStage", X = 920, Y = 880 }] },
+            new() { Anchors = [new() { Name = "mainStage", X = 310, Y = 712 }, new() { Name = "stageTitle" }] },
+            new() { Positions = [new() { Id = work.Id }] }, [work]);
+
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(new[] { 4, 3 }, skipped);
+        Assert.Equal(9, reader.ReadCount);
+        Assert.Equal(new[] { (553, 728), (295, 728) }, adb.Taps.Where(p => p.Y == 728));
+        Assert.Empty(adb.Swipes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExpertEntry_StaleTitleWithoutMatchingHardHaloCannotAuthorizeSkip(bool unmapped)
+    {
+        var stale = new Frame(4, null, 3, 4, 572, UnmappedHalo: unmapped);
+        var adb = await Replay(new HardStageEntry { Id = 21, HardCount = 4, HasExpert = true }, 4, 4, false,
+            stale, stale with { PassedX = null });
+        Assert.Equal(new[] { (572, 728) }, adb.Taps);
+        Assert.Empty(adb.Swipes);
+    }
+
+    private static Task<FakeAdbService> Replay(int count, int start, int target, bool success, params Frame[] frames)
+        => Replay(new HardStageEntry { Id = 16, NormalCount = 24, HardCount = count }, start, target, success, frames);
+
+    private static async Task<FakeAdbService> Replay(HardStageEntry work, int start, int target, bool success, params Frame[] frames)
     {
         var adb = new FakeAdbService(TestImageFactory.StageFrame());
         adb.ReadActiveTick = () => adb.ScreenshotCount * 2000L;
@@ -92,7 +143,6 @@ public sealed class HardStageTrackTests
             PageSettleMs = 0, TitleWaitTimeoutMs = 10000, TitlePollIntervalMs = 1
         }, reader, reader);
         var layout = new UiLayout { Anchors = [new() { Name = "stageTitle", X = 1000, Y = 70, Width = 900, Height = 120 }] };
-        var work = new HardStageEntry { Id = 16, NormalCount = 24, HardCount = count };
         service.Context.SetWorkStageList("serial", StageMapMode.Main, work.Id, start);
         var result = await service.SelectHardStageAsync("serial", layout, [work], work.Id, target);
         Assert.Equal(success, result.Success);
@@ -101,17 +151,26 @@ public sealed class HardStageTrackTests
         return adb;
     }
 
-    private sealed record Frame(int? Title, int? Selected, int? First, int? Last, int? PassedX = null);
+    private sealed class Navigator : IWorkLogoNavigator
+    {
+        public Task<WorkLogoNavigationResult> OpenAsync(string serial, UiLayout mainLayout, UiLayout stageLayout,
+            StageWorkPositionsData positions, IReadOnlyList<HardStageEntry> works, HardStageEntry target, CancellationToken ct)
+            => Task.FromResult(new WorkLogoNavigationResult(StageNavigationResult.Ok("已选择作品"), null));
+    }
+
+    private sealed record Frame(int? Title, int? Selected, int? First, int? Last, int? PassedX = null, bool UnmappedHalo = false);
 
     private sealed class Reader(Frame[] frames) : IHardStageTrackReader, IStageTitleRecognizer
     {
         private int _index = -1;
+        public int ReadCount => _index + 1;
         public HardTrackObservation ReadHardTrack(ScreenImage screen, HardStageEntry work, int target, CancellationToken ct)
         {
             _index = Math.Min(_index + 1, frames.Length - 1);
             var frame = frames[_index];
             return new(frame.Selected, frame.First, frame.Last,
-                frame.PassedX is int x ? new Roi(x - 10, 708, 20, 40) : null, false);
+                frame.PassedX is int x ? new Roi(x - 10, 708, 20, 40) : null, false)
+                { UnmappedHalo = frame.UnmappedHalo };
         }
 
         public Task<StageTitleMatch?> RecognizeAsync(string serial, Roi titleRoi, double threshold = .90,

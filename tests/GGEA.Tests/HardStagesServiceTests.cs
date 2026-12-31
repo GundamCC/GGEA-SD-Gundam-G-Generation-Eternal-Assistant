@@ -1,5 +1,7 @@
 using System.IO;
 using GGEA.App.Config;
+using GGEA.App.Tasks;
+using GGEA.App.Vision;
 
 namespace GGEA.Tests;
 
@@ -71,7 +73,7 @@ public class HardStagesServiceTests
         string[] seriesByWorkId =
         [
             "0010", "0810", "0950", "1100", "1250", "1500", "1620", "1440", "2000",
-            "2100", "2190", "2300", "3000", "3100", "3300", "3700", "4000", "4300", "5010", "1750",
+            "2100", "2190", "2300", "3000", "3100", "3300", "3700", "4000", "4300", "5010", "1750", "4200",
         ];
 
         Assert.Equal(seriesByWorkId.Length, data.HardStages.Count);
@@ -88,6 +90,61 @@ public class HardStagesServiceTests
             Assert.Equal("RIFF", System.Text.Encoding.ASCII.GetString(bytes, 0, 4));
             Assert.Equal("WEBP", System.Text.Encoding.ASCII.GetString(bytes, 8, 4));
         }
+    }
+
+    /// <summary>旧方案保持原有 AP 消耗，用户选中新作品后只能略过实际存在的 HARD。</summary>
+    [Fact]
+    public void Reconguista_LegacyPlanKeepsNewHardStagesUnchecked()
+    {
+        var works = new HardStagesService(new TestLog()).Load(ConfigService.ResolvePath("resources/hard_stages.json")).HardStages;
+        var items = works.Select(w => new ApConsumptionWorkItem { WorkId = w.Id, Work = w.Work, HardCount = w.HardCount }).ToList();
+        ApConsumptionPlanner.ApplyProfile(new() { Works = [new() { WorkId = 20, HardStages = [3] }] }, items);
+        Assert.Equal(20, Assert.Single(ApConsumptionPlanner.BuildExecutionPlan(items)).WorkId);
+        var entry = Assert.Single(items, w => w.WorkId == 21);
+        Assert.Equal("Reconguista in G", entry.Work);
+        Assert.Equal(4, entry.HardCount);
+        Assert.False(entry.HasSelectedStage);
+        entry.Hard1 = entry.Hard2 = entry.Hard3 = entry.Hard4 = entry.Hard5 = true;
+        var saved = ApConsumptionPlanner.CreateProfile("主线", items);
+        Assert.Equal(Enumerable.Range(1, entry.HardCount), Assert.Single(saved.Works, w => w.WorkId == 21).HardStages);
+    }
+
+    /// <summary>从普通末关的通关状态继续，只有最后一个 HARD 出现通关标记后才完成作品。</summary>
+    [Theory]
+    [InlineData(15)]
+    [InlineData(16)]
+    public async Task Reconguista_ProgressesFromBossToFinalHard(int observedBoss)
+    {
+        var works = new HardStagesService(new TestLog()).Load(ConfigService.ResolvePath("resources/hard_stages.json")).HardStages;
+        var work = Assert.Single(works, w => w.Id == 21);
+        Assert.True(work.HasExpert);
+        Assert.True(work.ReadNormalFromTrack);
+        Assert.False(WorkStageSequencePlanner.TryGetPosition(work, WorkStageKind.Hard, 5, out _));
+        Assert.False(WorkStageSequencePlanner.TryGetPosition(work, WorkStageKind.Normal, 0, out _));
+        Assert.False(WorkStageSequencePlanner.TryGetPosition(work, WorkStageKind.Normal, 17, out _));
+        Assert.Contains("HARD 4", new AutoProgressTarget(work, null).Summary);
+        StageNodeRecognition Node(WorkStageKind kind, int number, WorkStageNodeState state)
+        {
+            Assert.True(WorkStageSequencePlanner.TryGetPosition(work, kind, number, out var position));
+            return new(400, 800, kind, number, state, position, "主线");
+        }
+        var stages = new Queue<StageNodeRecognition>(Enumerable.Range(1, work.HardCount)
+            .Select(n => Node(WorkStageKind.Hard, n, WorkStageNodeState.Incomplete)));
+        stages.Enqueue(Node(WorkStageKind.Hard, work.HardCount, WorkStageNodeState.Completed));
+        var runner = new AutoProgressRunner(
+            (_, _) => Task.FromResult(Node(WorkStageKind.Boss, observedBoss, WorkStageNodeState.Cleared)),
+            (_, _) => Task.FromResult(stages.Dequeue()),
+            (node, _) =>
+            {
+                Assert.Equal(WorkStageKind.Hard, node.Kind);
+                return Task.FromResult(new AutoProgressBattleResult(true, "结算"));
+            });
+        var messages = new List<string>();
+        var result = await runner.RunAsync([work], messages.Add, default);
+        Assert.True(result.Completed, result.Message);
+        Assert.DoesNotContain(messages, text => text.Contains("/20"));
+        Assert.Equal(work.HardCount, result.CompletedStages);
+        Assert.Empty(stages);
     }
 
     /// <summary>测试用临时目录，自动清理。</summary>

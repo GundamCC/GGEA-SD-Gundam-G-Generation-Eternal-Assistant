@@ -82,6 +82,16 @@ public sealed class ResourceResolver
         return File.Exists(localized) ? localized : Asset("common", relative);
     }
 
+    /// <summary>旧安装的坐标文件可能先于当前版本目录命中。只有默认路径允许从随包坐标补充新作品。</summary>
+    internal bool IsStandardStagePositionFile(string path)
+    {
+        const string name = "stage_work_positions.json";
+        var file = FullPath(path);
+        return file.Equals(Path.Combine(_root, "common", name), FileSystemPaths.Comparison) ||
+            file.Equals(Path.Combine(_userResources, name), FileSystemPaths.Comparison) ||
+            file.Equals(Path.Combine(_userResources, "common", name), FileSystemPaths.Comparison);
+    }
+
     /// <summary>识图候选按语言、通用顺序返回；通用只补试一次，外部路径不参与语言回退。</summary>
     public IEnumerable<string> TemplateCandidates(string path)
     {

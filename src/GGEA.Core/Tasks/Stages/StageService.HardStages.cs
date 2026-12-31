@@ -11,7 +11,7 @@ public sealed partial class StageService
     internal readonly record struct HardStageObservation(bool Success, int? HardIndex, string Message, StageNodeRecognition? Node = null);
 
     /// <summary>
-    /// 进入作品关卡页后优先识别当前 HARD STAGE 标题。
+    /// 进入作品关卡页后优先识别当前 HARD STAGE 标题，含 EXPERT 的主线按轨道光圈确认。
     /// 首次进入可能停在 HARD 1，也可能选中末关；标题只代表当前选择。
     /// 标题未命中时改为具体关卡识别并向调用方报告，不再擅自返回或点击其他节点。
     /// </summary>
@@ -19,10 +19,14 @@ public sealed partial class StageService
         string serial,
         UiLayout stageLayout,
         HardStageEntry work,
-        CancellationToken ct)
+        CancellationToken ct,
+        int? expectedHardIndex = null)
     {
-        await ClearStageContinuationsAsync(serial, ct);
-        if (_titleRecognizer is null)
+        var trackReader = work.HasExpert ? _nodeRecognizer as IHardStageTrackReader : null;
+        if (work.HasExpert && trackReader is null)
+            return new(false, null, L.Format($"无法确定 {work.Work} 当前 HARD 关卡"));
+        if (trackReader is null) await ClearStageContinuationsAsync(serial, ct);
+        if (_titleRecognizer is null && trackReader is null)
         {
             return new(true, null, "未启用标题识别");
         }
@@ -30,7 +34,7 @@ public sealed partial class StageService
         var title = stageLayout.Require("stageTitle", "关卡布局缺少 stageTitle 锚点");
         // 作品详情页已经由“选择”按钮确认；标题连续未命中时不必等待完整 15 秒，
         // 及时切换到用户校准过的左侧关卡轨道识别流程。
-        var titleWaitMs = _nodeRecognizer is null
+        var titleWaitMs = _nodeRecognizer is null || trackReader is not null
             ? _options.TitleWaitTimeoutMs
             : Math.Min(_options.TitleWaitTimeoutMs, _options.TitleNodeFallbackWaitMs);
         var deadline = Environment.TickCount64 + Math.Max(0, titleWaitMs);
@@ -38,12 +42,26 @@ public sealed partial class StageService
         while (Environment.TickCount64 < deadline)
         {
             ct.ThrowIfCancellationRequested();
-            await ClearStageContinuationsAsync(serial, ct);
-            match = await _titleRecognizer.RecognizeAsync(serial, title.Roi, ct: ct);
-            if (match is not null) break;
+            var png = await ClearStageContinuationsAsync(serial, ct);
+            if (trackReader is not null)
+            {
+                // 进场可能停在 EXPERT，看到真实 HARD 编号即可交给选关。结算后只能确认原目标。
+                var selected = await ReadMainHardTrackAsync(serial, ImageCodec.DecodePng(png), title.Roi, work,
+                    expectedHardIndex ?? work.HardCount, trackReader, ct);
+                if (expectedHardIndex.HasValue ? selected.Matches : !selected.Conflict && selected.Track.First.HasValue)
+                    return new(true, selected.Current, selected.Describe());
+            }
+            else
+            {
+                match = await _titleRecognizer!.RecognizeAsync(serial, title.Roi, ct: ct);
+                if (match is not null) break;
+            }
 
             await Task.Delay(Math.Max(0, _options.TitlePollIntervalMs), ct);
         }
+
+        if (trackReader is not null && expectedHardIndex is int expected)
+            return new(false, null, L.Format($"无法确认 HARD {expected} 已通关，已停止选关。"));
 
         if (match is not null && match.HardIndex is >= 1 && match.HardIndex <= work.HardCount)
         {
@@ -127,6 +145,11 @@ public sealed partial class StageService
         // 主线只有一个 HARD 时也要检查是否已通关，不能凭入场编号授权略过。
         if (!_endAligned && _nodeRecognizer is IHardStageTrackReader track)
             return await SelectOnHardTrackAsync(serial, stageLayout, work, targetHardIndex, track, ct);
+
+        // 末端含 EXPERT 时，旧槽位公式会将整排 HARD 坐标向右错移。
+        if (work.HasExpert)
+            return StageNavigationResult.Fail(StageNavigationFailure.InvalidContext,
+                L.Format($"无法确定 {work.Work} 当前 HARD 关卡"));
 
         // 兼容无法使用五槽位映射的旧单关入口。
         if (work.HardCount == 1)
@@ -513,8 +536,8 @@ public sealed partial class StageService
         int expectedHardIndex,
         CancellationToken ct = default)
     {
-        var confirmed = await ReadCurrentHardStageAsync(serial, stageLayout, work, ct);
-        if (!confirmed.Success)
+        var confirmed = await ReadCurrentHardStageAsync(serial, stageLayout, work, ct, expectedHardIndex);
+        if (!confirmed.Success && !work.HasExpert)
             confirmed = await ReadCurrentHardStageAsync(serial, stageLayout, work, ct);
         if (!confirmed.Success || confirmed.HardIndex != expectedHardIndex)
         {

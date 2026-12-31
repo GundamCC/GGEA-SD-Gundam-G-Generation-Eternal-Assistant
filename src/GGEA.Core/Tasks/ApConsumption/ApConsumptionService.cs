@@ -158,7 +158,8 @@ public sealed class ApConsumptionService
                 return Interrupt(L.Format($"作品配置缺失: id={item.WorkId}"));
             }
 
-            if (work is not null && _stageService.Context.CurrentHardIndex is null)
+            // 有 EXPERT 的作品进场时允许尚未选中 HARD，随后仍须从轨道确认已通过的目标。
+            if (work is { HasExpert: false } && _stageService.Context.CurrentHardIndex is null)
             {
                 var observed = await _stageService.ReadCurrentHardStageAsync(serial, stageLayout, work, ct);
                 if (!observed.Success || observed.HardIndex is not int confirmed)
@@ -177,7 +178,7 @@ public sealed class ApConsumptionService
                     var reopened = await OpenWorkAsync();
                     if (!reopened.Success)
                         return Interrupt(L.Format($"进入 {item.Work} 失败: {reopened.Message}"));
-                    if (!item.IsHistory && _stageService.Context.CurrentHardIndex is null)
+                    if (work is { HasExpert: false } && _stageService.Context.CurrentHardIndex is null)
                         return Interrupt(L.Format($"无法确定 {item.Work} 当前 HARD 关卡"));
                     enterFromHome = false;
                 }

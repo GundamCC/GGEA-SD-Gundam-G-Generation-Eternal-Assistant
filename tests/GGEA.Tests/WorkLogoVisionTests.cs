@@ -65,6 +65,31 @@ public sealed class WorkLogoVisionTests
         Assert.DoesNotContain(observation.Works, w => w.WorkId == 20);
     }
 
+    /// <summary>用随包透明素材分别渲染地图与详情，确认 G 复国不会与同样带 G 的机动武斗传互认。</summary>
+    [Theory]
+    [InlineData(21, 0)]
+    [InlineData(21, 192)]
+    [InlineData(9, 0)]
+    public void Reconguista_IdentifiesCanvasAndOverview(int displayed, int background)
+    {
+        var (vision, works, resources) = CreateVision();
+        var target = works.Single(w => w.Id == 21);
+        var work = works.Single(w => w.Id == displayed);
+        var logo = ConfigService.ResolvePath(Path.Combine(resources, "templates/logo", work.Screenshot));
+        var canvas = TestImageFactory.CreateBgra(1920, 1080, 120);
+        PasteRenderedLogo(canvas, logo, 850, 400, .417, background);
+        var map = vision.Inspect(ImageCodec.EncodePng(canvas, 1920, 1080), target, works);
+        Assert.True(map.Works.Any(w => w.WorkId == displayed && w.Confidence >= .80), map.Diagnostic);
+        Assert.DoesNotContain(map.Works, w => w.WorkId == (displayed == 21 ? 9 : 21));
+
+        var overview = TestImageFactory.CreateBgra(1920, 1080, 0);
+        PasteRenderedLogo(overview, logo, 160, 140);
+        Paste(overview, Path.Combine(resources, "templates/stage/select.png"), 1494, 831);
+        var detail = vision.Inspect(ImageCodec.EncodePng(overview, 1920, 1080), target, works);
+        Assert.NotNull(detail.SelectButton);
+        Assert.Equal(displayed == 21, detail.TargetTitleVisible);
+    }
+
     /// <summary>实机 Recollection 标题不可因共用 SEED 主体而被同位置竞争拒绝。</summary>
     [Theory]
     [InlineData(1280, 720)]
@@ -134,8 +159,8 @@ public sealed class WorkLogoVisionTests
         Assert.DoesNotContain(result.Works, w => w.WorkId == (displayed == 13 ? 15 : 13));
     }
 
-    /// <summary>测试专用黑底透明合成，使用原素材生成详情标题，不依赖模拟器或新识别素材。</summary>
-    private static void PasteRenderedLogo(byte[] pixels, string path, int x, int y, double scale = .445)
+    /// <summary>测试专用透明合成，使用原素材复现不同底色上的画布和详情标题。</summary>
+    private static void PasteRenderedLogo(byte[] pixels, string path, int x, int y, double scale = .445, int background = 0)
     {
         using var original = Cv2.ImRead(path, ImreadModes.Unchanged);
         var height = original.Height;
@@ -145,8 +170,8 @@ public sealed class WorkLogoVisionTests
             for (var col = 0; col < width; col++)
             {
                 var pixel = original.At<Vec4b>(row, col);
-                composited.Set(row, col, new Vec4b((byte)(pixel.Item0 * pixel.Item3 / 255),
-                    (byte)(pixel.Item1 * pixel.Item3 / 255), (byte)(pixel.Item2 * pixel.Item3 / 255), 255));
+                byte Composite(byte channel) => (byte)((channel * pixel.Item3 + background * (255 - pixel.Item3)) / 255);
+                composited.Set(row, col, new Vec4b(Composite(pixel.Item0), Composite(pixel.Item1), Composite(pixel.Item2), 255));
             }
         using var scaled = new Mat();
         Cv2.Resize(composited, scaled, new Size((int)Math.Round(original.Width * scale),

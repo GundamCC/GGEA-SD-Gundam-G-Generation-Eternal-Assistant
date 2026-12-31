@@ -8,6 +8,17 @@ namespace GGEA.App.Tasks;
 
 public sealed partial class StageService
 {
+    /// <summary>主线进场、选关与结算共用同一帧的轨道和标题，避免把切关前的标题配给新节点。</summary>
+    private async Task<HardTrackSelection> ReadMainHardTrackAsync(string serial, ScreenImage screen, Roi titleRoi,
+        HardStageEntry work, int target, IHardStageTrackReader reader, CancellationToken ct)
+    {
+        var track = await Task.Run(() => reader.ReadHardTrack(screen, work, target, ct), ct);
+        var title = _titleRecognizer is OnnxStageTitleRecognizer ocr
+            ? await Task.Run(() => ocr.Recognize(screen, titleRoi, ct), ct)
+            : _titleRecognizer is null ? null : await _titleRecognizer.RecognizeAsync(serial, titleRoi, ct: ct);
+        return new(work.Id, title?.HardIndex, track, work.HardCount, target, HasExpert: work.HasExpert);
+    }
+
     /// <summary>默认选择和轨道偏移相互独立。只点当帧已通关的目标，用操作后新帧确认实际选择。</summary>
     internal async Task<StageNavigationResult> SelectOnHardTrackAsync(string serial, UiLayout layout,
         HardStageEntry work, int target, IHardStageTrackReader reader, CancellationToken ct,
@@ -34,18 +45,10 @@ public sealed partial class StageService
         {
             var png = await ClearStageContinuationsAsync(serial, ct);
             var screen = ImageCodec.DecodePng(png);
-            HardTrackSelection selection;
-            if (history is not null)
-                selection = await Task.Run(() => HardTrackSelection.ReadHistory(screen, work, target, reader,
-                    history, _automation.GlobalScreens.TextOcr, ct), ct);
-            else
-            {
-                var mainTrack = await Task.Run(() => reader.ReadHardTrack(screen, work, target, ct), ct);
-                var title = _titleRecognizer is OnnxStageTitleRecognizer ocr
-                    ? await Task.Run(() => ocr.Recognize(screen, titleRoi, ct), ct)
-                    : _titleRecognizer is null ? null : await _titleRecognizer.RecognizeAsync(serial, titleRoi, ct: ct);
-                selection = new(work.Id, title?.HardIndex, mainTrack, work.HardCount, target);
-            }
+            var selection = history is not null
+                ? await Task.Run(() => HardTrackSelection.ReadHistory(screen, work, target, reader,
+                    history, _automation.GlobalScreens.TextOcr, ct), ct)
+                : await ReadMainHardTrackAsync(serial, screen, titleRoi, work, target, reader, ct);
             if (selection.WorkId.HasValue && selection.WorkId != work.Id)
                 return StageNavigationResult.Fail(StageNavigationFailure.InvalidContext,
                     L.Text("历史作品身份或当前页面不符，停止后续点击。"));

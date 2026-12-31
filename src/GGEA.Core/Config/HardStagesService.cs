@@ -40,6 +40,7 @@ public sealed class HardStagesService
             {
                 if (string.IsNullOrWhiteSpace(entry.Work) ||
                     string.IsNullOrWhiteSpace(entry.Screenshot) ||
+                    entry.ReadNormalFromTrack && (entry.NormalNumberLimit is < 1 or > 99 || entry.SideStories != 0) ||
                     entry.SideStories < 0 ||
                     entry.HardCount is < 1 or > 5)
                 {

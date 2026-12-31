@@ -159,6 +159,15 @@
                            "sideStories": 0,
                            "hardCount":  3,
                            "screenshot":  "logo_l_series_1750.webp"
+                       },
+                       {
+                           "id":  21,
+                           "work":  "Reconguista in G",
+                           "normalNumberLimit": 16,
+                           "sideStories": 0,
+                           "hardCount":  4,
+                           "hasExpert": true,
+                           "screenshot":  "logo_l_series_4200.webp"
                        }
                    ]
 }

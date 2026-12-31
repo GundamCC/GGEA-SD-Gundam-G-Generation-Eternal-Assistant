@@ -11,6 +11,67 @@ public sealed class StageNodeRecognizerTests : IDisposable
     private static readonly string Templates = Path.Combine(AppContext.BaseDirectory, "resources/common/templates/stage/node_states");
     private readonly OnnxStageNumberRecognizer _ocr = new();
 
+    /// <summary>复用实际选中光圈、NEXT 和通关标记，只注入编号与标签缺失，模拟末端编号重置的歧义。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExpertTail_ResetNumberCannotAuthorizeNormalOne(bool passed)
+    {
+        var frame = Rail("hard3-1-mumu16416");
+        // 最右一关的标签不可辨，左侧保留独立 HARD 标签。移除其通关标记后不能仅凭末端布局完成作品。
+        TestImageFactory.PasteColoredBlock(frame.Bgra, 1920, 150, 55, 715, 634, 0, 0, 0);
+        if (!passed) TestImageFactory.PasteColoredBlock(frame.Bgra, 1920, 184, 84, 508, 812, 0, 0, 0);
+        var work = new HardStageEntry { NormalNumberLimit = 16, HardCount = 4, HasExpert = true };
+        using var reader = new StageNodeRecognizer(new FakeAdbService([]), new TemplateMatcher(), new TestLog(), Templates,
+            numberRecognizer: new RailNumbers((409, 703, 3), (600, 643, 4), (790, 703, 1)));
+        Assert.Null(reader.RecognizeSelected(frame, work));
+        Assert.Null(reader.RecognizeNext(frame, work));
+        var progress = reader.RecognizeProgress(frame, work, default);
+        if (passed)
+        {
+            Assert.Equal(WorkStageKind.Hard, progress?.Kind);
+            Assert.Equal(4, progress!.Number);
+            Assert.True(progress.HasPassed);
+        }
+        else Assert.Null(progress);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExpertTail_FirstNormalHasNextNumberOrLockedPedestalOnTheRight(bool dim)
+    {
+        var frame = Rail("normal6-gundamx");
+        var work = new HardStageEntry { NormalNumberLimit = 16, HardCount = 4, HasExpert = true };
+        // 亮字分支只遮住相邻白锁，保留左侧选中台座完整的黄色外环。
+        if (!dim) TestImageFactory.PasteColoredBlock(frame.Bgra, 1920, 40, 42, 680, 840, 0, 0, 0);
+        using var reader = new StageNodeRecognizer(new FakeAdbService([]), new TemplateMatcher(), new TestLog(), Templates,
+            numberRecognizer: dim ? new RailNumbers((510, 642, 1)) : new RailNumbers((510, 642, 1), (700, 702, 2)));
+        var first = new WorkStagePosition(WorkStageKind.Normal, 1, 1);
+        Assert.Equal(first, reader.RecognizeProgress(frame, work, default)?.Position);
+        Assert.Equal(first, reader.RecognizeNext(frame, work)?.Position);
+    }
+
+    private static ScreenImage Rail(string fixture)
+    {
+        var frame = new ScreenImage { Width = 1920, Height = 1080, Bgra = TestImageFactory.CreateBgra(1920, 1080, 0) };
+        Paste(frame, ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,
+            "Fixtures", "StageNodes", fixture + ".png"))), 0, 400);
+        return frame;
+    }
+
+    private sealed class RailNumbers(params (int X, int Y, int Number)[] nodes) : IStageNumberRecognizer
+    {
+        public void Validate() { }
+        public StageNumberRecognition Recognize(ScreenImage screen, Roi roi, int selectedCenterX, CancellationToken ct = default)
+        {
+            foreach (var (x, y, number) in nodes)
+                if (Math.Abs(selectedCenterX - x) <= 26)
+                    return new(number, "测试编号", new Roi(x - 13, y, 26, 50));
+            return new(null, "无编号");
+        }
+    }
+
     /// <summary>将实机 CLEAR 字形放到已知选中节点的状态区；此为明确合成的状态回归，不冒充实机选关截图。</summary>
     [Theory]
     [InlineData(false, WorkStageNodeState.Cleared)]

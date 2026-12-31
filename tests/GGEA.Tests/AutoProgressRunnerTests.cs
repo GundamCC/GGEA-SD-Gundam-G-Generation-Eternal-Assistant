@@ -10,6 +10,45 @@ public sealed class AutoProgressRunnerTests
 {
     private static readonly HardStageEntry Work = new() { Id = 1, Work = "测试作品", NormalCount = 2, HardCount = 1 };
 
+    [Fact]
+    public async Task ExpertTail_MissingSelectionDoesNotStartBattle()
+    {
+        var work = new HardStageEntry { NormalNumberLimit = 16, HardCount = 4, HasExpert = true };
+        var sorties = 0;
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(StageNodeRecognition.Unidentified),
+            (_, _) => Task.FromResult(StageNodeRecognition.Unidentified), (_, _) =>
+            {
+                sorties++;
+                return Task.FromResult(new AutoProgressBattleResult(false, "缺号不应出击"));
+            }) { ProgressTimeoutMs = 0 };
+
+        var result = await runner.RunAsync([work], _ => { }, default);
+
+        Assert.False(result.Completed);
+        Assert.Contains("等待关卡推进超时", result.Message);
+        Assert.Equal(0, sorties);
+    }
+
+    [Fact]
+    public async Task ExpertTail_ConfirmedHardFinishesWithoutReportingLimitAsTotal()
+    {
+        var work = new HardStageEntry { Work = "Reconguista in G", NormalNumberLimit = 16, HardCount = 4, HasExpert = true };
+        Assert.True(WorkStageSequencePlanner.TryGetPosition(work, WorkStageKind.Hard, 4, out var final));
+        StageNodeRecognition LastHard(WorkStageNodeState state) =>
+            new(600, 668, WorkStageKind.Hard, 4, state, final, "最终 HARD");
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(LastHard(WorkStageNodeState.Incomplete)),
+            (_, _) => Task.FromResult(LastHard(WorkStageNodeState.Completed)),
+            (_, _) => Task.FromResult(new AutoProgressBattleResult(true, "结算")));
+        var logs = new List<string>();
+
+        var result = await runner.RunAsync([work], logs.Add, default);
+
+        Assert.True(result.Completed, result.Message);
+        Assert.Equal(1, result.CompletedStages);
+        Assert.Contains(logs, line => line.Contains("4，准备出击。"));
+        Assert.DoesNotContain(logs, line => line.Contains("/20"));
+    }
+
     /// <summary>ZZ 挑战从 NORMAL 2 打到 12，读 13 时中断。仅前十场已有可核实的推进证据。</summary>
     [Fact]
     public async Task ChallengeReadFailureKeepsConfirmedBattlesButNotLastSettlement()

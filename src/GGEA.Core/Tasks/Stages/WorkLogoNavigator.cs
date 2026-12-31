@@ -79,6 +79,7 @@ public sealed class WorkLogoNavigator : IWorkLogoNavigator
         var targetPosition = positions.Find(target.Id);
         if (targetPosition is null)
             return Fail("目标作品缺少地图坐标");
+        var searchFrom = targetPosition.SearchFromId;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(Math.Max(1, _options.LogoNavigationTimeoutMs));
         var token = timeout.Token;
@@ -99,6 +100,7 @@ public sealed class WorkLogoNavigator : IWorkLogoNavigator
         long? lastContinuationAt = null;
         // 只比较截图测得的偏移；边界或吞手势时停止重复拖动，交给有限等待与恢复。
         double? swipeOffset = null;
+        int? coveredLogoX = null;
         var swipeStalled = false;
         var capacity = new DownloadCapacityWatch(_automation, _log);
         long? downloadStarted = null;
@@ -277,17 +279,19 @@ public sealed class WorkLogoNavigator : IWorkLogoNavigator
                     waitingReported = false;
                     continue;
                 }
-                var visible = state.Works.Where(match => positions.Find(match.WorkId) is not null).ToList();
+                // 借用前置作品坐标的 Logo 只可作为当前目标，不能给其他作品提供偏移。
+                var visible = state.Works.Where(match => match.WorkId == target.Id ||
+                    positions.Find(match.WorkId) is { SearchFromId: null }).ToList();
                 var found = visible.Where(match => match.WorkId == target.Id)
                     .OrderByDescending(match => match.Confidence).FirstOrDefault();
                 if (found is not null)
                 {
-                    measuredOffset = targetPosition.CanvasX - found.X;
-                    CheckSwipeProgress(measuredOffset.Value);
+                    measuredOffset = searchFrom.HasValue ? null : targetPosition.CanvasX - found.X;
+                    if (measuredOffset.HasValue) CheckSwipeProgress(measuredOffset.Value);
                     if (IsSafeClick(found.X, found.Y))
                     {
-                        // 挑战地图只有拖动后的惯性会改变落点，静止入口直接取当帧识别到的作品。
-                        if ((challenge && !afterSwipe) ||
+                        // 挑战地图和从前置作品查找的入口直接取静止画面中的目标。拖动后核对惯性位移。
+                        if (((challenge || searchFrom.HasValue) && !afterSwipe) ||
                             (previous is not null && Math.Abs(previous.X - found.X) <= 5 && Math.Abs(previous.Y - found.Y) <= 5))
                         {
                             await _automation.TapAsync(serial, found.X, found.Y, token);
@@ -308,9 +312,11 @@ public sealed class WorkLogoNavigator : IWorkLogoNavigator
                         continue;
                     }
                     // 左下方被固定入口覆盖时，将目标移向屏幕右侧，绝不点击挑战/历史入口。
-                    if (!swipeStalled)
+                    // 没有实测坐标时，只用被遮挡的 Logo 自身判断避让手势是否生效。
+                    if (!swipeStalled && (coveredLogoX is null || Math.Abs(coveredLogoX.Value - found.X) > 10))
                     {
                         swipeOffset = measuredOffset;
+                        coveredLogoX = searchFrom.HasValue ? found.X : null;
                         await ShiftTowardAsync(serial, found.X - 1100, token);
                         afterSwipe = true;
                         previous = null;
@@ -323,23 +329,30 @@ public sealed class WorkLogoNavigator : IWorkLogoNavigator
                 previous = null;
                 if (found is null && visible.Count > 0)
                 {
-                    var anchor = visible.OrderByDescending(match => match.Confidence).First();
+                    var anchor = visible.OrderByDescending(match => match.WorkId == searchFrom)
+                        .ThenByDescending(match => match.Confidence).First();
                     var position = positions.Find(anchor.WorkId)!;
                     measuredOffset = position.CanvasX - anchor.X;
                     CheckSwipeProgress(measuredOffset.Value);
                     var expectedX = targetPosition.CanvasX - measuredOffset.Value;
-                    _log.Info($"根据作品 {anchor.WorkId}（{anchor.Confidence:F3}）重新定位 {target.Id}，预计 X={expectedX:F0}");
+                    _log.Info($"根据作品 {anchor.WorkId}（{anchor.Confidence:F3}）重新定位 {searchFrom ?? target.Id}，预计 X={expectedX:F0}");
                     // 预计已在画面内部就等待识别，不强求居中；初代位于地图左端，无法移到 X=1100。
                     // 预测位置只决定是否继续拖动，绝不授权点击。
                     // 左下固定入口上方还有奖励提示，且 Logo 有面积：配置中心 Y=770 的
                     // 00 也会被遮住。此保守区域仅授权避让手势，不扩大禁点区或授权预测点击。
                     var possiblyCovered = expectedX < 820 && targetPosition.CanvasY >= 730;
-                    if (!swipeStalled && (expectedX < 300 || expectedX > 1600 || possiblyCovered))
+                    // 新篇章以解锁前置为搜索起点，让前置靠左显示，留出右侧邻接区域。
+                    // 实际位置依然只取目标 Logo。未出现时沿用原有等待、重试和超时上限。
+                    var needsShift = searchFrom.HasValue
+                        ? expectedX < 120 || expectedX > 750
+                        : expectedX < 300 || expectedX > 1600 || possiblyCovered;
+                    if (!swipeStalled && needsShift)
                     {
                         if (possiblyCovered)
                             _log.Info($"作品 {target.Id} 预计位于左下遮挡区域（X={expectedX:F0},Y={targetPosition.CanvasY}），先向右移出遮挡再识别");
                         swipeOffset = measuredOffset;
-                        await ShiftTowardAsync(serial, expectedX - 1100, token);
+                        coveredLogoX = null;
+                        await ShiftTowardAsync(serial, expectedX - (searchFrom.HasValue ? 450 : 1100), token);
                         afterSwipe = true;
                         observationStarted = _time.GetTimestamp();
                         waitingReported = false;
@@ -402,6 +415,7 @@ public sealed class WorkLogoNavigator : IWorkLogoNavigator
                 mainSeen = false;
                 afterSwipe = false;
                 searchedLeft = false;
+                coveredLogoX = null;
                 swipeOffset = null;
                 swipeStalled = false;
                 lastMissingFrame = null;

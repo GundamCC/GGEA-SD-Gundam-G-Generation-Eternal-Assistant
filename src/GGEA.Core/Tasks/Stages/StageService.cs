@@ -386,6 +386,7 @@ public sealed partial class StageService
             return await HandleMissingHardAsync(serial, stageLayout, positions.Find(work.Id)!, mode, title, ct);
         }
         Context.SetWorkStageList(serial, mode, work.Id, title.HardIndex);
+        if (title.HardIndex is null) return StageNavigationResult.Ok(title.Message);
         return StageNavigationResult.Ok($"已确认进入作品 {work.Work}，HARD {title.HardIndex}");
     }
 }

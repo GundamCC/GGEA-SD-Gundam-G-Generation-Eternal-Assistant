@@ -390,6 +390,39 @@ public sealed class WorkLogoNavigatorTests
     public void ClickBoundary_IsExplicit(int x, int y, bool safe)
         => Assert.Equal(safe, WorkLogoNavigator.IsSafeClick(x, y));
 
+    /// <summary>前置作品只是查找起点。没有拖动时，单帧目标即可进入，详情另行确认。</summary>
+    [Fact]
+    public async Task Reconguista_UsesActualLogoInsteadOfPredecessor()
+    {
+        var test = new Scenario(Canvas(Match(2, x: 650), Match(x: 1350, y: 235)), Confirmed)
+            { SearchFromId = 2, TargetCanvasX = 3000 };
+        var result = await test.Run();
+        Assert.True(result.Result.Success);
+        Assert.Null(result.ViewOffsetX);
+        Assert.Equal(new[] { (1350, 235), (Select.CenterX, Select.CenterY) }, test.Adb.Taps);
+    }
+
+    [Fact]
+    public async Task Reconguista_SearchesPastPredecessorAndWaitsForSwipeToSettle()
+    {
+        var test = new Scenario(Canvas(Match(2, x: 1430)), Canvas(Match(x: 1360)),
+            Canvas(Match(x: 980)), Canvas(Match(x: 980)), Confirmed)
+            { SearchFromId = 2, TargetCanvasX = 3000 };
+        Assert.True((await test.Run()).Result.Success);
+        var swipe = Assert.Single(test.Adb.Swipes);
+        Assert.True(swipe.X2 < swipe.X1);
+        Assert.Equal(new[] { (980, 500), (Select.CenterX, Select.CenterY) }, test.Adb.Taps);
+    }
+
+    [Fact]
+    public async Task Reconguista_PredecessorOnlyNeverAuthorizesEntry()
+    {
+        var test = new Scenario(Canvas(Match(2, x: 450)))
+            { SearchFromId = 2, TargetCanvasX = 3000, HomeSuccess = false };
+        Assert.False((await test.Run()).Result.Success);
+        Assert.Empty(test.Adb.Taps);
+    }
+
     /// <summary>没有目标时使用最高置信度作品作为锚点，拖动后必须重新识别。</summary>
     [Fact]
     public async Task MissingTarget_UsesHighestConfidenceAnchor()
@@ -574,6 +607,7 @@ public sealed class WorkLogoNavigatorTests
         public int TargetCanvasX { get; init; } = 1000;
         public int TargetCanvasY { get; init; } = 500;
         public int OtherCanvasX { get; init; } = 3000;
+        public int? SearchFromId { get; init; }
         public bool WaitContinuationCooldown { get; init; }
         public RecognitionEvidence? Evidence { get; init; }
         public bool EnableDownload { get; init; }
@@ -623,7 +657,7 @@ public sealed class WorkLogoNavigatorTests
                 AllowDownload);
             var main = new UiLayout { Anchors = [new() { Name = "navStage", X = 1000, Y = 977 }] };
             var stage = new UiLayout { Anchors = [new() { Name = "mainStage", X = 430, Y = 770 }, new() { Name = "stageBack", X = 130, Y = 52 }] };
-            var positions = new StageWorkPositionsData { Positions = [new() { Id = 1, CanvasX = TargetCanvasX, CanvasY = TargetCanvasY }, new() { Id = 2, CanvasX = OtherCanvasX }, new() { Id = 3, CanvasX = 0 }] };
+            var positions = new StageWorkPositionsData { Positions = [new() { Id = 1, CanvasX = TargetCanvasX, CanvasY = TargetCanvasY, SearchFromId = SearchFromId }, new() { Id = 2, CanvasX = OtherCanvasX }, new() { Id = 3, CanvasX = 0 }] };
             return Challenge
                 ? await navigator.OpenChallengeAsync("test", main, stage, positions, [Target, Other], Target, ct)
                 : await navigator.OpenAsync("test", main, stage, positions, [Target, Other], Target, ct);

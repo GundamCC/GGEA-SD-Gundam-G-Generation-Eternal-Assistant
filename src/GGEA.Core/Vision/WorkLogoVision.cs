@@ -349,9 +349,9 @@ public sealed class WorkLogoVision : IWorkLogoVision
         var pixels = new byte[width * height]; var maskBytes = new byte[pixels.Length];
         Marshal.Copy(gray.Data, pixels, 0, pixels.Length);
         Marshal.Copy(alpha.Data, maskBytes, 0, maskBytes.Length);
-        // V 高达原素材的半透明白边在画布蓝色光带上混色明显，固定灰底不能代表实机背景。
+        // V 高达及 G 复国的半透明亮边会随画布明暗混色，固定灰底无法覆盖这种变化。
         // 仅画布改用不透明主体并内缩边缘；保留原相关性阈值、完整图形及详情页光晕匹配。
-        var opaqueCanvasCore = !overview && Path.GetFileName(path) == "logo_l_series_1750.webp";
+        var opaqueCanvasCore = !overview && Path.GetFileName(path) is "logo_l_series_1750.webp" or "logo_l_series_4200.webp";
         // ZZ 详情页的透明区域透出动态画面，按黑底匹配整块矩形会把已打开的作品判成其他作品。
         var zzOverview = overview && Path.GetFileName(path) == "logo_l_series_0950.webp";
         var minimumOpacity = zzOverview ? 201 : opaqueCanvasCore ? 254 : background == 255 ? 245 : 128;

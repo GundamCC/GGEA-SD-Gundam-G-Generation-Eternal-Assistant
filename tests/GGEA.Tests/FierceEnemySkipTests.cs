@@ -1,5 +1,6 @@
 using System.IO;
 using GGEA.App.Automation;
+using GGEA.App.Config;
 using GGEA.App.Tasks;
 using GGEA.App.UI;
 using GGEA.App.Vision;
@@ -10,10 +11,27 @@ namespace GGEA.Tests;
 /// <summary>强敌素材裁切识别与独立返回确认的核心边界。</summary>
 public sealed class FierceEnemySkipTests
 {
+    /// <summary>新增蒙特罗后，已保存的上一期目标和本期目标仍各自对应指定机体及推图队列项。</summary>
+    [Theory]
+    [InlineData(25, "Destiny Impulse Gundam R", "ub_g3400u00200.webp")]
+    [InlineData(26, "Montero", "ub_g4200u05200.webp")]
+    public void Catalog_RestoresExplicitEnemyForDailyAndProgress(int id, string name, string portrait)
+    {
+        var saved = new FierceEnemyDailySettings { UnitId = id, Difficulty = FierceEnemyDifficulty.HARD };
+        var daily = saved.Restore(FierceEnemyUnit.Load());
+        var selection = Assert.IsType<FierceEnemySkipSelection>(daily.FierceEnemySelection);
+        Assert.Equal(new FierceEnemyUnit(id, name, portrait), selection.Unit);
+        Assert.Equal(FierceEnemyDifficulty.HARD, selection.Difficulty);
+        var target = new AutoProgressTarget(null, selection.Unit);
+        Assert.Equal($"enemy:{id}", target.Key);
+        Assert.Equal(name, target.Work);
+    }
+
     /// <summary>裁切、缩放后的立绘仍依据素材识别；错误单位与空白画面不得命中。</summary>
     [Theory]
     [InlineData(1)]
     [InlineData(24)]
+    [InlineData(26)]
     public void UnitMatcher_AcceptsCroppedPortraitRejectsWrongUnit(int unitId)
     {
         var units = FierceEnemyUnit.Load();

@@ -12661,6 +12661,26 @@
       "source": "MuMu MS IGLOO overview, 100% digits from evaluation panel (1713,624,100,36)",
       "redistribution": "pending-owner-confirmation",
       "privacyReview": "cropped-game-ui"
+    },
+    {
+      "path": "resources/common/templates/logo/logo_l_series_4200.webp",
+      "sha256": "4235697b47b47bb5ba84fa8cede7936e8d209a1f41a0728a1d85620d7afd1cd7",
+      "width": 700,
+      "height": 279,
+      "category": "recognition-resource",
+      "source": "Game sprite from local OCTO export, 2d2c8f1d52618301a84e06c884215ffc, 2026-12-31, main map and series overview",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/unit/ub_g4200u05200.webp",
+      "sha256": "c75381998bd572bd74d10d0421bec033e7d41ec49942665f37e019b078619840",
+      "width": 877,
+      "height": 856,
+      "category": "recognition-resource",
+      "source": "Game sprite from local OCTO export, 1469c24092337db114677dda2cb2f3d0, 2026-12-31, Montero selection for Fierce Enemy Assault",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
     }
   ]
 }

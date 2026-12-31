@@ -16,6 +16,8 @@ public sealed record AutoProgressTarget(HardStageEntry? MainWork, FierceEnemyUni
         : Activity is not null ? L.Text("限时活动 · 事件关卡推图") : HistoryWork is { } history
         ? AttackHistoryBoss ? L.Format($"历史 · 关卡至 HARD {history.HardCount} → BOSS 六关 → 双 100% 复核")
             : L.Format($"历史 · 仅关卡至 HARD {history.HardCount} → 关卡 100% 复核")
+        : MainWork is { ReadNormalFromTrack: true } observed
+        ? L.Format($"主线 · 按当前进度推进至 HARD {observed.HardCount}")
         : MainWork is { } work
         ? L.Format($"主线 · 普通（含 BOSS）{work.NormalCount} 关 · 支线 {work.SideStories} 关 · HARD {work.HardCount} 关")
         : L.Text("强敌来袭 · NORMAL → HARD → EXPERT · 跳过 CLEAR / COMPLETE");

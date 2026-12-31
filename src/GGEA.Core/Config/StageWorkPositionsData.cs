@@ -21,8 +21,16 @@ public sealed class StageWorkPositionsData
 /// </summary>
 public sealed class StageWorkPosition
 {
+    // 从新版本目录补入的坐标尚未写进用户文件，第一次编辑时允许追加。
+    internal bool FromDefaults { get; set; }
+
     [JsonPropertyName("id")]
     public int Id { get; set; }
+
+    /// <summary>只有搜索起点时借用前置作品定位，不能反过来用该作品测量画布偏移。</summary>
+    [JsonPropertyName("searchFromId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? SearchFromId { get; set; }
 
     /// <summary>画布 X 坐标（相对最左端）。</summary>
     [JsonPropertyName("canvasX")]

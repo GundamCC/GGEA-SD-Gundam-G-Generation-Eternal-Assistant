@@ -9,6 +9,7 @@ internal sealed record HardTrackObservation(int? Selected, int? First, int? Last
     internal static readonly HardTrackObservation Unknown = new(null, null, null, null, false);
     // 可见范围内可能漏读中间编号。只记录实际命中的目标和光圈，不按相邻编号推算。
     public bool TargetVisible { get; init; }
+    public WorkStageNodeState PassedState { get; init; }
     public bool MultipleHalos { get; init; }
     public bool UnmappedHalo { get; init; }
     // 历史作品可能仍停在普通关。只授权向右查看后续轨道，不能据此决定任何节点的坐标或通关状态。
@@ -74,7 +75,7 @@ public sealed partial class StageNodeRecognizer
             var state = RecognizeState(screen, new Roi(point.CenterX - 110, top, 220,
                 _layout.Nodes.Y + _layout.Nodes.Height - top), WorkStageKind.Hard, templates);
             if (state is WorkStageNodeState.Completed or WorkStageNodeState.Cleared)
-                return Result(point, false);
+                return Result(point, false) with { PassedState = state };
             if (state == WorkStageNodeState.Locked) return Result(null, true);
         }
 
@@ -83,5 +84,38 @@ public sealed partial class StageNodeRecognizer
         var locked = next is { Kind: WorkStageKind.Hard } && next.Number <= target ||
                      history && next is { Kind: WorkStageKind.Normal or WorkStageKind.Boss };
         return Result(null, locked);
+    }
+
+    /// <summary>末尾 EXPERT 也从 1 编号。普通 1 须在同帧右侧看到后续普通关，不能只凭缺少 HARD 标签确认。</summary>
+    private bool AmbiguousFirstNode(ScreenImage frame, HardStageEntry work, WorkStageKind kind, int? number,
+        int centerX, CancellationToken ct)
+    {
+        if (!work.HasExpert || kind != WorkStageKind.Normal || number != 1) return false;
+        // 未解锁的后续关号是暗字，台座还会混入背景。只在右侧相邻一格查找独立的白锁字形。
+        // 它只证明右侧还有节点，不用来选择关卡，也不参与当前节点的锁定判定。
+        var track = _layout.Nodes;
+        var left = centerX + 120;
+        var right = new Roi(left, _layout.HaloTop - 60, Math.Min(140, track.X + track.Width - left), 180);
+        if (LoadTemplates().TryGetValue("hard_base_lock_glyph", out var glyph) && right.Width >= glyph.Width &&
+            glyph.Texture.Value.Match(frame, right, .85, ct) is not null) return false;
+        var second = FindVisiblePosition(frame, work, 2, ct);
+        return second is null || second.Value.CenterX <= centerX + LabelCenterTolerancePx;
+    }
+
+    /// <summary>只用于推图完结判断。光圈已移到 EXPERT 时，原选中项与 AP 当前选择仍由各自的识别入口读取。</summary>
+    internal StageNodeRecognition? RecognizeProgress(ScreenImage frame, HardStageEntry work, CancellationToken ct)
+    {
+        var selected = RecognizeSelected(frame, work, ct);
+        if (!work.HasExpert || selected?.Position is not null &&
+            (!selected.HasPassed || selected.Kind == WorkStageKind.Hard && selected.Number == work.HardCount))
+            return selected;
+
+        // NEXT 可能已指向 EXPERT。只接受末关自身的 HARD 字样、编号与 CLEAR / COMPLETE，不能从相邻节点推断。
+        var track = ((IHardStageTrackReader)this).ReadHardTrack(frame, work, work.HardCount, ct);
+        if (track.PassedTarget is not { } digits ||
+            !WorkStageSequencePlanner.TryGetPosition(work, WorkStageKind.Hard, work.HardCount, out var position))
+            return selected;
+        return new(digits.CenterX, digits.CenterY, WorkStageKind.Hard, work.HardCount,
+            track.PassedState, position, $"已确认最终 HARD {work.HardCount} 通关标记。", digits);
     }
 }

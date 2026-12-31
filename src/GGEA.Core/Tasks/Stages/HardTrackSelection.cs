@@ -6,13 +6,15 @@ namespace GGEA.App.Tasks;
 
 /// <summary>一次观察只使用同帧的作品、详情和节点。切换时两处编号可能先后更新。</summary>
 internal sealed record HardTrackSelection(int? WorkId, int? Title, HardTrackObservation Track, int HardCount,
-    int Target, bool History = false)
+    int Target, bool History = false, bool HasExpert = false)
 {
     public bool Conflict => Title.HasValue && (Title < 1 || Title > HardCount ||
         Track.Selected.HasValue && Track.Selected != Title) ||
-        History && (Track.MultipleHalos || Title.HasValue && Track.UnmappedHalo && !Track.NormalOnly);
+        (History || HasExpert) && Track.MultipleHalos ||
+        History && Title.HasValue && Track.UnmappedHalo && !Track.NormalOnly;
 
-    public int? Current => Conflict ? null : Title ?? Track.Selected;
+    // EXPERT 紧邻末个 HARD。光圈未对应到 HARD 时，旧标题不能授权略过，仍可按实读节点切关。
+    public int? Current => Conflict ? null : HasExpert ? Track.Selected : Title ?? Track.Selected;
 
     // 标题能补充选中编号，不能替代轨道上的 HARD 字样、对应数字和该节点自己的通关标记。
     public bool Matches => Current == Target && Track.PassedTarget.HasValue && !Track.Locked;

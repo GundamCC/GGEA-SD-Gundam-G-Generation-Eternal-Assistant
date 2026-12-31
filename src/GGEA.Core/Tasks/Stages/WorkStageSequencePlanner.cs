@@ -12,6 +12,19 @@ public static class WorkStageSequencePlanner
     /// <summary>部分挑战在普通关途中开放 HARD 1。按目录顺序比较进度，是否可出击仍以当前选中节点为准。</summary>
     internal static bool TryGetPosition(HardStageEntry work, WorkStageKind kind, int number, out WorkStagePosition? position)
     {
+        if (work.ReadNormalFromTrack)
+        {
+            // 从轨道读取的 BOSS 与同编号普通关共享进度。HARD 只按实际难度编号排序。
+            position = kind switch
+            {
+                WorkStageKind.Normal or WorkStageKind.Boss when number > 0 && number <= work.NormalStageLimit
+                    => new(kind, number, number),
+                WorkStageKind.Hard when number > 0 && number <= work.HardCount
+                    => new(kind, number, work.NormalStageLimit + number),
+                _ => null,
+            };
+            return position is not null;
+        }
         if (!TryGetPosition(work.NormalCount, work.SideStories, work.HardCount, kind, number,
                 out position, work.InferFinalBoss) || position is null) return false;
         if (work.Hard1AfterNormal is not int after) return true;

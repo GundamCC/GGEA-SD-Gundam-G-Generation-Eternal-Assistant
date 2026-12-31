@@ -103,8 +103,8 @@ public sealed class AutoProgressRunner
     {
         foreach (var work in works)
         {
-            var total = WorkStageSequencePlanner.GetTotalCount(work.NormalCount, work.SideStories, work.HardCount);
-            if (work.NormalCount < 1 || (work.HardCount < 0 || work.HardCount == 0 && work.InferFinalBoss) || work.SideStories < 0)
+            var total = WorkStageSequencePlanner.GetTotalCount(work.NormalStageLimit, work.SideStories, work.HardCount);
+            if (work.NormalStageLimit < 1 || (work.HardCount < 0 || work.HardCount == 0 && work.InferFinalBoss) || work.SideStories < 0)
                 return progress.Failed(L.Format($"作品 {work.Work} 的关卡数量无效。"));
             var creditedPositions = new HashSet<WorkStagePosition>();
             var retriedPositions = new HashSet<WorkStagePosition>();
@@ -199,9 +199,9 @@ public sealed class AutoProgressRunner
                     waitingForSelection = true;
                     if (known) waitingAfter = position;
                 }
-                // 已读到编号但台座不明时，即使首次进入也不沿用缺号回退。后续短暂缺号不能解除该保护。
+                // 带 EXPERT 的主线在末尾重新从 1 编号，首次缺号也不能沿用游戏当前选择出击。
                 bool unresolvedState = !known && (position is not null || progressDeadline is not null ||
-                    work.Track != HistoryTrack.Default);
+                    work.Track != HistoryTrack.Default || work.HasExpert);
                 if (stillAtSettledStage || stillWaitingForNext || node.HasPassed || unresolvedState)
                 {
                     // 首次打开作品还包含从主页导航和加载的时间，给首次未知台座留出独立的复核窗口。
@@ -224,9 +224,12 @@ public sealed class AutoProgressRunner
                     return progress.Failed(L.Text("已达到当前作品的战斗次数上限，尚未确认作品完成，停止继续消耗 AP。"));
 
                 // 必须先记录关卡再进入准备页；编制恢复过程中不改变当前战斗的归属。
-                report(known
-                    ? L.Format($"记录本轮：{work.Work} / {stageLabel} {node.Number}（{position!.OverallIndex}/{total}），准备出击。")
-                    : L.Format($"{work.Work} 当前编号未识别，跟随游戏当前选择检查出击入口（不推算关卡编号）。"));
+                // 动态读取关数时，内部编号上限只约束战斗次数，不代表实际关卡总数。
+                report(!known
+                    ? L.Format($"{work.Work} 当前编号未识别，跟随游戏当前选择检查出击入口（不推算关卡编号）。")
+                    : work.ReadNormalFromTrack
+                        ? L.Format($"记录本轮：{work.Work} / {stageLabel} {node.Number}，准备出击。")
+                        : L.Format($"记录本轮：{work.Work} / {stageLabel} {node.Number}（{position!.OverallIndex}/{total}），准备出击。"));
                 visit++;
                 var battle = await _runStage(known ? node : StageNodeRecognition.Unidentified, ct);
                 ct.ThrowIfCancellationRequested();

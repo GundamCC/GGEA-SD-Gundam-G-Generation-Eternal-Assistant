@@ -40,6 +40,18 @@ public sealed class HardStageEntry
     [JsonPropertyName("normalCount")]
     public int NormalCount { get; set; }
 
+    /// <summary>普通关资料不完整时，只接受数据中已有的编号范围。上限不等同于 BOSS 编号。</summary>
+    [JsonPropertyName("normalNumberLimit")]
+    public int? NormalNumberLimit { get; set; }
+
+    // G 复国的关卡语音索引止于 420016。只用它限制识别和出击范围，不推算点击位置。
+    internal bool ReadNormalFromTrack => NormalCount == 0 && NormalNumberLimit.HasValue;
+    internal int NormalStageLimit => ReadNormalFromTrack ? NormalNumberLimit!.Value : NormalCount;
+
+    /// <summary>系列完成后在 HARD 末尾另开 EXPERT，主线略过和推图均不包含该节点。</summary>
+    [JsonPropertyName("hasExpert")]
+    public bool HasExpert { get; set; }
+
     /// <summary>位于 NORMAL/BOSS 与 HARD 之间的 SIDE STORY 关卡数量。</summary>
     [JsonPropertyName("sideStories")]
     public int SideStories { get; set; }

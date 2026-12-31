@@ -140,16 +140,21 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
     }
 
     /// <summary>截取当前页面并识别被光圈选中的具体关卡。</summary>
-    public async Task<StageNodeRecognition?> RecognizeSelectedAsync(
+    public Task<StageNodeRecognition?> RecognizeSelectedAsync(
         string serial,
         HardStageEntry work,
-        CancellationToken ct = default)
+        CancellationToken ct = default) => ReadNodeAsync(serial, work, ct, forProgress: false);
+
+    internal async Task<StageNodeRecognition?> ReadNodeAsync(string serial, HardStageEntry work,
+        CancellationToken ct, bool forProgress)
     {
+        StageNodeRecognition? Observe(ScreenImage frame) => forProgress
+            ? RecognizeProgress(frame, work, ct) : RecognizeSelected(frame, work, ct);
         _lastFailure = null;
         var deadline = Environment.TickCount64 + GameTiming.MinimumRecognitionWindowMs;
         var png = await _adb.ScreenshotAsync(serial, ct);
         var screen = ImageCodec.DecodePng(png);
-        var first = RecognizeSelected(screen, work, ct);
+        var first = Observe(screen);
         // 旧节点、空轨道和新节点可能依次出现。编号和位置须连续一致，不能沿用换关前的状态。
         StageNodeRecognition? prior = null;
         var intervals = GameTiming.MinimumRecognitionWindowMs / GameTiming.ConfirmationIntervalMs;
@@ -163,7 +168,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
             await _delay(pause, ct);
             png = await _adb.ScreenshotAsync(serial, ct);
             screen = ImageCodec.DecodePng(png);
-            var next = RecognizeSelected(screen, work, ct);
+            var next = Observe(screen);
             if (first is not null && next is not null && SameSelection(first, next))
             {
                 // 挑战的红色台座可能在相邻帧中交替可见。未知不能授权出击，也不能提前结束观察。
@@ -281,6 +286,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         var labelTop = region.Y + region.Height;
         var kind = RecognizeKind(screen, Clip(new Roi(marker.CenterX - 140, labelTop, 280,
             Math.Max(1, digits.Y - labelTop)), screen.Width, screen.Height), marker.CenterX, templates, ct);
+        if (AmbiguousFirstNode(screen, work, kind, value, digits.CenterX, ct)) return null;
         if (work.InferFinalBoss && kind == WorkStageKind.Normal && value == work.NormalCount) kind = WorkStageKind.Boss;
         var state = RecognizeState(screen, Clip(new Roi(marker.CenterX - 110, digits.Y + digits.Height + 8,
             220, _layout.Nodes.Y + _layout.Nodes.Height - digits.Y - digits.Height - 8), screen.Width, screen.Height),
@@ -326,6 +332,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         var labelRoi = CreateLabelRoi(selected.Value.CenterX,
             numberResult.Region?.Y ?? roi.Y + 100, screen);
         var kind = RecognizeKind(screen, labelRoi, selected.Value.CenterX, templates, ct);
+        if (AmbiguousFirstNode(screen, work, kind, number, selected.Value.CenterX, ct)) return null;
         // 主线保留末关推定规则，故事事件按实际标签识别。
         if (work.InferFinalBoss && kind == WorkStageKind.Normal && number == work.NormalCount)
         {
@@ -344,7 +351,8 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         var numberText = number?.ToString() ?? "未知编号";
         var positionText = position is null ? "未能映射至作品序列" : $"序号 {position.OverallIndex}";
         var label = GetKindText(kind, work.Track);
-        var message = $"当前选中 {label} {numberText}，状态 {GetStateText(state)}，{positionText}";
+        var message = $"当前选中 {label} {numberText}，状态 {GetStateText(state)}";
+        if (!work.ReadNormalFromTrack || position is null) message += $"，{positionText}";
         _log.Info(message);
         return new StageNodeRecognition(
             selected.Value.CenterX,
