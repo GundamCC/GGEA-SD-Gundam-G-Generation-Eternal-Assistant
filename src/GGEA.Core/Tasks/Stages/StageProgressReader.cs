@@ -16,6 +16,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
     internal int ProgressTimeoutMs => options.TitleWaitTimeoutMs;
 
     private static bool IsFinalNode(StageNodeRecognition node, HardStageEntry work) =>
+        work.HasExpert && work.IncludeExpert ? node.Kind == WorkStageKind.Expert && node.Number == 1 :
         work.HardCount > 0 ? node.Kind == WorkStageKind.Hard && node.Number == work.HardCount :
         node.Position?.OverallIndex == work.NormalCount && node.Number == work.NormalCount;
 
@@ -34,7 +35,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
         if (nodes is StageNodeRecognizer recognizer) recognizer.ValidateForProgress();
         // 观察窗口内仍无法确认编号时，交由真实出击入口判断，不能猜测关卡。
         var node = await ReadProgressNodeAsync(serial, work, ct);
-        if (afterBattle && node?.State == WorkStageNodeState.Locked)
+        if (afterBattle && node is { State: WorkStageNodeState.Locked } or { NextExpertLocked: true })
         {
             log.Info($"关卡战后首次读到 {StageNodeRecognizer.ProgressLabel(node.Kind, work.Track)} {node.Number} 锁定，在当前选关页等待解锁动画并复核。");
             var until = Environment.TickCount64 + GameTiming.ShortRecognitionTimeoutMs;
@@ -44,17 +45,20 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                 // 只读取新帧。复用选中节点的多帧确认，不点击 NEXT 或重新进入作品。
                 node = await ObserveProgressAsync(serial, work, ct);
                 if (node is { NextTrackUnlocked: true }) return node;
-                if (node?.Position is not null && node.State is WorkStageNodeState.Incomplete
+                if (node?.Position is not null && !node.NextExpertLocked && node.State is WorkStageNodeState.Incomplete
                     or WorkStageNodeState.Cleared or WorkStageNodeState.Completed) break;
             } while (Environment.TickCount64 < until);
             var label = node is null ? null : StageNodeRecognizer.ProgressLabel(node.Kind, work.Track);
             log.Info($"关卡战后复核：{label} {node?.Number}，状态 {node?.State ?? WorkStageNodeState.Unknown}。");
         }
         if (node is { NextTrackUnlocked: true }) return node;
+        if (node is { NextExpertLocked: true }) return node;
         if (work.HasExpert && node?.Position is null)
         {
             if (nodes is StageNodeRecognizer failed) await failed.SaveLastFailureAsync(serial);
-            throw new InvalidOperationException(L.Text("未确认当前主线关卡或最终 HARD 通关状态，已停止出击。"));
+            throw new InvalidOperationException(work.IncludeExpert
+                ? L.Text("未确认当前主线关卡或 EXPERT 1 状态，已停止出击。")
+                : L.Text("未确认当前主线关卡或最终 HARD 通关状态，已停止出击。"));
         }
         // 挑战模式与普通主线共用出击按钮。未读到关卡或状态时，不能沿用普通主线的入口回退。
         if (Challenge && (node?.Position is null || node.State == WorkStageNodeState.Unknown))
@@ -127,7 +131,10 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                 previous = next;
                 // 历史与挑战的 NEXT 会闪烁。历史适配器在同帧核对作品、唯一 NEXT 和当前选中项。
                 // 主线滚动时编号仍可能移动，沿用原有的落点位移检查。
-                if ((Challenge || History || first is not null && first.Position == next.Position &&
+                // EXPERT 自带本帧字形、真实编号和相邻末关的证据。仅在明确启用时使用当前帧落点。
+                var expert = next.Position.Kind == WorkStageKind.Expert;
+                if (expert && (!work.IncludeExpert || !work.HasExpert)) return current;
+                if ((expert || Challenge || History || first is not null && first.Position == next.Position &&
                     Math.Abs(first.NumberRegion.CenterX - next.NumberRegion.CenterX) <= 8 &&
                     Math.Abs(first.NumberRegion.CenterY - next.NumberRegion.CenterY) <= 12) &&
                     WorkStageSequencePlanner.TryGetPosition(work, next.Position.Kind, next.Position.Number,
@@ -173,6 +180,7 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
                         ct.ThrowIfCancellationRequested();
                         var selected = await ReadProgressNodeAsync(serial, work, ct);
                         if (selected is { NextTrackUnlocked: true }) return selected;
+                        if (expert && selected is { Kind: WorkStageKind.Expert, State: WorkStageNodeState.Locked }) return selected;
                         if (work.HasExpert && selected?.HasPassed == true && IsFinalNode(selected, work)) return selected;
                         if (selected?.Position == next.Position && (selected.State == WorkStageNodeState.Incomplete || selected.HasPassed))
                             return selected;

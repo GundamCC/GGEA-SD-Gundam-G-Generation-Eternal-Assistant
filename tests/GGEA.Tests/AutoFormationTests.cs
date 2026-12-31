@@ -291,6 +291,7 @@ public sealed class AutoFormationTests
     [InlineData(2, false, WorkStageKind.Normal)]
     [InlineData(2, true, WorkStageKind.Normal)]
     [InlineData(1, false, WorkStageKind.Hard)]
+    [InlineData(1, false, WorkStageKind.Expert)]
     public async Task Battle_AutoFormationStillHasSlots_ContinuesSortie(int marker, bool freeOnly, WorkStageKind kind)
     {
         using var scene = new Scene(marker, freeOnly: freeOnly, persistentIssue: true);
@@ -519,6 +520,26 @@ public sealed class AutoFormationTests
         else Assert.Equal(AutoFormationService.NoUnitsMessage, result.Message);
         Assert.Equal(new[] { (1520, 800), (145, 445), (145, 680), (145, 445) }, scene.Adb.Taps);
         Assert.Contains(scene.Log.Entries, entry => entry.Level == "WARN" && entry.Message.Contains("至少需要一个单位"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExpertTail_OnlySeriesRosterCountsEvenWhenFreeAdjustmentAllowed(bool seriesHasUnit)
+    {
+        using var scene = new Scene(1, bothTeamsEmpty: true, freeHasUnit: true, seriesHasUnit: seriesHasUnit);
+        var settings = new AutoProgressSettings { AdjustSeriesTeam = false, AdjustFreeTeam = true };
+        var battle = new AutoProgressBattleService(scene.Automation, scene.Service, scene.Preparation,
+            (_, _, _, _) => Task.FromResult(SortieFlowResult.ProgressStageCompleted));
+
+        var result = await battle.RunAsync("test", settings, WorkStageKind.Expert, _ => { }, default);
+
+        Assert.Equal(seriesHasUnit, result.Completed);
+        Assert.Equal(seriesHasUnit, scene.Adb.Taps.Contains(Scene.SortieButton));
+        Assert.DoesNotContain((145, 680), scene.Adb.Taps);
+        Assert.DoesNotContain(Scene.AutoButton, scene.Adb.Taps);
+        Assert.True(settings.AdjustFreeTeam);
+        if (!seriesHasUnit) Assert.Contains("EXPERT", result.Message);
     }
 
     /// <summary>系列部队全空但自由部队有单位时，依旧出击仍有效；驾驶员全空不能被误判为单位全空。</summary>

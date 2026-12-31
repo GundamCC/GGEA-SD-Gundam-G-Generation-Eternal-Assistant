@@ -8,6 +8,19 @@ namespace GGEA.App.Tasks;
 
 public sealed partial class StageService
 {
+    /// <summary>同一作品的 HARD 和 EXPERT 可能在入场动画中切换。略过前依据按钮所在帧核对目标和通关标记。</summary>
+    internal bool IsPassedMainTargetSelected(ScreenImage screen, HardStageEntry work, int target, UiLayout layout, CancellationToken ct)
+    {
+        if (!work.HasExpert || _nodeRecognizer is not IHardStageTrackReader reader ||
+            !Context.IsReliable || Context.PageState != StagePageState.WorkStageList ||
+            Context.CurrentWorkId != work.Id || Context.CurrentHardIndex != target) return false;
+        var track = reader.ReadHardTrack(screen, work, target, ct);
+        if (track.Selected != target || track.UnmappedHalo || track.PassedTarget is null) return false;
+        var title = (_titleRecognizer as OnnxStageTitleRecognizer)?.Recognize(screen,
+            layout.Require("stageTitle", "关卡布局缺少 stageTitle 锚点").Roi, ct);
+        return new HardTrackSelection(work.Id, title?.HardIndex, track, work.HardCount, target, HasExpert: true).Matches;
+    }
+
     /// <summary>主线进场、选关与结算共用同一帧的轨道和标题，避免把切关前的标题配给新节点。</summary>
     private async Task<HardTrackSelection> ReadMainHardTrackAsync(string serial, ScreenImage screen, Roi titleRoi,
         HardStageEntry work, int target, IHardStageTrackReader reader, CancellationToken ct)
@@ -26,12 +39,14 @@ public sealed partial class StageService
     {
         // 两个目录可能有相同的作品编号。历史轨道独立复核同帧 Logo，不读写主线的定位或标题。
         var context = history is null ? Context : null;
-        if (target < 1 || target > work.HardCount || context is not null &&
+        var expert = target == HardStageEntry.ExpertIndex && work.HasExpert && history is null;
+        if (target < 1 || target > work.HardCount && !expert || context is not null &&
             (!context.IsReliable || context.Serial != serial || context.CurrentWorkId != work.Id ||
              context.PageState != StagePageState.WorkStageList))
             return StageNavigationResult.Fail(StageNavigationFailure.InvalidContext,
                 L.Text("当前设备或作品与选关记录不一致，已停止选关。"));
 
+        var label = HardStageEntry.StageLabel(target);
         var titleRoi = history is null ? layout.Require("stageTitle", "关卡布局缺少 stageTitle 锚点").Roi : default;
         var window = Math.Max(0, _options.TitleWaitTimeoutMs);
         var deadline = _automation.ActiveTickCount + window;
@@ -60,13 +75,15 @@ public sealed partial class StageService
                 context?.SetWorkStageList(serial, context.Mode, work.Id, current);
                 if (track.Locked)
                     return StageNavigationResult.Fail(StageNavigationFailure.WorkStageLocked,
-                        L.Format($"HARD {target} 尚未通关。"));
+                        L.Format($"{label} 尚未通关。"));
+                if (expert && selection.Matches)
+                    return StageNavigationResult.Ok($"已选中 {label}");
 
                 // 主线保留点击前的通关证据。历史关卡的详情可能还在显示屏外节点，必须同帧复核目标。
-                if (current == target && passed && (history is null || selection.Matches))
+                if (!expert && current == target && passed && (history is null || selection.Matches))
                 {
-                    if (taps == 0) _log.Info(L.Format($"已确认选中 HARD {target}，无需重复点击。"));
-                    return StageNavigationResult.Ok($"已选中 HARD {target}");
+                    if (taps == 0) _log.Info(L.Format($"已确认选中 {label}，无需重复点击。"));
+                    return StageNavigationResult.Ok($"已选中 {label}");
                 }
 
                 // 默认选中末关时，标题与光圈可能随入场动画一起转到其他关。未发出切关动作时
@@ -81,7 +98,7 @@ public sealed partial class StageService
                 if (track.PassedTarget is { } point && taps < 2 &&
                     (!passed || current.HasValue && _automation.ActiveTickCount >= retryAt))
                 {
-                    _log.Info(L.Format($"点击已通关的 HARD {target} 节点 ({point.CenterX},{point.CenterY})。"));
+                    _log.Info(L.Format($"点击已通关的 {label} 节点 ({point.CenterX},{point.CenterY})。"));
                     await _automation.TapAsync(serial, point.CenterX, point.CenterY, ct);
                     passed = true;
                     taps++;
@@ -133,7 +150,7 @@ public sealed partial class StageService
                     first = track.First, last = track.Last, taps, swipes
                 });
             return StageNavigationResult.Fail(StageNavigationFailure.TitleNotRecognized,
-                L.Format($"等待选中已通关的 HARD {target} 超时，{selection.Describe()}。"));
+                L.Format($"等待选中已通关的 {label} 超时，{selection.Describe()}。"));
         }
     }
 }

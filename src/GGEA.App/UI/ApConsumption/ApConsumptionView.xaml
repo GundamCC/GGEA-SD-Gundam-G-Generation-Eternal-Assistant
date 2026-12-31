@@ -7,6 +7,7 @@
     <Grid.Resources>
         <BooleanToVisibilityConverter x:Key="ModeVisibility"/>
         <ui:ApQueueLabelConverter x:Key="QueueLabel"/>
+        <ui:ApPartHintConverter x:Key="PartHint"/>
         <ui:ApQueuePositionConverter x:Key="QueuePosition"/>
         <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource ButtonSecondary}">
             <Setter Property="MinHeight" Value="26"/>
@@ -166,6 +167,14 @@
             </Style.Triggers>
         </Style>
         <Style x:Key="StageCell" TargetType="CheckBox" BasedOn="{StaticResource TaskCheckBox}">
+            <Setter Property="ToolTip">
+                <Setter.Value>
+                    <MultiBinding Converter="{StaticResource PartHint}">
+                        <Binding/>
+                        <Binding Path="Tag" RelativeSource="{RelativeSource Self}"/>
+                    </MultiBinding>
+                </Setter.Value>
+            </Setter>
             <Setter Property="MinHeight" Value="30"/>
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
             <Setter Property="VerticalAlignment" Value="Stretch"/>
@@ -392,7 +401,7 @@
                 </StackPanel>
             </Button>
             <Button x:Name="ApSelectAllButton" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource Action}"
-                    Content="{loc:Text Source='全选'}" ToolTip="{loc:Text Source='勾选当前列表的全部有效关卡'}"/>
+                    Content="{loc:Text Source='全选'}" ToolTip="{loc:Text Source='勾选当前列表的全部 HARD，EX 需单独勾选'}"/>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
                 <RadioButton x:Name="ApAllScope" Style="{StaticResource Choice}" Content="{loc:Text Source='全部'}" IsChecked="True"/>
                 <RadioButton x:Name="ApMainScope" Style="{StaticResource Choice}" Content="{loc:Text Source='主线'}"/>
@@ -415,17 +424,18 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="68"/>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="270"/>
+                    <ColumnDefinition Width="294"/>
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="{loc:Text Source='类别'}" HorizontalAlignment="Center" Style="{StaticResource InlineLabel}"/>
-                <TextBlock Grid.Column="1" Margin="10,0,0,0" Text="{loc:Text Source='点击作品名全选或取消'}"
+                <TextBlock Grid.Column="1" Margin="10,0,0,0" Text="{loc:Text Source='点击作品名切换全部 HARD'}"
                            Style="{StaticResource InlineLabel}" TextTrimming="CharacterEllipsis"/>
-                <UniformGrid x:Name="ApColumnButtons" Grid.Column="2" Columns="5">
+                <UniformGrid x:Name="ApColumnButtons" Grid.Column="2" Columns="6">
                     <Button Tag="1" Style="{StaticResource Column}"><TextBlock Text="Hard1"/></Button>
                     <Button Tag="2" Style="{StaticResource Column}"><TextBlock Text="Hard2"/></Button>
                     <Button Tag="3" Style="{StaticResource Column}"><TextBlock Text="Hard3"/></Button>
                     <Button Tag="4" Style="{StaticResource Column}"><TextBlock Text="Hard4"/></Button>
                     <Button Tag="5" Style="{StaticResource Column}"><TextBlock Text="Hard5"/></Button>
+                    <Button Tag="6" Style="{StaticResource Column}" ToolTip="EXPERT 1"><TextBlock Text="EX"/></Button>
                 </UniformGrid>
             </Grid>
         </Border>
@@ -441,7 +451,7 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="68"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="270"/>
+                                <ColumnDefinition Width="294"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Style="{StaticResource Category}"/>
                             <Button Grid.Column="1" Click="OnWorkClick" ToolTip="{Binding Work}" AutomationProperties.Name="{Binding Work}"
@@ -451,7 +461,7 @@
                                         <Border x:Name="WorkButton" Background="{TemplateBinding Background}" CornerRadius="4" Padding="10,0,8,0">
                                             <DockPanel>
                                                 <TextBlock DockPanel.Dock="Right" Style="{StaticResource InlineLabel}" Margin="7,0,0,0">
-                                                    <Run Text="{Binding SelectedHardStages.Count, Mode=OneWay}"/><Run Text="/"/><Run Text="{Binding HardCount, Mode=OneWay}"/>
+                                                    <Run Text="{Binding SelectedStages.Count, Mode=OneWay}"/><Run Text="/"/><Run Text="{Binding StageCount, Mode=OneWay}"/>
                                                 </TextBlock>
                                                 <TextBlock Text="{Binding Work}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                             </DockPanel>
@@ -467,7 +477,7 @@
                                     </ControlTemplate>
                                 </Button.Template>
                             </Button>
-                            <UniformGrid Grid.Column="2" Columns="5">
+                            <UniformGrid Grid.Column="2" Columns="6">
                                 <CheckBox Tag="1" Style="{StaticResource StageCell}" IsTabStop="{Binding IsHard1Enabled}"
                                           AutomationProperties.Name="{Binding Work, StringFormat='{}{0} HARD 1'}" IsChecked="{Binding Hard1, Mode=OneWay}"/>
                                 <CheckBox Tag="2" Style="{StaticResource StageCell}" IsTabStop="{Binding IsHard2Enabled}"
@@ -478,6 +488,8 @@
                                           AutomationProperties.Name="{Binding Work, StringFormat='{}{0} HARD 4'}" IsChecked="{Binding Hard4, Mode=OneWay}"/>
                                 <CheckBox Tag="5" Style="{StaticResource StageCell}" IsTabStop="{Binding IsHard5Enabled}"
                                           AutomationProperties.Name="{Binding Work, StringFormat='{}{0} HARD 5'}" IsChecked="{Binding Hard5, Mode=OneWay}"/>
+                                <CheckBox Tag="6" Style="{StaticResource StageCell}" IsTabStop="{Binding IsExpertEnabled}"
+                                          AutomationProperties.Name="{Binding Work, StringFormat='{}{0} EXPERT 1'}" IsChecked="{Binding Expert, Mode=OneWay}"/>
                             </UniformGrid>
                         </Grid>
                     </Border>
@@ -542,7 +554,7 @@
                                           StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M1,1 h0.2 M6,1 h0.2 M11,1 h0.2"/>
                                 </Button>
                             </StackPanel>
-                            <TextBlock DockPanel.Dock="Right" Margin="6,0,4,0" Text="{Binding SelectedHardStages, Converter={StaticResource QueueLabel}}"
+                            <TextBlock DockPanel.Dock="Right" Margin="6,0,4,0" Text="{Binding SelectedStages, Converter={StaticResource QueueLabel}}"
                                        Style="{StaticResource InlineLabel}"/>
                             <TextBlock Text="{Binding Work}" ToolTip="{Binding Work}" TextTrimming="CharacterEllipsis" FontSize="12"
                                        Foreground="{DynamicResource Brush.Text}" VerticalAlignment="Center"/>

@@ -21,6 +21,8 @@ public enum FormationPreflightResult { Ready, NoUnits }
 /// <summary>本关卡的部队选择与编制记录；历史首关由作品流程持有，跨导航恢复保留确认记录。</summary>
 public sealed class AutoFormationSession
 {
+    // 主线 EXPERT 只有系列部队。最低出击条件也不能通过切换到不存在的自由部队确认。
+    internal bool SeriesOnly { get; init; }
     // 新准备页可能保留上次选中的自由部队；未知选择必须先显式切换，不能默认把截图当作系列部队。
     public FormationTeam? CurrentTeam { get; internal set; }
     internal HashSet<(FormationIssue Issue, FormationTeam Team)> Adjusted { get; } = new();
@@ -56,6 +58,9 @@ public sealed class AutoFormationService
     internal string EmptyRosterMessage => _paths.Challenge
         ? L.Text("系列部队一和系列部队二均未编入单位，已停止推图。至少需要一个单位才能出击。")
         : NoUnitsMessage;
+    internal string RosterFailure(AutoFormationSession session) => session.SeriesOnly
+        ? L.Text("EXPERT 仅可使用系列部队。请至少编入一个单位后再出击。")
+        : EmptyRosterMessage;
     public static readonly Roi SlotsRoi = new(300, 175, 1620, 590);
     // 1920×1080 准备页有五列单位卡；只检查上方单位区，不能把下方驾驶员或支援人员的加号算成空单位。
     private static readonly Roi[] UnitSlots = Enumerable.Range(0, 5)
@@ -175,17 +180,18 @@ public sealed class AutoFormationService
     private async Task<FormationPreflightResult> CheckMinimumRosterAsync(string serial,
         AutoFormationSession session, CancellationToken ct)
     {
-        var originalTeam = session.CurrentTeam ?? FormationTeam.Series;
+        var originalTeam = session.SeriesOnly ? FormationTeam.Series : session.CurrentTeam ?? FormationTeam.Series;
         var otherTeam = originalTeam == FormationTeam.Series ? FormationTeam.Free : FormationTeam.Series;
         var result = FormationPreflightResult.NoUnits;
         foreach (var team in new[] { originalTeam, otherTeam })
         {
+            if (session.SeriesOnly && team == FormationTeam.Free) continue;
             if (HasNoUnits(await SelectTeamAsync(serial, team, session, ct), ct)) continue;
             result = FormationPreflightResult.Ready;
             break;
         }
         if (session.CurrentTeam != originalTeam) await SelectTeamAsync(serial, originalTeam, session, ct);
-        if (result == FormationPreflightResult.NoUnits) _log.Warn(EmptyRosterMessage);
+        if (result == FormationPreflightResult.NoUnits) _log.Warn(RosterFailure(session));
         return result;
     }
 

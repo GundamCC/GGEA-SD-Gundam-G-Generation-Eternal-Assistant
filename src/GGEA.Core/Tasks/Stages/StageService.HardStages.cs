@@ -61,7 +61,7 @@ public sealed partial class StageService
         }
 
         if (trackReader is not null && expectedHardIndex is int expected)
-            return new(false, null, L.Format($"无法确认 HARD {expected} 已通关，已停止选关。"));
+            return new(false, null, L.Format($"无法确认 {HardStageEntry.StageLabel(expected)} 已通关，已停止选关。"));
 
         if (match is not null && match.HardIndex is >= 1 && match.HardIndex <= work.HardCount)
         {
@@ -545,11 +545,11 @@ public sealed partial class StageService
             return StageNavigationResult.Fail(
                 StageNavigationFailure.TitleNotRecognized,
                 confirmed.Success
-                    ? $"略过后关卡为 HARD {confirmed.HardIndex}，预期 HARD {expectedHardIndex}"
+                    ? $"略过后关卡为 {HardStageEntry.StageLabel(confirmed.HardIndex ?? 0)}，预期 {HardStageEntry.StageLabel(expectedHardIndex)}"
                     : confirmed.Message);
         }
 
         Context.SetWorkStageList(serial, Context.Mode, work.Id, expectedHardIndex);
-        return StageNavigationResult.Ok($"已确认仍处于 HARD {expectedHardIndex}");
+        return StageNavigationResult.Ok($"已确认仍处于 {HardStageEntry.StageLabel(expectedHardIndex)}");
     }
 }

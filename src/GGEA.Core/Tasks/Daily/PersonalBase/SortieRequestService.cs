@@ -113,7 +113,8 @@ public sealed class SortieRequestService(AutomationService automation, StageServ
         while (isRequestCurrent?.Invoke() != false && units < needed && capture.RemainingAp > 0)
         {
             int currentIndex = node.Position!.OverallIndex;
-            if (node.HasPassed)
+            // EXPERT 的次数独立保留给玩家勾选的 AP 方案，不把它当作普通夺取关卡。
+            if (node.HasPassed && node.Kind != WorkStageKind.Expert)
             {
                 var reward = await StableObservation.FirstAsync(async () =>
                 {

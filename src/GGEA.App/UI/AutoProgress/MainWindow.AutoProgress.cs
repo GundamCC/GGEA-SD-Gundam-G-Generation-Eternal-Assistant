@@ -18,9 +18,15 @@ public partial class MainWindow
         AutoProgressView.AutoProgressTypeCombo.SelectionChanged += AutoProgressTypeChanged;
         _autoProgressQueue.CollectionChanged += (_, _) => RefreshChallengeTeamsHint();
         AutoProgressView.AutoProgressWorkCombo.SelectionChanged += (_, _) =>
+        {
+            AutoProgressView.AutoProgressExpertCheck.IsChecked = false;
+            AutoProgressView.AutoProgressExpertCheck.Visibility =
+                AutoProgressView.AutoProgressWorkCombo.SelectedItem is AutoProgressTarget { IsChallenge: false, MainWork.HasExpert: true }
+                    ? Visibility.Visible : Visibility.Collapsed;
             AutoProgressView.AutoProgressHistoryBossCheck.Visibility =
                 AutoProgressView.AutoProgressWorkCombo.SelectedItem is AutoProgressTarget { HistoryWork.AnotherCount: 0 }
                     ? Visibility.Visible : Visibility.Collapsed;
+        };
         AutoProgressView.AutoProgressAddButton.Click += AutoProgressAddButton_Click;
         AutoProgressView.AutoProgressHiddenBattleCheck.Checked += AutoProgressOptionsChanged;
         AutoProgressView.AutoProgressHiddenBattleCheck.Unchecked += AutoProgressOptionsChanged;
@@ -374,6 +380,8 @@ public partial class MainWindow
         if (!FierceEnemyAvailable && work.Enemy is not null) return;
         // 添加时冻结本目标的攻略范围，后续勾选变化不影响已有队列。
         if (work.HistoryWork is not null) work = work with { AttackHistoryBoss = work.HistoryWork.AnotherCount == 0 && AutoProgressView.AutoProgressHistoryBossCheck.IsChecked == true };
+        if (!work.IsChallenge && work.MainWork is { HasExpert: true } main)
+            work = work with { MainWork = main.ForProgress(AutoProgressView.AutoProgressExpertCheck.IsChecked == true) };
         AddAutoProgressTarget(work);
     }
 
@@ -441,7 +449,7 @@ public partial class MainWindow
         var formation = new AutoFormationService(automation, _matcher, _logger!, paths);
         return new(automation, formation,
                 ConfigService.ResolvePath("resources/templates/stage/sortie/button_sortie_preparations.png"),
-                async (kind, allowEmpty, allowTerrain, watchEntry, initialPreparation, token) => kind == WorkStageKind.Hard && !watchEntry
+                async (kind, allowEmpty, allowTerrain, watchEntry, initialPreparation, token) => kind is WorkStageKind.Hard or WorkStageKind.Expert && !watchEntry
                     ? await sortieFlow.ConfirmHardProgressReturnAsync(serial,
                         await sortieFlow.ExecuteAfterSortieAsync(serial,
                             allowDownload: _config.AllowGgeaDownload, allowEmptySlotSortie: allowEmpty,

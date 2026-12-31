@@ -32,11 +32,13 @@ internal sealed record HardTrackSelection(int? WorkId, int? Title, HardTrackObse
     public string Describe()
     {
         var missing = L.Text("未识别");
+        // 第六列只是配置内部位置，诊断信息展示游戏里的难度和编号。
+        string? Display(int? index) => HasExpert && index == HardStageEntry.ExpertIndex ? "EXPERT 1" : index?.ToString();
         var halo = Track.MultipleHalos ? L.Text("多个候选") : Track.UnmappedHalo ? L.Text("未对应 HARD 编号")
-            : Track.Selected?.ToString() ?? L.Text("未检出");
+            : Display(Track.Selected) ?? L.Text("未检出");
         var number = Track.TargetVisible ? L.Text("已识别") : missing;
         var passed = Track.PassedTarget.HasValue ? L.Text("已确认") : L.Text("未确认");
-        var detail = L.Format($"作品 {WorkId?.ToString() ?? missing}，标题 {Title?.ToString() ?? missing}，光圈 {halo}，目标编号{number}，通关标记{passed}，可见 HARD {Track.First?.ToString() ?? "?"}～{Track.Last?.ToString() ?? "?"}");
+        var detail = L.Format($"作品 {WorkId?.ToString() ?? missing}，标题 {Title?.ToString() ?? missing}，光圈 {halo}，目标编号{number}，通关标记{passed}，可见 HARD {Display(Track.First) ?? "?"}～{Display(Track.Last) ?? "?"}");
         return Conflict ? L.Format($"{detail}，选中信息冲突") : detail;
     }
 }

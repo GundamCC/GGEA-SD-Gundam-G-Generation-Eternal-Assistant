@@ -29,6 +29,7 @@ public enum WorkStageKind
     Boss,
     SideStory,
     Hard,
+    Expert,
 }
 
 /// <summary>当前选中节点的可验证状态。</summary>

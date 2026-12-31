@@ -30,7 +30,7 @@ public sealed class HardStageEntry
     public string Work { get; set; } = "";
 
     /// <summary>主线按编号推定末关 BOSS；故事事件使用画面上的实际类型。</summary>
-    [JsonIgnore]
+    [JsonPropertyName("inferFinalBoss")]
     public bool InferFinalBoss { get; init; } = true;
 
     /// <summary>挑战地图上提前开放的 HARD 1，仅用于排序，不改变普通主线的配置与编号。</summary>
@@ -44,13 +44,27 @@ public sealed class HardStageEntry
     [JsonPropertyName("normalNumberLimit")]
     public int? NormalNumberLimit { get; set; }
 
-    // G 复国的关卡语音索引止于 420016。只用它限制识别和出击范围，不推算点击位置。
+    // 兼容旧目录只记录普通关识别上限的情况，不推算点击位置。
     internal bool ReadNormalFromTrack => NormalCount == 0 && NormalNumberLimit.HasValue;
     internal int NormalStageLimit => ReadNormalFromTrack ? NormalNumberLimit!.Value : NormalCount;
 
-    /// <summary>系列完成后在 HARD 末尾另开 EXPERT，主线略过和推图均不包含该节点。</summary>
+    /// <summary>系列完成后在 HARD 末尾另开 EXPERT。关卡存在与是否选择它分开记录。</summary>
     [JsonPropertyName("hasExpert")]
     public bool HasExpert { get; set; }
+
+    // 轨道上 HARD 只占 1～5，EXPERT 1 独用第六列。保存方案时使用独立开关。
+    internal const int ExpertIndex = 6;
+    internal static string StageLabel(int index) => index == ExpertIndex ? "EXPERT 1" : $"HARD {index}";
+    [JsonIgnore]
+    internal bool IncludeExpert { get; init; }
+
+    /// <summary>冻结新加入队列的终点，不改变主线目录或 AP 方案。</summary>
+    internal HardStageEntry ForProgress(bool includeExpert) => new()
+    {
+        Id = Id, Work = Work, Screenshot = Screenshot, NormalCount = NormalCount,
+        NormalNumberLimit = NormalNumberLimit, SideStories = SideStories, HardCount = HardCount,
+        InferFinalBoss = InferFinalBoss, HasExpert = HasExpert, IncludeExpert = HasExpert && includeExpert
+    };
 
     /// <summary>位于 NORMAL/BOSS 与 HARD 之间的 SIDE STORY 关卡数量。</summary>
     [JsonPropertyName("sideStories")]

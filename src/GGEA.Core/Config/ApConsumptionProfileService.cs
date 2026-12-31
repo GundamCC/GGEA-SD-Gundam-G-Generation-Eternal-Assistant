@@ -47,6 +47,11 @@ public sealed class ApConsumptionProfileWork
 
     [JsonPropertyName("hardStages")]
     public List<int> HardStages { get; set; } = new();
+
+    // HARD 全选与 EXPERT 各自保存，升级旧方案时不授予额外的略过权限。
+    [JsonPropertyName("expert")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Expert { get; set; }
 }
 
 /// <summary>读取、更新和保存 AP 消耗命名配置。</summary>
@@ -61,9 +66,70 @@ public sealed class ApConsumptionProfileService
         _log = log;
     }
 
-    /// <summary>在线更新会保留用户方案文件，旧配置只在内存中补齐预设，不改变当前选择。</summary>
-    private ApConsumptionProfilesData WithHistoryPreset(ApConsumptionProfilesData data)
+    // 1.6.4.1 随包主线预设快照。每项是作品 ID，冒号后为已勾选 HARD，未勾选作品也参与顺序核对。
+    // 旧客户端没有预设标志，仅凭名称或部分选中关卡不能区分用户另存的方案。
+    private static readonly Dictionary<string, string> OriginalMainPresets = new(StringComparer.Ordinal)
     {
+        ["武装强化零件[物理格斗]"] = "1:1 10:2 12:1 19:3 18:3,5 16:4 7:2 2 3 4 5 6 8 9 11 13 14 15 17",
+        ["武装强化零件[光束格斗]"] = "3:1 14:1 10:3 11:2 15:3 9:2 16:2 1 12 19 18 7 2 4 5 6 8 13 17",
+        ["武装强化零件[特殊格斗]"] = "20:1,3 13:1 4:2 5:1,3 8:1 3 14 10 11 15 9 16 1 12 19 18 7 2 6 17",
+        ["武装强化零件[物理射击]"] = "1:2 2:1 10:1 11:1,3 19:2 18:2,4 20:2 13 4 5 8 3 14 15 9 16 12 7 6 17",
+        ["武装强化零件[光束射击]"] = "1:3 2:2 3:3 13:3 15:2 16:3 6:1 17:2,4 7:1,3 10 14 11 9 12 19 18 4 5 8",
+        ["武装强化零件[特殊射击]"] = "13:2 12:2,4 4:3 5:2,4 8:2 17:1,3 3 14 10 11 15 9 16 1 19 18 7 2 6",
+        ["武装强化零件[觉醒]"] = "2:3 3:2 9:3 12:3 16:5 4:1 1 13 15 6 17 7 10 14 11 19 18 5 8",
+        ["300AP方案"] = "20:1,2,3 7:1,2,3 8:1,2 6:1 17:1 1 2 3 13 15 16 10 14 11 9 12 19 18 4 5",
+        ["作品倒序"] = "20:1,2,3 7:1,2,3 8:1,2 6:1 17:1,2,3,4 5:1,2,3,4 4:1,2,3 16:1,2,3,4,5 9:1,2,3 18:1,2,3,4,5 12:1,2,3,4 19:1,2,3 15:1,2,3 11:1,2,3 3:1,2,3 14:1 10:1,2,3 13:1,2,3 2:1,2,3 1:1,2,3",
+        ["UC"] = "20:1,2,3 7:1,2,3 8:1,2 6:1 17 5:1,2,3,4 4:1,2,3 16 9 18 12 19 15 11 3:1,2,3 14 10 13 2:1,2,3 1:1,2,3",
+        ["独立世界"] = "20 7 8 6 17:1,2,3,4 5 4 16:1,2,3,4,5 9:1,2,3 18:1,2,3,4,5 12:1,2,3,4 19:1,2,3 15:1,2,3 11:1,2,3 3 14:1 10:1,2,3 13:1,2,3 2 1",
+        ["角色需求的俘获机体"] = "20:1 7:1,2,3 8:1 6:1 17:1,3 5:2,4 4:1,2,3 16:1 9:1,3 18:1,4 12:1,3 19:1,2 15:1 11:3 3:1,2,3 14 10:1,3 13:2,3 2:1,2,3 1:1,2,3",
+        ["现有ult"] = "1:1,2,3 2:1,2,3 3:1,2,3 13:1,2,3 15 16:1,2,3,4,5 6 17 7 10:1,2,3 14 11 9 12 19 18 4 5 8 20",
+    };
+
+    private static readonly IReadOnlyList<ApConsumptionProfile> BundledPresets = ReadBundledPresets();
+
+    private static IReadOnlyList<ApConsumptionProfile> ReadBundledPresets()
+    {
+        using var source = typeof(ApConsumptionProfileService).Assembly.GetManifestResourceStream("GGEA.ApConsumptionPresets.json");
+        return source is null ? [] : JsonSerializer.Deserialize<ApConsumptionProfilesData>(source)?.Profiles ?? [];
+    }
+
+    /// <summary>主线 HARD 格的掉落提示始终使用随包数据，不随玩家编辑、删除或更名而改变。</summary>
+    internal static string? HardPartName(int workId, int hardStage)
+    {
+        const string prefix = "武装强化零件[";
+        var preset = BundledPresets.FirstOrDefault(p => p.Name.StartsWith(prefix, StringComparison.Ordinal) &&
+            p.Works.Any(w => w.WorkId == workId && w.HardStages.Contains(hardStage)));
+        return preset?.Name[prefix.Length..^1];
+    }
+
+    /// <summary>只替换完全匹配的旧内置主线方案。复制工作项，避免编辑时污染同进程的其他窗口和掉落提示。</summary>
+    private static void UpgradeMainPresets(ApConsumptionProfilesData data, string? onlyName)
+    {
+        foreach (var saved in data.Profiles)
+        {
+            if (string.IsNullOrEmpty(saved.Name) || (onlyName is not null && saved.Name != onlyName) ||
+                !OriginalMainPresets.TryGetValue(saved.Name, out var original) ||
+                saved.Works is not { Count: 19 or 20 } ||
+                saved.Works.Any(w => w is null || w.HardStages is null || w.IsHistory || w.Expert) ||
+                data.Profiles.Count(p => string.Equals(p.Name, saved.Name, StringComparison.OrdinalIgnoreCase)) != 1)
+                continue;
+            var snapshot = string.Join(" ", saved.Works.Select(w => w.HardStages.Count == 0
+                ? w.WorkId.ToString() : $"{w.WorkId}:{string.Join(",", w.HardStages)}"));
+            if (snapshot != original || BundledPresets.FirstOrDefault(p => p.Name == saved.Name) is not { } preset)
+                continue;
+            saved.Works = preset.Works.Select(w => new ApConsumptionProfileWork
+            {
+                WorkId = w.WorkId,
+                HardStages = [.. w.HardStages]
+            }).ToList();
+        }
+    }
+
+    /// <summary>加载时只在内存中更新预设，落盘时只处理用户当前操作的方案。</summary>
+    private ApConsumptionProfilesData WithPresets(ApConsumptionProfilesData data, string? onlyName = null)
+    {
+        UpgradeMainPresets(data, onlyName);
+        if (onlyName is not null && onlyName != HistoryPresetName) return data;
         if (data.HistoryPresetRemoved || HistoryWorks.Count == 0 || Find(data, HistoryPresetName) is not null)
             return data;
 
@@ -87,13 +153,13 @@ public sealed class ApConsumptionProfileService
         {
             if (!File.Exists(path))
             {
-                return WithHistoryPreset(new());
+                return WithPresets(new());
             }
 
             string json;
             using (var file = new SharedConfigFile(path)) json = file.Read();
             var data = JsonSerializer.Deserialize<ApConsumptionProfilesData>(json);
-            return data is null ? new() : WithHistoryPreset(data);
+            return data is null ? new() : WithPresets(data);
         }
         catch (Exception ex)
         {
@@ -121,16 +187,16 @@ public sealed class ApConsumptionProfileService
         data.LastSelectedProfile = profile.Name;
     }
 
-    /// <summary>只有用户操作历史预设本身时才落盘。文件锁内重新检查同名方案和删除记录。</summary>
+    /// <summary>文件锁内重新核对所操作的预设，避免覆盖其他窗口已保存的更改或恢复已删除的方案。</summary>
     internal ApConsumptionProfilesData EditProfile(string path, string name, Action<ApConsumptionProfilesData> change)
     {
         var result = Edit(path, data =>
         {
-            if (name == HistoryPresetName) WithHistoryPreset(data);
+            WithPresets(data, name);
             change(data);
             if (name == HistoryPresetName) data.HistoryPresetRemoved = Find(data, name) is null;
         });
-        return WithHistoryPreset(result);
+        return WithPresets(result);
     }
 
     // 操作以方案名称为单位，在文件锁内读取最新列表。切换选中项不会改写方案内容。

@@ -142,6 +142,8 @@ public sealed class ApConsumptionTaskChain
             IsHistory = item.IsHistory,
             Work = item.Work,
             HardCount = item.HardCount,
+            HasExpert = item.IsExpertEnabled,
+            Expert = item.Expert,
             Hard1 = selected.Contains(1),
             Hard2 = selected.Contains(2),
             Hard3 = selected.Contains(3),

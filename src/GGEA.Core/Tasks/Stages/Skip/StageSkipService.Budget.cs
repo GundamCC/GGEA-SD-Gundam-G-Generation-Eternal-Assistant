@@ -14,8 +14,13 @@ public sealed partial class StageSkipService
     }
 
     /// <summary>历史 HARD 使用当天可用次数和当前体力的较小值，所有授权点击的证据来自同一张关卡截图。</summary>
-    internal async Task<StageSkipResult> SkipDailyHistoryAsync(string serial, UiLayout layout,
+    internal Task<StageSkipResult> SkipDailyHistoryAsync(string serial, UiLayout layout,
         Func<ScreenImage, CancellationToken, bool> isExpectedHard, CancellationToken ct)
+        => SkipDailyTrackAsync(serial, layout, isExpectedHard, ct, mainTrack: false);
+
+    /// <summary>历史 HARD 和有 EXPERT 的主线作品都须在略过按钮所在帧重新核对关卡及余次。</summary>
+    internal async Task<StageSkipResult> SkipDailyTrackAsync(string serial, UiLayout layout,
+        Func<ScreenImage, CancellationToken, bool> isExpectedHard, CancellationToken ct, bool mainTrack)
     {
         ArgumentNullException.ThrowIfNull(isExpectedHard);
         if (string.IsNullOrWhiteSpace(_options.SkipResultTemplatePath))
@@ -62,7 +67,8 @@ public sealed partial class StageSkipService
             budget.ReadStage(stage, hard: true, ct, trace: _log.Warn);
             return StageSkipResult.Fail(L.Text("无法确认关卡体力、单次消耗或可用次数。")) with { DailyApBudgetUnreadable = true };
         }
-        return StageSkipResult.Fail(L.Text("未确认目标历史 HARD 关卡或可用的略过按钮，已停止略过。"));
+        return StageSkipResult.Fail(mainTrack ? L.Text("未确认目标主线关卡通关或略过按钮不可用，已停止略过。")
+            : L.Text("未确认目标历史 HARD 关卡或可用的略过按钮，已停止略过。"));
     }
 
     /// <summary>标准关卡从实际余额和单价计算批次上限。关卡页、弹窗调数及结算各自核对新帧。</summary>

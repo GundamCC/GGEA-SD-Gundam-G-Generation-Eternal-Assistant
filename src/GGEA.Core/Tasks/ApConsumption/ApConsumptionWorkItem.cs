@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using GGEA.App.Config;
 
 namespace GGEA.App.Tasks;
 
@@ -11,11 +12,15 @@ public sealed class ApConsumptionWorkItem : INotifyPropertyChanged
     private bool _hard3;
     private bool _hard4;
     private bool _hard5;
+    private bool _expert;
 
     public int WorkId { get; init; }
     public bool IsHistory { get; init; }
     public string Work { get; init; } = string.Empty;
     public int HardCount { get; init; }
+    public bool HasExpert { get; init; }
+    public bool IsExpertEnabled => !IsHistory && HasExpert;
+    public bool Expert { get => _expert; set => SetField(ref _expert, IsExpertEnabled && value); }
 
     public bool Hard1 { get => _hard1; set => SetField(ref _hard1, value); }
     public bool Hard2 { get => _hard2; set => SetField(ref _hard2, value); }
@@ -29,8 +34,14 @@ public sealed class ApConsumptionWorkItem : INotifyPropertyChanged
     public bool IsHard4Enabled => HardCount >= 4;
     public bool IsHard5Enabled => HardCount >= 5;
 
-    /// <summary>是否至少选择了一个该作品实际存在的 Hard 关卡。</summary>
-    public bool HasSelectedStage => SelectedHardStages.Count > 0;
+    public bool HasSelectedStage => Expert || SelectedHardStages.Count > 0;
+    internal bool CanSelect(int index) => index == HardStageEntry.ExpertIndex
+        ? IsExpertEnabled : index >= 1 && index <= HardCount;
+
+    /// <summary>仅用于界面和执行。方案持久化仍按原格式保存 HARD 1～5。</summary>
+    public IReadOnlyList<int> SelectedStages => Expert
+        ? [.. SelectedHardStages, HardStageEntry.ExpertIndex] : SelectedHardStages;
+    public int StageCount => HardCount + (IsExpertEnabled ? 1 : 0);
 
     /// <summary>按关卡编号返回当前选择，用于日志以及后续略过实现。</summary>
     public IReadOnlyList<int> SelectedHardStages
@@ -55,5 +66,6 @@ public sealed class ApConsumptionWorkItem : INotifyPropertyChanged
         if (!TaskItemProperty.Set(this, PropertyChanged, ref field, value, propertyName)) return;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasSelectedStage)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedHardStages)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedStages)));
     }
 }

@@ -85,6 +85,12 @@ public sealed class AutoProgressBattleService
         Action<string> report, CancellationToken ct, bool preparationAlreadyOpened = false, AutoFormationSession? initialFormation = null)
     {
         settings = settings.Snapshot();
+        // EXPERT 只有系列部队。仅限制当前关的快照，空位、地形和恢复重试共用相同权限。
+        if (kind == WorkStageKind.Expert)
+        {
+            settings.AdjustFreeTeam = false;
+            settings.Normalize();
+        }
         var wait = new WaitOptions { Roi = EntryRoi, Threshold = 0.90,
             TimeoutMs = GameTiming.RecognitionTimeoutMs, PollIntervalMs = GameTiming.RecognitionIntervalMs };
         var directEntry = false;
@@ -92,7 +98,7 @@ public sealed class AutoProgressBattleService
         // 强敌的挑战按钮已进入准备页；仍由 PrepareForSortieAsync 复核准备页和编制。
         if (!preparationAlreadyOpened)
         {
-            var hardPreparation = kind == WorkStageKind.Hard && _watchTemplate is not null;
+            var hardPreparation = kind is WorkStageKind.Hard or WorkStageKind.Expert && _watchTemplate is not null;
             report(L.Text("正在确认本关入口…"));
             var entry = await _automation.WaitForImageAsync(serial, L.Text("出击准备、出击或观看入口"), wait, ct,
                 matchTarget: async (screen, token) =>
@@ -149,9 +155,10 @@ public sealed class AutoProgressBattleService
             }
         }
         // 历史首关会话由作品流程持有，跨导航恢复保留两队确认记录；当前选择须重新确认。
-        var session = initialFormation ?? new AutoFormationSession();
-        session.CurrentTeam = null;
-        if (initialFormation is not null)
+        var session = kind == WorkStageKind.Expert ? new AutoFormationSession { SeriesOnly = true }
+            : initialFormation ?? new AutoFormationSession();
+        session.CurrentTeam = session.SeriesOnly ? FormationTeam.Series : null;
+        if (initialFormation is not null && !session.SeriesOnly)
             await _formation.InitializeBothTeamsAsync(serial, settings, session, report, ct);
         // 每个问题每支部队至多编制一次，最多四次修复及第五次出击，不会无限重试。
         for (var attempt = 0; attempt <= 4; attempt++)
@@ -160,7 +167,7 @@ public sealed class AutoProgressBattleService
             // 两队皆空时游戏不一定弹出空位警告；检查与编制必须发生在出击点击之前。
             var preflight = await _formation.PrepareForSortieAsync(serial, settings, session, report, ct);
             if (preflight == FormationPreflightResult.NoUnits)
-                return new(false, _formation.EmptyRosterMessage);
+                return new(false, _formation.RosterFailure(session));
             var (screen, sortie) = await _formation.WaitForPreparationAsync(serial, ct);
             var firstChallenge = attempt == 0 && _formation.IsChallenge && !preparationAlreadyOpened &&
                 initialFormation is null && kind is WorkStageKind.Normal or WorkStageKind.Boss;

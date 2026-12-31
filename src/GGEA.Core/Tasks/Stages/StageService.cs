@@ -248,7 +248,7 @@ public sealed partial class StageService
 
         Context.SetWorkStageList(serial, mode, workId, titleResult.HardIndex);
         var titleSuffix = titleResult.HardIndex is int hardIndex
-            ? $"（当前 HARD {hardIndex}）"
+            ? $"（当前 {HardStageEntry.StageLabel(hardIndex)}）"
             : string.Empty;
         return StageNavigationResult.Ok($"已进入作品关卡页: {targetWork.Work}{titleSuffix}");
     }
@@ -357,7 +357,7 @@ public sealed partial class StageService
 
         Context.SetWorkStageList(serial, Context.Mode, targetWorkId, titleResult.HardIndex);
         var titleSuffix = titleResult.HardIndex is int hardIndex
-            ? $"（当前 HARD {hardIndex}）"
+            ? $"（当前 {HardStageEntry.StageLabel(hardIndex)}）"
             : string.Empty;
         return StageNavigationResult.Ok($"已快速切换到作品关卡页: {targetWork.Work}{titleSuffix}");
     }
@@ -387,6 +387,6 @@ public sealed partial class StageService
         }
         Context.SetWorkStageList(serial, mode, work.Id, title.HardIndex);
         if (title.HardIndex is null) return StageNavigationResult.Ok(title.Message);
-        return StageNavigationResult.Ok($"已确认进入作品 {work.Work}，HARD {title.HardIndex}");
+        return StageNavigationResult.Ok($"已确认进入作品 {work.Work}，{HardStageEntry.StageLabel(title.HardIndex.Value)}");
     }
 }

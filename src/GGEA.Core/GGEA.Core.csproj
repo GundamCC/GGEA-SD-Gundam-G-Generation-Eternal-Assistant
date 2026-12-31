@@ -11,6 +11,8 @@
     <EmbeddedResource Include="Localization/ja.json" LogicalName="GGEA.App.Localization.ja.json" />
     <!-- 原位更新可能将校准表覆盖到同一路径。打包时从唯一的作品坐标源保留默认条目。 -->
     <EmbeddedResource Include="../../resources/common/stage_work_positions.json" LogicalName="GGEA.StageWorkPositions.json" />
+    <!-- 用户方案在更新时保留，旧预设核对和零件提示共用随包原始配置。 -->
+    <EmbeddedResource Include="../../config/ap_consumption_profiles.json" LogicalName="GGEA.ApConsumptionPresets.json" />
     <EmbeddedResource Include="Diagnostics/DevelopmentPreviewIcons/*.png" LogicalName="GGEA.Preview.%(Filename).png" />
     <InternalsVisibleTo Include="GGEA" />
     <InternalsVisibleTo Include="GGEA.Tests" />

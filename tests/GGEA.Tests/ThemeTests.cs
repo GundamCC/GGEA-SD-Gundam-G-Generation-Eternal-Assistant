@@ -747,6 +747,19 @@ public sealed class ThemeTests
         var queue = (System.Collections.ObjectModel.ObservableCollection<AutoProgressTarget>)view.AutoProgressQueueList.ItemsSource;
         queue.Remove(zeta);
         Assert.Equal(Visibility.Collapsed, view.AutoProgressChallengeTeamsHint.Visibility);
+        var g = view.AutoProgressWorkCombo.Items.Cast<AutoProgressTarget>().Single(t => t.MainWork?.Id == 21);
+        view.AutoProgressWorkCombo.SelectedItem = g;
+        Assert.Equal(Visibility.Visible, view.AutoProgressExpertCheck.Visibility);
+        Assert.False(view.AutoProgressExpertCheck.IsChecked);
+        view.AutoProgressExpertCheck.IsChecked = true;
+        add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(queue.Last().MainWork!.IncludeExpert);
+        Assert.Contains("EXPERT 1", queue.Last().Summary);
+        RenderLocalizationPreview(window, 1280, 820, "progress-expert");
+        view.AutoProgressWorkCombo.SelectedItem = main;
+        Assert.Equal(Visibility.Collapsed, view.AutoProgressExpertCheck.Visibility);
+        Assert.True(queue.Last().MainWork!.IncludeExpert);
+        Assert.False(g.MainWork!.IncludeExpert);
     }
 
     /// <summary>在真实控件上操作多选权限，确认两种策略即时回退且重选后不会恢复旧的自动授权。</summary>
@@ -964,6 +977,27 @@ public sealed class ThemeTests
         Assert.Equal(Visibility.Visible, view.ApSelectionPanel.Visibility);
         Assert.Equal(Visibility.Collapsed, view.ApOrderPanel.Visibility);
         Assert.Equal(Visibility.Visible, view.ApHistoryScope.Visibility);
+        view.ApSearchBox.Text = "Reconguista";
+        var g = Assert.Single(view.ApWorkList.Items.Cast<ApConsumptionWorkItem>());
+        Click(view.ApSelectAllButton);
+        Assert.Equal(4, g.SelectedStages.Count);
+        Assert.False(g.Expert);
+        RenderLocalizationPreview(window, 1280, 820, "ap-hard-only");
+        Click((Button)view.ApColumnButtons.Children[5]);
+        Assert.True(g.Expert);
+        RenderLocalizationPreview(window, 1280, 820, "ap-expert");
+        var expertRow = (ListBoxItem)view.ApWorkList.ItemContainerGenerator.ContainerFromItem(g);
+        var gCells = Descendants(expertRow).OfType<CheckBox>().ToArray();
+        Assert.Equal(6, gCells.Length);
+        Assert.Contains("特殊射击", Assert.IsType<string>(gCells[0].ToolTip));
+        Assert.Contains("光束射击", Assert.IsType<string>(gCells[1].ToolTip));
+        Assert.Contains("EXPERT 1", Assert.IsType<string>(gCells[5].ToolTip));
+        Assert.False(gCells[4].IsEnabled);
+        Assert.True(gCells[5].IsChecked);
+        Click(view.ApUndoButton);
+        Click(view.ApUndoButton);
+        Assert.False(g.HasSelectedStage);
+        view.ApSearchBox.Clear();
         view.ApHistoryScope.IsChecked = true;
         view.ApSearchBox.Text = "sEEd   astray";
         var matches = view.ApWorkList.Items.Cast<ApConsumptionWorkItem>().ToArray();
@@ -1009,7 +1043,8 @@ public sealed class ThemeTests
         Click(title);
         Assert.False(history.HasSelectedStage);
         var boxes = Descendants(row).OfType<CheckBox>().ToArray();
-        Assert.Equal(5, boxes.Length);
+        Assert.Equal(6, boxes.Length);
+        Assert.False(boxes[5].IsEnabled);
         Assert.False(boxes[3].IsEnabled);
         Assert.False(boxes[1].IsChecked);
         Assert.True(boxes[1].ActualWidth >= 45 && boxes[1].ActualHeight >= 28);
@@ -1844,11 +1879,12 @@ public sealed class ThemeTests
             content.Measure(new Size(width, 780));
             content.Arrange(new Rect(0, 0, width, 780));
             content.UpdateLayout();
-            var boxes = Descendants(list).OfType<CheckBox>().Take(5).ToArray();
-            Assert.Equal(5, boxes.Length);
-            for (var i = 0; i < 5; i++)
+            var boxes = Descendants(list).OfType<CheckBox>().Take(6).ToArray();
+            Assert.Equal(6, boxes.Length);
+            for (var i = 0; i < boxes.Length; i++)
             {
-                var header = Descendants(content).OfType<TextBlock>().Single(t => t.Text == $"Hard{i + 1}");
+                var label = i == 5 ? "EX" : $"Hard{i + 1}";
+                var header = Descendants(window.ApConsumptionView.ApColumnButtons).OfType<TextBlock>().Single(t => t.Text == label);
                 var labelBounds = header.TransformToAncestor(content).TransformBounds(new Rect(header.RenderSize));
                 var boxBounds = boxes[i].TransformToAncestor(content).TransformBounds(new Rect(boxes[i].RenderSize));
                 // 奇数宽文字居中时会有半像素舍入，容差限定为 1 DIP。

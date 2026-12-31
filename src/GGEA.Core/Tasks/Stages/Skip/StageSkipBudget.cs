@@ -6,7 +6,7 @@ namespace GGEA.App.Tasks;
 
 /// <summary>用当前关卡的 AP、单价和剩余次数计算本批预算。体力可以超过自然恢复上限。</summary>
 internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver resources,
-    Func<ScreenImage, CancellationToken, bool>? isExpectedHistoryHard = null)
+    Func<ScreenImage, CancellationToken, bool>? isExpectedTarget = null)
 {
     internal sealed record Stage(int Ap, int Cost, int Remaining, bool ApCapped = false)
     {
@@ -15,13 +15,13 @@ internal sealed class StageSkipBudget(OnnxTextRecognizer ocr, ResourceResolver r
         internal int CountFor(int needed) => Math.Min(needed, Math.Min(Remaining, Ap / Cost));
     }
 
-    // 历史轨道已在导航入口确认标题。普通关也有每日余次，后续以同帧作品和已通过的目标 HARD 为准。
-    private readonly SelectStageTitleRecognizer? _title = isExpectedHistoryHard is null
+    // 轨道导航已在入口确认标题。普通关也可能有每日余次，后续以同帧选中的已通关目标为准。
+    private readonly SelectStageTitleRecognizer? _title = isExpectedTarget is null
         ? new(resources.TemplateCandidates("resources/templates/stage/sortie/title_select_stage.png").ToArray()) : null;
     internal bool OnStage(ScreenImage f, CancellationToken ct, bool forReturn = false)
     {
         if (f.Width != 1920 || f.Height != 1080) return false;
-        if (isExpectedHistoryHard is not null) return isExpectedHistoryHard(f, ct);
+        if (isExpectedTarget is not null) return isExpectedTarget(f, ct);
         // 仅同帧有返回箭头时补查平滑后的完整字形。略过预算与执行校验仍只走原识别路径。
         return forReturn ? _title!.Find(f, new(0, 0, 1000, 120), ct, smoothGlyphBrightness: 180) is not null
                          : _title!.Recognize(f, ct);

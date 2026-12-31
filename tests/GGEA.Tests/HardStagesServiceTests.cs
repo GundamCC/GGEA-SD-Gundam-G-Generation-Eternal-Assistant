@@ -77,6 +77,8 @@ public class HardStagesServiceTests
         ];
 
         Assert.Equal(seriesByWorkId.Length, data.HardStages.Count);
+        var age = Assert.Single(data.HardStages, work => work.Id == 17);
+        Assert.Equal((15, 4), (age.NormalCount, age.HardCount));
         Assert.Equal(data.HardStages.Count, data.HardStages.Select(work => work.Id).Distinct().Count());
         Assert.Equal(data.HardStages.Count, data.HardStages.Select(work => work.Screenshot).Distinct().Count());
         for (var index = 0; index < seriesByWorkId.Length; index++)
@@ -111,18 +113,27 @@ public class HardStagesServiceTests
 
     /// <summary>从普通末关的通关状态继续，只有最后一个 HARD 出现通关标记后才完成作品。</summary>
     [Theory]
-    [InlineData(15)]
-    [InlineData(16)]
-    public async Task Reconguista_ProgressesFromBossToFinalHard(int observedBoss)
+    [InlineData(WorkStageKind.Normal)]
+    [InlineData(WorkStageKind.Boss)]
+    public async Task Reconguista_ProgressesFromBossToFinalHard(WorkStageKind finalNormal)
     {
         var works = new HardStagesService(new TestLog()).Load(ConfigService.ResolvePath("resources/hard_stages.json")).HardStages;
         var work = Assert.Single(works, w => w.Id == 21);
         Assert.True(work.HasExpert);
-        Assert.True(work.ReadNormalFromTrack);
+        Assert.False(work.IncludeExpert);
+        Assert.False(work.InferFinalBoss);
+        Assert.Equal(16, work.NormalCount);
+        Assert.False(WorkStageSequencePlanner.TryGetPosition(work, WorkStageKind.Boss, 15, out _));
+        Assert.True(WorkStageSequencePlanner.TryGetPosition(work, WorkStageKind.Expert, 1, out var expert));
+        Assert.Equal(21, expert!.OverallIndex);
+        Assert.False(WorkStageSequencePlanner.TryGetPosition(work, WorkStageKind.Expert, 2, out _));
+        Assert.False(WorkStageSequencePlanner.TryGetPosition(works[0], WorkStageKind.Expert, 1, out _));
         Assert.False(WorkStageSequencePlanner.TryGetPosition(work, WorkStageKind.Hard, 5, out _));
         Assert.False(WorkStageSequencePlanner.TryGetPosition(work, WorkStageKind.Normal, 0, out _));
         Assert.False(WorkStageSequencePlanner.TryGetPosition(work, WorkStageKind.Normal, 17, out _));
         Assert.Contains("HARD 4", new AutoProgressTarget(work, null).Summary);
+        Assert.DoesNotContain("EXPERT", new AutoProgressTarget(work, null).Summary);
+        Assert.Contains("EXPERT 1", new AutoProgressTarget(work.ForProgress(true), null).Summary);
         StageNodeRecognition Node(WorkStageKind kind, int number, WorkStageNodeState state)
         {
             Assert.True(WorkStageSequencePlanner.TryGetPosition(work, kind, number, out var position));
@@ -132,7 +143,7 @@ public class HardStagesServiceTests
             .Select(n => Node(WorkStageKind.Hard, n, WorkStageNodeState.Incomplete)));
         stages.Enqueue(Node(WorkStageKind.Hard, work.HardCount, WorkStageNodeState.Completed));
         var runner = new AutoProgressRunner(
-            (_, _) => Task.FromResult(Node(WorkStageKind.Boss, observedBoss, WorkStageNodeState.Cleared)),
+            (_, _) => Task.FromResult(Node(finalNormal, 16, WorkStageNodeState.Cleared)),
             (_, _) => Task.FromResult(stages.Dequeue()),
             (node, _) =>
             {
@@ -142,7 +153,7 @@ public class HardStagesServiceTests
         var messages = new List<string>();
         var result = await runner.RunAsync([work], messages.Add, default);
         Assert.True(result.Completed, result.Message);
-        Assert.DoesNotContain(messages, text => text.Contains("/20"));
+        Assert.Contains(messages, text => text.Contains("20/20"));
         Assert.Equal(work.HardCount, result.CompletedStages);
         Assert.Empty(stages);
     }

@@ -7,6 +7,38 @@ namespace GGEA.Tests;
 
 public sealed class ApConsumptionPlanEditorTests
 {
+    [Fact]
+    public void ExpertSelection_SavesSeparatelyAndFreezesForExecution()
+    {
+        var g = new ApConsumptionWorkItem { WorkId = 21, HardCount = 4, HasExpert = true };
+        var history = Work(21, "history", 4, history: true);
+        var ordinary = Work(20, "Victory", 3);
+        ObservableCollection<ApConsumptionWorkItem> items = [ordinary, g, history];
+        var editor = new ApConsumptionPlanEditor(items);
+        Assert.True(editor.SetStages(items, HardStageEntry.ExpertIndex, true));
+        Assert.Same(g, Assert.Single(editor.Selected));
+        var profile = ApConsumptionPlanner.CreateProfile("EX", items);
+        var saved = Assert.Single(profile.Works, item => item.Expert);
+        Assert.Empty(saved.HardStages);
+        var chain = new ApConsumptionTaskChain("test", editor.Selected);
+        Assert.True(editor.SetStages(items, null, false));
+        Assert.Empty(editor.Selected);
+        Assert.True(chain.CurrentItem!.Expert);
+        Assert.True(editor.Undo());
+        Assert.True(g.Expert);
+        Assert.True(editor.SetStages([g], null, true));
+        Assert.True(editor.SetStages([g], null, false, hardOnly: true));
+        Assert.True(g.Expert);
+        var roundTrip = JsonSerializer.Deserialize<ApConsumptionProfile>(JsonSerializer.Serialize(profile))!;
+        g.Expert = false;
+        ApConsumptionPlanner.ApplyProfile(roundTrip, items);
+        Assert.Equal([HardStageEntry.ExpertIndex], g.SelectedStages);
+        saved.Expert = false;
+        saved.HardStages = [6];
+        ApConsumptionPlanner.ApplyProfile(profile, items);
+        Assert.Empty(editor.Selected);
+    }
+
     private static ApConsumptionWorkItem Work(int id, string name, int stages, bool history = false) =>
         new() { WorkId = id, Work = name, HardCount = stages, IsHistory = history };
 

@@ -131,7 +131,7 @@
                        {
                            "id":  17,
                            "work":  "Mobile Suit Gundam AGE",
-                           "normalCount":  17,
+                           "normalCount":  15,
                            "sideStories": 0,
                            "hardCount":  4,
                            "screenshot":  "logo_l_series_4000.webp"
@@ -163,7 +163,8 @@
                        {
                            "id":  21,
                            "work":  "Reconguista in G",
-                           "normalNumberLimit": 16,
+                           "normalCount":  16,
+                           "inferFinalBoss": false,
                            "sideStories": 0,
                            "hardCount":  4,
                            "hasExpert": true,

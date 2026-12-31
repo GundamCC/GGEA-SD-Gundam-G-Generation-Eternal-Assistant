@@ -92,6 +92,8 @@ public sealed class AutoProgressRunner
 
     private static string ProgressTimeout(HardStageEntry work, StageNodeRecognition node)
     {
+        if (work.IncludeExpert && node.Kind == WorkStageKind.Hard && node.Number == work.HardCount && node.HasPassed)
+            return L.Text("未确认 EXPERT 1 已解锁，已停止出击。请先将全部 NORMAL 和 HARD 关卡达成 COMPLETE。");
         var kind = node.Kind == WorkStageKind.Unknown ? L.Text("未识别") : StageNodeRecognizer.GetKindText(node.Kind, work.Track);
         var number = node.Number?.ToString() ?? "?";
         var state = L.Text(StageNodeRecognizer.GetStateText(node.State));
@@ -103,7 +105,9 @@ public sealed class AutoProgressRunner
     {
         foreach (var work in works)
         {
-            var total = WorkStageSequencePlanner.GetTotalCount(work.NormalStageLimit, work.SideStories, work.HardCount);
+            var includeExpert = work.HasExpert && work.IncludeExpert;
+            var total = WorkStageSequencePlanner.GetTotalCount(work.NormalStageLimit, work.SideStories, work.HardCount)
+                + (includeExpert ? 1 : 0);
             if (work.NormalStageLimit < 1 || (work.HardCount < 0 || work.HardCount == 0 && work.InferFinalBoss) || work.SideStories < 0)
                 return progress.Failed(L.Format($"作品 {work.Work} 的关卡数量无效。"));
             var creditedPositions = new HashSet<WorkStagePosition>();
@@ -134,6 +138,7 @@ public sealed class AutoProgressRunner
                 if (progressDeadline is null)
                 {
                     if (work.HardCount == 0) report(L.Format($"读取 {work.Work} 当前页签进度，目标第 {work.NormalCount} 关。"));
+                    else if (includeExpert) report(L.Format($"读取作品 {work.Work} 的进度，目标 EXPERT 1…"));
                     else report(needsWorkNavigation ? L.Format($"进入作品 {work.Work}，目标 HARD {work.HardCount}…")
                         : L.Format($"在当前选关页读取作品 {work.Work} 的进度，目标 HARD {work.HardCount}…"));
                 }
@@ -154,7 +159,9 @@ public sealed class AutoProgressRunner
                     report(L.Format($"作品 {work.Work} 已确认 NORMAL 通关，继续 ANOTHER。"));
                     break;
                 }
-                if (node.State == WorkStageNodeState.Locked)
+                if (node.Kind == WorkStageKind.Expert && !includeExpert)
+                    return progress.Failed(L.Text("未确认当前主线关卡或最终 HARD 通关状态，已停止出击。"));
+                if (node.State == WorkStageNodeState.Locked && node.Kind != WorkStageKind.Expert)
                     return progress.Failed(L.Text("当前关卡已确认锁定，已停止。"));
                 var position = node.Position;
                 var stageLabel = StageNodeRecognizer.ProgressLabel(node.Kind, work.Track);
@@ -166,6 +173,9 @@ public sealed class AutoProgressRunner
                     (position!.OverallIndex > previous.OverallIndex || position == previous && node.HasPassed) &&
                     creditedPositions.Add(previous))
                     progress.CompletedStages++;
+                if (includeExpert && (node.NextExpertLocked ||
+                    node is { Kind: WorkStageKind.Expert, State: WorkStageNodeState.Locked }))
+                    return progress.Failed(L.Text("EXPERT 1 已锁定，已停止出击。请先将全部 NORMAL 和 HARD 关卡达成 COMPLETE。"));
                 // 同关只有明确的 NEXT 和未通过状态才允许再打一次。出击次数上限仍适用。
                 bool retrySelected = known && position == lastBattlePosition &&
                     node.State == WorkStageNodeState.Incomplete && node.SelectedByNext && !waitingForSelection;

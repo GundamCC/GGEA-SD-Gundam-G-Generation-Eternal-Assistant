@@ -12,6 +12,14 @@ public static class WorkStageSequencePlanner
     /// <summary>部分挑战在普通关途中开放 HARD 1。按目录顺序比较进度，是否可出击仍以当前选中节点为准。</summary>
     internal static bool TryGetPosition(HardStageEntry work, WorkStageKind kind, int number, out WorkStagePosition? position)
     {
+        // 是否存在节点与是否允许本轮出击分开。EXPERT 1 接在末个 HARD 后，不占用 HARD 5。
+        if (kind == WorkStageKind.Expert)
+        {
+            position = work.HasExpert && number == 1 && work.HardCount > 0
+                ? new(kind, 1, GetTotalCount(work.NormalStageLimit, work.SideStories, work.HardCount) + 1)
+                : null;
+            return position is not null;
+        }
         if (work.ReadNormalFromTrack)
         {
             // 从轨道读取的 BOSS 与同编号普通关共享进度。HARD 只按实际难度编号排序。

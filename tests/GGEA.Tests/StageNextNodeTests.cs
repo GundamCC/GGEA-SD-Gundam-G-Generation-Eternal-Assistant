@@ -12,6 +12,29 @@ public sealed class StageNextNodeTests
     private static readonly string Templates = Path.Combine(AppContext.BaseDirectory, "resources/common/templates/stage/node_states");
     private static readonly HardStageEntry Work = new() { Id = 20, Work = "Mobile Suit Victory Gundam", NormalCount = 20, HardCount = 3 };
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ExpertTail_OneFrameNextRequiresOptInAndActualSelection(bool enabled, bool visible)
+    {
+        using var scene = new Scene(visible ? "expert" : "expert-missing");
+        var work = new HardStageEntry { NormalCount = 16, HardCount = 4, HasExpert = true }.ForProgress(enabled);
+        var result = await scene.ReadExpert(work);
+        if (enabled && visible)
+        {
+            Assert.Equal(WorkStageKind.Expert, result.Kind);
+            Assert.Equal(1, scene.NextCalls);
+            Assert.Equal((790, 728), Assert.Single(scene.Adb.Taps));
+            Assert.Equal(2, scene.SelectedCalls);
+        }
+        else
+        {
+            Assert.Equal(WorkStageKind.Hard, result.Kind);
+            Assert.Empty(scene.Adb.Taps);
+        }
+    }
+
     [Fact]
     public async Task MissingLinkSecondHalf_RealNextClicksTwoAndConfirmsNewSelection()
     {
@@ -450,6 +473,11 @@ public sealed class StageNextNodeTests
         /// <summary>使用真实原页业务入口，不以直接调用候选识别代替流程验证。</summary>
         public Task<StageNodeRecognition> Read() => _stage.ReadCurrentWorkForProgressAsync("test", Work, _cts.Token);
 
+        public Task<StageNodeRecognition> ReadExpert(HardStageEntry work) =>
+            new StageProgressReader(_automation, this, new TestLog(),
+                new StageNavigationOptions { PageSettleMs = 0, TitlePollIntervalMs = 1 },
+                (_, _) => Task.CompletedTask).ReadCurrentWorkForProgressAsync("test", work, _cts.Token);
+
         public Task<StageNodeRecognition> ReadChallenge() =>
             new StageProgressReader(_automation, this, new TestLog(),
                 new StageNavigationOptions { PageSettleMs = 0, TitlePollIntervalMs = 1, TitleWaitTimeoutMs = 100 },
@@ -484,6 +512,10 @@ public sealed class StageNextNodeTests
         public Task<StageNodeRecognition?> RecognizeSelectedAsync(string serial, HardStageEntry work, CancellationToken ct = default)
         {
             SelectedCalls++;
+            if (_problem is "expert" or "expert-missing")
+                return Task.FromResult<StageNodeRecognition?>(Adb.Taps.Count == 0
+                    ? new(600, 668, WorkStageKind.Hard, 4, WorkStageNodeState.Completed, new(WorkStageKind.Hard, 4, 20), "HARD 4")
+                    : new(790, 728, WorkStageKind.Expert, 1, WorkStageNodeState.Incomplete, new(WorkStageKind.Expert, 1, 21), "EXPERT 1"));
             if (_problem == "auto-advance" && NextCalls > 0)
                 return Task.FromResult<StageNodeRecognition?>(Node(WorkStageKind.Boss, 20, WorkStageNodeState.Incomplete));
             if (Adb.Taps.Count > 0 && _problem == "absent") return Task.FromResult<StageNodeRecognition?>(null);
@@ -504,6 +536,10 @@ public sealed class StageNextNodeTests
         public StageNextNodeRecognition? RecognizeNext(ScreenImage screen, HardStageEntry work, CancellationToken ct = default)
         {
             NextCalls++;
+            if (_problem is "expert" or "expert-missing")
+                return _problem == "expert" && NextCalls == 1
+                    ? new(790, 728, new(WorkStageKind.Expert, 1, 21), new(748, 521, 84, 56), new(777, 703, 26, 50))
+                    : null;
             if (_problem == "intermittent" && NextCalls == 2) return null;
             if (_problem is "after-battle" or "intermittent")
                 return new(784, 664, new(WorkStageKind.Hard, 2, 22), new(738, 456, 91, 40), new(772, 639, 24, 50));

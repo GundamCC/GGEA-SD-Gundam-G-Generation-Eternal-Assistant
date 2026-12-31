@@ -20,18 +20,22 @@ internal sealed record HistoryApRoute(
     Func<string, UiLayout, Func<ScreenImage, CancellationToken, bool>, CancellationToken, Task<StageSkipResult>> Skip,
     Func<string, CancellationToken, Task> RequireHome);
 
-/// <summary>按方案顺序进入主线或历史作品，作品内按 HARD 编号倒序略过。</summary>
+/// <summary>按方案顺序进入作品。已勾选的 EXPERT 先执行，再按 HARD 编号倒序略过。</summary>
 public sealed class ApConsumptionService
 {
     internal HistoryApRoute? History { get; init; }
     private readonly StageService _stageService;
     private readonly Func<string, UiLayout, CancellationToken, Task<StageSkipResult>> _skip;
+    internal Func<string, UiLayout, Func<ScreenImage, CancellationToken, bool>, CancellationToken, Task<StageSkipResult>>? SkipMainTrack { get; init; }
     private readonly IGgeaLog _log;
 
     public ApConsumptionService(
         StageService stageService,
         StageSkipService skipService,
-        IGgeaLog log) : this(stageService, skipService.SkipDailyHardAsync, log) { }
+        IGgeaLog log) : this(stageService, skipService.SkipDailyHardAsync, log)
+    {
+        SkipMainTrack = (serial, layout, check, ct) => skipService.SkipDailyTrackAsync(serial, layout, check, ct, mainTrack: true);
+    }
 
     internal ApConsumptionService(StageService stageService,
         Func<string, UiLayout, CancellationToken, Task<StageSkipResult>> skip, IGgeaLog log)
@@ -100,7 +104,12 @@ public sealed class ApConsumptionService
         {
             ct.ThrowIfCancellationRequested();
             var index = chain.CurrentIndex;
-            var hardNames = string.Join(", ", item.SelectedHardStages.Select(stage => $"Hard{stage}"));
+            var targets = item.SelectedStages.OrderDescending().ToArray();
+            var hardNames = string.Join(", ", targets.Select(HardStageEntry.StageLabel));
+            var work = item.IsHistory ? null : works.FirstOrDefault(entry => entry.Id == item.WorkId);
+            var checkMainTrack = work?.HasExpert == true;
+            if (item.Expert && !checkMainTrack || checkMainTrack && SkipMainTrack is null)
+                return Interrupt(L.Text("当前作品未配置 EXPERT，已停止略过。"));
             var category = item.IsHistory ? L.Text("历史关卡") + " " : string.Empty;
             _log.Info($"AP消耗 {index + 1}/{chain.Count}: {category}{item.Work}（{hardNames}）");
 
@@ -152,7 +161,6 @@ public sealed class ApConsumptionService
                 return Interrupt(L.Format($"进入 {item.Work} 失败: {stageResult.Message}"));
             }
 
-            var work = item.IsHistory ? null : works.FirstOrDefault(entry => entry.Id == item.WorkId);
             if (!item.IsHistory && work is null)
             {
                 return Interrupt(L.Format($"作品配置缺失: id={item.WorkId}"));
@@ -168,10 +176,10 @@ public sealed class ApConsumptionService
             }
 
             // 入场时可能停在 HARD 1。保留计划中的所有目标，由选关流程逐关核对实际通关状态。
-            var targets = item.SelectedHardStages.OrderDescending().ToArray();
             foreach (var target in targets)
             {
                 ct.ThrowIfCancellationRequested();
+                var label = HardStageEntry.StageLabel(target);
                 // 结算后意外回主页时只接续剩余目标，不能从作品开头重跑已提交的批次。
                 if (enterFromHome)
                 {
@@ -182,7 +190,7 @@ public sealed class ApConsumptionService
                         return Interrupt(L.Format($"无法确定 {item.Work} 当前 HARD 关卡"));
                     enterFromHome = false;
                 }
-                _log.Info($"{item.Work}: 选中 HARD {target}");
+                _log.Info($"{item.Work}: 选中 {label}");
 
                 var selectResult = item.IsHistory
                     ? await history!.SelectAsync(target, ct)
@@ -192,11 +200,11 @@ public sealed class ApConsumptionService
                     // 已确认未通关的节点只跳过本关。识别不明仍按选关失败处理，不能静默略过整个作品。
                     if (selectResult.Failure == StageNavigationFailure.WorkStageLocked)
                     {
-                        _log.Info(L.Format($"{item.Work} HARD {target} 尚未通关，跳过该关卡。"));
+                        _log.Info(L.Format($"{item.Work} {label} 尚未通关，跳过该关卡。"));
                         continue;
                     }
 
-                    var failureMessage = L.Format($"{item.Work} HARD {target} 选中失败: {selectResult.Message}");
+                    var failureMessage = L.Format($"{item.Work} {label} 选中失败: {selectResult.Message}");
                     if (item.IsHistory) return Interrupt(failureMessage);
                     var returnResult = await _stageService.ReturnCurrentWorkToCanvasAsync(
                         serial,
@@ -215,12 +223,16 @@ public sealed class ApConsumptionService
                     break;
                 }
 
-                var skipResult = item.IsHistory
+                // HARD 与 EX 共用略过按钮。即便只选 HARD，也不能在画面切到 EX 后沿用先前的选关结果。
+                var skipResult = checkMainTrack
+                    ? await SkipMainTrack!(serial, stageLayout,
+                        (frame, token) => _stageService.IsPassedMainTargetSelected(frame, work!, target, stageLayout, token), ct)
+                    : item.IsHistory
                     ? await History!.Skip(serial, stageLayout, history!.IsExpectedHard, ct)
                     : await _skip(serial, stageLayout, ct);
-                // 历史关卡还须核对结算后的余次，仅恢复选中态不足以证明本批扣减正确。
-                if (skipResult.AwaitingStageConfirmation && !item.IsHistory)
-                    _log.Warn(L.Format($"{item.Work} HARD {target} 已结算，重新确认当前关卡。"));
+                // 按轨道核验的关卡还须核对结算后的余次，仅恢复选中态不足以证明本批扣减正确。
+                if (skipResult.AwaitingStageConfirmation && !item.IsHistory && !checkMainTrack)
+                    _log.Warn(L.Format($"{item.Work} {label} 已结算，重新确认当前关卡。"));
                 else if (!skipResult.Success)
                 {
                     if (skipResult.IsApInsufficient && !skipResult.AwaitingStageConfirmation)
@@ -232,11 +244,11 @@ public sealed class ApConsumptionService
                     if (skipResult.IsUnavailable)
                     {
                         _log.Warn(
-                            $"{item.Work} HARD {target} 略过不可用（次数上限），继续处理下一个任务");
+                            $"{item.Work} {label} 略过不可用（次数上限），继续处理下一个任务");
                         continue;
                     }
 
-                    var reason = L.Format($"{item.Work} HARD {target} 略过失败: {skipResult.Message}");
+                    var reason = L.Format($"{item.Work} {label} 略过失败: {skipResult.Message}");
                     if (skipResult.DailyApBudgetUnreadable || skipResult.AwaitingStageConfirmation && skipResult.IsApInsufficient)
                     {
                         chain.MarkCurrentFailed(reason);
@@ -251,7 +263,7 @@ public sealed class ApConsumptionService
                 {
                     _stageService.Context.Invalidate();
                     enterFromHome = true;
-                    _log.Info($"{item.Work} HARD {target} 已结算并返回主界面，后续目标从主页进入。");
+                    _log.Info($"{item.Work} {label} 已结算并返回主界面，后续目标从主页进入。");
                 }
                 else
                 {
@@ -259,10 +271,10 @@ public sealed class ApConsumptionService
                         ? await history!.ConfirmAsync(target, ct)
                         : await _stageService.ConfirmCurrentHardStageAsync(serial, stageLayout, work!, target, ct);
                     if (!confirmResult.Success)
-                        return Interrupt(L.Format($"{item.Work} HARD {target} 略过后状态确认失败: {confirmResult.Message}"));
+                        return Interrupt(L.Format($"{item.Work} {label} 略过后状态确认失败: {confirmResult.Message}"));
                 }
 
-                _log.Info($"{item.Work} HARD {target} 略过成功");
+                _log.Info($"{item.Work} {label} 略过成功");
                 if (skipResult.IsApInsufficient || skipResult.RemainingAp == 0)
                 {
                     if (target == targets[^1]) chain.MarkCurrentCompleted();

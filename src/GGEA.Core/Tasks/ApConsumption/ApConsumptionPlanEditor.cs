@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using GGEA.App.Config;
 
 namespace GGEA.App.Tasks;
 
@@ -33,8 +34,8 @@ internal sealed class ApConsumptionPlanEditor(ObservableCollection<ApConsumption
             row.Work.Contains(word, StringComparison.OrdinalIgnoreCase))).ToArray();
     }
 
-    /// <summary>一次批量操作只产生一个撤销记录。stage 为空表示处理这些作品的全部有效关卡。</summary>
-    public bool SetStages(IEnumerable<ApConsumptionWorkItem> rows, int? stage, bool selected)
+    /// <summary>全选仍只选 HARD。EXPERT 必须单独勾选，清空方案时一起清除。</summary>
+    public bool SetStages(IEnumerable<ApConsumptionWorkItem> rows, int? stage, bool selected, bool hardOnly = false)
     {
         var before = Capture(items);
         var tail = items.LastOrDefault(row => row.HasSelectedStage);
@@ -49,6 +50,7 @@ internal sealed class ApConsumptionPlanEditor(ObservableCollection<ApConsumption
             if ((stage is null or 3) && row.IsHard3Enabled) row.Hard3 = selected;
             if ((stage is null or 4) && row.IsHard4Enabled) row.Hard4 = selected;
             if ((stage is null or 5) && row.IsHard5Enabled) row.Hard5 = selected;
+            if (!hardOnly && (stage == HardStageEntry.ExpertIndex || stage is null && !selected)) row.Expert = selected;
 
             // 只在首次勾选时追加，避免用户补选一关后丢失原来设置的优先级。
             if (alreadySelected || !row.HasSelectedStage) continue;
@@ -94,6 +96,7 @@ internal sealed class ApConsumptionPlanEditor(ObservableCollection<ApConsumption
             state.Item.Hard3 = state.Hard3;
             state.Item.Hard4 = state.Hard4;
             state.Item.Hard5 = state.Hard5;
+            state.Item.Expert = state.Expert;
         }
         ApplyOrder(previous.Select(state => state.Item));
         return true;
@@ -120,8 +123,8 @@ internal sealed class ApConsumptionPlanEditor(ObservableCollection<ApConsumption
 
     // 保留对象引用以区分同编号的主线和历史作品，同时复制勾选值，避免后续编辑污染快照。
     private readonly record struct SnapshotRow(ApConsumptionWorkItem Item, bool Hard1, bool Hard2,
-        bool Hard3, bool Hard4, bool Hard5);
+        bool Hard3, bool Hard4, bool Hard5, bool Expert);
 
     private static SnapshotRow[] Capture(IEnumerable<ApConsumptionWorkItem> rows) =>
-        rows.Select(row => new SnapshotRow(row, row.Hard1, row.Hard2, row.Hard3, row.Hard4, row.Hard5)).ToArray();
+        rows.Select(row => new SnapshotRow(row, row.Hard1, row.Hard2, row.Hard3, row.Hard4, row.Hard5, row.Expert)).ToArray();
 }

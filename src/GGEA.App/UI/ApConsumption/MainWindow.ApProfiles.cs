@@ -273,6 +273,7 @@ public partial class MainWindow
             WorkId = work.Id,
             Work = work.Work,
             HardCount = work.HardCount,
+            HasExpert = !history && work.HasExpert,
             IsHistory = history,
         });
 

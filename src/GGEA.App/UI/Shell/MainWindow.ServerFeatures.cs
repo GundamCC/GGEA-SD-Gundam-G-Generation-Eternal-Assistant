@@ -46,7 +46,7 @@ public partial class MainWindow
         queueView.Refresh();
         AutoProgressView.AutoProgressEmptyText.Visibility = AvailableAutoProgressTargets().Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (!available)
-            AutoProgressView.AutoProgressStatusText.Text = L.Text("主线和挑战推进至最终 HARD，历史可选攻略 BOSS。所需 AP 以游戏显示为准。");
+            AutoProgressView.AutoProgressStatusText.Text = L.Text("主线可选攻略 EXPERT，挑战至最终 HARD，历史可选攻略 BOSS。所需 AP 以游戏显示为准。");
         UpdateDailySelectAllState();
     }
 }

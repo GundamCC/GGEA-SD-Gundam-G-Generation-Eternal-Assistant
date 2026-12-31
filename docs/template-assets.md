@@ -20,6 +20,12 @@
 
 入场时确认事件标题，直接在该帧查找普通卡。点击卡片后重新定位普通卡，要求同一行的青色选中箭头和右下「前往事件」按钮出现在同一帧。将 `GGEA_TEST_FIERCE_BANNER_ZIP` 指向含 `frame.png` 和 `recovery.png` 的本机诊断包，运行 `FierceEnemyBannerReplayTests` 回放四档分辨率。包中两帧均为切换前画面，选中状态使用既有实机裁片 `fierce-event-left.png` 验证。
 
+## 主线 EXPERT
+
+G 复国的 EXPERT 1 排在 HARD 4 之后，编号重新从 1 开始。通用模板 `stage/node_states/label_expert.png` 和同名遮罩取自游戏说明图 `tips_150301_sc.png` 的 (786,150,126,36)，放大到 189×54。使用 `StageNodeRecognizerTests` 的 ExpertTail 用例，将说明图字形与现有主线轨道样本组合，分别核对相邻 HARD 编号、锁标、NEW 和节点自己的通关标记。
+
+同一帧必须读到 EXPERT 字样、编号 1 和左邻最终 HARD。不能用缺少 HARD 标签、轨道末端或余次 1/1 判断难度。对有 EXPERT 的作品，略过前在按钮所在帧复核实际选中的目标和通关标记，避免切换选中关卡时误用旧标题。方案独立保存 `expert`，未勾选时不略过 EXPERT。
+
 ## 主要关卡的挑战模式
 
 主线挑战在 `resources/common/challenge_stages.json` 按下拉显示顺序维护。每项的 `id` 对应 `hard_stages.json` 中的作品，`normalCount` 含末关，`hardCount` 指定挑战终点，`canvasX`、`canvasY` 是挑战地图上的作品中心。2.9.0 的 7 部作品包含 107 个普通关和 23 个 HARD 关。00 的 `hard1AfterNormal: 10` 表示普通第 10 关同时解锁 HARD 1 和普通第 11 关。进度按表中顺序记录，选关跟随游戏实际选中状态与 NEXT。

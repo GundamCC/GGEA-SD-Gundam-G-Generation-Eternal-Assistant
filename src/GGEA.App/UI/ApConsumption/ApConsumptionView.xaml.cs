@@ -163,10 +163,10 @@ public partial class ApConsumptionView : Grid
         foreach (Button header in ApColumnButtons.Children)
         {
             var stage = Number(header);
-            var valid = _visible.Where(item => item.HardCount >= stage).ToArray();
+            var valid = _visible.Where(item => item.CanSelect(stage)).ToArray();
             header.IsEnabled = valid.Length != 0;
             header.SetResourceReference(Control.ForegroundProperty, header.IsEnabled &&
-                valid.All(item => item.SelectedHardStages.Contains(stage)) ? "Brush.Focus" : "Brush.TextDim");
+                valid.All(item => item.SelectedStages.Contains(stage)) ? "Brush.Focus" : "Brush.TextDim");
         }
     }
 
@@ -188,7 +188,7 @@ public partial class ApConsumptionView : Grid
         }
         // WPF 的交替样式索引在 Move 到表头后可能回绕。用同一份队列快照刷新序号和按钮边界。
         ApQueueList.Tag = _queue.ToArray();
-        ApCount.Text = L.Format($"已选 {plan.Count} 部作品 · {plan.Sum(row => row.SelectedHardStages.Count)} 关");
+        ApCount.Text = L.Format($"已选 {plan.Count} 部作品 · {plan.Sum(row => row.SelectedStages.Count)} 关");
         ApEmptyQueue.Visibility = plan.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ApRestoreOrder.IsEnabled = !plan.SequenceEqual(_editor.Catalog.Where(item => item.HasSelectedStage));
         ApUndoButton.IsEnabled = _editor.CanUndo;
@@ -197,9 +197,9 @@ public partial class ApConsumptionView : Grid
         if (status is not null) ApPlanStatusText.Text = status;
     }
 
-    private void SetStages(IEnumerable<ApConsumptionWorkItem> rows, int? stage, bool selected)
+    private void SetStages(IEnumerable<ApConsumptionWorkItem> rows, int? stage, bool selected, bool hardOnly = false)
     {
-        if (!IsEnabled || _editor?.SetStages(rows, stage, selected) != true) return;
+        if (!IsEnabled || _editor?.SetStages(rows, stage, selected, hardOnly) != true) return;
         Refresh(L.Text("「执行顺序」包含所有已勾选作品，筛选不影响任务。"));
     }
 
@@ -208,20 +208,20 @@ public partial class ApConsumptionView : Grid
     private void OnColumnClick(object sender, RoutedEventArgs e)
     {
         var stage = Number((Button)sender);
-        SetStages(_visible, stage, _visible.Any(row => row.HardCount >= stage && !row.SelectedHardStages.Contains(stage)));
+        SetStages(_visible, stage, _visible.Any(row => row.CanSelect(stage) && !row.SelectedStages.Contains(stage)));
     }
 
     private void OnWorkClick(object sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: ApConsumptionWorkItem row })
-            SetStages([row], null, row.SelectedHardStages.Count != row.HardCount);
+            SetStages([row], null, row.SelectedHardStages.Count != row.HardCount, hardOnly: true);
     }
 
     private void OnStageClick(object sender, RoutedEventArgs e)
     {
         if (sender is not CheckBox { DataContext: ApConsumptionWorkItem row } cell) return;
         var stage = Number(cell);
-        SetStages([row], stage, !row.SelectedHardStages.Contains(stage));
+        SetStages([row], stage, !row.SelectedStages.Contains(stage));
     }
 
     private void Move(int from, int to)
@@ -294,10 +294,28 @@ public sealed class ApQueueLabelConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value switch
     {
-        IReadOnlyList<int> stages => string.Join(" ", stages.Order().Select(stage => $"HARD{stage}")),
+        IReadOnlyList<int> stages => string.Join(" ", stages.Order().Select(stage =>
+            stage == HardStageEntry.ExpertIndex ? "EX1" : $"HARD{stage}")),
         _ => string.Empty,
     };
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
+/// <summary>主线选关格与内置零件方案使用同一份掉落对应表，不受玩家修改同名方案影响。</summary>
+public sealed class ApPartHintConverter : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (values is not [ApConsumptionWorkItem { IsHistory: false } row, string tag] ||
+            !int.TryParse(tag, out var stage) || !row.CanSelect(stage)) return null!;
+        var part = stage == HardStageEntry.ExpertIndex
+            ? row.WorkId == 21 ? "特殊射击" : null
+            : ApConsumptionProfileService.HardPartName(row.WorkId, stage);
+        return part is null ? null! : L.Format($"{HardStageEntry.StageLabel(stage)} · 武装强化零件【{L.Text(part)}】");
+    }
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
         throw new NotSupportedException();
 }

@@ -27,6 +27,9 @@ public sealed record StageNodeRecognition(
     /// <summary>战后 NEXT 明确指向本关，且新帧仍选中该未通关节点。单独的旧选中框不能授权再次出击。</summary>
     internal bool SelectedByNext { get; init; }
 
+    // 当前仍选中最终 HARD，右邻只有锁标、没有可读编号时，不能把推测位置当成选中 EXPERT。
+    internal bool NextExpertLocked { get; init; }
+
     // 页签解锁只能证明上一条轨道已完成，不提供可点击的关卡坐标或整部作品的攻略度。
     internal bool NextTrackUnlocked { get; private init; }
     internal static StageNodeRecognition AnotherUnlocked { get; } = new(0, 0, WorkStageKind.Unknown,
@@ -173,7 +176,8 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
             {
                 // 挑战的红色台座可能在相邻帧中交替可见。未知不能授权出击，也不能提前结束观察。
                 // 只跨过一帧同位置、同编号的未知状态，前后两帧均须独立认出未通关，返回最新一帧。
-                if (first.State == next.State && (!IsChallenge || next.State != WorkStageNodeState.Unknown))
+                if (first.State == next.State && (!IsChallenge && next.Kind != WorkStageKind.Expert ||
+                    next.State != WorkStageNodeState.Unknown))
                     return next;
                 if (IsChallenge && next.Kind == WorkStageKind.Normal && next.State == WorkStageNodeState.Incomplete &&
                     first.State == WorkStageNodeState.Unknown && prior?.State == WorkStageNodeState.Incomplete &&
@@ -201,7 +205,8 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         Roi? found = null;
         foreach (var (number, digits) in VisibleNumbers(frame, ct))
         {
-            var kind = RecognizeKind(frame, CreateLabelRoi(digits.CenterX, digits.Y, frame), digits.CenterX, templates, ct);
+            var kind = RecognizeKind(frame, CreateLabelRoi(digits.CenterX, digits.Y, frame), digits.CenterX, templates, ct,
+                work.HasExpert && number == 1);
             // 与选中节点的序号映射一致。主线末关可只显示数字，故事事件仍按实际标签区分。
             if (work.InferFinalBoss && kind == WorkStageKind.Normal && number == work.NormalCount) kind = WorkStageKind.Boss;
             if (!WorkStageSequencePlanner.TryGetPosition(work, kind, number, out var position) ||
@@ -285,7 +290,8 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         if (number.Number is not int value || number.Region is not Roi digits) return null;
         var labelTop = region.Y + region.Height;
         var kind = RecognizeKind(screen, Clip(new Roi(marker.CenterX - 140, labelTop, 280,
-            Math.Max(1, digits.Y - labelTop)), screen.Width, screen.Height), marker.CenterX, templates, ct);
+            Math.Max(1, digits.Y - labelTop)), screen.Width, screen.Height), marker.CenterX, templates, ct,
+            work.HasExpert && value == 1);
         if (AmbiguousFirstNode(screen, work, kind, value, digits.CenterX, ct)) return null;
         if (work.InferFinalBoss && kind == WorkStageKind.Normal && value == work.NormalCount) kind = WorkStageKind.Boss;
         var state = RecognizeState(screen, Clip(new Roi(marker.CenterX - 110, digits.Y + digits.Height + 8,
@@ -331,7 +337,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         // 以已定位的编号为锚点读其正上方标签，不能用固定轨道顶边裁掉半个字形。
         var labelRoi = CreateLabelRoi(selected.Value.CenterX,
             numberResult.Region?.Y ?? roi.Y + 100, screen);
-        var kind = RecognizeKind(screen, labelRoi, selected.Value.CenterX, templates, ct);
+        var kind = RecognizeKind(screen, labelRoi, selected.Value.CenterX, templates, ct, work.HasExpert && number == 1);
         if (AmbiguousFirstNode(screen, work, kind, number, selected.Value.CenterX, ct)) return null;
         // 主线保留末关推定规则，故事事件按实际标签识别。
         if (work.InferFinalBoss && kind == WorkStageKind.Normal && number == work.NormalCount)
@@ -601,7 +607,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         ScreenImage screen,
         Roi roi,
         int selectedCenterX,
-        IReadOnlyDictionary<string, NodeTemplate> templates, CancellationToken ct)
+        IReadOnlyDictionary<string, NodeTemplate> templates, CancellationToken ct, bool checkExpert = false)
     {
         TemplateMatchResult? MatchLabel(string name)
         {
@@ -677,11 +683,13 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         }
 
         var hard = MatchLabel("label_hard");
+        var expert = checkExpert ? MatchLabel("label_expert") : null;
         var boss = MatchLabel("label_boss");
         var sideStory = MatchLabel("label_side_story");
         var best = new[]
         {
             (Kind: WorkStageKind.Hard, Match: hard),
+            (Kind: WorkStageKind.Expert, Match: expert),
             (Kind: WorkStageKind.Boss, Match: boss),
             (Kind: WorkStageKind.SideStory, Match: sideStory),
         }
@@ -729,7 +737,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
     private static bool IsExpectedLabelColor(byte r, byte g, byte b, string labelName) => labelName switch
     {
         "label_hard" => r >= 150 && r - g >= 70 && r - b >= 70,
-        "label_boss" => r >= 150 && b >= 120 && r - g >= 60 && b - g >= 25,
+        "label_boss" or "label_expert" => r >= 150 && b >= 120 && r - g >= 60 && b - g >= 25,
         "label_side_story" => g >= 120 && g - r >= 30 && g - b >= 10,
         _ => false,
     };
@@ -763,7 +771,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         var another = _layout == StageNodeLayout.History && track == HistoryTrack.Another && kind == WorkStageKind.Normal;
         // 各类台座造型不同，跨类型搜索会把未锁定 HARD 台座误命中为 locked_boss。
         // 类型已由当前编号上方的标签确认，只允许对应类型的锁定证据参与状态判断。
-        var redBase = kind == WorkStageKind.Hard || another;
+        var redBase = kind is WorkStageKind.Hard or WorkStageKind.Expert || another;
         if (redBase)
         {
             // 先排锁，再读通关标记。锁标有时会与台座的红边同时出现。
@@ -795,9 +803,9 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         {
             if (MatchesBase("hard_base", .88) || MatchesBase("hard_base_rim", .81))
                 return WorkStageNodeState.Incomplete;
-            if (!another) return WorkStageNodeState.Unknown;
+            if (!another && kind != WorkStageKind.Expert) return WorkStageNodeState.Unknown;
         }
-        if (kind != WorkStageKind.Normal) return WorkStageNodeState.Incomplete;
+        if (kind is not (WorkStageKind.Normal or WorkStageKind.Expert)) return WorkStageNodeState.Incomplete;
         // 完整的选中态素材含上方光柱，光圈重心随动画下移时仍须容纳整张素材。
         var pedestalArea = Clip(new Roi(roi.X, roi.Y - 20, roi.Width, roi.Height + 20), screen.Width, screen.Height);
         // NEW 覆盖普通关台座的中央纹理；只在当前台座中央核对完整标记。
@@ -805,7 +813,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         if (Match(screen, badgeArea, templates, "new_badge", .95) is not null ||
             HasResampledNewBadge(screen, badgeArea, templates))
             return WorkStageNodeState.Incomplete;
-        if (another) return WorkStageNodeState.Unknown;
+        if (another || kind == WorkStageKind.Expert) return WorkStageNodeState.Unknown;
         if (HasNormalGrayBase(screen, roi, templates, default) ||
             Match(screen, badgeArea, templates, "normal_selected_pedestal", .95) is not null ||
             Match(screen, pedestalArea, templates, "incomplete_selected", .90) is not null ||
@@ -1023,12 +1031,14 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
 
     // 日志沿用各流程原来的类型名，只有 ANOTHER 的内部顺序类型和页面名称不同。
     internal static string ProgressLabel(WorkStageKind kind, HistoryTrack track) =>
-        track == HistoryTrack.Another && kind == WorkStageKind.Normal ? "ANOTHER" : kind.ToString();
+        track == HistoryTrack.Another && kind == WorkStageKind.Normal ? "ANOTHER" :
+        kind == WorkStageKind.Expert ? "EXPERT" : kind.ToString();
 
     internal static string GetKindText(WorkStageKind kind, HistoryTrack track = HistoryTrack.Default) => kind switch
     {
         WorkStageKind.Normal when track == HistoryTrack.Another => "ANOTHER",
         WorkStageKind.Hard => "HARD",
+        WorkStageKind.Expert => "EXPERT",
         WorkStageKind.Boss => "BOSS",
         WorkStageKind.SideStory => "SIDE STORY",
         _ => "NORMAL",

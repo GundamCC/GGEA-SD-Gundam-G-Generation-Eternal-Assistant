@@ -28,6 +28,7 @@ public static class ApConsumptionPlanner
                 WorkId = item.IsHistory ? 0 : item.WorkId,
                 HistoryWorkId = item.IsHistory ? item.WorkId : null,
                 HardStages = item.SelectedHardStages.ToList(),
+                Expert = item.Expert,
             }).ToList(),
         };
     }
@@ -50,6 +51,7 @@ public static class ApConsumptionPlanner
             item.Hard3 = false;
             item.Hard4 = false;
             item.Hard5 = false;
+            item.Expert = false;
         }
 
         var reordered = new List<ApConsumptionWorkItem>(currentItems.Count);
@@ -68,6 +70,7 @@ public static class ApConsumptionPlanner
             item.Hard3 = item.IsHard3Enabled && selected.Contains(3);
             item.Hard4 = item.IsHard4Enabled && selected.Contains(4);
             item.Hard5 = item.IsHard5Enabled && selected.Contains(5);
+            item.Expert = item.IsExpertEnabled && saved.Expert;
             reordered.Add(item);
         }
 

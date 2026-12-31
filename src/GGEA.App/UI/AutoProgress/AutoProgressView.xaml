@@ -50,6 +50,10 @@
                               IsChecked="True" Visibility="Collapsed" VerticalAlignment="Center" Margin="12,0,0,0"
                               Style="{StaticResource TaskCheckBox}" Foreground="{DynamicResource Brush.Text}"
                               ToolTip="{loc:Text Source='自动保存，适用于队列中的所有主线挑战。'}"/>
+                    <CheckBox x:Name="AutoProgressExpertCheck" Content="{loc:Text Source='攻略 EXPERT'}"
+                              Visibility="Collapsed" VerticalAlignment="Center" Margin="12,0,0,0"
+                              Style="{StaticResource TaskCheckBox}" Foreground="{DynamicResource Brush.Text}"
+                              ToolTip="{loc:Text Source='普通与 HARD 全部 COMPLETE 后可挑战，仅限系列部队。'}"/>
                     <CheckBox x:Name="AutoProgressHistoryBossCheck" AutomationProperties.Name="{loc:Text Source='攻略 BOSS'}" IsChecked="True"
                           Visibility="Collapsed" VerticalAlignment="Center" Margin="12,0,0,0"
                           Style="{StaticResource TaskCheckBox}" ToolTip="{loc:Text Source='仅影响新添加的历史目标；取消后只攻略关卡。'}"/>
@@ -173,7 +177,7 @@
     <StackPanel Grid.Row="1" Margin="0,8,0,0">
         <Button x:Name="AutoProgressStartButton" Content="{loc:Text Source='开始推图'}" HorizontalAlignment="Left" MinWidth="120"
                 Style="{StaticResource ButtonPrimary}"/>
-        <TextBlock x:Name="AutoProgressStatusText" Text="{loc:Text Source='主线和挑战推进至最终 HARD，历史可选攻略 BOSS，强敌推进至 EXPERT。所需 AP 以游戏显示为准。'}" Margin="0,8,0,0"
+        <TextBlock x:Name="AutoProgressStatusText" Text="{loc:Text Source='主线可选攻略 EXPERT，挑战至最终 HARD，历史可选攻略 BOSS，强敌推进至 EXPERT。所需 AP 以游戏显示为准。'}" Margin="0,8,0,0"
                    Style="{StaticResource HintText}" TextWrapping="Wrap"/>
     </StackPanel>
 </Grid>

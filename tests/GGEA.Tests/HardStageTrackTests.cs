@@ -10,6 +10,46 @@ namespace GGEA.Tests;
 public sealed class HardStageTrackTests
 {
     [Fact]
+    public async Task ExpertEntry_ApSkipRechecksPassedExpertBeforeHard()
+    {
+        var work = new HardStageEntry { Id = 21, NormalCount = 16, HardCount = 4, HasExpert = true };
+        const int expert = HardStageEntry.ExpertIndex;
+        var adb = new FakeAdbService(TestImageFactory.CreateStageMenuPng());
+        var log = new TestLog();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log);
+        var reader = new Reader([
+            new(4, 4, 3, 4), new(4, 4, 3, expert, 705), new(null, expert, 3, expert, 706),
+            new(null, 4, 3, expert, 706), new(null, expert, 3, expert, 706),
+            new(null, expert, 3, expert, 706),
+            new(null, expert, 3, expert, 510), new(4, 4, 3, expert),
+            new(null, expert, 3, expert, 510), new(4, 4, 3, expert, 510), new(4, 4, 3, expert, 510)
+        ]);
+        var stages = new StageService(automation, new FakeStageWorkRecognizer(), log,
+            new StageNavigationOptions { PageSettleMs = 0, TitlePollIntervalMs = 1 }, reader, reader, new Navigator());
+        var skipped = new List<int>();
+        var service = new ApConsumptionService(stages, (_, _, _) => throw new InvalidOperationException("未复核目标"), log)
+        {
+            SkipMainTrack = (_, _, check, token) =>
+            {
+                var frame = ImageCodec.DecodePng(TestImageFactory.StageFrame());
+                // 略过按钮可能先出现在旧关。EX 和 HARD 两个方向都必须拒绝旧光圈。
+                Assert.False(check(frame, token));
+                Assert.True(check(frame, token));
+                skipped.Add(Assert.IsType<int>(stages.Context.CurrentHardIndex));
+                return Task.FromResult(StageSkipResult.Ok("已结算"));
+            }
+        };
+        var row = new ApConsumptionWorkItem { WorkId = 21, HardCount = 4, HasExpert = true, Expert = true, Hard4 = true };
+        var result = await service.ExecuteAsync("serial", [row],
+            new() { Anchors = [new() { Name = "navStage", X = 920, Y = 880 }] },
+            new() { Anchors = [new() { Name = "mainStage", X = 310, Y = 712 }, new() { Name = "stageTitle" }] },
+            new() { Positions = [new() { Id = 21 }] }, [work]);
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(new[] { expert, 4 }, skipped);
+        Assert.Equal(new[] { (705, 728), (510, 728) }, adb.Taps.Where(p => p.Y == 728));
+    }
+
+    [Fact]
     public async Task EntryDriftsFromThreeToTwo_ReacquiresTargetEvenWhenTitleFades()
     {
         var adb = await Replay(3, 3, 3, true,
@@ -92,17 +132,26 @@ public sealed class HardStageTrackTests
         var expert = new Frame(null, null, 3, 4, UnmappedHalo: true);
         var reader = new Reader([
             expert, expert with { Title = 4, PassedX = 553 }, expert with { Title = 4 }, new(null, 4, 3, 4),
+            new(null, HardStageEntry.ExpertIndex, 3, 6, 553), new(null, 4, 3, 6, 553),
             expert, expert with { PassedX = 295 }, new(null, 3, 3, 4),
+            new(null, HardStageEntry.ExpertIndex, 3, 6, 295), new(null, 3, 3, 6, 295),
             expert with { Title = 3, PassedX = 301 }, new(null, 3, 3, 4, 309)
         ]);
         var stages = new StageService(automation, new FakeStageWorkRecognizer(), log,
             new StageNavigationOptions { PageSettleMs = 0, TitlePollIntervalMs = 1 }, reader, reader, new Navigator());
         var skipped = new List<int>();
-        var service = new ApConsumptionService(stages, (_, _, _) =>
+        var service = new ApConsumptionService(stages, (_, _, _) => throw new InvalidOperationException("未复核目标"), log)
         {
-            skipped.Add(Assert.IsType<int>(stages.Context.CurrentHardIndex));
-            return Task.FromResult(StageSkipResult.Ok("已结算") with { SettledAtHome = skipped.Count == 1 });
-        }, log);
+            SkipMainTrack = (_, _, check, token) =>
+            {
+                var frame = ImageCodec.DecodePng(TestImageFactory.StageFrame());
+                // 方案未勾选 EX。选好 HARD 后若画面切回已通关的 EX，绝不能发起略过。
+                Assert.False(check(frame, token));
+                Assert.True(check(frame, token));
+                skipped.Add(Assert.IsType<int>(stages.Context.CurrentHardIndex));
+                return Task.FromResult(StageSkipResult.Ok("已结算") with { SettledAtHome = skipped.Count == 1 });
+            }
+        };
         var plan = new ApConsumptionWorkItem { WorkId = work.Id, Work = work.Work, HardCount = work.HardCount, Hard3 = true, Hard4 = true };
         var result = await service.ExecuteAsync("serial", [plan],
             new() { Anchors = [new() { Name = "navStage", X = 920, Y = 880 }] },
@@ -111,7 +160,7 @@ public sealed class HardStageTrackTests
 
         Assert.True(result.Success, result.Message);
         Assert.Equal(new[] { 4, 3 }, skipped);
-        Assert.Equal(9, reader.ReadCount);
+        Assert.Equal(13, reader.ReadCount);
         Assert.Equal(new[] { (553, 728), (295, 728) }, adb.Taps.Where(p => p.Y == 728));
         Assert.Empty(adb.Swipes);
     }

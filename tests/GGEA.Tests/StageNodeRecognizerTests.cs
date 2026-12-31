@@ -11,6 +11,70 @@ public sealed class StageNodeRecognizerTests : IDisposable
     private static readonly string Templates = Path.Combine(AppContext.BaseDirectory, "resources/common/templates/stage/node_states");
     private readonly OnnxStageNumberRecognizer _ocr = new();
 
+    /// <summary>将说明图的 EXPERT 字形贴入既有轨道，只替换三个编号的 OCR 结果，验证真实标记与坐标。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExpertTail_LabelAndAdjacentHardFourIdentifyOneWithoutStealingItsBadge(bool hardFour)
+    {
+        var frame = ExpertFrame();
+        var work = new HardStageEntry { NormalCount = 16, HardCount = 4, HasExpert = true };
+        using var reader = new StageNodeRecognizer(new FakeAdbService([]), new TemplateMatcher(), new TestLog(), Templates,
+            numberRecognizer: new RailNumbers((409, 703, 2), (600, 643, hardFour ? 4 : 3), (790, 703, 1)));
+        var track = ((IHardStageTrackReader)reader).ReadHardTrack(frame, work, HardStageEntry.ExpertIndex, default);
+        var selected = reader.RecognizeSelected(frame, work);
+        var next = reader.RecognizeNext(frame, work);
+        Assert.Null(track.PassedTarget);
+        Assert.Equal(hardFour, track.TargetVisible);
+        if (!hardFour)
+        {
+            Assert.Null(selected);
+            Assert.Null(next);
+            Assert.Null(track.Selected);
+            return;
+        }
+        var expert = new WorkStagePosition(WorkStageKind.Expert, 1, 21);
+        Assert.Equal(expert, selected?.Position);
+        Assert.Equal(expert, next?.Position);
+        Assert.Equal(790, next!.CenterX);
+        Assert.Equal(HardStageEntry.ExpertIndex, track.Selected);
+        Assert.Equal(HardStageEntry.ExpertIndex, track.Last);
+        Assert.Equal(WorkStageKind.Hard, reader.RecognizeProgress(frame, work, default)?.Kind);
+        Assert.Equal(expert, reader.RecognizeProgress(frame, work.ForProgress(true), default)?.Position);
+    }
+
+    [Fact]
+    public void ExpertTail_SkipRequiresFullBadgeUnderExpertItself()
+    {
+        var frame = ExpertFrame();
+        var work = new HardStageEntry { NormalCount = 16, HardCount = 4, HasExpert = true };
+        using var reader = new StageNodeRecognizer(new FakeAdbService([]), new TemplateMatcher(), new TestLog(), Templates,
+            numberRecognizer: new RailNumbers((409, 703, 3), (600, 643, 4), (790, 703, 1)));
+        var track = (IHardStageTrackReader)reader;
+        var marker = Assert.IsType<StageNextNodeRecognition>(reader.RecognizeNext(frame, work)).MarkerRegion;
+        TestImageFactory.PasteColoredBlock(frame.Bgra, frame.Width, marker.Width, marker.Height, marker.X, marker.Y, 0, 0, 0);
+        Assert.Null(reader.RecognizeNext(frame, work));
+        var unpassed = track.ReadHardTrack(frame, work, HardStageEntry.ExpertIndex, default);
+        Assert.Null(unpassed.PassedTarget);
+        Assert.True(unpassed.Locked);
+        var badge = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(Templates, "complete_badge.png")));
+        Paste(frame, badge, 790 - badge.Width / 2, 900);
+        var passed = track.ReadHardTrack(frame, work, HardStageEntry.ExpertIndex, default);
+        Assert.Equal(790, passed.PassedTarget?.CenterX);
+        Assert.Equal(WorkStageNodeState.Completed, passed.PassedState);
+        Assert.False(passed.Locked);
+    }
+
+    private static ScreenImage ExpertFrame()
+    {
+        var frame = Rail("hard3-1-mumu16416");
+        var label = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(Templates, "label_expert.png")));
+        Paste(frame, label, 790 - label.Width / 2, 634);
+        var badge = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(Templates, "new_badge.png")));
+        Paste(frame, badge, 790 - badge.Width / 2, 881);
+        return frame;
+    }
+
     /// <summary>复用实际选中光圈、NEXT 和通关标记，只注入编号与标签缺失，模拟末端编号重置的歧义。</summary>
     [Theory]
     [InlineData(true)]

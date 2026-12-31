@@ -10,6 +10,52 @@ public sealed class AutoProgressRunnerTests
 {
     private static readonly HardStageEntry Work = new() { Id = 1, Work = "测试作品", NormalCount = 2, HardCount = 1 };
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task ExpertTail_OnlyOptedInAndUnlockedCanFight(bool includeExpert, bool locked)
+    {
+        var work = new HardStageEntry { NormalCount = 16, HardCount = 4, HasExpert = true }.ForProgress(includeExpert);
+        var selected = new StageNodeRecognition(790, 668, WorkStageKind.Expert, 1,
+            locked ? WorkStageNodeState.Locked : WorkStageNodeState.Incomplete, new(WorkStageKind.Expert, 1, 21), "EXPERT");
+        var battles = new List<WorkStageKind>();
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(selected),
+            (_, _) => Task.FromResult(selected with { State = WorkStageNodeState.Completed }),
+            (node, _) =>
+            {
+                battles.Add(node.Kind);
+                return Task.FromResult(new AutoProgressBattleResult(true, "结算"));
+            });
+        var result = await runner.RunAsync([work], _ => { }, default);
+        Assert.Equal(includeExpert && !locked, result.Completed);
+        if (result.Completed) Assert.Equal(WorkStageKind.Expert, Assert.Single(battles));
+        else Assert.Empty(battles);
+        if (locked) Assert.Contains("COMPLETE", result.Message);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExpertTail_OnlyConfirmedExpertCanFinishAfterHardFour(bool locked)
+    {
+        var work = new HardStageEntry { NormalCount = 16, HardCount = 4, HasExpert = true }.ForProgress(true);
+        var hard = new StageNodeRecognition(600, 668, WorkStageKind.Hard, 4,
+            WorkStageNodeState.Incomplete, new(WorkStageKind.Hard, 4, 20), "HARD");
+        var expert = new StageNodeRecognition(790, 728, WorkStageKind.Expert, 1,
+            WorkStageNodeState.Incomplete, new(WorkStageKind.Expert, 1, 21), "EXPERT");
+        var steps = new Queue<StageNodeRecognition>([
+            hard with { State = WorkStageNodeState.Completed, NextExpertLocked = locked },
+            expert, expert with { State = WorkStageNodeState.Cleared }]);
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(hard), (_, _) => Task.FromResult(steps.Dequeue()),
+            (_, _) => Task.FromResult(new AutoProgressBattleResult(true, "结算")));
+        var result = await runner.RunAsync([work], _ => { }, default);
+        Assert.Equal(!locked, result.Completed);
+        Assert.Equal(locked ? 1 : 2, result.CompletedStages);
+        Assert.Equal(locked ? 2 : 0, steps.Count);
+        if (locked) Assert.Contains("COMPLETE", result.Message);
+    }
+
     [Fact]
     public async Task ExpertTail_MissingSelectionDoesNotStartBattle()
     {
