@@ -12,6 +12,10 @@ from openpyxl import load_workbook
 from PIL import Image
 
 
+# 这些作品的普通分图也供用户逐台选择开发，保留未被交付委托直接引用的机体图标。
+FULL_DEVELOPMENT_SERIES = {"4200"}
+
+
 def read_table(master, name, folder="业务表"):
     return json.loads((master / folder / (name + ".json")).read_bytes())
 
@@ -209,6 +213,8 @@ def collect(workbook, snapshot, resources):
         unit = node[4]
         unit_ids.add(unit)
         pages = sorted((g for g in diagrams if g[1] == work[0]), key=lambda g: g[6])
+        if series in FULL_DEVELOPMENT_SERIES:
+            unit_ids.update(int(n["UnitId"]) for g in pages if not g[7] for n in layouts[g[0]]["Nodes"])
         bases[series] = dict(Logo=copy_sprite("logo_s_" + work[3], "develop/series"),
                              Diagrams=[dict(Id=str(g[0]), Tab=g[6], Ultimate=g[7],
                                             Banner=copy_sprite(g[2], "develop/tabs"), **layouts[g[0]]) for g in pages],

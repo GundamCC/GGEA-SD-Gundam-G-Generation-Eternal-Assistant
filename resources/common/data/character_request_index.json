@@ -721,6 +721,39 @@
         298
       ]
     },
+    "1420000104": {
+      "Name": "贝利·杰纳姆",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g4200c00104_02_01.png",
+      "PortraitOrigin": [
+        511,
+        336
+      ]
+    },
+    "1420000200": {
+      "Name": "阿依达·修冈",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g4200c00200_02_01.png",
+      "PortraitOrigin": [
+        557,
+        403
+      ]
+    },
+    "1420001900": {
+      "Name": "面具",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Portrait": "resources/templates/base/character_requests/portraits/cc_g4200c01900_02_01.png",
+      "PortraitOrigin": [
+        437,
+        329
+      ]
+    },
     "1430000100": {
       "Name": "三日月·奥古斯",
       "SeriesIds": [
@@ -6934,6 +6967,537 @@
           "Capital": 20000
         }
       ]
+    },
+    "1420000100": {
+      "Name": "G-自我",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u00100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 9500
+        }
+      ]
+    },
+    "1420000200": {
+      "Name": "G-自我(宇宙用背包)",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u00200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 55,
+          "Capital": 16000
+        }
+      ]
+    },
+    "1420000300": {
+      "Name": "G-自我(大气圈用背包)",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u00300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 55,
+          "Capital": 16000
+        }
+      ]
+    },
+    "1420000400": {
+      "Name": "G-自我(突击背包)",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u00400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 60,
+          "Capital": 23500
+        }
+      ]
+    },
+    "1420000500": {
+      "Name": "G-自我(高扭力背包)",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u00500.png"
+    },
+    "1420000600": {
+      "Name": "G-自我(欺敌背包)",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u00600.png"
+    },
+    "1420000700": {
+      "Name": "G-自我(反射背包)",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u00700.png"
+    },
+    "1420000800": {
+      "Name": "G-自我(完美背包)",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u00800.png"
+    },
+    "1420000900": {
+      "Name": "装甲萨钢",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u00900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 55,
+          "Capital": 15500
+        }
+      ]
+    },
+    "1420001100": {
+      "Name": "巫夏",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u01100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142002",
+          "Tab": 2,
+          "TabCount": 2,
+          "Level": 55,
+          "Capital": 25500
+        }
+      ]
+    },
+    "1420001200": {
+      "Name": "艾尔夫·布鲁",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u01200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142002",
+          "Tab": 2,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 14000
+        }
+      ]
+    },
+    "1420001500": {
+      "Name": "艾尔夫·布鲁克",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u01500.png"
+    },
+    "1420002100": {
+      "Name": "卡多西",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u02100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142002",
+          "Tab": 2,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 9000
+        }
+      ]
+    },
+    "1420002200": {
+      "Name": "克巴迦利",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u02200.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142002",
+          "Tab": 2,
+          "TabCount": 2,
+          "Level": 60,
+          "Capital": 24000
+        }
+      ]
+    },
+    "1420002300": {
+      "Name": "格利摩亚",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u02300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 4000
+        }
+      ]
+    },
+    "1420002400": {
+      "Name": "康克迪维斯",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u02400.png"
+    },
+    "1420002500": {
+      "Name": "萨克斯",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u02500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 55,
+          "Capital": 16000
+        }
+      ]
+    },
+    "1420002600": {
+      "Name": "赞斯加特",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u02600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142002",
+          "Tab": 2,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 9500
+        }
+      ]
+    },
+    "1420002800": {
+      "Name": "G-奥秘",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u02800.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 55,
+          "Capital": 16000
+        }
+      ]
+    },
+    "1420002900": {
+      "Name": "G-奥秘(正装)",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u02900.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 60,
+          "Capital": 23500
+        }
+      ]
+    },
+    "1420003000": {
+      "Name": "G-猎犬",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u03000.png"
+    },
+    "1420003100": {
+      "Name": "G-天魔",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u03100.png"
+    },
+    "1420003200": {
+      "Name": "G-时神",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u03200.png"
+    },
+    "1420003300": {
+      "Name": "G-阿斯提玛",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u03300.png"
+    },
+    "1420003400": {
+      "Name": "哲罕南",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u03400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 9000
+        }
+      ]
+    },
+    "1420003500": {
+      "Name": "宇宙用哲罕南",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u03500.png"
+    },
+    "1420003700": {
+      "Name": "G-洛特",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u03700.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142002",
+          "Tab": 2,
+          "TabCount": 2,
+          "Level": 55,
+          "Capital": 16000
+        }
+      ]
+    },
+    "1420003800": {
+      "Name": "达玛",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u03800.png"
+    },
+    "1420004000": {
+      "Name": "崔尼提",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u04000.png"
+    },
+    "1420004100": {
+      "Name": "尼渥",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u04100.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 9000
+        }
+      ]
+    },
+    "1420004200": {
+      "Name": "比夫隆",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u04200.png"
+    },
+    "1420004300": {
+      "Name": "赫卡特",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u04300.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 55,
+          "Capital": 22000
+        }
+      ]
+    },
+    "1420004400": {
+      "Name": "波利基特",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u04400.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142002",
+          "Tab": 2,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 4000
+        }
+      ]
+    },
+    "1420004500": {
+      "Name": "马兹拉斯达",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u04500.png"
+    },
+    "1420004800": {
+      "Name": "马克刀",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u04800.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142002",
+          "Tab": 2,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 25500
+        }
+      ]
+    },
+    "1420005000": {
+      "Name": "莫兰",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u05000.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142001",
+          "Tab": 1,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 4000
+        }
+      ]
+    },
+    "1420005100": {
+      "Name": "艾尔莫兰",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u05100.png"
+    },
+    "1420005300": {
+      "Name": "蒙特罗(量产型)",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u05300.png"
+    },
+    "1420005400": {
+      "Name": "世界树",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u05400.png"
+    },
+    "1420005500": {
+      "Name": "里基特",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u05500.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142002",
+          "Tab": 2,
+          "TabCount": 2,
+          "Level": 55,
+          "Capital": 16000
+        }
+      ]
+    },
+    "1420005600": {
+      "Name": "雷克汀",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u05600.png",
+      "DeliveryRoutes": [
+        {
+          "SeriesId": "4200",
+          "DiagramId": "142002",
+          "Tab": 2,
+          "TabCount": 2,
+          "Level": 50,
+          "Capital": 4000
+        }
+      ]
+    },
+    "1420005800": {
+      "Name": "雷克斯诺",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u05800.png"
+    },
+    "1420006100": {
+      "Name": "兹寇基",
+      "SeriesIds": [
+        "4200"
+      ],
+      "Roadmap": "resources/templates/develop/dev_unit/ogk_g4200u06100.png"
     },
     "1430000100": {
       "Name": "高达·巴巴托斯 第1型态",
@@ -14254,6 +14818,412 @@
       "Kind": "开发指定系列单位",
       "Amount": 3,
       "SeriesId": "4000"
+    },
+    "1142000010401": {
+      "RoleId": "1420000104",
+      "Title": "强化部队1",
+      "Kind": "强化指定系列单位",
+      "Amount": 1,
+      "SeriesId": "4200"
+    },
+    "1142000010402": {
+      "RoleId": "1420000104",
+      "Title": "交付机体1",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "UnitId": "1420002300"
+    },
+    "1142000010403": {
+      "RoleId": "1420000104",
+      "Title": "强化部队2",
+      "Kind": "强化指定系列单位",
+      "Amount": 2,
+      "SeriesId": "4200"
+    },
+    "1142000010404": {
+      "RoleId": "1420000104",
+      "Title": "交付机体2",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "UnitId": "1420003400"
+    },
+    "1142000010405": {
+      "RoleId": "1420000104",
+      "Title": "强化部队3",
+      "Kind": "强化指定系列单位",
+      "Amount": 3,
+      "SeriesId": "4200"
+    },
+    "1142000010406": {
+      "RoleId": "1420000104",
+      "Title": "交付机体3",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "UnitId": "1420000100"
+    },
+    "1142000010407": {
+      "RoleId": "1420000104",
+      "Title": "强化部队4",
+      "Kind": "强化指定系列单位",
+      "Amount": 4,
+      "SeriesId": "4200"
+    },
+    "1142000010408": {
+      "RoleId": "1420000104",
+      "Title": "交付机体4",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "UnitId": "1420000900"
+    },
+    "1142000010409": {
+      "RoleId": "1420000104",
+      "Title": "强化部队5",
+      "Kind": "强化指定系列单位",
+      "Amount": 5,
+      "SeriesId": "4200"
+    },
+    "1142000010410": {
+      "RoleId": "1420000104",
+      "Title": "交付机体5",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "UnitId": "1420000200"
+    },
+    "1142000010411": {
+      "RoleId": "1420000104",
+      "Title": "强化部队6",
+      "Kind": "强化指定系列单位",
+      "Amount": 5,
+      "SeriesId": "4200"
+    },
+    "1142000010412": {
+      "RoleId": "1420000104",
+      "Title": "交付机体6",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "UnitId": "1420000300"
+    },
+    "1142000010413": {
+      "RoleId": "1420000104",
+      "Title": "调度资金6",
+      "Kind": "交付CAPITAL",
+      "Amount": 5000
+    },
+    "1142000010414": {
+      "RoleId": "1420000104",
+      "Title": "委托开发6",
+      "Kind": "开发指定系列单位",
+      "Amount": 3,
+      "SeriesId": "4200"
+    },
+    "2142000010401": {
+      "RoleId": "1420000104",
+      "Title": "来自贝利的特殊委托1",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "MinimumLevel": 1,
+      "UnitId": "1420000100"
+    },
+    "2142000010402": {
+      "RoleId": "1420000104",
+      "Title": "来自贝利的特殊委托2",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "MinimumLevel": 1,
+      "UnitId": "1420004100"
+    },
+    "2142000010403": {
+      "RoleId": "1420000104",
+      "Title": "来自贝利的特殊委托3",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "MinimumLevel": 1,
+      "UnitId": "1420000300"
+    },
+    "2142000010404": {
+      "RoleId": "1420000104",
+      "Title": "来自贝利的特殊委托4",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "MinimumLevel": 1,
+      "UnitId": "1420004300"
+    },
+    "2142000010405": {
+      "RoleId": "1420000104",
+      "Title": "来自贝利的特殊委托5",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "MinimumLevel": 1,
+      "UnitId": "1420000400"
+    },
+    "1142000020001": {
+      "RoleId": "1420000200",
+      "Title": "请求出击1",
+      "Kind": "完成指定系列关卡",
+      "Amount": 1,
+      "SeriesId": "4200"
+    },
+    "1142000020002": {
+      "RoleId": "1420000200",
+      "Title": "调度资金1",
+      "Kind": "交付CAPITAL",
+      "Amount": 1000
+    },
+    "1142000020003": {
+      "RoleId": "1420000200",
+      "Title": "请求出击2",
+      "Kind": "完成指定系列关卡",
+      "Amount": 2,
+      "SeriesId": "4200"
+    },
+    "1142000020004": {
+      "RoleId": "1420000200",
+      "Title": "调度资金2",
+      "Kind": "交付CAPITAL",
+      "Amount": 1500
+    },
+    "1142000020005": {
+      "RoleId": "1420000200",
+      "Title": "请求出击3",
+      "Kind": "完成指定系列关卡",
+      "Amount": 3,
+      "SeriesId": "4200"
+    },
+    "1142000020006": {
+      "RoleId": "1420000200",
+      "Title": "调度资金3",
+      "Kind": "交付CAPITAL",
+      "Amount": 2000
+    },
+    "1142000020007": {
+      "RoleId": "1420000200",
+      "Title": "请求出击4",
+      "Kind": "完成指定系列关卡",
+      "Amount": 4,
+      "SeriesId": "4200"
+    },
+    "1142000020008": {
+      "RoleId": "1420000200",
+      "Title": "调度资金4",
+      "Kind": "交付CAPITAL",
+      "Amount": 3000
+    },
+    "1142000020009": {
+      "RoleId": "1420000200",
+      "Title": "请求出击5",
+      "Kind": "完成指定系列关卡",
+      "Amount": 5,
+      "SeriesId": "4200"
+    },
+    "1142000020010": {
+      "RoleId": "1420000200",
+      "Title": "调度资金5",
+      "Kind": "交付CAPITAL",
+      "Amount": 4000
+    },
+    "1142000020011": {
+      "RoleId": "1420000200",
+      "Title": "强化部队6",
+      "Kind": "强化指定系列单位",
+      "Amount": 5,
+      "SeriesId": "4200"
+    },
+    "1142000020012": {
+      "RoleId": "1420000200",
+      "Title": "交付机体6",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "UnitId": "1420002800"
+    },
+    "1142000020013": {
+      "RoleId": "1420000200",
+      "Title": "调度资金6",
+      "Kind": "交付CAPITAL",
+      "Amount": 5000
+    },
+    "1142000020014": {
+      "RoleId": "1420000200",
+      "Title": "委托开发6",
+      "Kind": "开发指定系列单位",
+      "Amount": 3,
+      "SeriesId": "4200"
+    },
+    "2142000020001": {
+      "RoleId": "1420000200",
+      "Title": "来自阿依达的特殊委托1",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "MinimumLevel": 1,
+      "UnitId": "1420005000"
+    },
+    "2142000020002": {
+      "RoleId": "1420000200",
+      "Title": "来自阿依达的特殊委托2",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "MinimumLevel": 1,
+      "UnitId": "1420000100"
+    },
+    "2142000020003": {
+      "RoleId": "1420000200",
+      "Title": "来自阿依达的特殊委托3",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "MinimumLevel": 1,
+      "UnitId": "1420002800"
+    },
+    "2142000020004": {
+      "RoleId": "1420000200",
+      "Title": "来自阿依达的特殊委托4",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "MinimumLevel": 1,
+      "UnitId": "1420002500"
+    },
+    "2142000020005": {
+      "RoleId": "1420000200",
+      "Title": "来自阿依达的特殊委托5",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "MinimumLevel": 1,
+      "UnitId": "1420002900"
+    },
+    "1142000190001": {
+      "RoleId": "1420001900",
+      "Title": "委托开发1",
+      "Kind": "开发指定系列单位",
+      "Amount": 1,
+      "SeriesId": "4200"
+    },
+    "1142000190002": {
+      "RoleId": "1420001900",
+      "Title": "交付机体1",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "UnitId": "1420004400"
+    },
+    "1142000190003": {
+      "RoleId": "1420001900",
+      "Title": "委托开发2",
+      "Kind": "开发指定系列单位",
+      "Amount": 2,
+      "SeriesId": "4200"
+    },
+    "1142000190004": {
+      "RoleId": "1420001900",
+      "Title": "交付机体2",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "UnitId": "1420002100"
+    },
+    "1142000190005": {
+      "RoleId": "1420001900",
+      "Title": "委托开发3",
+      "Kind": "开发指定系列单位",
+      "Amount": 3,
+      "SeriesId": "4200"
+    },
+    "1142000190006": {
+      "RoleId": "1420001900",
+      "Title": "交付机体3",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "UnitId": "1420002600"
+    },
+    "1142000190007": {
+      "RoleId": "1420001900",
+      "Title": "委托开发4",
+      "Kind": "开发指定系列单位",
+      "Amount": 4,
+      "SeriesId": "4200"
+    },
+    "1142000190008": {
+      "RoleId": "1420001900",
+      "Title": "交付机体4",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "UnitId": "1420003700"
+    },
+    "1142000190009": {
+      "RoleId": "1420001900",
+      "Title": "委托开发5",
+      "Kind": "开发指定系列单位",
+      "Amount": 5,
+      "SeriesId": "4200"
+    },
+    "1142000190010": {
+      "RoleId": "1420001900",
+      "Title": "交付机体5",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "UnitId": "1420005500"
+    },
+    "1142000190011": {
+      "RoleId": "1420001900",
+      "Title": "强化部队6",
+      "Kind": "强化指定系列单位",
+      "Amount": 5,
+      "SeriesId": "4200"
+    },
+    "1142000190012": {
+      "RoleId": "1420001900",
+      "Title": "交付机体6",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "UnitId": "1420004800"
+    },
+    "1142000190013": {
+      "RoleId": "1420001900",
+      "Title": "调度资金6",
+      "Kind": "交付CAPITAL",
+      "Amount": 5000
+    },
+    "1142000190014": {
+      "RoleId": "1420001900",
+      "Title": "委托开发6",
+      "Kind": "开发指定系列单位",
+      "Amount": 3,
+      "SeriesId": "4200"
+    },
+    "2142000190001": {
+      "RoleId": "1420001900",
+      "Title": "来自假面的特殊委托1",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "MinimumLevel": 1,
+      "UnitId": "1420005600"
+    },
+    "2142000190002": {
+      "RoleId": "1420001900",
+      "Title": "来自假面的特殊委托2",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "MinimumLevel": 1,
+      "UnitId": "1420001200"
+    },
+    "2142000190003": {
+      "RoleId": "1420001900",
+      "Title": "来自假面的特殊委托3",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "MinimumLevel": 1,
+      "UnitId": "1420004800"
+    },
+    "2142000190004": {
+      "RoleId": "1420001900",
+      "Title": "来自假面的特殊委托4",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "MinimumLevel": 1,
+      "UnitId": "1420001100"
+    },
+    "2142000190005": {
+      "RoleId": "1420001900",
+      "Title": "来自假面的特殊委托5",
+      "Kind": "交付机体",
+      "Amount": 1,
+      "MinimumLevel": 1,
+      "UnitId": "1420002200"
     },
     "1143000010001": {
       "RoleId": "1430000100",

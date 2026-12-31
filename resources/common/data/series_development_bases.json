@@ -5517,6 +5517,299 @@
     "Materials": {},
     "ListOrder": 4000
   },
+  "4200": {
+    "Logo": "resources/templates/develop/series/logo_s_series_4200.png",
+    "Diagrams": [
+      {
+        "Id": "142001",
+        "Tab": 1,
+        "Ultimate": false,
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_01.png",
+        "Columns": 11,
+        "Rows": 17,
+        "Nodes": [
+          {
+            "UnitId": "1420005000",
+            "Sprite": "ogk_g4200u05000",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1420002300",
+            "Sprite": "ogk_g4200u02300",
+            "Column": 0,
+            "Row": 4
+          },
+          {
+            "UnitId": "1420005100",
+            "Sprite": "ogk_g4200u05100",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1420004100",
+            "Sprite": "ogk_g4200u04100",
+            "Column": 2,
+            "Row": 2
+          },
+          {
+            "UnitId": "1420000100",
+            "Sprite": "ogk_g4200u00100",
+            "Column": 2,
+            "Row": 4
+          },
+          {
+            "UnitId": "1420003400",
+            "Sprite": "ogk_g4200u03400",
+            "Column": 2,
+            "Row": 14
+          },
+          {
+            "UnitId": "1420002500",
+            "Sprite": "ogk_g4200u02500",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1420002800",
+            "Sprite": "ogk_g4200u02800",
+            "Column": 4,
+            "Row": 4
+          },
+          {
+            "UnitId": "1420000300",
+            "Sprite": "ogk_g4200u00300",
+            "Column": 4,
+            "Row": 6
+          },
+          {
+            "UnitId": "1420000200",
+            "Sprite": "ogk_g4200u00200",
+            "Column": 4,
+            "Row": 10
+          },
+          {
+            "UnitId": "1420000900",
+            "Sprite": "ogk_g4200u00900",
+            "Column": 4,
+            "Row": 14
+          },
+          {
+            "UnitId": "1420003500",
+            "Sprite": "ogk_g4200u03500",
+            "Column": 4,
+            "Row": 16
+          },
+          {
+            "UnitId": "1420004300",
+            "Sprite": "ogk_g4200u04300",
+            "Column": 6,
+            "Row": 14
+          },
+          {
+            "UnitId": "1420005300",
+            "Sprite": "ogk_g4200u05300",
+            "Column": 6,
+            "Row": 16
+          },
+          {
+            "UnitId": "1420003100",
+            "Sprite": "ogk_g4200u03100",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1420002900",
+            "Sprite": "ogk_g4200u02900",
+            "Column": 8,
+            "Row": 4
+          },
+          {
+            "UnitId": "1420000500",
+            "Sprite": "ogk_g4200u00500",
+            "Column": 8,
+            "Row": 6
+          },
+          {
+            "UnitId": "1420000600",
+            "Sprite": "ogk_g4200u00600",
+            "Column": 8,
+            "Row": 8
+          },
+          {
+            "UnitId": "1420000700",
+            "Sprite": "ogk_g4200u00700",
+            "Column": 8,
+            "Row": 10
+          },
+          {
+            "UnitId": "1420000400",
+            "Sprite": "ogk_g4200u00400",
+            "Column": 8,
+            "Row": 12
+          },
+          {
+            "UnitId": "1420004000",
+            "Sprite": "ogk_g4200u04000",
+            "Column": 8,
+            "Row": 14
+          },
+          {
+            "UnitId": "1420003800",
+            "Sprite": "ogk_g4200u03800",
+            "Column": 8,
+            "Row": 16
+          },
+          {
+            "UnitId": "1420000800",
+            "Sprite": "ogk_g4200u00800",
+            "Column": 10,
+            "Row": 6
+          }
+        ]
+      },
+      {
+        "Id": "142002",
+        "Tab": 2,
+        "Ultimate": false,
+        "Banner": "resources/templates/develop/tabs/ui_developtree_tabbanner_02.png",
+        "Columns": 13,
+        "Rows": 11,
+        "Nodes": [
+          {
+            "UnitId": "1420005600",
+            "Sprite": "ogk_g4200u05600",
+            "Column": 0,
+            "Row": 0
+          },
+          {
+            "UnitId": "1420004400",
+            "Sprite": "ogk_g4200u04400",
+            "Column": 0,
+            "Row": 4
+          },
+          {
+            "UnitId": "1420002100",
+            "Sprite": "ogk_g4200u02100",
+            "Column": 2,
+            "Row": 0
+          },
+          {
+            "UnitId": "1420005800",
+            "Sprite": "ogk_g4200u05800",
+            "Column": 2,
+            "Row": 2
+          },
+          {
+            "UnitId": "1420001200",
+            "Sprite": "ogk_g4200u01200",
+            "Column": 4,
+            "Row": 0
+          },
+          {
+            "UnitId": "1420001500",
+            "Sprite": "ogk_g4200u01500",
+            "Column": 6,
+            "Row": 0
+          },
+          {
+            "UnitId": "1420002600",
+            "Sprite": "ogk_g4200u02600",
+            "Column": 6,
+            "Row": 4
+          },
+          {
+            "UnitId": "1420001100",
+            "Sprite": "ogk_g4200u01100",
+            "Column": 8,
+            "Row": 0
+          },
+          {
+            "UnitId": "1420004800",
+            "Sprite": "ogk_g4200u04800",
+            "Column": 8,
+            "Row": 2
+          },
+          {
+            "UnitId": "1420005500",
+            "Sprite": "ogk_g4200u05500",
+            "Column": 8,
+            "Row": 4
+          },
+          {
+            "UnitId": "1420003700",
+            "Sprite": "ogk_g4200u03700",
+            "Column": 8,
+            "Row": 6
+          },
+          {
+            "UnitId": "1420006100",
+            "Sprite": "ogk_g4200u06100",
+            "Column": 8,
+            "Row": 8
+          },
+          {
+            "UnitId": "1420004200",
+            "Sprite": "ogk_g4200u04200",
+            "Column": 10,
+            "Row": 0
+          },
+          {
+            "UnitId": "1420002400",
+            "Sprite": "ogk_g4200u02400",
+            "Column": 10,
+            "Row": 6
+          },
+          {
+            "UnitId": "1420004500",
+            "Sprite": "ogk_g4200u04500",
+            "Column": 10,
+            "Row": 8
+          },
+          {
+            "UnitId": "1420003300",
+            "Sprite": "ogk_g4200u03300",
+            "Column": 10,
+            "Row": 10
+          },
+          {
+            "UnitId": "1420002200",
+            "Sprite": "ogk_g4200u02200",
+            "Column": 12,
+            "Row": 4
+          },
+          {
+            "UnitId": "1420005400",
+            "Sprite": "ogk_g4200u05400",
+            "Column": 12,
+            "Row": 6
+          },
+          {
+            "UnitId": "1420003000",
+            "Sprite": "ogk_g4200u03000",
+            "Column": 12,
+            "Row": 8
+          },
+          {
+            "UnitId": "1420003200",
+            "Sprite": "ogk_g4200u03200",
+            "Column": 12,
+            "Row": 10
+          }
+        ]
+      }
+    ],
+    "SeriesName": "Reconguista in G",
+    "UnitId": "1420002300",
+    "UnitName": "格利摩亚",
+    "DiagramId": "142001",
+    "NodeId": "142001000004",
+    "Column": 0,
+    "Row": 4,
+    "Capital": 4000,
+    "Materials": {},
+    "ListOrder": 4200
+  },
   "4300": {
     "Logo": "resources/templates/develop/series/logo_s_series_4300.png",
     "Diagrams": [

@@ -89,6 +89,22 @@ public class DevelopmentMapTests
     }
 
     [Fact]
+    public void ReconguistaUnitIconsCoverBothOrdinaryDiagrams()
+    {
+        var map = DevelopmentMaps.Get("4200");
+        Assert.Equal(new[] { "142001", "142002" }, map.Diagrams.Select(d => d.Id));
+        Assert.Equal(new[] { 23, 20 }, map.Diagrams.Select(d => d.Nodes!.Length));
+        foreach (var diagram in map.Diagrams)
+        foreach (var node in diagram.Nodes!)
+        {
+            var path = ConfigService.ResolvePath(DevelopmentRequestIndex.DeliveryTemplate(node.UnitId));
+            Assert.Equal(node.Sprite + ".png", Path.GetFileName(path));
+            Assert.True(File.Exists(path), path);
+            Assert.Equal(("4200", diagram.Id), DevelopmentRequestIndex.RouteForTemplate(path));
+        }
+    }
+
+    [Fact]
     [Trait("Category", "Smoke")]
     public async Task EveryOrdinaryNodeCanBeReachedFromTheLargestEmptyAreaOfItsDiagram()
     {

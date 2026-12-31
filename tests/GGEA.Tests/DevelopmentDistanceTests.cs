@@ -97,8 +97,9 @@ public class DevelopmentDistanceTests(ITestOutputHelper output)
     [Fact]
     public void StrikeDaggerReplaySeedIncludesAllFourFailedRequestsInFirstSeven()
     {
-        var tasks = DevelopmentRequestIndex.PreviewCases(12777);
-        Assert.Equal(139, tasks.Length);
+        // 委托总数影响洗牌结果，保留四次先锋式失败回放的原始位置。
+        var tasks = DevelopmentRequestIndex.PreviewCases(390683645);
+        Assert.Equal(147, tasks.Length);
         Assert.Equal(new[] { "request-1130000320015", "request-1130000170015", "request-1130000170005", "request-1130000170009" },
             new[] { tasks[0].Id, tasks[2].Id, tasks[3].Id, tasks[6].Id });
     }
@@ -150,9 +151,9 @@ public class DevelopmentDistanceTests(ITestOutputHelper output)
     {
         using var art = ZipFile.OpenRead(ConfigService.ResolvePath("resources/data/development_landmarks.zip"));
         var diagrams = DevelopmentMaps.All.Values.SelectMany(m => m.Diagrams).Where(d => !d.Ultimate).ToArray();
-        Assert.Equal(43, diagrams.Length);
+        Assert.Equal(45, diagrams.Length);
         var sprites = diagrams.SelectMany(d => d.Nodes!).Select(n => n.Sprite).Distinct().ToArray();
-        Assert.Equal(799, sprites.Length);
+        Assert.Equal(842, sprites.Length);
         Assert.Equal(sprites.Length, art.Entries.Count);
         foreach (var key in sprites) Assert.NotNull(art.GetEntry(key + ".webp"));
     }

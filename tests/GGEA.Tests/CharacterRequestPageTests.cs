@@ -3,6 +3,7 @@ using GGEA.App.Automation;
 using GGEA.App.Tasks;
 using GGEA.App.UI;
 using GGEA.App.Vision;
+using OpenCvSharp;
 using System.IO;
 
 namespace GGEA.Tests;
@@ -614,6 +615,58 @@ public partial class CharacterRequestPageTests(Xunit.Abstractions.ITestOutputHel
         var order = Assert.IsType<DevelopmentOrder>(catalog.ReadDevelopment(screen, title, default));
         Assert.Equal(("1130000320015", "3000", 3, 0),
             (order.Offer.Id, order.Offer.SeriesId, order.Offer.Amount, order.Progress));
+    }
+
+    [Theory]
+    [InlineData("1420000104", "00104", 511, 336, "1420000300", "1420004300", "142001")]
+    [InlineData("1420000200", "00200", 557, 403, "1420002800", "1420002500", "142001")]
+    [InlineData("1420001900", "01900", 437, 329, "1420004800", "1420001100", "142002")]
+    public void ReconguistaDetailResolvesDevelopmentAndBothDeliveryTypes(string role, string sprite,
+        int originX, int originY, string ordinaryUnit, string specialUnit, string diagram)
+    {
+        // 用原生立绘和详情卡挂点独立还原位置，编号、进度沿用实机裁图。
+        var screen = Empty();
+        using var art = Cv2.ImRead(ConfigService.ResolvePath(Root + $"portraits/cc_g4200c{sprite}_02_01.png"), ImreadModes.Unchanged);
+        const double scale = .85 * .7;
+        using var transform = Mat.FromPixelData(2, 3, MatType.CV_64FC1, new double[] {
+            scale, 0, 420 + (originX - 1024) * scale, 0, scale, 597.6 + (originY - 1024) * scale });
+        using var frame = Mat.FromPixelData(screen.Height, screen.Width, MatType.CV_8UC4, screen.Bgra);
+        Cv2.WarpAffine(art, frame, transform, frame.Size());
+        var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures/Base");
+        Paste(screen, Path.Combine(fixtures, "development_number6.png"), 1538, 243);
+        Paste(screen, Path.Combine(fixtures, "development_zero.png"), 1703, 458);
+        using var ocr = new OnnxTextRecognizer();
+        var catalog = new CharacterRequestCatalog(ocr);
+        var title = new Roi(1403, 246, 135, 35);
+        var development = Assert.IsType<DevelopmentOrder>(catalog.ReadDevelopment(screen, title, default)).Offer;
+        Assert.Equal(($"1{role}14", "4200", "1420002300", 3, 4000),
+            (development.Id, development.SeriesId, development.UnitId, development.Amount, development.Capital));
+        var ordinary = Assert.IsType<DeliveryOffer>(catalog.ReadDelivery(screen, title, default));
+        Assert.Equal((role, 6, ordinaryUnit), (ordinary.RoleId, ordinary.Number, ordinary.UnitId));
+        var special = Assert.IsType<DeliveryOffer>(catalog.ReadSpecialDelivery(screen, 4, default));
+        Assert.Equal(($"2{role}04", specialUnit), (special.SpecialOfferId, special.UnitId));
+        foreach (var offer in new[] { ordinary, special })
+        {
+            var target = Assert.IsType<DevelopmentTarget>(DevelopmentRequestIndex.ForDelivery(offer, new()));
+            Assert.Equal(("4200", diagram, 2), (target.Route.SeriesId, target.Route.DiagramId, target.Route.TabCount));
+        }
+    }
+
+    [Fact]
+    public void ReconguistaSortiesAndStrengthUseTheRequestedSeries()
+    {
+        for (var number = 1; number <= 5; number++)
+        {
+            var order = Assert.IsType<SortieOffer>(DevelopmentRequestIndex.FindSortie("1420000200", number));
+            Assert.Equal(("4200", number), (order.SeriesId, order.Amount));
+            Assert.Null(DevelopmentRequestIndex.FindSortie("1420000200", number, capture: true));
+        }
+        Assert.Null(DevelopmentRequestIndex.FindSortie("1420000200", 6));
+        var offer = new StrengthOffer("1142000010411", "Reconguista in G", 5);
+        var request = new StrengthRequest("1420000104", "贝利·杰纳姆", offer, 0);
+        var target = Assert.IsType<DevelopmentTarget>(DevelopmentRequestIndex.ForStrength(request));
+        Assert.Equal(("1420002300", "142001", 4000), (target.UnitId, target.Route.DiagramId, target.Route.Capital));
+        Assert.Null(DevelopmentRequestIndex.ForStrength(request with { Offer = offer with { Amount = 6 } }));
     }
 
     [Theory]

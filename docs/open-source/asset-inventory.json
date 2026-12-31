@@ -12681,6 +12681,486 @@
       "source": "Game sprite from local OCTO export, 1469c24092337db114677dda2cb2f3d0, 2026-12-31, Montero selection for Fierce Enemy Assault",
       "redistribution": "pending-owner-confirmation",
       "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/base/character_requests/portraits/cc_g4200c00104_02_01.png",
+      "sha256": "f033d7267aa3f40da3e1ba3037a6610239617acb39da0d5f22fabc7257b15995",
+      "width": 1276,
+      "height": 1670,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite cc_g4200c00104_02_01 (35323a0f9b4a16d60de17a193eba0ca4)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/base/character_requests/portraits/cc_g4200c00200_02_01.png",
+      "sha256": "7d0722cd482ad65a6fbbc9d7d42a71dd57694ecab7f722fe0935ce5ffbad23fc",
+      "width": 1188,
+      "height": 1558,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite cc_g4200c00200_02_01 (0bcb69a43041a55e2afc97c44c3abf74)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/base/character_requests/portraits/cc_g4200c01900_02_01.png",
+      "sha256": "6912acc0f99132c2be69bb458ef461db19dbe7c3d63afab4c69e22c174675b70",
+      "width": 1415,
+      "height": 1709,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite cc_g4200c01900_02_01 (9964b028ccd8e96091ab7d4e05da797b)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u00100.png",
+      "sha256": "a361cc1e32e49724ca1e89d5dfd17b9bb3765b370f8cc08e4f8387b4ab00674c",
+      "width": 198,
+      "height": 178,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u00100 (930f5b1c8a070db2655504588476f21e)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u00200.png",
+      "sha256": "2a6cac987ed486a4f98c4f6d675db9d739e65aa5d9cf5d77ef8819ca142ff30d",
+      "width": 224,
+      "height": 185,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u00200 (acb6ce113bf244a3d3ac63ef3de36e37)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u00300.png",
+      "sha256": "58f6601646ed726dd4e79a24a005c6c640e8d1750f2960c2850beb1103dbdc97",
+      "width": 262,
+      "height": 194,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u00300 (f39c8b43e5803b50e43e00a340057b99)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u00400.png",
+      "sha256": "b996fa772025e7c94f74e0425fa98d9fb0b5dd95bdb5a46649d92ca7cced0ad8",
+      "width": 397,
+      "height": 212,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u00400 (cdd38233ebf54f51e0a49780bbb8eaee)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u00500.png",
+      "sha256": "1af5d3a4a6461af2e0d7ca432008917ab1ab8067bb1b8ea96b716832d1788604",
+      "width": 201,
+      "height": 177,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u00500 (62c4b70ec073c91eb9509f6e4edc80eb)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u00600.png",
+      "sha256": "b5fffe9d04076a939bcc7dc41827212bc44d0697a80963b685afcc3ebdfaee95",
+      "width": 225,
+      "height": 184,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u00600 (70edb943332cd8900723d99fcc26bd11)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u00700.png",
+      "sha256": "e7bd680a6034a59e6b9f5ef021147f5b4813c7ec778e0554a6cba52c1d2ea4e8",
+      "width": 285,
+      "height": 224,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u00700 (121695c14d3fc04068fef6abf30eb9bf)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u00800.png",
+      "sha256": "0520717b74ebefe18b797544c40d7b80e078e8114f7d16093273aaeb483e3326",
+      "width": 260,
+      "height": 194,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u00800 (84688254369a3717f0e93a32896744d9)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u00900.png",
+      "sha256": "e3c9e74846217316f9dab6de6ac421fe62886cd4f3605033a5fc45f6d490fb07",
+      "width": 321,
+      "height": 256,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u00900 (25474a1bf8c4024cd4e667c0d22958ce)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u01100.png",
+      "sha256": "1f8f4169f58a9863ebbc4ac70a21e598f469bbb4b65f88b5b3fbdc62be7f512c",
+      "width": 192,
+      "height": 156,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u01100 (91020ab1b3e24ac672d27ddaee99a643)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u01200.png",
+      "sha256": "13ef069c8da4e9fe2abfb4659d5c2a41884c2278ae4aa0236b8719ab43078382",
+      "width": 172,
+      "height": 224,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u01200 (3ed3a2b7dc05c713647a230e7d53aca5)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u01500.png",
+      "sha256": "fcb746af5f1770b69fddcd9158043d2b256070c801c709df24b098f619c5be8c",
+      "width": 152,
+      "height": 172,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u01500 (2651e84e07a75dc8458b9e0a3d96020f)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u02100.png",
+      "sha256": "094763f040ac8e459651e14c4000b9e15880715d9e3d60f72992da391e563e48",
+      "width": 187,
+      "height": 169,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u02100 (fe486daae6014277ecc39ae7737a75ab)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u02200.png",
+      "sha256": "85b40ac639b4859fbb2863dbb12f21aabe47c91cfb40e1fa46acf7d4583c0733",
+      "width": 215,
+      "height": 212,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u02200 (88e847d56c143456e25f3f890328944d)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u02300.png",
+      "sha256": "26fe8f945b87d66e3b4eeea2e1c2dd2f3b8b2b908bb7c1032f9ca05a00fb092d",
+      "width": 178,
+      "height": 154,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u02300 (a183408be57ac7b61d276c169b3c3c47)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u02400.png",
+      "sha256": "09d1e3856eb961c2092eb602edfe60c85bcdfe5c9a746a95b08fd9f90fa7b846",
+      "width": 316,
+      "height": 322,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u02400 (c91adbf7d3e8ba2a3b3f1c2fad7671de)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u02500.png",
+      "sha256": "a49fcc7b653b00c51d75a1bb9f963521d83e968d64defd6719bad5fff89e4e19",
+      "width": 203,
+      "height": 175,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u02500 (1912324e9df3e6e87050490c948486b8)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u02600.png",
+      "sha256": "bbcd2ebea8cee987fc5ede43ac601339057d75088dd89040ce58533ee8694b64",
+      "width": 198,
+      "height": 171,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u02600 (ca55839e08e15c50cd4a981a4e89995c)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u02800.png",
+      "sha256": "20c7fbb651f50eb0752cf903349a2aa24c66b8cc2ea0066e542a6b4d253fb85d",
+      "width": 179,
+      "height": 192,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u02800 (272217f061bfd3d004162c5f36ea13e9)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u02900.png",
+      "sha256": "e92dcd9cc15d4302aa4540c69d1be875b87cbe09847ae98c1dd69d2705f49c25",
+      "width": 223,
+      "height": 192,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u02900 (50c336ab0f825c82b16381dc882d244d)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u03000.png",
+      "sha256": "324ba2da7b1a6f5c07e6d79b90b51bb3dc955aa2ccfda8cbe77a5172273cbb79",
+      "width": 253,
+      "height": 292,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u03000 (2dc9d1239608945f369b44703ec5989b)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u03100.png",
+      "sha256": "ce193a8cc3c94bf7dd805f49974cc6edbc54e7f44cb8053fa9a472f27117e38b",
+      "width": 219,
+      "height": 170,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u03100 (16a0a82dfefe28e9a1b2e277522a3d7a)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u03200.png",
+      "sha256": "3c13ed858a5db50f3b95ff828799ae0aef362ab9cff8187c3f43d624414cf348",
+      "width": 233,
+      "height": 191,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u03200 (0df018c29695f654b3cbe46e6c2b35bf)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u03300.png",
+      "sha256": "8a33592d1d5c095380b9ade95a9039bbcef36321c9ff3df8302aa603232b18bd",
+      "width": 165,
+      "height": 171,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u03300 (0c73fac4c71351378c88ae49020d25c4)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u03400.png",
+      "sha256": "d5717809019feeac4c5c11b0ad8efa906afba9eb779afb32fe43cd6dd107e188",
+      "width": 203,
+      "height": 150,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u03400 (ad49acc52ca8231e86ff609378f60d3d)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u03500.png",
+      "sha256": "bddf5366aab3ddd6b72f7007fca019f522584825c7389e34bee870dd818b8664",
+      "width": 192,
+      "height": 156,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u03500 (8f0e21fa683bb4022655186c72605dc1)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u03700.png",
+      "sha256": "a21f6d4cc88fb72140b4bb67d5a16e9da9d813d75bb0de8451fb11699b69c29b",
+      "width": 304,
+      "height": 270,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u03700 (f612ca08c2eea258ee74a3b9c47eb7e6)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u03800.png",
+      "sha256": "9d7036d9d8e498a2defcda6336947e2d14a8754349d2bc5953caa2daa2b0e069",
+      "width": 209,
+      "height": 240,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u03800 (084fb3ffa12890054ff8656eef6c4457)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u04000.png",
+      "sha256": "9986e33d859d4dc8ebf088bbbc8fdc4d70b6dc1689c6b7bf58a1ee7185fcdebc",
+      "width": 181,
+      "height": 181,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u04000 (427d6d1096076de059ad371f9c7b39fd)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u04100.png",
+      "sha256": "b8ec1a24ec8e17d05f5829c8f5a0b1611f2d17023652d7a9b799bd1fffaae351",
+      "width": 203,
+      "height": 175,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u04100 (f659bdebf32c465202c2b298891c7ed2)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u04200.png",
+      "sha256": "7b145965b7137f0f0a18f630f0a504f5bcc2d9549f26523dfb6df83b3ba94516",
+      "width": 294,
+      "height": 195,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u04200 (c8808e1a766af6adcc266a5536614164)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u04300.png",
+      "sha256": "ec1f539583e3d648cc451ffbfd87eb95ae29550dab17491aac1dc5b0d21e1648",
+      "width": 164,
+      "height": 173,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u04300 (bd652567ef4ada52ffd1e491a811f8fb)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u04400.png",
+      "sha256": "c590782a19ac23ad5ec134ebb4825d06f57b0cc3feb0ac58f7bb69f9086d7918",
+      "width": 203,
+      "height": 159,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u04400 (3db1d4ac5dc24c83e97fc3d985bd9a6a)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u04500.png",
+      "sha256": "e9f2779ea0b89843695cff46efb98738bb9400a3959bbb2cc89031ca91ecce1c",
+      "width": 207,
+      "height": 149,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u04500 (96605a3fe2d1f3f07c1d127efacb7d04)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u04800.png",
+      "sha256": "b30133c63215ca3e116d84583e25d32bd1fe56649089f2f2f4d546b58c060c75",
+      "width": 129,
+      "height": 162,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u04800 (d252976098843247c9661a92332f4eaf)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u05000.png",
+      "sha256": "f5b71fef8600845e5b40a19b9e9a94298fc1e3c1db5b3960f002e3aec5732bac",
+      "width": 209,
+      "height": 172,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u05000 (08e9368416fe5267405c924e063c1a96)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u05100.png",
+      "sha256": "0df635b0212135008dff29722b02bf9e049391e21a0be40351bf88b8586ea84d",
+      "width": 220,
+      "height": 181,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u05100 (462405d8aaefb4fe0de8e3debc0bf3eb)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u05300.png",
+      "sha256": "82d43fefca2cb4e0dbfbace849dc2d7205f2adf934ce6f5c5f673c332705c243",
+      "width": 230,
+      "height": 160,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u05300 (2dbe5a72d29121949e25d18c4af8619e)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u05400.png",
+      "sha256": "3365355fa162ecf28c65b45d53f4d980f44536c4dc0c5e1f3677307bb4149924",
+      "width": 279,
+      "height": 256,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u05400 (c3fbe602a798dc780f7aaf242dd9abf7)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u05500.png",
+      "sha256": "03c00b81bfff73b53bd6f5491f72ddfdc61d2593a490be13769669e5aaaa8648",
+      "width": 216,
+      "height": 216,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u05500 (fc187c66f88106306d84e734206b1f63)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u05600.png",
+      "sha256": "e3102f583e6d9ec1e59090b3ec4975e1592949be15531276b5b12ee853da7ebc",
+      "width": 239,
+      "height": 151,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u05600 (c37b1b172a7786e0c72a53b119980ad7)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u05800.png",
+      "sha256": "fba7dee0ff7e18abdbff88aef06958bc72dab89c2abea6440f0eb7bfbe8e18d5",
+      "width": 204,
+      "height": 167,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u05800 (3cd06945b5502589b5a705de42608549)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/dev_unit/ogk_g4200u06100.png",
+      "sha256": "e0989989bbba4d27ce000356d930c7ccf66af98f1c9253a5597134ddd155704e",
+      "width": 192,
+      "height": 155,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite ogk_g4200u06100 (3d5424823a42ffae135994a8e11f8a31)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "resources/common/templates/develop/series/logo_s_series_4200.png",
+      "sha256": "d83d05d218dc1330f03f04084c896411e091bc713d93796209b4d45960f503c5",
+      "width": 280,
+      "height": 114,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite logo_s_series_4200 (40b61ae634549d9c6a9762d47ce45e4b)",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
+    },
+    {
+      "path": "src/GGEA.Core/Diagnostics/DevelopmentPreviewIcons/1420002300.png",
+      "sha256": "f051cb4777abd90c4bee9a8c60710a3c171c4084db8588b698abf150b3aad4d6",
+      "width": 76,
+      "height": 60,
+      "category": "recognition-resource",
+      "source": "OCTO Sprite thum_g4200u02300 (e3b4ff8d6a6cc101e6d687e58f0e8a9c) cropped for development preview",
+      "redistribution": "pending-owner-confirmation",
+      "privacyReview": "game-art-no-account-data"
     }
   ]
 }
