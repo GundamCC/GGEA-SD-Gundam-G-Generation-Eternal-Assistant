@@ -10,6 +10,7 @@ public sealed partial class DevelopService
 {
     private sealed class RoadmapDirectionLimitException(string message) : InvalidOperationException(message);
     private sealed class RoadmapAnchorLocated : Exception;
+    private sealed class LandingChanged : Exception;
     private sealed class ClippedRoadmapView(int dx, int dy) : Exception
     {
         internal (int X, int Y) Drag => (dx, dy);
@@ -39,16 +40,18 @@ public sealed partial class DevelopService
         string titleTemplatePath, double titleThreshold, CancellationToken ct, bool preferLeftEdge, DevelopmentMap? requestMap,
         DevelopmentDiagram? selectedDiagram = null, string? targetUnitId = null, bool checkVisibleTab = false,
         Action<byte[]>? onMatchedFrame = null, bool settleDraggedSelection = false, byte[]? initialFrame = null,
-        DevelopmentLandmarks.DetailInspection? detailInspection = null) =>
+        DevelopmentLandmarks.DetailInspection? detailInspection = null, Func<byte[], ScreenImage, bool>? landingGuard = null) =>
         DevelopmentSearchBudget.RunAsync(token => FindFromEntryAsync(serial, msTemplatePath, msLargeTemplatePath,
             maxDragsPerDirection, dragDurationMs, threshold, titleTemplatePath, titleThreshold, token, preferLeftEdge,
-            requestMap, selectedDiagram, targetUnitId, checkVisibleTab, onMatchedFrame, settleDraggedSelection, initialFrame, detailInspection), ct);
+            requestMap, selectedDiagram, targetUnitId, checkVisibleTab, onMatchedFrame, settleDraggedSelection, initialFrame,
+            detailInspection, landingGuard), ct);
 
     private async Task<TemplateMatchResult?> FindFromEntryAsync(string serial, string msTemplatePath,
         string msLargeTemplatePath, int maxDragsPerDirection, int dragDurationMs, double threshold,
         string titleTemplatePath, double titleThreshold, CancellationToken ct, bool preferLeftEdge, DevelopmentMap? requestMap,
         DevelopmentDiagram? selectedDiagram, string? targetUnitId, bool checkVisibleTab, Action<byte[]>? onMatchedFrame,
-        bool settleDraggedSelection, byte[]? initialFrame, DevelopmentLandmarks.DetailInspection? detailInspection)
+        bool settleDraggedSelection, byte[]? initialFrame, DevelopmentLandmarks.DetailInspection? detailInspection,
+        Func<byte[], ScreenImage, bool>? landingGuard)
     {
         // 露出部分轮廓的视野只能用于一次导航。额外手势使原扫描坐标失效，须从实际新画面重新定位。
         (int X, int Y)? reframeDrag = null;
@@ -59,8 +62,9 @@ public sealed partial class DevelopService
                 return await SearchRoadmapAsync(serial, msTemplatePath, msLargeTemplatePath, maxDragsPerDirection,
                     dragDurationMs, threshold, titleTemplatePath, titleThreshold, ct, preferLeftEdge, requestMap,
                     selectedDiagram, targetUnitId, checkVisibleTab && pass == 0, onMatchedFrame, settleDraggedSelection, reframeDrag,
-                    pass == 0 ? initialFrame : null, detailInspection);
+                    pass == 0 ? initialFrame : null, detailInspection, landingGuard);
             }
+            catch (LandingChanged) { return null; }
             catch (ClippedRoadmapView clipped) when (pass == 0)
             {
                 reframeDrag = clipped.Drag;
@@ -102,7 +106,7 @@ public sealed partial class DevelopService
         string titleTemplatePath, double titleThreshold, CancellationToken token, bool preferLeftEdge, DevelopmentMap? requestMap,
         DevelopmentDiagram? selectedDiagram, string? targetUnitId, bool checkVisibleTab,
         Action<byte[]>? onMatchedFrame, bool settleDraggedSelection, (int X, int Y)? reframeDrag, byte[]? initialFrame,
-        DevelopmentLandmarks.DetailInspection? detailInspection)
+        DevelopmentLandmarks.DetailInspection? detailInspection, Func<byte[], ScreenImage, bool>? landingGuard)
     {
         if (maxDragsPerDirection is < 0 or > 30) throw new ArgumentOutOfRangeException(nameof(maxDragsPerDirection));
         if (!double.IsFinite(threshold) || threshold is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(threshold));
@@ -113,7 +117,12 @@ public sealed partial class DevelopService
         // 委托的首列机体可能部分伸入半透明侧栏，匹配允许包含边缘像素；点击中心仍须落在原画布。
         var matchArea = preferLeftEdge && _fixedUnitScales
             ? (diagram is null ? new Roi(150, 104, 1730, 836) : RoadmapViewport.ArtworkBounds) : searchArea;
-        var wait = new WaitOptions { Threshold = Math.Max(0.86, threshold), Roi = matchArea, RoadmapFixedScales = _fixedUnitScales, RoadmapAdaptiveSmall = preferLeftEdge, RoadmapControls = diagram is not null };
+        var wait = new WaitOptions
+        {
+            Threshold = Math.Max(0.86, threshold), Roi = matchArea, RoadmapFixedScales = _fixedUnitScales,
+            RoadmapAdaptiveSmall = preferLeftEdge, RoadmapControls = diagram is not null,
+            RoadmapDeliveryLanding = landingGuard is not null
+        };
         var targetNode = diagram?.FindNode(DevelopmentMaps.NativeSprite(msTemplatePath), targetUnitId);
         using var locator = targetNode is null ? null : new DevelopmentLandmarks(diagram!);
         DevelopmentLandmarks.View? view = null;
@@ -175,6 +184,12 @@ public sealed partial class DevelopService
             coveredArtDrag = null;
             var elapsed = System.Diagnostics.Stopwatch.StartNew();
             var image = ImageCodec.DecodePng(previous!);
+            // 获得方法的落点只在原分图有效。每次新截图均须排除弹层并核对缩略图，失去依据即交还入口处理。
+            if (landingGuard is not null)
+            {
+                if (locator is null || !landingGuard(previous!, image)) throw new LandingChanged();
+                diagramConfirmed = true;
+            }
             if (locator is not null && !diagramConfirmed)
             {
                 var seen = DevelopmentMinimap.Identify(image, token);
@@ -228,8 +243,9 @@ public sealed partial class DevelopService
                 if (result is not null) _log.Info(L.Text("已按分图节点布局和目标机体立绘共同定位。"));
             }
             if (result is not null && result != candidate?.Art && view is not null && !view.Allows(targetNode!, result)) result = null;
+            if (landingGuard is not null && result is not null && result.Confidence < wait.Threshold) result = null;
             if (result is not null && detailInspection?.Excludes(result) == true) result = null;
-            if (result is not null && (diagramConfirmed || requestMap is not null && targetUnitId is not null) &&
+            if (result is not null && landingGuard is null && (diagramConfirmed || requestMap is not null && targetUnitId is not null) &&
                 DevelopmentMinimap.Identify(image, token)?.Diagram != diagram!.Id)
             {
                 // 转场中的残影不能授权选点。等目标分图就绪后重新定位机体，不复用旧坐标。
@@ -243,7 +259,7 @@ public sealed partial class DevelopService
             var status = result is null ? "未命中" : candidate is null ? "命中目标" : "找到待核对立绘的相似机体";
             _log.Info(L.Format($"路线图单帧检索耗时 {elapsed.Elapsed.TotalMilliseconds:F0}ms，{L.Text(status)}"));
             if (result is null && acquiringAnchor && view?.Anchor is not null) throw new RoadmapAnchorLocated();
-            if (result is null && diagram is not null && !reframed && view?.Anchor is null && !followingPlan &&
+            if (result is null && landingGuard is null && diagram is not null && !reframed && view?.Anchor is null && !followingPlan &&
                 ((view?.Candidates.Length == 0 ? coveredArtDrag : null) ?? RoadmapViewport.InwardDrag(image)) is { } inward)
                 throw new ClippedRoadmapView(inward.X, inward.Y);
             return result is not null;
@@ -370,6 +386,8 @@ public sealed partial class DevelopService
             {
                 token.ThrowIfCancellationRequested();
                 var next = plan.Next();
+                // 从获得方法进入时仅校正有实测参照的偏移，不探查相邻分图或按空白画布推算位置。
+                if (landingGuard is not null && (next is null || view?.Anchor is null || count >= 2)) break;
                 bool neighborProbe = false;
                 if (next is null)
                 {
@@ -430,6 +448,7 @@ public sealed partial class DevelopService
                 await CaptureAsync();
                 if (await InspectAsync()) return Found();
             } while (await GameTiming.WaitForNextObservationAsync(deadline, 200, token));
+            if (landingGuard is not null) return null;
             if (!reacquired)
             {
                 reacquired = true;
@@ -594,7 +613,7 @@ public sealed partial class DevelopService
         await CaptureAsync(initialFrame);
         // 打开《机动战士高达》后，游戏若保留了另一个已选页签，在查找铁球前切回目标分图。
         // 已在该分图或页签暂不可读时，继续使用这张截图，保留只出现一帧的机体命中。
-        if (checkVisibleTab && diagram is not null &&
+        if (landingGuard is null && checkVisibleTab && diagram is not null &&
             DevelopmentTabNavigator.Read(ImageCodec.DecodePng(previous!), diagram, token) is { Selected: false })
         {
             if (!await new DevelopmentTabNavigator(_automation).SelectAsync(serial, diagram, titleTemplatePath,
@@ -604,6 +623,7 @@ public sealed partial class DevelopService
         }
         if (diagram is not null && await InspectAsync()) return result;
         if (view?.Anchor is not null) return await FollowPlanAsync();
+        if (landingGuard is not null) return null;
         // 标题可先于机体出现。手势会丢失游戏刚定位的视野，因此先从新帧复查入场位置。
         if (diagram is not null && targetUnitId is not null && !reframed)
         {

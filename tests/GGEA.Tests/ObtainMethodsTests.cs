@@ -30,17 +30,140 @@ public partial class CharacterRequestPageTests
         return Encode(panel);
     }
 
-    private static ScreenImage DeliveryLandingMap(string unitId, int left)
+    private static ScreenImage DeliveryLandingMap(string unitId, int left, double scale = RoadmapUnitTemplate.SmallScale,
+        ScreenImage? background = null)
     {
-        var frame = Empty();
+        var frame = background ?? Empty();
         using var art = Cv2.ImRead(ConfigService.ResolvePath(DevelopmentRequestIndex.DeliveryTemplate(unitId)), ImreadModes.Unchanged);
-        int width = (int)Math.Round(art.Width * RoadmapUnitTemplate.SmallScale);
+        int width = (int)Math.Round(art.Width * scale);
         using var sprite = art.Resize(new Size(width, (int)Math.Round(art.Height * (double)width / art.Width)));
         using var mask = sprite.ExtractChannel(3);
         using var canvas = Mat.FromPixelData(1080, 1920, MatType.CV_8UC4, frame.Bgra);
         using var node = canvas[new Rect(left, 364, sprite.Width, sprite.Height)];
         sprite.CopyTo(node, mask);
         return frame;
+    }
+
+    // 复用交付表、原生透明机体和分图节点表。故障现场没有保存原帧，此处只重现可控的缩放与位移。
+    private static byte[] SulettaLandingFrame(int width, string unitId, int left, double scale,
+        int tab = 1, bool overlay = false, bool hideTitle = false)
+    {
+        var map = DevelopmentMaps.Get("5010");
+        var label = ConfigService.ResolvePath("resources/templates/develop/title_develop.png");
+        var background = ImageCodec.DecodePng(DevelopmentMapTests.EmptyDiagram(map, label, tab));
+        if (hideTitle) Array.Clear(background.Bgra, 0, 1920 * 145 * 4);
+        var frame = DeliveryLandingMap(unitId, left, scale, background);
+        DevelopmentMapTests.DrawMinimap(frame, map.Diagrams.Single(d => d.Tab == tab));
+        if (overlay) Paste(frame, ConfigService.ResolvePath("resources/templates/develop/delivery/cancel.png"), 718, 960);
+        return TestImageFactory.ThroughResolution(Encode(frame), width);
+    }
+
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(1600)]
+    [InlineData(1920)]
+    [InlineData(2560)]
+    public async Task DeliveryLanding_DirectDetailThenScaledTargetAtCenterAndOffCenter(int width)
+    {
+        var offer = DevelopmentRequestIndex.FindSpecialDelivery("1501000100", 4)!;
+        var request = WorkerRequest();
+        var detail = Empty();
+        Paste(detail, ConfigService.ResolvePath("resources/templates/develop/delivery/unit_detail.png"), 108, 32);
+        Paste(detail, ConfigService.ResolvePath("resources/templates/develop/delivery/cancel.png"), 718, 960);
+        var dialog = TestImageFactory.ThroughResolution(Encode(detail), width);
+        var methods = TestImageFactory.ThroughResolution(DeliveryMethodsPanel(), width);
+        foreach (var (left, scale) in new[] { (1010, .48), (1450, 1.04) })
+        {
+            var map = SulettaLandingFrame(width, offer.UnitId, left, scale);
+            var adb = new FakeAdbService(methods);
+            adb.EnqueueScreenshots(dialog, dialog, map, dialog);
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(16));
+            adb.TapFailure = (_, _) => adb.Taps.Count == 3 ? new OperationCanceledException(stop.Token) : null;
+            var log = new TestLog();
+            using var auto = new AutomationService(adb, new TemplateMatcher(), log, textOcr: TapToNextOcrSamples.SharedOcr);
+            var svc = new DeliveryDevelopmentService(auto, log, TapToNextOcrSamples.SharedOcr);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                svc.FromMethodsAsync("replay", offer, new(), request, stop.Token));
+            Assert.Equal(3, adb.Taps.Count);
+            Assert.Equal(4, adb.ScreenshotCount);
+            Assert.Empty(adb.Swipes);
+            Assert.InRange(adb.Taps[0].X, 1540, 1808);
+            Assert.InRange(adb.Taps[1].X, 710, 850);
+            Assert.InRange(adb.Taps[1].Y, 930, 1040);
+            var art = ImageCodec.DecodePng(File.ReadAllBytes(ConfigService.ResolvePath(DevelopmentRequestIndex.DeliveryTemplate(offer.UnitId))));
+            Assert.InRange(Math.Abs(adb.Taps[2].X - left - art.Width * scale / 2), 0, 5);
+            Assert.InRange(Math.Abs(adb.Taps[2].Y - 364 - art.Height * scale / 2), 0, 5);
+        }
+    }
+
+    [Fact]
+    public async Task DeliveryLanding_DoesNotUseWrongDiagramOrFadingMinimap()
+    {
+        var routes = DevelopmentRequestIndex.DeliveryTargets(DevelopmentRequestIndex.FindSpecialDelivery("1501000100", 4)!, new());
+        var target = Assert.Single(routes);
+        var other = SulettaLandingFrame(1920, target.UnitId, 912, .832, tab: 2);
+        var transition = Encode(DeliveryLandingMap(target.UnitId, 968));
+        var correct = SulettaLandingFrame(1920, target.UnitId, 1040, .832);
+        var adb = new FakeAdbService(other);
+        adb.EnqueueScreenshots(transition, correct);
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log, textOcr: TapToNextOcrSamples.SharedOcr);
+        var svc = new DeliveryDevelopmentService(auto, log, TapToNextOcrSamples.SharedOcr);
+        var landing = await svc.ObserveLandingAsync("replay", new(WorkerRequest().DevelopTitleTemplatePath),
+            target.Template, .86, .84, default, routes: routes);
+        Assert.Equal(3, adb.ScreenshotCount);
+        Assert.InRange(landing.Unit!.Value.X, 1037, 1043);
+        Assert.Empty(adb.Taps);
+        Assert.Empty(adb.Swipes);
+    }
+
+    [Theory]
+    [InlineData(1280, 1, false)]
+    [InlineData(1600, 1, false)]
+    [InlineData(1920, 1, false)]
+    [InlineData(2560, 1, false)]
+    [InlineData(1920, 2, false)]
+    [InlineData(1920, 1, true)]
+    public async Task DeliveryLanding_RelocatesOnlyOnOriginalDiagramAndDiscardsMovingHit(int width, int tab, bool overlay)
+    {
+        var routes = DevelopmentRequestIndex.DeliveryTargets(DevelopmentRequestIndex.FindSpecialDelivery("1501000100", 4)!, new());
+        var target = Assert.Single(routes);
+        // 异端审判者在目标左侧两格，目标在屏外。拖后第一帧尚在移动，第二帧才落定。
+        var anchor = SulettaLandingFrame(width, "1500000200", 1510, 1.1);
+        var moving = SulettaLandingFrame(width, target.UnitId, 1250, .832, tab, overlay, hideTitle: true);
+        var settled = SulettaLandingFrame(width, target.UnitId, 950, .832, hideTitle: true);
+        var adb = new FakeAdbService(anchor);
+        var afterDrag = 0;
+        adb.ScreenshotProvider = () => adb.Swipes.Count == 0 ? anchor : afterDrag++ == 0 ? moving : settled;
+        adb.ReadActiveTick = () => adb.ScreenshotCount * (long)GameTiming.RecognitionIntervalMs;
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log, textOcr: TapToNextOcrSamples.SharedOcr);
+        var svc = new DeliveryDevelopmentService(auto, log, TapToNextOcrSamples.SharedOcr);
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var observation = svc.ObserveLandingAsync("replay", new(WorkerRequest().DevelopTitleTemplatePath),
+                target.Template, .86, .84, default, evidence: new(dir.FullName, log), routes: routes);
+            if (tab == 1 && !overlay)
+            {
+                var landing = await observation;
+                Assert.NotNull(landing.Unit);
+                Assert.InRange(landing.Unit.Value.X, 945, 955);
+                Assert.Equal(ImageCodec.DecodePng(settled).Bgra, landing.Frame.Bgra);
+                Assert.True(afterDrag >= 3);
+                Assert.Empty(dir.GetFiles("*.zip"));
+            }
+            else
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(() => observation);
+                Assert.Equal(1, afterDrag);
+                Assert.Single(dir.GetFiles("*.zip"));
+            }
+            Assert.Empty(adb.Taps);
+            var drag = Assert.Single(adb.Swipes);
+            Assert.True(drag.X1 > drag.X2);
+        }
+        finally { dir.Delete(true); }
     }
 
     [Theory]
@@ -122,8 +245,12 @@ public partial class CharacterRequestPageTests
     }
 
     // 与实际导航相同，目标确认后才可再次进入详情。用假设备拦在批量预览之前，不执行开发。
-    [Fact]
-    public async Task DeliveryLanding_DirectDetailClosesOnceAndRechecksUnitBeforeBulk()
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(1600)]
+    [InlineData(1920)]
+    [InlineData(2560)]
+    public async Task DeliveryLanding_DirectDetailClosesOnceAndRechecksUnitBeforeBulk(int width)
     {
         var dir = Environment.GetEnvironmentVariable("GGEA_TEST_DELIVERY_LANDING_DIR");
         var request = WorkerRequest();
@@ -148,6 +275,9 @@ public partial class CharacterRequestPageTests
             map = Normalize(Path.Combine(dir, "afterCancel.png"));
         }
         // 点取消后还有一帧旧详情，真正的路线图只出现一帧。
+        methods = TestImageFactory.ThroughResolution(methods, width);
+        dialog = TestImageFactory.ThroughResolution(dialog, width);
+        map = TestImageFactory.ThroughResolution(map, width);
         var adb = new FakeAdbService(methods);
         adb.EnqueueScreenshots(dialog, dialog, map, dialog);
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -468,16 +598,23 @@ public partial class CharacterRequestPageTests
         if (developed)
             Paste(screen, Path.Combine(AppContext.BaseDirectory, "Fixtures/Base/obtain_leo_landing.png"), 910, 333);
         var adb = new FakeAdbService(Encode(screen));
-        using var auto = new AutomationService(adb, new TemplateMatcher(), new TestLog());
+        var log = new TestLog();
+        using var auto = new AutomationService(adb, new TemplateMatcher(), log);
         using var ocr = new OnnxTextRecognizer();
-        var landing = await new DeliveryDevelopmentService(auto, new TestLog(), ocr)
-            .ObserveLandingAsync("device", new(title), DevelopmentRequestIndex.DeliveryTemplate("1210001700"), .86, .85, default);
-        if (developed)
+        var directory = Directory.CreateTempSubdirectory();
+        try
         {
-            Assert.InRange(landing.Unit!.Value.CenterX, 1040, 1085);
-            Assert.InRange(landing.Unit.Value.CenterY, 419, 470);
+            var landing = await new DeliveryDevelopmentService(auto, log, ocr)
+                .ObserveLandingAsync("device", new(title), DevelopmentRequestIndex.DeliveryTemplate("1210001700"),
+                    .86, .85, default, evidence: new(directory.FullName, log));
+            if (developed)
+            {
+                Assert.InRange(landing.Unit!.Value.CenterX, 1040, 1085);
+                Assert.InRange(landing.Unit.Value.CenterY, 419, 470);
+            }
+            else Assert.Null(landing.Unit);
         }
-        else Assert.Null(landing.Unit);
+        finally { directory.Delete(true); }
         Assert.Empty(adb.Swipes);
         Assert.Empty(adb.Taps);
     }

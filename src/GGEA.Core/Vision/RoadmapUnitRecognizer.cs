@@ -22,7 +22,7 @@ public sealed class RoadmapUnitRecognizer
 
     internal TemplateMatchResult? MatchOnCanvas(byte[] screenPng, RoadmapUnitTemplate prepared, double threshold,
         Roi? roi, CancellationToken ct, bool fixedScales, bool largeOnly, bool adaptiveSmall, bool excludeControls,
-        double? referenceScale = null)
+        double? referenceScale = null, bool deliveryLanding = false)
     {
         ct.ThrowIfCancellationRequested();
         if (!double.IsFinite(threshold) || threshold is < 0 or > 1)
@@ -44,7 +44,7 @@ public sealed class RoadmapUnitRecognizer
         using var canvas = new Mat(screen, new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height));
         using var edgeKernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(3, 3));
         var refineSmall = fixedScales && adaptiveSmall && !largeOnly;
-        var smallThreshold = refineSmall ? Math.Min(threshold, CommissionSmallThreshold) : threshold;
+        var smallThreshold = refineSmall && !deliveryLanding ? Math.Min(threshold, CommissionSmallThreshold) : threshold;
         var smallWidth = Math.Round(template.Width * RoadmapUnitTemplate.SmallScale);
         using var preview = new Mat();
         var candidates = new List<TemplateMatchResult>();
@@ -93,8 +93,11 @@ public sealed class RoadmapUnitRecognizer
 
         // 细化前先覆盖原有大小模板之间的比例；原始尺寸本身必须包含，不能被步长跳过。
         // 委托远景按画面提出候选宽度，再在候选附近逐像素细查。32px 沿用局部细查下限。
+        // 交付的移动落点可能停在任意缩放档，大图模板此时甚至无法提出候选。
+        // 同一帧的缩图覆盖到大图档，最终仍在原图上逐像素核对立绘和不同位置的分差。
+        var limit = deliveryLanding ? prepared.Preferred.Keys.Max() : prepared.Preferred.Keys.Min();
         var widths = refineSmall
-            ? Enumerable.Range(0, Math.Max(0, (prepared.Preferred.Keys.Min() - 32 + 7) / 8)).Select(i => 32 + i * 8)
+            ? Enumerable.Range(0, Math.Max(0, (limit - 32 + 7) / 8)).Select(i => 32 + i * 8)
             : new[] { template.Width }.Concat(Enumerable.Range(0, 44).Select(i => 85 + i * 8));
         foreach (var width in widths)
             InspectWidth(width, null);
@@ -113,7 +116,7 @@ public sealed class RoadmapUnitRecognizer
                 InspectWidth(width, seed);
         }
         candidates.RemoveAll(c => !prepared.AcceptsAppearance(canvas, new Rect(c.X - bounds.X, c.Y - bounds.Y, c.Width, c.Height)));
-        if (refineSmall) candidates.RemoveAll(c => !MatchesStructure(c));
+        if (refineSmall) candidates.RemoveAll(c => !MatchesStructure(c, deliveryLanding && c.Width > smallWidth ? .76 : .50));
         candidates.AddRange(fixedCandidates);
         var best = BestDistinctMatch(candidates, smallThreshold);
         // 大尺寸候选参与分差比较，但不能凭小单位阈值获选。

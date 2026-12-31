@@ -22,6 +22,9 @@ public sealed record WaitOptions
     /// <summary>委托搜索在固定档无法确认时复核更小的远景候选。</summary>
     public bool RoadmapAdaptiveSmall { get; init; }
 
+    /// <summary>交付落点也搜索固定档之间的比例，所有尺寸都须达到传入的识别阈值。</summary>
+    internal bool RoadmapDeliveryLanding { get; init; }
+
     /// <summary>委托分图已由独立节点确定，按同排参照的实测比例在目标格内核对放大的机体。</summary>
     internal double? RoadmapReferenceScale { get; init; }
 

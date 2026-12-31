@@ -205,7 +205,7 @@ public sealed partial class AutomationService : IDisposable
             if (hasTransparency)
                 return new RoadmapUnitRecognizer().MatchOnCanvas(png, template.Roadmap.Value, wait.Threshold,
                     wait.Roi, ct, wait.RoadmapFixedScales, wait.RoadmapLargeOnly, wait.RoadmapAdaptiveSmall, wait.RoadmapControls,
-                    wait.RoadmapReferenceScale);
+                    wait.RoadmapReferenceScale, wait.RoadmapDeliveryLanding);
             var screen = ImageCodec.DecodePng(png);
             var hit = MatchSingle(screen, template, wait, ct);
             if (!wait.RoadmapControls || hit is null || RoadmapViewport.CanSelect(hit.CenterX, hit.CenterY)) return hit;
