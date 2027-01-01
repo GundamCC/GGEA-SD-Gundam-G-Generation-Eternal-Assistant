@@ -253,6 +253,8 @@ public sealed class AutoProgressBattleService
                 new(true, L.Text("已返回当前作品选关页，等待读取关卡进度。")),
             SortieFlowResult.ProgressWorkNavigationRequired =>
                 new(true, L.Text("已返回主界面或主要关卡，需要重入当前作品核对进度。"), NeedsWorkNavigation: true),
+            SortieFlowResult.ProgressVerifyStage =>
+                new(false, L.Text("已返回当前作品选关页，等待读取关卡进度。")) { VerifyAfterSortie = true },
             SortieFlowResult.ProgressResumeStage or SortieFlowResult.ProgressResumeWork =>
                 new(false, L.Text("已回到导航页，本次出击的结果未确认。"),
                     NeedsWorkNavigation: result == SortieFlowResult.ProgressResumeWork, ResumeRequested: true)

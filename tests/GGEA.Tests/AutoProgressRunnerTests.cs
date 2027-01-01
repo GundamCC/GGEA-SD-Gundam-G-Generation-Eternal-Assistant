@@ -12,6 +12,39 @@ public sealed class AutoProgressRunnerTests
     private static readonly HardStageEntry Work = new() { Id = 1, Work = "测试作品", NormalCount = 2, HardCount = 1 };
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SettlementWithoutStory_RequiresProgressAndKeepsRecoveryBudget(bool advanced)
+    {
+        var work = new HardStageEntry { NormalCount = 16, HardCount = 1, InferFinalBoss = false };
+        StageNodeRecognition Current(int number)
+        {
+            var kind = number == 17 ? WorkStageKind.Hard : WorkStageKind.Normal;
+            var label = number == 17 ? 1 : number;
+            Assert.True(WorkStageSequencePlanner.TryGetPosition(work, kind, label, out var position));
+            return new(400, 800, kind, label, WorkStageNodeState.Incomplete, position, "测试识别");
+        }
+        var battles = new List<int>();
+        var reports = new List<string>();
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(Current(12)),
+            (_, _) => Task.FromResult(!advanced ? Current(12) with { SelectedByNext = true }
+                : battles.Count < 6 ? Current(12 + battles.Count)
+                : Current(17) with { State = WorkStageNodeState.Cleared }),
+            (node, _) =>
+            {
+                battles.Add(node.Position!.OverallIndex);
+                return Task.FromResult(AutoProgressBattleService.ObservedResult(node.Kind == WorkStageKind.Hard
+                    ? SortieFlowResult.ProgressStageCompleted : SortieFlowResult.ProgressVerifyStage)!);
+            }) { ProgressTimeoutMs = 500 };
+        var result = await runner.RunAsync([work], reports.Add, default);
+        Assert.Equal(advanced, result.Completed);
+        Assert.Equal(advanced ? 6 : 0, result.CompletedStages);
+        Assert.Equal(Enumerable.Range(12, advanced ? 6 : 1), battles);
+        Assert.DoesNotContain(reports, report => report.Contains("恢复当前作品"));
+        if (!advanced) Assert.Contains("避免重复消耗 AP", result.Message);
+    }
+
+    [Theory]
     [InlineData(true, true)]
     [InlineData(false, true)]
     [InlineData(false, false)]

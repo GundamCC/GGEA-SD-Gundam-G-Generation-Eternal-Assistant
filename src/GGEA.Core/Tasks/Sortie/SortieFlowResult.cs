@@ -81,4 +81,7 @@ public enum SortieFlowResult
     /// <summary>已发送准备页返回但落点不明。保留现场，不能由外层再发同一返回。</summary>
     ProgressExitUnconfirmed,
 
+    /// <summary>结算继续后未出现故事按钮，已看到选关页。只交回原关复核，不计通关或异常恢复。</summary>
+    ProgressVerifyStage,
+
 }

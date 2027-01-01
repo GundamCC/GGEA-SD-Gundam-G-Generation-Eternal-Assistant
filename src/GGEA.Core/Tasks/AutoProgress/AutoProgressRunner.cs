@@ -278,9 +278,10 @@ public sealed class AutoProgressRunner
                 ct.ThrowIfCancellationRequested();
                 // 恢复返回导航页并不能证明上一场通关。保留队列、去重集合及计数，只重新观察当前作品。
                 // 恢复次数单独有界，不能借重建单关流程获得无限次重新出击机会。
-                if (battle.ResumeRequested && !battle.Completed)
+                if (!battle.Completed && (battle.ResumeRequested || battle.VerifyAfterSortie))
                 {
-                    if (++recoveries > 3)
+                    // 常规结算直接回选关也使用原关复核。只有卡顿等异常接续才占恢复预算。
+                    if (battle.ResumeRequested && ++recoveries > 3)
                         return progress.Failed(L.Text("当前作品连续恢复仍无法确认推进，已停止重复尝试。"));
                     if (battle.VerifyAfterSortie)
                     {
@@ -289,7 +290,9 @@ public sealed class AutoProgressRunner
                         workBattles++;
                     }
                     needsWorkNavigation = battle.NeedsWorkNavigation;
-                    report(L.Format($"恢复当前作品 {work.Work}（{recoveries}/3），保留本次已完成 {progress.CompletedStages} 场记录，重新读取实际进度…"));
+                    report(battle.ResumeRequested
+                        ? L.Format($"恢复当前作品 {work.Work}（{recoveries}/3），保留本次已完成 {progress.CompletedStages} 场记录，重新读取实际进度…")
+                        : battle.Message);
                     continue;
                 }
                 if (!battle.Completed) return progress.Failed(battle.Message) with { KeepScreen = battle.KeepScreen };

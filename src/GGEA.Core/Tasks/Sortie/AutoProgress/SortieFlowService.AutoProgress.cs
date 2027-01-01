@@ -54,6 +54,10 @@ public sealed partial class SortieFlowService
         // 仅允许后续真实返回页作为完成证据，不把 SKIP 点击本身当作结算。
         var endingStoryStarted = false;
         var skippedEndingStory = false;
+        // 部分关卡在「继续」和掉落展示后直接播放片尾。此序列只允许核对选关进度，
+        // 不给普通 SKIP、开场 TAP TO NEXT 或相似的关闭按钮授予结算权限。
+        var continuedResult = false;
+        var verifyStageAfterDrops = false;
         // 每次略过后继续观察 OK，直到本关结束；没有弹窗时仍按原入口确认，不强制要求奖励出现。
         var skipObserved = false;
         var okClickAttempts = 0;
@@ -396,6 +400,7 @@ public sealed partial class SortieFlowService
                     await Click(continuation, isStory ? "故事按钮" : "继续按钮",
                         isStory ? SortiePage.Story : SortiePage.Continue);
                     if (isStory) { waitingForStageReturn = true; returnEvidence = true; endingStoryStarted = true; }
+                    else continuedResult = true;
                     skipDeadline = null;
                     menuAttempted = false;
                     continue;
@@ -474,10 +479,20 @@ public sealed partial class SortieFlowService
             {
                 await Click(tap, "TAP TO NEXT", SortiePage.TapToNext);
                 // 掉落展示已推进，重新开放结算识别；仍以真实返回页确认完成。
+                verifyStageAfterDrops = continuedResult;
                 waitingForStageReturn = false;
                 skipDeadline = null;
                 menuAttempted = false;
                 continue;
+            }
+            // 先处理实际弹窗、剧情及战斗控件。只有缺少原有结束标记时才走这条只读路径，
+            // 准备页及延迟出现的系列奖励仍优先，不借用恢复次数或重新出击的权限。
+            if (verifyStageAfterDrops && !returnEvidence && !skippedEndingStory && canConfirmReturn &&
+                auto is null && menu is null && IsProgressStageReady(screen, ct, confirmSelectedNode) &&
+                (confirmPreparation is null || !await confirmPreparation(screen, ct)))
+            {
+                if (await WaitForDelayedRewardAsync()) continue;
+                return SortieFlowResult.ProgressVerifyStage;
             }
             if (auto is { State: not AutoButtonState.Unknown }) watchdog.Observe(SortiePage.Battle);
             // 先给游戏完整切页时间，再用新帧定位一次。后续仍须真实结算，不能因补点而重置总时限。

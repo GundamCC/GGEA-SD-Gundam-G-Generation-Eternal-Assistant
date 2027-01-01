@@ -159,7 +159,8 @@ public sealed partial class AutoProgressFlowTests
     [Fact]
     public async Task StoryRound_KeepsAutoAndSkipUntilStageTitle()
     {
-        using var scene = new Scene();
+        // 九张画面和 AUTO 复查按取帧推进时间，避免调试构建的识图耗时左右剧情顺序断言。
+        using var scene = new Scene(replayFrameMs: 1000);
         // 开场 SKIP 不授权结束；同一轮继续处理 AUTO、结算和战后剧情。
         scene.Steps(scene.Frame(("menu", 1700, 10)), scene.Frame(("skip", 1700, 380)),
             scene.Frame(("auto_enemy", 1425, 10)), scene.Frame(("auto_close", 1425, 10)),
