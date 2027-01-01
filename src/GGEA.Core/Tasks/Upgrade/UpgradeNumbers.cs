@@ -44,15 +44,31 @@ internal static class UpgradeNumbers
             trace?.Invoke($"材料区域 {line} 对比度 {contrast}，未进入 OCR");
             return false;
         }
+        // 七位库存若仍用原字号，居中的首尾可能同时超出 140 像素。先检查字行中部，
+        // 避开底部斜边。触边时不能使用可能截短的读数，只在本卡内取完整字行。
+        if (line is { Width: 140, Height: 29 } && TouchesSides(pixels, line.Width))
+        {
+            var wide = line with { X = line.X - 6, Width = line.Width + 12 };
+            var full = NumericOcr.PrepareLine(frame, wide, false, out contrast);
+            if (full is null || TouchesSides(full, wide.Width, either: true)) return false;
+            var reading = ocr.RecognizeNumberLine(full, wide.Width, new(0, 0, wide.Width, wide.Height), ct);
+            trace?.Invoke($"材料宽行 {wide}，{reading.Diagnostic}");
+            if (reading.MinimumConfidence < .80 || !NumericOcr.HasShape(reading.Text, NumericFormat.Pair)) return false;
+            var check = Read(ocr, frame, wide with { Y = wide.Y - 2 }, false, ct, out _, trace);
+            return check == reading.Text && TryReadPair(check, out selected, out stock) && stock is >= 1000000 and <= 9999999;
+        }
         var bounds = new Roi(0, 0, line.Width, line.Height);
         var first = ocr.RecognizeNumberLine(pixels, line.Width, bounds, ct);
         if (first.MinimumConfidence >= .80 && TryReadPair(first.Text, out selected, out stock)) return true;
         trace?.Invoke($"材料区域 {line} 对比度 {contrast}，{first.Diagnostic}");
         // 材料卡右下斜边偶尔被高分读作句点。只为这一种画面开放同帧复读，不直接删标点取库存。
         bool trailingDot = first.Text.EndsWith('.');
+        bool longStock = false;
         if (trailingDot)
         {
-            if (!HasMaterialCorner(pixels, line.Width, line.Height)) return false;
+            int digits = first.Text.Length - first.Text.IndexOf('/') - 2;
+            longStock = digits is 6 or 7 && NumericOcr.HasShape(first.Text.AsSpan(0, first.Text.Length - 1), NumericFormat.Pair);
+            if (!HasMaterialCorner(pixels, line.Width, line.Height, longStock)) return false;
         }
         else if (first.MinimumConfidence >= .80) return false;
 
@@ -60,7 +76,19 @@ internal static class UpgradeNumbers
         var upper = Read(ocr, frame, line with { Y = line.Y - 2 }, false, ct, out _, trace);
         var lower = Read(ocr, frame, line with { Y = line.Y + 2 }, false, ct, out _, trace);
         if (trailingDot)
+        {
+            // 长库存上移后斜边仍可能被读成低置信句点。只在缺一次有效读数时遮掉已核实的斜边，
+            // 用原位置整行重新识别。上下读数有冲突时不引入第三票，也不使用执行计划补数字。
+            if (longStock && (upper is null) != (lower is null))
+            {
+                RemoveMaterialCorner(pixels, line.Width, line.Height);
+                var clean = ocr.RecognizeNumberLine(pixels, line.Width, bounds, ct);
+                trace?.Invoke($"材料斜边复核，{clean.Diagnostic}");
+                if (clean.MinimumConfidence < .80) return false;
+                return ConfirmMaterialPairAtCorner(first.Text, upper ?? lower, clean.Text, out selected, out stock);
+            }
             return ConfirmMaterialPairAtCorner(first.Text, upper, lower, out selected, out stock);
+        }
         if (upper is not null && lower is not null)
             return upper == lower && TryReadPair(upper, out selected, out stock);
         if ((upper ?? lower) is { } one)
@@ -69,30 +97,70 @@ internal static class UpgradeNumbers
             if (trimmed is not null) return trimmed == one && TryReadPair(one, out selected, out stock);
             if (one != first.Text) return false;
         }
+        else if (NumericOcr.HasShape(first.Text, NumericFormat.Pair) && HasMaterialCorner(pixels, line.Width, line.Height))
+        {
+            // 卡片斜边触边时，公共复核无法圈定短数量（如特殊材料 0/20）。只去左侧空白，复读完整字行。
+            var trimmed = Read(ocr, frame, line, false, ct, out _, trace, trimLeft: true);
+            if (trimmed is not null)
+            {
+                if (trimmed != first.Text) return false;
+                var shifted = Read(ocr, frame, line with { Y = line.Y + 2 }, false, ct, out _, trace, trimLeft: true);
+                if (shifted is not null) return shifted == trimmed && TryReadPair(trimmed, out selected, out stock);
+            }
+        }
         var result = NumericOcr.Recheck(ocr, pixels, line.Width, bounds, first, NumericFormat.Pair, ct, trace: trace);
         return result.MinimumConfidence >= .80 && TryReadPair(result.Text, out selected, out stock);
     }
 
-    // 只认与数字隔开至少三列、向右下逐行变宽且同时贴住两条边的小斜角。
-    // 字行内部的标点、截断数字和孤立亮点不满足这个形状。
-    internal static bool HasMaterialCorner(byte[] pixels, int width, int height)
+    private const int CornerSize = 6;
+    private const int CornerInk = 80;
+
+    private static bool TouchesSides(byte[] pixels, int width, bool either = false)
     {
-        const int edge = 6, gap = 3;
-        if (width <= edge + gap || height <= edge) return false;
+        int left = 0, right = 0;
+        for (int y = 6; y < 20; y++)
+        {
+            if (pixels[y * width] >= CornerInk) left++;
+            if (pixels[(y + 1) * width - 1] >= CornerInk) right++;
+        }
+        return either ? left + right > 0 : left >= 2 && right >= 2;
+    }
+
+    // 短库存仍保留整个角区的空白。六、七位库存的末位横画可能伸到斜边上方，
+    // 逐行量取实际斜边，数字与该行斜边之间仍须至少有三列空白，且不得触及右侧边界。
+    internal static bool HasMaterialCorner(byte[] pixels, int width, int height, bool longStock = false)
+    {
+        const int gap = 3;
+        if (width <= CornerSize + gap || height <= CornerSize) return false;
         int previous = 0;
         for (int y = 0; y < height; y++)
         {
-            int run = 0;
-            for (int x = width - 1; x >= width - edge - gap; x--)
-            {
-                if (pixels[y * width + x] < 80) continue;
-                if (y < height - edge || run >= edge || x != width - 1 - run) return false;
-                run++;
-            }
-            if (run < previous || run > previous + 2) return false;
+            var row = pixels.AsSpan(y * width, width);
+            var run = CornerRun(row);
+            if (run > 0 && y < height - CornerSize || run < previous || run > previous + 2) return false;
+            int left = width - (longStock ? run : CornerSize) - gap;
+            for (int x = left; x < width - run; x++)
+                if (row[x] >= CornerInk) return false;
             previous = run;
         }
-        return previous >= 3 && pixels[(height - 3) * width + width - 1] >= 80;
+        return previous >= 3 && pixels[(height - 3) * width + width - 1] >= CornerInk;
+    }
+
+    private static int CornerRun(ReadOnlySpan<byte> row)
+    {
+        int run = 0;
+        while (run < CornerSize && row[row.Length - 1 - run] >= CornerInk) run++;
+        return run;
+    }
+
+    // 只修改 PrepareLine 返回的局部灰度副本，不裁切整列，也不改动设备原帧。
+    private static void RemoveMaterialCorner(byte[] pixels, int width, int height)
+    {
+        for (int y = height - CornerSize; y < height; y++)
+        {
+            var row = pixels.AsSpan(y * width, width);
+            row[(width - CornerRun(row))..].Clear();
+        }
     }
 
     // Read 已按最低字符置信度筛掉不可靠的读数。两次复读和首读的所有数字、分隔符必须逐字一致。

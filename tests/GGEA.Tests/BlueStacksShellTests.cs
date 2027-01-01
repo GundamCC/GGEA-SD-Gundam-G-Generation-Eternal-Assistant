@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using GGEA.App.Device;
+using GGEA.App.Localization;
 
 namespace GGEA.Tests;
 
@@ -44,8 +45,62 @@ public sealed class BlueStacksShellTests
             if (throws) throw new AdbException("error: closed");
             return Task.FromResult("unexpected output");
         }, new TestLog());
-        await Assert.ThrowsAsync<AdbException>(() => shell.ExecuteAsync(["-s", "a", "shell", "input", "tap", "1", "2"], 15000, default));
+        var error = await Assert.ThrowsAsync<AdbException>(() => shell.ExecuteAsync(["-s", "a", "shell", "input", "tap", "1", "2"], 15000, default));
         Assert.Equal(3, calls);
+        Assert.Equal(throws, error.Message.Contains("ADB 调试"));
+    }
+
+    // 模拟 HD-Adb 经 EnsureSuccess 包装后的真实错误。混合失败不能归因于同一个开关。
+    [Theory]
+    [InlineData("HD-Adb.exe: error: closed", true)]
+    [InlineData("error: device offline", false)]
+    [InlineData("error: closedown", false)]
+    public async Task OnlyThreeClosedProbesSuggestCheckingBlueStacksSettings(string middle, bool showHint)
+    {
+        var log = new TestLog();
+        var failures = new Queue<string>(["error: closed", middle, "ERROR: CLOSED\r\n"]);
+        var shell = new BlueStacksShell((args, _, _) =>
+        {
+            Assert.Contains("GGEA_PROBE", args[^1]);
+            throw new AdbException($"ADB 执行失败（exit 1）: {failures.Dequeue()}");
+        }, log);
+        var error = await Assert.ThrowsAsync<AdbException>(() =>
+            shell.ExecuteAsync(["-s", "emulator-5554", "shell", "am", "start"], 15000, default));
+        Assert.Empty(failures);
+        Assert.Collection(log.Entries.Where(e => e.Level == "WARN"),
+            first => Assert.Contains("mode=shell: ADB 执行失败（exit 1）: error: closed", first.Message),
+            second => Assert.Contains($"mode=shell -x: ADB 执行失败（exit 1）: {middle}", second.Message),
+            last => Assert.Contains("mode=exec-out: ADB 执行失败（exit 1）: ERROR: CLOSED", last.Message));
+        Assert.Contains("设备 emulator-5554", error.Message);
+        Assert.Contains("已停止，未执行游戏操作", error.Message);
+        Assert.Contains("请反馈本次日志", error.Message);
+        Assert.Equal(showHint, error.Message.Contains("Android 调试桥"));
+        if (!showHint) return;
+        var hint = error.Message[error.Message.IndexOf("请在蓝叠", StringComparison.Ordinal)..];
+        Assert.Contains("「设置」→「高级」", hint);
+        Assert.Contains("保存后回到助手", hint);
+        Assert.Contains("「刷新」", hint);
+        Assert.Contains("重连", hint);
+        Assert.Contains("Android Debug Bridge", L.Translate(hint, "ja"));
+    }
+
+    [Fact]
+    public async Task SameSerialOnRegularAdbNeverSuggestsBlueStacksSettings()
+    {
+        var calls = 0;
+        var adb = new AdbService("fixture-adb.exe", new TestLog())
+        {
+            ExecuteTextAsync = (_, _, _) =>
+            {
+                calls++;
+                return Task.FromResult((1, "", "error: closed"));
+            }
+        };
+        var error = await Assert.ThrowsAsync<AdbException>(() =>
+            adb.RunTextAsync(["-s", "emulator-5554", "shell", "echo", "ok"], 15000, default));
+        Assert.Equal(1, calls);
+        Assert.Contains("error: closed", error.Message);
+        Assert.DoesNotContain("蓝叠", error.Message);
     }
 
     /// <summary>业务失败只清除缓存，下次独立调用重新探测，不能当场跨通道重放点击。</summary>

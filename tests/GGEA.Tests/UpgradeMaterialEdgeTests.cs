@@ -1,3 +1,4 @@
+using System.IO;
 using GGEA.App.Automation;
 using GGEA.App.Tasks;
 using GGEA.App.Vision;
@@ -29,7 +30,31 @@ public class UpgradeMaterialEdgeTests
         Assert.False(Corner());
     }
 
+    [Fact]
+    public void LongStockCanApproachButNeverTouchTheSlope()
+    {
+        const int width = 140, height = 29;
+        var pixels = new byte[width * height];
+        for (int i = 1; i <= 4; i++)
+            Array.Fill(pixels, (byte)255, (height - 5 + i) * width + width - i, i);
+        Array.Fill(pixels, (byte)255, 20 * width + 127, 7);
+        Assert.False(UpgradeNumbers.HasMaterialCorner(pixels, width, height));
+        bool LongCorner() => UpgradeNumbers.HasMaterialCorner(pixels, width, height, longStock: true);
+        Assert.True(LongCorner());
+        pixels[28 * width + 134] = 255;
+        Assert.False(LongCorner());
+        pixels[28 * width + 134] = 0;
+        pixels[20 * width + 139] = 255;
+        Assert.False(LongCorner());
+        pixels[20 * width + 139] = 0;
+        pixels[27 * width + 139] = 0;
+        Assert.False(LongCorner());
+    }
+
     [Theory]
+    [InlineData("0/102324.", "0/102324", "0/10232", false)]
+    [InlineData("0/1102324.", "0/102324", "0/102324", false)]
+    [InlineData("0/1102324.", "0/1102324", "1/1102324", false)]
     [InlineData("5/465.", "5/465", "5/465", true)]
     [InlineData("5/465.", null, "5/465", false)]
     [InlineData("5/465.", "5/465", "5/466", false)]
@@ -45,6 +70,37 @@ public class UpgradeMaterialEdgeTests
         Assert.False(UpgradeNumbers.TryReadPair(first, out _, out _));
         Assert.Equal(expected, UpgradeNumbers.ConfirmMaterialPairAtCorner(first, upper, lower, out var selected, out var stock));
         if (expected) Assert.Equal((5, 465), (selected, stock));
+    }
+
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(1600)]
+    [InlineData(1920)]
+    [InlineData(2560)]
+    public async Task ReplaysSixDigitInventoryAndSubmitsOnlyThePreselectedBronze(int width)
+    {
+        if (Environment.GetEnvironmentVariable("GGEA_TEST_LONG_MATERIAL_FRAME") is not { Length: > 0 } path) return;
+        var input = File.ReadAllBytes(path);
+        Assert.Equal(new GameResolution(1920, 1080), GameResolution.ReadPng(input));
+        var png = TestImageFactory.ThroughResolution(input, width);
+        var frame = ImageCodec.DecodePng(png);
+        var unit = UnitInfoTitleTests.Frame(width);
+        var adb = new FakeAdbService(png);
+        adb.ScreenshotProvider = () => adb.Taps.Count == 0 ? png : unit;
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), new TestLog(), textOcr: ocr);
+        var trace = new List<string>();
+        Assert.True(UpgradeNumbers.TryReadMaterialPair(ocr, frame, new(700, 384, 140, 29), default,
+            out var selected, out var stock, out _, trace.Add), string.Join("\n", trace));
+        Assert.Equal((0, 102324), (selected, stock));
+        Assert.Contains("0/102324.", trace[0]);
+        var materials = new UpgradeMaterialService(automation, ocr);
+        Assert.Equal(new MaterialStack[] { new(1, 3808, true), new(0, 26632, true), new(0, 102324, true) },
+            materials.ReadStacks(frame, default));
+        Assert.True(await materials.ApplyAsync("test", 1, default));
+        var tap = Assert.Single(adb.Taps);
+        Assert.InRange(tap.X, 1030, 1270);
+        Assert.InRange(tap.Y, 930, 1050);
     }
 
     [Theory]

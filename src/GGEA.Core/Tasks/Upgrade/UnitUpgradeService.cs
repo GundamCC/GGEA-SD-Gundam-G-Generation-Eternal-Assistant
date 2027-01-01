@@ -14,10 +14,7 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
     private readonly UpgradeMaterialService _materials = new(automation, ocr, evidence);
     private readonly TemplateMatcher _matcher = new();
     private readonly TemplateImages _title = new(UpgradeListService.TitleTemplate);
-    private readonly TemplateImages _unit = new("resources/templates/upgrade/title_unit_info.png");
     private readonly TemplateImages _lvButton = new("resources/templates/upgrade/button_lv_upgrade.png");
-    internal const double UnitTitleThreshold = .85;
-    private static readonly Roi UnitTitleArea = new(175, 0, 390, 108);
     private static readonly Roi LvButtonArea = new(1525, 292, 310, 115);
     private static readonly Roi FirstLevel = new(381, 417, 95, 34);
     private readonly TemplateImages _first = new("resources/templates/upgrade/first_card_lv.png", includeLowResolution: true);
@@ -67,7 +64,7 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
             if (titleFirstFrame is null) ReadLevels(frame, ct, out current, out maximum, out _);
             await (evidence ?? automation.RecognitionEvidence).SaveContextAsync("character-request-unit-level", serial, frame,
                 new { frames, elapsedMs = Environment.TickCount64 - started, titleFirstFrame, levelsFirstFrame, current, maximum, minimumCharacterConfidence = .80,
-                    title = DiagnoseMatch(frame, _unit, UnitTitleArea, UnitTitleThreshold, ct),
+                    title = DiagnoseMatch(frame, _materials.UnitTitles, UnitInfoTitle.Area, UnitInfoTitle.Threshold, ct),
                     lvButton = DiagnoseMatch(frame, _lvButton, LvButtonArea, RecognitionRegions.MaximumButtonThreshold, ct),
                     backButton = _materials.MatchBack(frame, ct), matchThreshold = RecognitionRegions.MaximumButtonThreshold });
             throw new InvalidOperationException(L.Text("未能核对单位资料的当前等级、等级上限及按钮。"));
@@ -124,6 +121,12 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
         var best = templates.Candidates.Select(t => _matcher.MatchCandidate(frame.Bgra, frame.Width, frame.Height,
             t.Bgra, t.Width, t.Height, threshold, area, ct)).Where(hit => hit is not null)
             .MaxBy(hit => hit!.Confidence);
+        if (templates == _materials.UnitTitles)
+        {
+            // 保留原始分数，分别记录整图未达标时字形复核是否实际确认了页面。
+            var review = best?.Confidence >= threshold ? null : UnitInfoTitle.Review(templates, frame, threshold, ct);
+            return new { area, threshold, accepted = best?.Confidence >= threshold || review is not null, best, review };
+        }
         return new { area, threshold, accepted = best?.Confidence >= threshold, best };
     }
 
@@ -132,9 +135,7 @@ internal sealed class UnitUpgradeService(AutomationService automation, OnnxTextR
         _materials.TryReadPreview(frame, ct, out cancel);
     private TemplateMatchResult? MatchLvButton(ScreenImage frame, CancellationToken ct) =>
         _lvButton.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, LvButtonArea, ct);
-    internal bool OnUnit(ScreenImage frame, CancellationToken ct) => MatchUnitTitle(frame, ct) is not null;
-    private TemplateMatchResult? MatchUnitTitle(ScreenImage f, CancellationToken ct) =>
-        _unit.Match(_matcher, f, UnitTitleThreshold, UnitTitleArea, ct);
+    internal bool OnUnit(ScreenImage frame, CancellationToken ct) => _materials.MatchUnitTitle(frame, ct) is not null;
     internal bool OnList(ScreenImage f, CancellationToken ct) =>
         _title.Match(_matcher, f, .85, RecognitionRegions.Resolve(RecognitionRegion.PageTitle, f.Width, f.Height), ct) is not null;
     private async Task TapWhenAsync(string serial, Func<ScreenImage, TemplateMatchResult?> observe, string failure, CancellationToken ct)

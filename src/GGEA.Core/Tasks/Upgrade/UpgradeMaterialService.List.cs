@@ -128,10 +128,36 @@ internal sealed partial class UpgradeMaterialService
         {
             var line = new Roi(ColumnX(i) - 70, 384 + dy, 140, 29);
             if (!UpgradeNumbers.TryReadMaterialPair(ocr, frame, line, ct,
-                out var selected, out var stock, out var contrast, trace) || contrast is > 60 and < 105) return null;
-            cards[i] = new(selected, stock, contrast >= 105 && stock > 0);
+                out var selected, out var stock, out var contrast, trace)) return null;
+            bool active = contrast >= 105;
+            if (contrast is > 60 and < 105)
+            {
+                if (stock is < 100000 or > 9999999 || !HasBrightMaterialDigits(frame, line)) return null;
+                active = true;
+            }
+            cards[i] = new(selected, stock, active && stock > 0);
         }
         return new(index, scroll.Rows, dy, gold, cards);
+    }
+
+    // 六、七位库存占满字行后，中位亮度会落在笔画上。只对可用性存疑的长库存复核原图，
+    // 避开卡片两端的斜边，要求同时存在成片的白色笔画和相差至少 105 级的暗底。
+    internal static bool HasBrightMaterialDigits(ScreenImage frame, Roi line)
+    {
+        const int margin = 6;
+        int bright = 0, dark = 0;
+        for (int y = line.Y; y < line.Y + line.Height; y++)
+        for (int x = line.X + margin; x < line.X + line.Width - margin; x++)
+        {
+            int p = (y * frame.Width + x) * 4;
+            var b = frame.Bgra[p];
+            var g = frame.Bgra[p + 1];
+            var r = frame.Bgra[p + 2];
+            if (b >= 205 && g >= 205 && r >= 205) bright++;
+            if (b <= 100 && g <= 100 && r <= 100) dark++;
+        }
+        int area = (line.Width - 2 * margin) * line.Height;
+        return bright * 20 >= area && dark * 10 >= area;
     }
 
     internal MaterialStack[]? ReadStacks(ScreenImage frame, CancellationToken ct)

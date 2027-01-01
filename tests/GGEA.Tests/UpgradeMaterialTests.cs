@@ -7,6 +7,39 @@ namespace GGEA.Tests;
 
 public class UpgradeMaterialTests
 {
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(1600)]
+    [InlineData(1920)]
+    [InlineData(2560)]
+    public async Task UnitInfoReplay_AfterSubmitOrCancelWaitsUntilPreviewIsGone(int width)
+    {
+        var unit = UnitInfoTitleTests.Frame(width);
+        var preview = ImageCodec.DecodePng(FiveSilverPreview());
+        DismantleEntryTests.Paste(preview.Bgra, "resources/templates/dialog/cancel.png", 589, 936);
+        // 材料窗口仍遮在上方时，底下透出的单位资料标题不能证明提交或取消已生效。
+        var source = ImageCodec.DecodePng(unit);
+        for (var y = 0; y < 108; y++)
+            Buffer.BlockCopy(source.Bgra, y * 1920 * 4, preview.Bgra, y * 1920 * 4, 570 * 4);
+        var covered = ImageCodec.EncodePng(preview.Bgra, 1920, 1080);
+        using var ocr = new OnnxTextRecognizer();
+        foreach (var current in new[] { true, false })
+        {
+            // 刷新期变化只取消，仍在有效期内只提交一次。操作后的旧帧不允许重发。
+            var after = new Queue<byte[]>([covered, unit]);
+            var adb = new FakeAdbService(covered);
+            adb.ScreenshotProvider = () => adb.Taps.Count == 0 ? covered : after.Dequeue();
+            using var automation = new AutomationService(adb, new TemplateMatcher(), new TestLog(), textOcr: ocr);
+            var materials = new UpgradeMaterialService(automation, ocr);
+            Assert.Equal(current, await materials.ApplyAsync("test", 5, default, () => current));
+            Assert.Empty(after);
+            var tap = Assert.Single(adb.Taps);
+            Assert.InRange(tap.X, current ? 1030 : 760, current ? 1270 : 780);
+            Assert.InRange(tap.Y, 930, 1050);
+            Assert.Empty(adb.Swipes);
+        }
+    }
+
     // 只保留故障数量行的灰度值。本机可另外回放完整弹窗，不将玩家截图放入仓库。
     internal static byte[] TwoBronzePreview(bool useLocalFrame = true)
     {

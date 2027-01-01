@@ -13,7 +13,7 @@ internal sealed class HomeRecoveryPath(OnnxTextRecognizer? sharedOcr) : IDisposa
     private const string Limited = "stage/event/limited_time_event/";
     private static readonly (Page Page, string Key)[] Titles =
     [
-        (Page.Unit, "upgrade/title_unit_info"), (Page.Upgrade, "upgrade/title_upgrade"),
+        (Page.Unit, UnitInfoTitle.Key), (Page.Upgrade, "upgrade/title_upgrade"),
         (Page.Develop, "develop/title_develop"), (Page.Requests, "base/character_requests/title_character_requests"),
         (Page.Boss, Limited + "boss"), (Page.Hard, Limited + "stage_title"),
         (Page.Mission, Limited + "event_mission_title"), (Page.Supply, Limited + "medal_supply_title"),
@@ -49,8 +49,17 @@ internal sealed class HomeRecoveryPath(OnnxTextRecognizer? sharedOcr) : IDisposa
     private bool IsUpgradeStage(ScreenImage screen, CancellationToken ct) =>
         Image("stage/upgrade_stage")?.Match(_matcher, screen, .90, Header, ct) is not null;
 
+    // 首次判断、主页残影排除和输入前复核使用同一规则，导航仍保留 90% 门槛。
+    private TemplateMatchResult? MatchTitle(ScreenImage screen, Page page, string key, CancellationToken ct)
+    {
+        if (Image(key) is not { } images) return null;
+        return page == Page.Unit
+            ? UnitInfoTitle.Match(images, _matcher, screen, Header, .90, ct)
+            : images.Match(_matcher, screen, .90, Header, ct);
+    }
+
     private bool TitleMatches(ScreenImage screen, Page page, string key, CancellationToken ct) =>
-        Image(key)?.Match(_matcher, screen, .90, Header, ct) is { } hit &&
+        MatchTitle(screen, page, key, ct) is { } hit &&
         (page is not (Page.Upgrade or Page.Stages) || HomeRecoveryTitles.IsStandalone(screen, hit, ct));
 
     // 设备输入前只看页面身份，返回箭头可以只出现一次。禁止在预检图上改点另一个控件。
@@ -86,7 +95,7 @@ internal sealed class HomeRecoveryPath(OnnxTextRecognizer? sharedOcr) : IDisposa
             foreach (var (page, key) in Titles)
             {
                 ct.ThrowIfCancellationRequested();
-                if (Image(key)?.Match(_matcher, screen, .90, Header, ct) is not { } hit) continue;
+                if (MatchTitle(screen, page, key, ct) is not { } hit) continue;
                 if ((page is Page.Upgrade or Page.Stages) && !HomeRecoveryTitles.IsStandalone(screen, hit, ct)) return null;
                 // 点击主画面后看到原页残影只等待。真正新出现的已知子页仍可在首帧退出。
                 if (!CanLeave(page) || (homeOrigin is not null && TitleMatches(homeOrigin, page, key, ct))) return null;

@@ -11,6 +11,44 @@ namespace GGEA.Tests;
 public partial class CharacterRequestPageTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     [Theory]
+    [InlineData(1280)]
+    [InlineData(1600)]
+    [InlineData(1920)]
+    [InlineData(2560)]
+    public async Task UnitInfoReplay_RecoveryLeavesUnitOnceAndConfirmsRequests(int width)
+    {
+        var unit = UnitInfoTitleTests.Frame(width);
+        var covered = ImageCodec.DecodePng(unit);
+        Paste(covered, ConfigService.ResolvePath("resources/templates/upgrade/title_lv_materials.png"), 884, 64);
+        var fading = ImageCodec.DecodePng(unit);
+        Paste(fading, ConfigService.ResolvePath("resources/templates/upgrade/button_apply_lv.png"), 1080, 960);
+        Paste(fading, ConfigService.ResolvePath("resources/templates/dialog/cancel.png"), 589, 936);
+        var upgrade = Empty();
+        Paste(upgrade, ConfigService.ResolvePath(UpgradeListService.TitleTemplate), 217, 18);
+        var arrow = Empty();
+        Paste(arrow, ConfigService.ResolvePath("resources/templates/common/back.png"), 40, 14);
+        // 弹窗未消失时禁止点透，返回后的旧帧不重发。强化列表标题和返回按钮各自只出现一次。
+        var frames = new Queue<byte[]>([Encode(covered), Encode(fading), unit, unit, Encode(upgrade), Encode(arrow),
+            Encode(CreateList(false, true, true))]);
+        var adb = new FakeAdbService(unit) { ScreenshotProvider = frames.Dequeue };
+        var clicks = new List<int>();
+        adb.TapFailure = (_, _) => { clicks.Add(adb.ScreenshotCount); return null; };
+        var log = new TestLog();
+        using var ocr = new OnnxTextRecognizer();
+        using var automation = new AutomationService(adb, new TemplateMatcher(), log, textOcr: ocr);
+        using var service = new CharacterRequestService(automation, log, ocr);
+        Assert.True(await service.RecoverSlotListAsync("test", default, allowMaterialCancel: true));
+        Assert.Empty(frames);
+        Assert.Equal(new[] { 3, 6 }, clicks);
+        Assert.All(adb.Taps, tap =>
+        {
+            Assert.InRange(tap.X, 115, 132);
+            Assert.InRange(tap.Y, 40, 60);
+        });
+        Assert.Empty(adb.Swipes);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task RecoverStrengthSlotReturnsThroughEachPageOnce(bool allowMaterialCancel)

@@ -17,18 +17,30 @@ internal sealed partial class UpgradeMaterialService(AutomationService automatio
     private readonly TemplateImages _minus = new(Root + "material_minus.png");
     private readonly TemplateImages _cancel = new("resources/templates/dialog/cancel.png");
     private static readonly Roi PreviewTitleArea = new(850, 30, 220, 113);
+    private static readonly Roi SubmitArea = new(1030, 930, 240, 120);
     private static readonly Roi CancelArea = new(560, 920, 400, 150);
     internal sealed class PreviewFailure(string message) : InvalidOperationException(message);
 
-    // 份数读不清时只能退出预览。不能再用读数授权取消，也不能用通用取消按钮推断窗口身份。
+    // 转场时标题可能先消失。残留的「提升LV」只能阻止点透窗口，不能授权提交或取消。
+    private bool PreviewVisible(ScreenImage frame, CancellationToken ct, out bool titleVisible)
+    {
+        titleVisible = _title.Match(_matcher, frame, .90, PreviewTitleArea, ct) is not null;
+        return titleVisible || _confirm.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, SubmitArea, ct) is not null;
+    }
+
     internal bool TryReadPreview(ScreenImage frame, CancellationToken ct, out Roi? cancel)
     {
         cancel = null;
-        if (_title.Match(_matcher, frame, .90, PreviewTitleArea, ct) is null) return false;
-        cancel = _cancel.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, CancelArea, ct)?.Region;
+        if (!PreviewVisible(frame, ct, out var titleVisible)) return false;
+        if (titleVisible)
+            cancel = _cancel.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, CancelArea, ct)?.Region;
         return true;
     }
-    private readonly TemplateImages _unit = new(Root + "title_unit_info.png");
+    // 委托入口、材料结算及返回共享同一份语言素材与页面判定。
+    internal TemplateImages UnitTitles { get; } = new($"resources/templates/{UnitInfoTitle.Key}.png");
+    internal TemplateMatchResult? MatchUnitTitle(ScreenImage frame, CancellationToken ct) =>
+        UnitInfoTitle.Match(UnitTitles, _matcher, frame, UnitInfoTitle.Area, UnitInfoTitle.Threshold, ct);
+
     private readonly TemplateImages _back = new("resources/templates/common/back.png");
     private readonly TemplateImages _backArrow = new("resources/templates/stage/history_back.png");
     internal TemplateMatchResult? MatchBack(ScreenImage frame, CancellationToken ct)
@@ -114,7 +126,7 @@ internal sealed partial class UpgradeMaterialService(AutomationService automatio
 
         // 跨行时回看被遮住的材料。发生过调整时，从首行起核对，防止游戏同时改动其他预选。
         for (int i = adjusted ? 0 : (bronze - 2) / Columns; i < rows.Count; i++) await VisitAsync(i);
-        var submit = await FindControlAsync("提交前核对材料份数和强化按钮", _confirm, new(1030, 930, 240, 120));
+        var submit = await FindControlAsync("提交前核对材料份数和强化按钮", _confirm, SubmitArea);
         if (isCurrent?.Invoke() == false) return await CancelAsync();
         observed.CanCancelPreview = false;
         await automation.TapAsync(serial, submit.CenterX, submit.CenterY, ct);
@@ -274,8 +286,7 @@ internal sealed partial class UpgradeMaterialService(AutomationService automatio
     private SubmissionPage? ReadSubmissionPage(ScreenImage frame, Observation observed, CancellationToken ct, out bool overlay)
     {
         overlay = true;
-        if (_title.Match(_matcher, frame, .90, PreviewTitleArea, ct) is not null ||
-            _confirm.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, new(1030, 930, 240, 120), ct) is not null)
+        if (PreviewVisible(frame, ct, out _))
         {
             observed.Page("强化材料窗口");
             return null;
@@ -287,7 +298,7 @@ internal sealed partial class UpgradeMaterialService(AutomationService automatio
             return next is null ? null : new(true, next.Region);
         }
         overlay = false;
-        if (_unit.Match(_matcher, frame, UnitUpgradeService.UnitTitleThreshold, new Roi(175, 0, 390, 108), ct) is not { } unit)
+        if (MatchUnitTitle(frame, ct) is not { } unit)
         {
             observed.Page("未识别页面");
             return null;

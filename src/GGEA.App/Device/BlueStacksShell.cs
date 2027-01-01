@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using GGEA.App.Localization;
 using GGEA.App.Logging;
 
 namespace GGEA.App.Device;
@@ -25,6 +26,8 @@ internal sealed class BlueStacksShell
         {
             if (!_modes.TryGetValue(serial, out var mode))
             {
+                // 仅在本轮所有只读探测均明确返回 closed 时提示检查调试开关，不能据此断定开关已关闭。
+                var allClosed = true;
                 foreach (var candidate in new[] { "shell", "shell -x", "exec-out" })
                 {
                     ct.ThrowIfCancellationRequested();
@@ -39,11 +42,19 @@ internal sealed class BlueStacksShell
                     }
                     catch (AdbException ex)
                     {
+                        allClosed &= Regex.IsMatch(ex.Message, @"\berror:[ \t]*closed[ \t]*\r?$",
+                            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Multiline);
                         _log.Warn($"BlueStacks 通道探测失败: serial={serial}, mode={candidate}: {ex.Message}");
                     }
                 }
                 if (mode is null)
-                    throw new AdbException($"BlueStacks 命令通道均不可用（设备 {serial}）；已停止，未执行游戏操作。请反馈本次日志");
+                {
+                    var stopped = L.Format($"BlueStacks 命令通道均不可用（设备 {serial}）。已停止，未执行游戏操作。");
+                    var guidance = allClosed
+                        ? L.Text("请在蓝叠模拟器「设置」→「高级」中确认已开启「Android 调试桥」（ADB 调试）。保存后回到助手，点击「刷新」并重新选择设备以重连。若仍失败，请反馈本次日志。")
+                        : L.Text("请反馈本次日志。");
+                    throw new AdbException(stopped + guidance);
+                }
             }
             ct.ThrowIfCancellationRequested();
             // 保持现有 adb shell 的参数拼接语义，兼容调用方已经引用的 sh -c 脚本。
