@@ -66,7 +66,7 @@ public sealed record AutoFormationTemplates(
 /// 出击前空槽检查与出击提示取消后的定向编制：先确认准备页，再按权限检查系列/自由部队。
 /// 所有确认点击均由同帧标题和按钮共同授权；每个问题每支部队最多调整一次。
 /// </summary>
-public sealed class AutoFormationService
+public sealed partial class AutoFormationService
 {
     public const string NoUnitsMessage = "系列部队与自由部队均未编入任何单位，至少需要一个单位才能出击；“依旧出击”不能跳过此条件，已中止当前推图，请先编入可出击的单位。";
     internal string EmptyRosterMessage => _paths.Challenge
@@ -97,7 +97,7 @@ public sealed class AutoFormationService
 
     /// <summary>轮询有固定上限；延时可替换以验证取消、权限和页面流转，不改变生产等待时间。</summary>
     public AutoFormationService(AutomationService automation, TemplateMatcher matcher, IGgeaLog log,
-        AutoFormationTemplates paths, Func<int, CancellationToken, Task>? delay = null, int maxPolls = 1 + GameTiming.RecognitionTimeoutMs / GameTiming.RecognitionIntervalMs)
+        AutoFormationTemplates paths, Func<int, CancellationToken, Task>? delay = null, int maxPolls = int.MaxValue)
     {
         _automation = automation;
         _matcher = matcher;
@@ -387,7 +387,7 @@ public sealed class AutoFormationService
     /// <summary>通过共享自动化会话截屏，保留连接错误与截图规格保护。</summary>
     private async Task<ScreenImage> CaptureAsync(string serial, CancellationToken ct)
     {
-        var screen = ImageCodec.DecodePng(await _automation.ScreenshotAsync(serial, ct));
+        var screen = await _automation.CaptureScreenAsync(serial, ct);
         if (screen.Width != 1920 || screen.Height != 1080)
             throw new InvalidOperationException("自动编制仅支持 1920×1080 横屏，已停止。");
         return screen;

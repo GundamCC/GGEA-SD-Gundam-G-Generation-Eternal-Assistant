@@ -974,7 +974,8 @@ public sealed class AutoFormationTests
     {
         public static readonly (int X, int Y) AutoButton = (420, 920);
         public static readonly (int X, int Y) ConfirmButton = (920, 920);
-        public static readonly (int X, int Y) SortieButton = (1720, 920);
+        public static readonly (int X, int Y) SortieButton = (1674, 993);
+        private readonly ScreenImage _sortie;
         private readonly TempDirectory _temp = new();
         private readonly byte[][] _pixels = new byte[9][];
         public FakeAdbService Adb { get; }
@@ -992,7 +993,11 @@ public sealed class AutoFormationTests
             bool seriesLostAfterFreeInspection = false, bool challenge = false)
         {
             var paths = Enumerable.Range(0, 9).Select(i => Path.Combine(_temp.Path, $"{i}.png")).ToArray();
-            for (var i = 0; i < paths.Length; i++)
+            // 出击需要真实的字形、橙底和对应的消耗栏。其他编制标记继续隔离。
+            paths[0] = ConfigService.ResolvePath("resources/templates/stage/sortie/" +
+                (challenge ? "button_sortie.png" : "sortie.png"));
+            _sortie = ImageCodec.DecodePng(File.ReadAllBytes(paths[0]));
+            for (var i = 1; i < paths.Length; i++)
             {
                 _pixels[i] = TestImageFactory.CreateBgra(40, 40, 0);
                 var random = new Random(701 + i);
@@ -1001,15 +1006,15 @@ public sealed class AutoFormationTests
                 File.WriteAllBytes(paths[i], ImageCodec.EncodePng(_pixels[i], 40, 40));
             }
             Preparation = paths[7];
-            var prep = Frame((0, 1700, 900), (4, 400, 900), (7, 1500, 780));
+            var prep = Frame((4, 400, 900), (7, 1500, 780));
             var withIssue = bothTeamsEmpty
-                ? Frame((0, 1700, 900), (4, 400, 900), (7, 1500, 780),
+                ? Frame((4, 400, 900), (7, 1500, 780),
                     (marker, 330, marker == 2 ? 600 : 400), (marker, 643, marker == 2 ? 600 : 400),
                     (marker, 956, marker == 2 ? 600 : 400), (marker, 1269, marker == 2 ? 600 : 400),
                     (marker, 1582, marker == 2 ? 600 : 400))
-                : Frame((0, 1700, 900), (4, 400, 900), (7, 1500, 780), (marker, 500, marker == 2 ? 600 : 300));
+                : Frame((4, 400, 900), (7, 1500, 780), (marker, 500, marker == 2 ? 600 : 300));
             var afterConfirm = persistentIssue
-                ? bothTeamsEmpty ? withIssue : Frame((0, 1700, 900), (4, 400, 900), (7, 1500, 780),
+                ? bothTeamsEmpty ? withIssue : Frame((4, 400, 900), (7, 1500, 780),
                     (afterConfirmMarker ?? marker, 500, (afterConfirmMarker ?? marker) == 2 ? 600 : 300)) : prep;
             // 标题置于居中区域的右半边，防止退回原来的左上区域；亮度变化只影响截图，不改模板。
             var dialogPixels = ImageCodec.DecodePng(showTitle
@@ -1091,7 +1096,12 @@ public sealed class AutoFormationTests
         private byte[] Frame(params (int Id, int X, int Y)[] items)
         {
             var frame = TestImageFactory.CreateBgra(1920, 1080, 0);
-            foreach (var item in items)
+            if (items.Any(item => item.Id == 4))
+                for (var row = 0; row < _sortie.Height; row++)
+                    Buffer.BlockCopy(_sortie.Bgra, row * _sortie.Width * 4, frame,
+                        ((SortieButton.Y - _sortie.Height / 2 + row) * 1920 + SortieButton.X - _sortie.Width / 2) * 4,
+                        _sortie.Width * 4);
+            foreach (var item in items.Where(item => item.Id != 0))
                 for (var row = 0; row < 40; row++)
                     Buffer.BlockCopy(_pixels[item.Id], row * 160, frame, ((item.Y + row) * 1920 + item.X) * 4, 160);
             return ImageCodec.EncodePng(frame, 1920, 1080);

@@ -49,18 +49,52 @@ internal sealed class ChallengePreparationPage
 
     private TemplateMatchResult? Match(ScreenImage frame, TemplateImages? images, Roi area, CancellationToken ct,
         bool requireAp = false)
-        => images?.Match(template =>
+        => images?.Match(template => MatchButton(_matcher, frame, template, area, requireAp, ct), ct);
+
+    // 编制预检已确认准备页。实际发送只认配置的按钮和本关消耗类型，无需再次等待标题或自动编制按钮。
+    internal static TemplateMatchResult? LocateForSend(TemplateMatcher matcher, ScreenImage frame,
+        ScreenImage template, bool challenge, CancellationToken ct)
+    {
+        var hit = MatchButton(matcher, frame, template, SortieArea, !challenge, ct);
+        return hit is not null && CanSendAt(frame, hit, challenge) ? hit : null;
+    }
+
+    private static TemplateMatchResult? MatchButton(TemplateMatcher matcher, ScreenImage frame,
+        ScreenImage template, Roi area, bool requireAp, CancellationToken ct)
+    {
+        if (template.Width < 80 || template.Height < 40) return null;
+        var hit = matcher.Match(frame.Bgra, frame.Width, frame.Height, template.Bgra,
+            template.Width, template.Height, .90, area, ct: ct);
+        if (hit is null) return null;
+        // 两行按钮的出击文字在中心上方，左下角复核 AP 图标，避开右侧会随活动变化的消耗数。
+        if (requireAp && (template.Width < 166 || template.Height < 88 ||
+            !MatchesPatch(frame, hit, template, new Rect(template.Width / 2 - 83, template.Height / 2 - 6, 44, 50))))
+            return null;
+        return HasBrightLabel(frame, hit, template, requireAp ? -20 : 0) ? hit : null;
+    }
+
+    // 设备预检帧只否决变暗、按压蓝光或消耗栏变化。取文字下方的橙底，不复读流光中的出击字形。
+    internal static bool CanSendAt(ScreenImage frame, TemplateMatchResult hit, bool challenge)
+    {
+        if (frame is not { Width: 1920, Height: 1080 } ||
+            hit.CenterX < 85 || hit.CenterX + 35 > frame.Width ||
+            hit.CenterY < 0 || hit.CenterY + 45 > frame.Height) return false;
+        if (challenge) return HasEmptyCostArea(frame, hit);
+
+        var orange = 0;
+        var cyan = 0;
+        for (var y = hit.CenterY + 7; y < hit.CenterY + 33; y++)
+        for (var x = hit.CenterX - 74; x < hit.CenterX + 35; x++)
         {
-            if (template.Width < 80 || template.Height < 40) return null;
-            var hit = _matcher.Match(frame.Bgra, frame.Width, frame.Height, template.Bgra,
-                template.Width, template.Height, .90, area, ct: ct);
-            if (hit is null) return null;
-            // 两行按钮的出击文字在中心上方，左下角复核 AP 图标，避开右侧会随活动变化的消耗数。
-            if (requireAp && (template.Width < 166 || template.Height < 88 ||
-                !MatchesPatch(frame, hit, template, new Rect(template.Width / 2 - 83, template.Height / 2 - 6, 44, 50))))
-                return null;
-            return HasBrightLabel(frame, hit, template, requireAp ? -20 : 0) ? hit : null;
-        }, ct);
+            var i = (y * frame.Width + x) * 4;
+            var b = frame.Bgra[i];
+            var g = frame.Bgra[i + 1];
+            var r = frame.Bgra[i + 2];
+            if (x < hit.CenterX - 51 && b > 135 && g > 135 && b > r + 45) cyan++;
+            if (x >= hit.CenterX - 35 && r > 195 && g > 68 && r > b + 90) orange++;
+        }
+        return orange >= 70 * 26 * .8 && cyan >= 23 * 26 * .2;
+    }
 
     private static bool HasBrightLabel(ScreenImage frame, TemplateMatchResult hit, ScreenImage template, int offsetY)
     {

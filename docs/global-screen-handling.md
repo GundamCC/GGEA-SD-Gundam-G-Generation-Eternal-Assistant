@@ -6,9 +6,11 @@
 
 推图出击由 `ProgressSortieRoute` 分发。NORMAL 和观看关卡保留剧情处理，HARD 和 EXPERT 复用开场与结算识别。缺少开场提示时，战斗控件可以接续战斗，结算页可以接续结算。未知帧不授权点击中央。
 
+经过编制的关卡由 `TrySendSortieAsync` 发送首次出击。编制结束后先留出一次输入刷新间隔，再在同一张新截图上确认按钮字形、可用状态和消耗栏。坐标从开始取图起最多有效 2 秒，暂停不续期。设备预检借用已有画面否决遮挡、按压光效或换队，不复读按钮文字。仅在设备明确返回未发送时，才可在本轮等待预算内重新定位一次。输入异常不重试，已发送只交给后续流程观察。出击前失败记录为 `progress-sortie-ready`，与出击后停留的 `progress-preparation` 分开。
+
 显示 AP 消耗的出击准备页持续约 20 秒时，`ProgressPreparationWatch` 请求复核。过渡帧和弹窗打断这段计时，不重置整关时限。只有当前帧确认准备页和返回箭头，并通过输入前的页面校验，才可返回。出击后未见结算而返回选关时，核对原关的通关状态或相邻下一关。原关编号不明、仍未通过或仅有 NEXT 时不再次出击。零 AP 挑战的有限补点条件保持独立。
 
-回放时将 `GGEA_TEST_EXPERT_PREPARATION_ZIP` 指向含出击前后、准备页超时与恢复失败原帧的本机诊断包。运行 `AutoFormationTests`、`ChallengePreparationRecoveryTests` 和 `AutoProgressRunnerTests`。四种尺寸由同一组原帧转换。诊断包没有实际切到第二队或成功返回的画面，这部分用已有素材模拟。
+回放时将 `GGEA_TEST_EXPERT_PREPARATION_ZIP` 指向含出击前后、准备页超时与恢复失败原帧的本机诊断包。运行 `ProgressSortieSendTests`、`AutoFormationTests`、`ChallengePreparationRecoveryTests` 和 `AutoProgressRunnerTests`。四种尺寸由同一组原帧转换。诊断包没有实际切到第二队或成功返回的画面，这部分用已有素材模拟。
 
 ### 开发版推图监控
 

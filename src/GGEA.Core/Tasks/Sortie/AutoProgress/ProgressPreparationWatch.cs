@@ -14,6 +14,7 @@ internal sealed class ProgressPreparationWatch(AutomationService automation, Tim
     private long Now => testClock is null ? automation.ActiveTickCount :
         (long)testClock.GetElapsedTime(0, testClock.GetTimestamp()).TotalMilliseconds;
     private long _since;
+    private bool _reported;
     private int _frame, _observed = -1;
 
     internal void BeginFrame() => _frame++;
@@ -25,6 +26,11 @@ internal sealed class ProgressPreparationWatch(AutomationService automation, Tim
         {
             _since = Now;
             ProgressTrace.Stage("preparation-wait");
+            if (!_reported)
+            {
+                _reported = true;
+                automation.Log.Info("出击已发送，当前仍显示 AP 消耗，等待弹窗或转场，不重复点击。");
+            }
         }
         _observed = _frame;
         return true;

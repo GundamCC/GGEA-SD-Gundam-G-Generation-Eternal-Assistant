@@ -188,12 +188,15 @@ public sealed class AutoProgressBattleService
             }
             if (preflight == FormationPreflightResult.NoUnits)
                 return new(false, _formation.RosterFailure(session));
-            var (screen, sortie) = await _formation.WaitForPreparationAsync(serial, ct);
+            ProgressTrace.Stage("sortie-ready", kind.ToString());
+            report(L.Text("编制检查完成，正在确认出击按钮和消耗栏。"));
+            var screen = await _formation.TrySendSortieAsync(serial, session, report, ct);
+            if (screen is null)
+                return new(false, L.Text("未能安全点击「出击」，本次未发送。请检查准备页、部队和按钮状态。"));
             var firstChallenge = attempt == 0 && _formation.IsChallenge && !preparationAlreadyOpened &&
                 initialFormation is null && kind is WorkStageKind.Normal or WorkStageKind.Boss;
-            report(L.Text("已确认出击前编制检查与准备页，点击出击并按设置处理后续提示…"));
-            await _automation.TapAsync(serial, sortie.CenterX, sortie.CenterY, ct);
             ProgressTrace.Stage("opening", kind.ToString());
+            report(L.Text("出击已发送，等待游戏切换或返回结算。"));
             // 只在本关确认过自动编制后回退为允许空位出击；不改写保存设置，也不改变地形策略。
             var allowEmptySlots = settings.EmptySlotAction == FormationIssueAction.ContinueSortie || session.Adjusted.Count > 0;
             var result = await _executeSortie(
