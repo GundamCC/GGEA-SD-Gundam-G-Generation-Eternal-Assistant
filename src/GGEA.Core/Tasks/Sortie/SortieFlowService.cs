@@ -138,12 +138,14 @@ public sealed partial class SortieFlowService
         int againPollIntervalMs = 5000,
         int againWaitTimeoutMs = 600000,
         CancellationToken ct = default, TimeProvider? recoveryTimeProvider = null, string? recoverySortieTemplate = null,
-        bool forAutoProgress = false, string? eventAttemptHint = null, bool challenge = false, bool challengeHiddenBattle = true)
+        bool forAutoProgress = false, string? eventAttemptHint = null, bool challenge = false, bool challengeHiddenBattle = true,
+        bool mainExpertAttempt = false)
     {
         var attemptDialog = new EventAttemptDialog(eventAttemptHint);
         var recovery = new FarmRecoverySession(allowDownload, allowEmptySlotSortie, allowTerrainUnsuitableSortie,
             recoverySortieTemplate, recoveryTimeProvider, forAutoProgress)
         {
+            MainExpertAttempt = mainExpertAttempt && forAutoProgress && !challenge && !moreRoundsRemaining,
             HiddenBattle = ChallengeHiddenBattle.CreateForSkip(forAutoProgress && challenge, challengeHiddenBattle),
             StoryPlayback = StoryPlaybackDialog.Create(forAutoProgress && challenge)
         };
@@ -184,7 +186,7 @@ public sealed partial class SortieFlowService
             var unchangedBattle = controls && openingFrames > 0 && last is not null &&
                 screen.Width == last.Width && screen.Height == last.Height && screen.Bgra.AsSpan().SequenceEqual(last.Bgra);
             last = screen;
-            if (await HandleTerminalStateAsync(serial, screen, ct) is { } initialTerminal) return initialTerminal;
+            if (await HandleTerminalStateAsync(serial, screen, ct, recovery) is { } initialTerminal) return initialTerminal;
             if (await HandleStoryPlaybackAsync(serial, screen, recovery.StoryPlayback, pollIntervalMs, ct) ||
                 await HandleEventAttemptAsync(serial, screen, attemptDialog, ct))
             {
@@ -338,7 +340,7 @@ public sealed partial class SortieFlowService
         }
 
         ct.ThrowIfCancellationRequested();
-        if (attemptDialog.Visible) pendingDialog = "活动次数确认";
+        if (attemptDialog.Visible) pendingDialog = "出击次数确认";
         if (recovery.StoryPlayback is { Deadline: not null, Closed: false }) pendingDialog = "故事播放设定";
         // 未知画面不提供任何点击权限。已见明确的准备页也不能靠中央点击或重发出击解决。
         var stillPreparing = pendingDialog is null && !controls && last is not null && IsFarmPreparation(last, recovery, ct);

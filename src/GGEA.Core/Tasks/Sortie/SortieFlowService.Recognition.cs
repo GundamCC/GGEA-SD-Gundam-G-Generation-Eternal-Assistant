@@ -5,6 +5,19 @@ namespace GGEA.App.Tasks;
 
 public sealed partial class SortieFlowService
 {
+    /// <summary>限次 EXPERT 可缺少再次出击。仅在灰色左键或 REWARD 同帧出现时，
+    /// 核对右侧蓝色“选择关卡”的实际字形，不能把中间奖励页的“继续”当作返回。</summary>
+    private TemplateMatchResult? FindExpertResultExit(ScreenImage screen, TemplateMatchResult? disabledAgain, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(_selectStageTemplatePath) ||
+            disabledAgain is null && Match(screen, _rewardTemplatePath, RewardRoi(screen)) is null) return null;
+        var select = _progressButtons.MatchBlueLabel(screen, _selectStageTemplatePath, SelectStageButtonRoi(screen),
+            StageSortieTemplateThreshold, ct);
+        if (select is null || Match(screen, _playerLevelUpTemplatePath, PlayerLevelUpRoi(screen)) is not null) return null;
+        var next = Match(screen, _continueTemplatePath, ContinueButtonRoi(screen), ContinueTemplateThreshold);
+        return IsCurrentContinueCandidate(next, select) ? null : select;
+    }
+
     /// <summary>
     /// 确认战斗结算完成页：左侧“再次出击”与右侧“选择关卡”必须在同一帧同时命中。
     /// 单独按钮不足以表示页面状态，双模板可排除继续按钮与选择关卡按钮外框相似造成的误判。

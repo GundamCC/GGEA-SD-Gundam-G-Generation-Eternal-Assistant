@@ -43,7 +43,7 @@ public sealed partial class SortieFlowService
         string titleTemplate, CancellationToken ct = default, int timeoutMs = 60000, int pollIntervalMs = GameTiming.RecognitionIntervalMs,
         TimeProvider? timeProvider = null,
         Func<ScreenImage, CancellationToken, bool>? confirmSelectedNode = null,
-        Func<ScreenImage, CancellationToken, Task<bool>>? confirmPreparation = null)
+        Func<ScreenImage, CancellationToken, Task<bool>>? confirmPreparation = null, bool mainExpertAttempt = false)
     {
         ct.ThrowIfCancellationRequested();
         if (result != SortieFlowResult.AllRoundsCompleted) return result;
@@ -59,7 +59,8 @@ public sealed partial class SortieFlowService
             ct.ThrowIfCancellationRequested();
             // 公共截图入口保留网络保护；规格检查与推图主循环一致，过渡画面不交给编号识别器。
             var screen = await CaptureProgressScreenAsync(serial, ct);
-            if (await HandleTerminalStateAsync(serial, screen, ct) is { } terminal) return terminal;
+            if (await HandleTerminalStateAsync(serial, screen, ct, returningFromExpert: mainExpertAttempt) is { } terminal)
+                return terminal;
             ct.ThrowIfCancellationRequested();
             // 与 NORMAL 相同，准备页专属证据优先；连续新帧确认后交回编制会话，不计为通关。
             if (confirmPreparation is not null && await confirmPreparation(screen, ct))
@@ -69,7 +70,10 @@ public sealed partial class SortieFlowService
                 continue;
             }
             preparationFrames = 0;
-            if (await HandleSettlementExitAsync(serial, screen, exit, true, ct))
+            // 限次关已发过一次选择关卡。保留奖励推进，不重发旧结算页上的选关动作。
+            if (mainExpertAttempt
+                ? await HandleSettlementContinuationAsync(serial, screen, ct, true)
+                : await HandleSettlementExitAsync(serial, screen, exit, true, ct))
             {
                 await Task.Delay(Math.Max(1, pollIntervalMs), ct);
                 continue;

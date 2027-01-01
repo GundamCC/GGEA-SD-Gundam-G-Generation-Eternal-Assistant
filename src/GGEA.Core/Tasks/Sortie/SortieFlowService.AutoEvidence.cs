@@ -38,7 +38,7 @@ public sealed partial class SortieFlowService
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            if (await HandleTerminalStateAsync(serial, screen, ct) is { } terminal)
+            if (await HandleTerminalStateAsync(serial, screen, ct, recovery) is { } terminal)
                 return new(screen, false, acted, terminal);
             if (IsSettlementPage(screen)) return new(screen, false, acted);
             if (!inspection && !recovery.SpeedConfirmed && RecognizeSpeed(screen, ct)?.State == SpeedButtonState.On)

@@ -61,7 +61,7 @@ public sealed partial class SortieFlowService
         await Task.Delay(Math.Max(1, continueStartDelayMs), ct);
 
         var screen = await _automation.CaptureScreenAsync(serial, ct);
-        if (await HandleTerminalStateAsync(serial, screen, ct) is { } initialTerminal) return initialTerminal;
+        if (await HandleTerminalStateAsync(serial, screen, ct, recovery) is { } initialTerminal) return initialTerminal;
         await DeclineHiddenBattleAsync(serial, screen, recovery.HiddenBattle, ct);
         var waitBudget = TimeSpan.FromMilliseconds(Math.Max(0, continueWaitTimeoutMs));
         var lastBattleProgress = recovery.Clock.GetTimestamp();
@@ -72,7 +72,7 @@ public sealed partial class SortieFlowService
             ct.ThrowIfCancellationRequested();
 
             var fresh = await _automation.CaptureScreenAsync(serial, ct);
-            if (await HandleTerminalStateAsync(serial, fresh, ct) is { } terminal) return terminal;
+            if (await HandleTerminalStateAsync(serial, fresh, ct, recovery) is { } terminal) return terminal;
             if (await DeclineHiddenBattleAsync(serial, fresh, recovery.HiddenBattle, ct)) continue;
 
             if (await HandleSettlementContinuationAsync(serial, fresh, ct, recovery.ForAutoProgress,
@@ -165,7 +165,7 @@ public sealed partial class SortieFlowService
             await Task.Delay(Math.Max(1, continueRepeatIntervalMs), ct);
 
             var fresh = await _automation.CaptureScreenAsync(serial, ct);
-            if (await HandleTerminalStateAsync(serial, fresh, ct) is { } terminal) return terminal;
+            if (await HandleTerminalStateAsync(serial, fresh, ct, recovery) is { } terminal) return terminal;
             var recovered = await RecoverFarmIfStalledAsync(serial, fresh, recovery, FarmRecoveryStage.Reward, ct);
             if (recovered.Terminal is { } recoveryTerminal) return recoveryTerminal;
             if (recovered.Acted) { await Task.Delay(Math.Max(1, continueRepeatIntervalMs), ct); continue; }
@@ -266,7 +266,7 @@ public sealed partial class SortieFlowService
         await Task.Delay(Math.Max(1, againStartDelayMs), ct);
 
         var screen = await _automation.CaptureScreenAsync(serial, ct);
-        if (await HandleTerminalStateAsync(serial, screen, ct) is { } initialTerminal) return initialTerminal;
+        if (await HandleTerminalStateAsync(serial, screen, ct, recovery) is { } initialTerminal) return initialTerminal;
         var roi = AgainButtonRoi(screen);
         var deadline = Environment.TickCount64 + Math.Max(0, againWaitTimeoutMs);
         var continueRetried = false;
@@ -275,7 +275,7 @@ public sealed partial class SortieFlowService
             ct.ThrowIfCancellationRequested();
 
             var fresh = await _automation.CaptureScreenAsync(serial, ct);
-            if (await HandleTerminalStateAsync(serial, fresh, ct) is { } terminal) return terminal;
+            if (await HandleTerminalStateAsync(serial, fresh, ct, recovery) is { } terminal) return terminal;
             var recovered = await RecoverFarmIfStalledAsync(serial, fresh, recovery, FarmRecoveryStage.Result, ct);
             if (recovered.Terminal is { } recoveryTerminal) return recoveryTerminal;
             if (recovered.Acted) { await Task.Delay(Math.Max(1, againPollIntervalMs), ct); continue; }
@@ -305,7 +305,7 @@ public sealed partial class SortieFlowService
                     await Task.Delay(Math.Max(1, continueClickDelayMs), ct);
                     // 等待后重新取帧，不能用旧坐标补点已经变成选择关卡的按钮。
                     var retryScreen = await _automation.CaptureScreenAsync(serial, ct);
-                    if (await HandleTerminalStateAsync(serial, retryScreen, ct) is { } retryTerminal) return retryTerminal;
+                    if (await HandleTerminalStateAsync(serial, retryScreen, ct, recovery) is { } retryTerminal) return retryTerminal;
                     if (await HandleSettlementContinuationAsync(serial, retryScreen, ct, recovery.ForAutoProgress)) continue;
                     // 升级弹窗可能在补点等待中出现，交回外层优先关闭，不能越过弹窗点底部按钮。
                     if (Match(retryScreen, _playerLevelUpTemplatePath, PlayerLevelUpRoi(retryScreen)) is not null) continue;

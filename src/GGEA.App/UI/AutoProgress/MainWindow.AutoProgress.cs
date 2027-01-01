@@ -242,10 +242,9 @@ public partial class MainWindow
                         _stagePositions, _hardStages, work, token, menu());
                 }, (node, token) =>
                 {
-                    // 末关的延迟奖励只影响这次出击，不能沿用到随后选中的 HARD 1。
-                    var currentBattle = target.WaitForDelayedSeriesReward(node)
-                        ? CreateBattle(progressTemplates with { WaitForDelayedSeriesReward = true }, true)
-                        : battle;
+                    var stageTemplates = target.ForMainStage(progressTemplates, node);
+                    var currentBattle = ReferenceEquals(stageTemplates, progressTemplates)
+                        ? battle : CreateBattle(stageTemplates, true);
                     return currentBattle.RunAsync(serial, settings, node.Kind, report, token);
                 });
                 return await runner.RunAsync(new[] { mainWork }, report, ct);

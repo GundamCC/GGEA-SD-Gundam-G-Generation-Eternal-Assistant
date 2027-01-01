@@ -30,7 +30,7 @@ public sealed partial class SortieFlowService
             {
                 await _automation.TapAsync(serial, confirmed.CenterX, confirmed.CenterY, ct);
                 dialog.Submitted = true;
-                _log.Info("事件推图：已确认消耗 1 次可出击次数，点击出击，等待后续画面。");
+                _log.Info("自动推图：已确认消耗 1 次可出击次数，点击出击，等待后续画面。");
             }
         }
         await Task.Delay(GameTiming.ConfirmationIntervalMs, ct);
@@ -38,7 +38,8 @@ public sealed partial class SortieFlowService
     }
 
     /// <summary>所有轮次/结算阶段共用的终止检查；错误优先于任何推进操作，禁用按钮独立识别。</summary>
-    private async Task<SortieFlowResult?> HandleTerminalStateAsync(string serial, ScreenImage screen, CancellationToken ct)
+    private async Task<SortieFlowResult?> HandleTerminalStateAsync(string serial, ScreenImage screen, CancellationToken ct,
+        FarmRecoverySession? recovery = null, bool returningFromExpert = false)
     {
         if (Match(screen, _failedTemplatePath, FailureRoi(screen), StageSortieTemplateThreshold) is not null)
         {
@@ -54,10 +55,20 @@ public sealed partial class SortieFlowService
             return handled == NoApHandlingResult.Cancelled ? SortieFlowResult.NoApCancelled : SortieFlowResult.NoApTimeout;
         }
 
-        // 灰色“再次出击”只有在结算页布局已确认、且继续按钮已消失后才表示 AP 不足。
-        // 中间页背景可能误中灰色模板，不能仅凭一个按钮模板终止任务。
+        // 主线 EXPERT 次数用尽时也会禁用再次出击。已发送返回后不重读残留按钮，
+        // 但上方真正的失败和 AP 不足对话框在出击、结算及返回过程中始终优先。
+        if (returningFromExpert) return null;
         var againClose = Match(screen, _againCloseTemplatePath, AgainButtonRoi(screen), AgainCloseMatchThreshold);
-        if (againClose is not null)
+        if (recovery?.MainExpertAttempt == true)
+        {
+            if (FindExpertResultExit(screen, againClose, ct) is { } exit)
+            {
+                await _automation.TapAsync(serial, exit.CenterX, exit.CenterY, ct);
+                _log.Info("EXPERT 结算已点击选择关卡，等待确认返回。");
+                return SortieFlowResult.AllRoundsCompleted;
+            }
+        }
+        else if (againClose is not null)
         {
             var continueButton = Match(screen, _continueTemplatePath, ContinueButtonRoi(screen), ContinueTemplateThreshold);
             var selectStage = MatchIfConfigured(

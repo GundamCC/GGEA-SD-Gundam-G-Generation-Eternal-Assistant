@@ -10,6 +10,22 @@ public sealed record AutoProgressTarget(HardStageEntry? MainWork, FierceEnemyUni
     internal LimitedEventDefinition? Activity { get; init; }
     public bool IsChallenge { get; init; }
 
+    /// <summary>仅给本次核实的主线关卡附加弹窗权限，不能带入其他难度、作品或后续任务。</summary>
+    internal AutoProgressFlowTemplates ForMainStage(AutoProgressFlowTemplates defaults, StageNodeRecognition node)
+    {
+        if (WaitForDelayedSeriesReward(node)) return defaults with { WaitForDelayedSeriesReward = true };
+        if (!IsChallenge && Activity is null && HistoryWork is null && Enemy is null &&
+            MainWork is { HasExpert: true, IncludeExpert: true } work &&
+            node is { Kind: WorkStageKind.Expert, Number: 1, State: WorkStageNodeState.Incomplete, Position: not null } &&
+            WorkStageSequencePlanner.TryGetPosition(work, node.Kind, 1, out var expected) && node.Position == expected)
+        {
+            // 与活动共用同一条「将消耗 1 次可出击次数」提示和蓝色出击按钮。
+            var hint = EventStagesService.PathFor("sortie_attempt_cost");
+            return defaults with { MainExpertAttempt = true, EventAttemptHint = System.IO.File.Exists(hint) ? hint : null };
+        }
+        return defaults;
+    }
+
     // 部分主线末关仍显示 NORMAL。用本轮确认的实际节点区分末关，不把它改成 BOSS，
     // 也不能把未知编号的上限、历史或挑战轨道当作系列完成依据。
     internal bool WaitForDelayedSeriesReward(StageNodeRecognition node) =>

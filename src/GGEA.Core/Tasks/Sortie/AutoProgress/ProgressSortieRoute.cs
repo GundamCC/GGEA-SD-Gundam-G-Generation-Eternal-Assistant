@@ -14,12 +14,15 @@ internal sealed class ProgressSortieRoute(string serial, SortieFlowService flow,
         SortieFlowResult result;
         if (kind is WorkStageKind.Hard or WorkStageKind.Expert && !watch)
         {
+            var mainExpert = kind == WorkStageKind.Expert && templates.MainExpertAttempt;
             result = await flow.ExecuteAfterSortieAsync(serial, allowDownload, allowEmpty, false, allowTerrain,
                 ct: ct, recoverySortieTemplate: sortieTemplate, forAutoProgress: true,
-                eventAttemptHint: templates.EventAttemptHint, challenge: templates.Challenge,
-                challengeHiddenBattle: templates.ChallengeHiddenBattle);
+                eventAttemptHint: templates.MainExpertAttempt && !mainExpert ? null : templates.EventAttemptHint,
+                challenge: templates.Challenge, challengeHiddenBattle: templates.ChallengeHiddenBattle,
+                mainExpertAttempt: mainExpert);
             result = await flow.ConfirmHardProgressReturnAsync(serial, result, templates.SelectStageTitle, ct,
-                confirmSelectedNode: confirmStage, confirmPreparation: formation.IsPreparationPageAsync);
+                confirmSelectedNode: confirmStage, confirmPreparation: formation.IsPreparationPageAsync,
+                mainExpertAttempt: mainExpert);
         }
         else
         {

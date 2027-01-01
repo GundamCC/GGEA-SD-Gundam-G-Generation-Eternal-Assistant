@@ -9,6 +9,8 @@ public sealed record AutoProgressFlowTemplates(
     string SeriesCompleteTitle)
 {
     public string? EventAttemptHint { get; init; }
+    // 只有已确认且在本轮目标内的主线 EXPERT 才允许消耗每日出击次数。
+    internal bool MainExpertAttempt { get; init; }
     public bool Challenge { get; init; }
     public bool ChallengeHiddenBattle { get; init; } = true;
     // 仅本场普通主线末关使用。BOSS 仍须实际关闭奖励包才能交回队列。

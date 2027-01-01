@@ -39,7 +39,7 @@ public sealed partial class SortieFlowService
         {
             ct.ThrowIfCancellationRequested();
             var screen = await _automation.CaptureSortieScreenAsync(serial, ct);
-            if (await HandleTerminalStateAsync(serial, screen, ct) is { } terminal) return terminal;
+            if (await HandleTerminalStateAsync(serial, screen, ct, recovery) is { } terminal) return terminal;
 
             await capacity.CheckAsync(serial, screen, ct);
             if (await HandleStoryPlaybackAsync(serial, screen, recovery.StoryPlayback, tapToNextPollIntervalMs, ct)) continue;
@@ -142,7 +142,7 @@ public sealed partial class SortieFlowService
         await Task.Delay(Math.Max(1, battleIconDelayMs), ct);
 
         var screen = await _automation.CaptureSortieScreenAsync(serial, ct);
-        if (await HandleTerminalStateAsync(serial, screen, ct) is { } terminal) return (screen, terminal);
+        if (await HandleTerminalStateAsync(serial, screen, ct, recovery) is { } terminal) return (screen, terminal);
         if (stopAtSettlement && IsSettlementPage(screen)) return (screen, null);
 
         // 统一使用字形与颜色证据，每次点击后重新截图；未确认蓝色时不能声称已开启自动。
@@ -154,7 +154,7 @@ public sealed partial class SortieFlowService
         // 2. 二倍速：关闭状态点击开启。
         var speedScreen = configuredAuto.Acted ? configuredAuto.Screen
             : await _automation.CaptureSortieScreenAsync(serial, ct);
-        if (await HandleTerminalStateAsync(serial, speedScreen, ct) is { } speedTerminal) return (speedScreen, speedTerminal);
+        if (await HandleTerminalStateAsync(serial, speedScreen, ct, recovery) is { } speedTerminal) return (speedScreen, speedTerminal);
         if (stopAtSettlement && IsSettlementPage(speedScreen)) return (speedScreen, null);
         var speed = RecognizeSpeed(speedScreen, ct);
         if (speed?.State == SpeedButtonState.Off && !recovery.SpeedConfirmed)
