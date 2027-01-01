@@ -244,8 +244,9 @@ public sealed class WorkLogoVision : IWorkLogoVision
             ct.ThrowIfCancellationRequested();
             var match = MatchLogoSingle(gray, work, candidate, roi, scales, coarse, ct);
             if (match is not null && match.Confidence >= threshold) return match;
-            // 只在 DESTINY 原模板已定位到弱候选时复核其邻域，避免每次选作品都多扫一遍画布。
-            if (coarse && work.Screenshot == "logo_l_series_3300.webp" && match is { Confidence: >= .75 })
+            // DESTINY 和 G 复国在画布缩放后细线会变平滑。只在同帧原候选附近复核，.75 仅触发复核。
+            if (coarse && work.Screenshot is ("logo_l_series_3300.webp" or "logo_l_series_4200.webp") &&
+                match is { Confidence: >= .75 })
             {
                 var bounds = match.Bounds;
                 var left = Math.Max(roi.X, bounds.X - 5);

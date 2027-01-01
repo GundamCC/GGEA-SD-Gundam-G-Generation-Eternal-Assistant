@@ -20,6 +20,12 @@
 
 入场时确认事件标题，直接在该帧查找普通卡。点击卡片后重新定位普通卡，要求同一行的青色选中箭头和右下「前往事件」按钮出现在同一帧。将 `GGEA_TEST_FIERCE_BANNER_ZIP` 指向含 `frame.png` 和 `recovery.png` 的本机诊断包，运行 `FierceEnemyBannerReplayTests` 回放四档分辨率。包中两帧均为切换前画面，选中状态使用既有实机裁片 `fierce-event-left.png` 验证。
 
+## 主线地图的 G 复国标志
+
+复用 `logo_l_series_4200.webp` 的不透明主体遮罩。原始匹配达到 0.75 且低于 0.80 时，在同一帧候选框向外各扩 5 像素的范围内，用平滑后的同一模板复核。通过门槛仍为 0.80，保留同位置竞争检查。详情标题和「选择」按钮单独确认。
+
+将 `GGEA_TEST_GRECO_LOGO_ZIP` 指向左侧为 V 高达、G 复国位于基准坐标 (802, 528) 的本机诊断包，运行 `WorkLogoVisionTests.Reconguista_ReplaysCanvasAndRejectsUnrelatedPages`。四档分辨率分别检查四张地图截图，并用关卡菜单和主页排除误识别。诊断包不入库。
+
 ## 主线 EXPERT
 
 G 复国的 EXPERT 1 排在 HARD 4 之后，编号重新从 1 开始。通用模板 `stage/node_states/label_expert.png` 和同名遮罩取自游戏说明图 `tips_150301_sc.png` 的 (786,150,126,36)，放大到 189×54。使用 `StageNodeRecognizerTests` 的 ExpertTail 用例，将说明图字形与现有主线轨道样本组合，分别核对相邻 HARD 编号、锁标、NEW 和节点自己的通关标记。

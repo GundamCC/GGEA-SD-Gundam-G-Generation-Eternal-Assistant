@@ -1,4 +1,5 @@
 using System.IO;
+using System.IO.Compression;
 using GGEA.App.Config;
 using GGEA.App.Tasks;
 using GGEA.App.Vision;
@@ -94,6 +95,73 @@ public sealed class WorkLogoVisionTests
         var detail = vision.Inspect(ImageCodec.EncodePng(overview, 1920, 1080), target, works);
         Assert.NotNull(detail.SelectButton);
         Assert.Equal(displayed == 21, detail.TargetTitleVisible);
+    }
+
+    /// <summary>两个样本原始分数都约 .78。只有细线受平滑影响的样本能在同帧复核通过。</summary>
+    [Fact]
+    public void Reconguista_ResolvesSmoothedLinesButRejectsOccludedLogo()
+    {
+        var (vision, works, resources) = CreateVision();
+        var target = works.Single(w => w.Id == 21);
+        var logo = ConfigService.ResolvePath(Path.Combine(resources, "templates/logo", target.Screenshot));
+        var pixels = TestImageFactory.CreateBgra(1920, 1080, 120);
+        PasteRenderedLogo(pixels, logo, 655, 470, .417, 192);
+        using var original = Mat.FromPixelData(1080, 1920, MatType.CV_8UC4, pixels);
+        using var smoothed = new Mat();
+        Cv2.GaussianBlur(original, smoothed, new Size(0, 0), 1.25);
+        var map = vision.Inspect(smoothed.ToBytes(".png"), target, [target]);
+        Assert.True(Assert.Single(map.Works).Confidence >= .80, map.Diagnostic);
+
+        // 遮掉右端 48 像素。位置仍然能找到，不能凭原始弱候选或上一帧的结果点击。
+        TestImageFactory.PasteBlock(pixels, 1920, 48, 116, 899, 470, 120);
+        var occluded = vision.Inspect(ImageCodec.EncodePng(pixels, 1920, 1080), target, [target]);
+        Assert.Empty(occluded.Works);
+    }
+
+    private const string ReconguistaZip = "GGEA_TEST_GRECO_LOGO_ZIP";
+
+    private sealed class ReconguistaReplayAttribute : TheoryAttribute
+    {
+        public ReconguistaReplayAttribute()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ReconguistaZip)))
+                Skip = $"本机回放需设置 {ReconguistaZip}";
+        }
+    }
+
+    /// <summary>实机地图每帧独立识别，左侧 V 分数更高也不能取代 G 复国。菜单和主页作为无目标对照。</summary>
+    [ReconguistaReplay]
+    [InlineData(1280)]
+    [InlineData(1600)]
+    [InlineData(1920)]
+    [InlineData(2560)]
+    public void Reconguista_ReplaysCanvasAndRejectsUnrelatedPages(int width)
+    {
+        using var zip = ZipFile.OpenRead(Environment.GetEnvironmentVariable(ReconguistaZip)!);
+        var (vision, works, _) = CreateVision();
+        var target = works.Single(w => w.Id == 21);
+        WorkLogoObservation Inspect(string name)
+        {
+            using var stream = (zip.GetEntry(name) ?? throw new InvalidDataException(name)).Open();
+            using var png = new MemoryStream();
+            stream.CopyTo(png);
+            return vision.Inspect(TestImageFactory.ThroughResolution(png.ToArray(), width), target, works);
+        }
+
+        foreach (var frame in new[] { "after-click.png", "frame.png", "followup-1/frame.png", "recovery.png" })
+        {
+            var map = Inspect(frame);
+            var match = Assert.Single(map.Works, w => w.WorkId == target.Id);
+            Assert.True(match.Confidence >= .80, map.Diagnostic);
+            Assert.InRange(match.X, 799, 805);
+            Assert.InRange(match.Y, 525, 531);
+            Assert.True(WorkLogoNavigator.IsSafeClick(match.X, match.Y));
+            Assert.Contains(map.Works, w => w.WorkId == 20 && w.X < 200);
+            Assert.False(map.TargetTitleVisible);
+            Assert.Null(map.SelectButton);
+        }
+        foreach (var frame in new[] { "before-click.png", "final.png" })
+            Assert.DoesNotContain(Inspect(frame).Works, w => w.WorkId == target.Id);
     }
 
     /// <summary>实机 Recollection 标题不可因共用 SEED 主体而被同位置竞争拒绝。</summary>
