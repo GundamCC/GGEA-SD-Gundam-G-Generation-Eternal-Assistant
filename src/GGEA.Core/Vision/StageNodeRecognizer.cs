@@ -155,39 +155,53 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         StageNodeRecognition? Observe(ScreenImage frame) => forProgress
             ? RecognizeProgress(frame, work, ct) : RecognizeSelected(frame, work, ct);
         _lastFailure = null;
-        var deadline = Environment.TickCount64 + GameTiming.MinimumRecognitionWindowMs;
+        const int intervals = GameTiming.MinimumRecognitionWindowMs / GameTiming.ConfirmationIntervalMs;
+        var polls = 0;
+        var deadline = _adb.ActiveTickCount + GameTiming.MinimumRecognitionWindowMs;
+        var tutorialResumed = false;
         // 奖励可能晚于入场过渡，甚至插在两帧编号之间。只有推图主动传入处理器，
         // AP 略过及其他只读调用保持原有边界。整个窗口最多补一次转场时间。
         var allowanceUsed = false;
         var resumed = false;
         async Task<(byte[] Png, ScreenImage Screen, bool Interrupted)> CaptureNodeAsync()
         {
-            var interrupted = false;
+            var rewardSeen = false;
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
-                var bytes = await _adb.ScreenshotAsync(serial, ct);
-                var image = ImageCodec.DecodePng(bytes);
+                var frame = _adb is IObservedScreenshotSource source
+                    ? await source.CaptureObservedAsync(serial, ct, retry: false, alternateChannel: false)
+                    : new ObservedScreenshot(await _adb.ScreenshotAsync(serial, ct));
+                ct.ThrowIfCancellationRequested();
+                var image = frame.Screen ?? ImageCodec.DecodePng(frame.Png);
+                // 取帧期间可能翻过多页教程。底栏消失时 EX1 仍可能在开锁，推图只重开一次选关窗口。
+                if (frame.TutorialCompleted && !tutorialResumed && (forProgress || handleReward is not null))
+                {
+                    tutorialResumed = true;
+                    polls = 0;
+                    deadline = _adb.ActiveTickCount + GameTiming.MinimumRecognitionWindowMs;
+                    _log.Info(L.Text("教程已关闭，等待选关画面恢复并重新确认当前关卡。"));
+                }
                 if (handleReward is null || !await handleReward(image))
                 {
                     // 补点后奖励消失时可能仍在解锁转场。仅为新节点保留一次短复核窗口，
                     // 不跨遮罩沿用旧选中项，不因重复奖励续期，仍受整关进度时限约束。
-                    if (interrupted && !resumed)
+                    if (rewardSeen && !resumed)
                     {
                         resumed = true;
-                        deadline = Math.Max(deadline, Environment.TickCount64 + GameTiming.RecognitionIntervalMs);
+                        deadline = Math.Max(deadline, _adb.ActiveTickCount + GameTiming.RecognitionIntervalMs);
                     }
-                    return (bytes, image, interrupted);
+                    return (frame.Png, image, rewardSeen || frame.TutorialCompleted);
                 }
-                interrupted = true;
+                rewardSeen = true;
                 if (!allowanceUsed)
                 {
                     allowanceUsed = true;
-                    deadline = Environment.TickCount64 + GameTiming.MinimumRecognitionWindowMs;
+                    deadline = _adb.ActiveTickCount + GameTiming.MinimumRecognitionWindowMs;
                 }
-                if (Environment.TickCount64 >= deadline)
+                if (_adb.ActiveTickCount >= deadline)
                 {
-                    throw await RewardTimeoutAsync(serial, bytes, image);
+                    throw await RewardTimeoutAsync(serial, frame.Png, image);
                 }
                 await _delay(GameTiming.ConfirmationIntervalMs, ct);
             }
@@ -196,30 +210,34 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
         var first = Observe(screen);
         // 旧节点、空轨道和新节点可能依次出现。编号和位置须连续一致，不能沿用换关前的状态。
         StageNodeRecognition? prior = null;
-        var intervals = GameTiming.MinimumRecognitionWindowMs / GameTiming.ConfirmationIntervalMs;
-        for (var poll = 0; ; poll++)
+        while (true)
         {
-            var remaining = deadline - Environment.TickCount64;
-            var finalConfirmation = remaining <= 0 || poll >= intervals;
+            var remaining = deadline - _adb.ActiveTickCount;
+            var finalConfirmation = remaining <= 0 || polls >= intervals;
             if (finalConfirmation && first?.Position is null) break;
             // 窗口末帧才首次看清编号时，再用一帧完成核对。不同编号不能重开窗口。
             var pause = finalConfirmation ? GameTiming.ConfirmationIntervalMs : (int)Math.Min(GameTiming.ConfirmationIntervalMs, remaining);
             await _delay(pause, ct);
+            polls++;
             bool interrupted;
             (png, screen, interrupted) = await CaptureNodeAsync();
             var next = Observe(screen);
             if (interrupted)
             {
-                // 光圈和编号可能已经换关，不能跨奖励拼接两帧，也不能沿用挑战模式的第三帧证据。
+                // 不能跨教程或奖励拼接选中证据。最后一次复核若再被打断，只有新窗口才能继续。
                 prior = null;
                 first = next;
+                if (finalConfirmation && (polls > intervals || _adb.ActiveTickCount >= deadline)) break;
                 continue;
             }
             if (first is not null && next is not null && SameSelection(first, next))
             {
                 // 挑战的红色台座可能在相邻帧中交替可见。未知不能授权出击，也不能提前结束观察。
                 // 只跨过一帧同位置、同编号的未知状态，前后两帧均须独立认出未通关，返回最新一帧。
-                if (first.State == next.State && (!IsChallenge && next.Kind != WorkStageKind.Expert ||
+                // 教程后短暂残留的锁标不能提前结束选关。窗口耗尽仍交还真实锁定状态，禁止出击。
+                var unlocking = tutorialResumed && work.IncludeExpert && !finalConfirmation &&
+                    (next.NextExpertLocked || next is { Kind: WorkStageKind.Expert, State: WorkStageNodeState.Locked });
+                if (!unlocking && first.State == next.State && (!IsChallenge && next.Kind != WorkStageKind.Expert ||
                     next.State != WorkStageNodeState.Unknown))
                     return next;
                 if (IsChallenge && next.Kind == WorkStageKind.Normal && next.State == WorkStageNodeState.Incomplete &&
@@ -227,7 +245,7 @@ public sealed partial class StageNodeRecognizer : IHardStageTrackReader, IStageN
                     SameSelection(prior, first) && SameSelection(prior, next))
                     return next;
             }
-            if (poll == 0) _log.Info(IsChallenge
+            if (polls == 1) _log.Info(IsChallenge
                 ? L.Format($"主线挑战选关时{DescribeChallengeIssue(next)}，等待重新识别。")
                 : "关卡编号或选中状态尚未稳定，等待重新识别。");
             prior = first;

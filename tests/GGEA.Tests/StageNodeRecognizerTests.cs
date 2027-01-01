@@ -65,7 +65,7 @@ public sealed class StageNodeRecognizerTests : IDisposable
         Assert.False(passed.Locked);
     }
 
-    private static ScreenImage ExpertFrame()
+    internal static ScreenImage ExpertFrame()
     {
         var frame = Rail("hard3-1-mumu16416");
         var label = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(Templates, "label_expert.png")));

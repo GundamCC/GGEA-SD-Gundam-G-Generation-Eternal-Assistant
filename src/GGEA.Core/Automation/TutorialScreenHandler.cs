@@ -59,7 +59,8 @@ internal sealed class TutorialScreenHandler(
             {
                 // 翻页过渡会短暂隐藏底栏；结束后交付重新截取的业务画面。
                 if (HasTutorialFooter(screen)) misses = 0;
-                else if (++misses >= (clickedOk ? 2 : 5)) return new(png, screen);
+                else if (++misses >= (clickedOk ? 2 : 5))
+                    return new(png, screen) { TutorialCompleted = true };
             }
             else
             {

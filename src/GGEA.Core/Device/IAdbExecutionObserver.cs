@@ -3,7 +3,11 @@ using GGEA.App.Vision;
 namespace GGEA.App.Device;
 
 /// <summary>只随当前取帧调用返回。观察器未解码或旧接口仅返回 PNG 时，由上层完成解码。</summary>
-internal readonly record struct ObservedScreenshot(byte[] Png, ScreenImage? Screen = null);
+internal readonly record struct ObservedScreenshot(byte[] Png, ScreenImage? Screen = null)
+{
+    // 仅标记本次取帧实际处理并离开了教程。普通换帧、画面慢或传输重试都不算。
+    internal bool TutorialCompleted { get; init; }
+}
 
 /// <summary>让任务接收设备观察器已核验的同帧像素，不通过缓存或“上一次截图”传递。</summary>
 internal interface IObservedScreenshotSource : IRecoverableScreenshotSource
