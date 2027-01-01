@@ -58,7 +58,7 @@ public sealed partial class SortieFlowService
         // 保留五秒以内的手动动画时间；长战斗直接观察结算，不先强制等待。
         await Task.Delay(Math.Max(1, continueStartDelayMs), ct);
 
-        var screen = ImageCodec.DecodePng(await _automation.ScreenshotAsync(serial, ct));
+        var screen = await _automation.CaptureScreenAsync(serial, ct);
         if (await HandleTerminalStateAsync(serial, screen, ct) is { } initialTerminal) return initialTerminal;
         await DeclineHiddenBattleAsync(serial, screen, recovery.HiddenBattle, ct);
         var waitBudget = TimeSpan.FromMilliseconds(Math.Max(0, continueWaitTimeoutMs));
@@ -69,7 +69,7 @@ public sealed partial class SortieFlowService
         {
             ct.ThrowIfCancellationRequested();
 
-            var fresh = ImageCodec.DecodePng(await _automation.ScreenshotAsync(serial, ct));
+            var fresh = await _automation.CaptureScreenAsync(serial, ct);
             if (await HandleTerminalStateAsync(serial, fresh, ct) is { } terminal) return terminal;
             if (await DeclineHiddenBattleAsync(serial, fresh, recovery.HiddenBattle, ct)) continue;
 
@@ -102,8 +102,6 @@ public sealed partial class SortieFlowService
                 recovery.Watchdog.Observe(SortiePage.Continue);
                 return await ClickContinueOnceMoreAsync(
                     serial,
-                    screen,
-                    match,
                     continueClickDelayMs,
                     continueRepeatIntervalMs,
                     continueWaitTimeoutMs,
@@ -121,7 +119,11 @@ public sealed partial class SortieFlowService
                 previousAutoBattle = autoFrame;
             }
             if (recoveryResult.Acted) continue;
-            await Task.Delay(Math.Max(1, continuePollIntervalMs), ct);
+            var delay = recovery.ForAutoProgress && match is null && selectStage is null && again is null
+                ? _automation.IdleBattleInterval(serial, continuePollIntervalMs,
+                    (long)(waitBudget - recovery.Clock.GetElapsedTime(lastBattleProgress)).TotalMilliseconds)
+                : Math.Max(1, continuePollIntervalMs);
+            await Task.Delay(delay, ct);
         }
 
         _log.Warn($"等待继续按钮超时（{continueWaitTimeoutMs}ms）");
@@ -145,8 +147,6 @@ public sealed partial class SortieFlowService
     /// <returns>null 表示可以进入下一结算阶段；非空时原样向调用方传递终止原因。</returns>
     private async Task<SortieFlowResult?> ClickContinueOnceMoreAsync(
         string serial,
-        ScreenImage screen,
-        TemplateMatchResult match,
         int continueClickDelayMs,
         int continueRepeatIntervalMs,
         int continueWaitTimeoutMs,
@@ -162,7 +162,7 @@ public sealed partial class SortieFlowService
             ct.ThrowIfCancellationRequested();
             await Task.Delay(Math.Max(1, continueRepeatIntervalMs), ct);
 
-            var fresh = ImageCodec.DecodePng(await _automation.ScreenshotAsync(serial, ct));
+            var fresh = await _automation.CaptureScreenAsync(serial, ct);
             if (await HandleTerminalStateAsync(serial, fresh, ct) is { } terminal) return terminal;
             var recovered = await RecoverFarmIfStalledAsync(serial, fresh, recovery, FarmRecoveryStage.Reward, ct);
             if (recovered.Terminal is { } recoveryTerminal) return recoveryTerminal;
@@ -263,7 +263,7 @@ public sealed partial class SortieFlowService
         // 第二次点击继续按钮后等待 2 秒，再开始识别再次出击按钮
         await Task.Delay(Math.Max(1, againStartDelayMs), ct);
 
-        var screen = ImageCodec.DecodePng(await _automation.ScreenshotAsync(serial, ct));
+        var screen = await _automation.CaptureScreenAsync(serial, ct);
         if (await HandleTerminalStateAsync(serial, screen, ct) is { } initialTerminal) return initialTerminal;
         var roi = AgainButtonRoi(screen);
         var deadline = Environment.TickCount64 + Math.Max(0, againWaitTimeoutMs);
@@ -272,7 +272,7 @@ public sealed partial class SortieFlowService
         {
             ct.ThrowIfCancellationRequested();
 
-            var fresh = ImageCodec.DecodePng(await _automation.ScreenshotAsync(serial, ct));
+            var fresh = await _automation.CaptureScreenAsync(serial, ct);
             if (await HandleTerminalStateAsync(serial, fresh, ct) is { } terminal) return terminal;
             var recovered = await RecoverFarmIfStalledAsync(serial, fresh, recovery, FarmRecoveryStage.Result, ct);
             if (recovered.Terminal is { } recoveryTerminal) return recoveryTerminal;
@@ -282,7 +282,7 @@ public sealed partial class SortieFlowService
             if (await HandleSettlementContinuationAsync(serial, fresh, ct, recovery.ForAutoProgress)) continue;
 
             // 与再次出击识别并行：识别玩家升级，命中则点击画面关闭弹窗后继续
-            var levelUp = Match(fresh, _playerLevelUpTemplatePath, PlayerLevelUpRoi(screen));
+            var levelUp = Match(fresh, _playerLevelUpTemplatePath, PlayerLevelUpRoi(fresh));
             if (levelUp is not null)
             {
                 await _automation.TapAsync(serial, levelUp.CenterX, levelUp.CenterY, ct);
@@ -302,7 +302,7 @@ public sealed partial class SortieFlowService
                     continueRetried = true;
                     await Task.Delay(Math.Max(1, continueClickDelayMs), ct);
                     // 等待后重新取帧，不能用旧坐标补点已经变成选择关卡的按钮。
-                    var retryScreen = ImageCodec.DecodePng(await _automation.ScreenshotAsync(serial, ct));
+                    var retryScreen = await _automation.CaptureScreenAsync(serial, ct);
                     if (await HandleTerminalStateAsync(serial, retryScreen, ct) is { } retryTerminal) return retryTerminal;
                     if (await HandleSettlementContinuationAsync(serial, retryScreen, ct, recovery.ForAutoProgress)) continue;
                     // 升级弹窗可能在补点等待中出现，交回外层优先关闭，不能越过弹窗点底部按钮。

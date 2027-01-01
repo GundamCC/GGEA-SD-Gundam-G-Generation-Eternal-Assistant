@@ -1,5 +1,6 @@
 using GGEA.App.Automation;
 using GGEA.App.Config;
+using GGEA.App.Device;
 using GGEA.App.Tasks;
 using GGEA.App.Vision;
 
@@ -9,6 +10,22 @@ namespace GGEA.Tests;
 public sealed class AutoProgressRunnerTests
 {
     private static readonly HardStageEntry Work = new() { Id = 1, Work = "测试作品", NormalCount = 2, HardCount = 1 };
+
+    [Fact]
+    public async Task GameExit_OnlyCreditsConfirmedStages()
+    {
+        var attempts = 0;
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(Node(WorkStageKind.Normal, 1)),
+            (_, _) => Task.FromResult(Node(WorkStageKind.Boss, 2)),
+            (_, _) => ++attempts == 1 ? Task.FromResult(new AutoProgressBattleResult(true, "结算"))
+                : throw new GameProcessExitedException("游戏已退出"));
+        var result = await runner.RunAsync([Work], _ => { }, default);
+        Assert.False(result.Completed);
+        Assert.Equal(1, result.CompletedStages);
+        Assert.Equal(0, result.CompletedWorks);
+        Assert.Equal(2, attempts);
+        Assert.Equal("游戏已退出", result.Message);
+    }
 
     [Theory]
     [InlineData(false, false)]

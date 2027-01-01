@@ -19,6 +19,16 @@ public sealed partial class AutomationService : IDisposable
     internal void ReportCapacityWarning(string message) => CapacityWarning?.Invoke(message);
 
     private readonly IAdbService _adb;
+
+    // 仅在战斗空等时减少截图与识别。保留挑战短关、高频确认和用户设置的更长间隔。
+    internal int IdleBattleInterval(string serial, int normalMs, long remainingMs)
+    {
+        var interval = Math.Max(1, normalMs);
+        if (interval >= GameTiming.RecognitionIntervalMs &&
+            _adb is IProgressMemoryStatus state && state.IsMemoryTight(serial))
+            interval += Math.Min(2500, int.MaxValue - interval);
+        return (int)Math.Clamp(remainingMs, 0, interval);
+    }
     internal long ActiveTickCount => _adb.ActiveTickCount;
     internal GameResolution? LastCaptureResolution(string serial) => _adb.LastCaptureResolution(serial);
     private readonly TemplateMatcher _matcher;
@@ -418,7 +428,7 @@ public sealed partial class AutomationService : IDisposable
         Func<ScreenImage, CancellationToken, Task<bool>>? stopWhen = null,
         Func<ScreenImage, CancellationToken, Task<TemplateMatchResult?>>? matchTarget = null)
     {
-        var (png, screen) = await CaptureValidatedAsync(serial, ct);
+        var screen = await CaptureScreenAsync(serial, ct);
         // 调用方的终止状态优先于目标和全局继续遮罩，避免点击越过失败页面。
         if (stopWhen is not null && await stopWhen(screen, ct))
             return new TryMatchResult(null, false, Stopped: true);
@@ -426,17 +436,17 @@ public sealed partial class AutomationService : IDisposable
         // 兜底拦截：等待长时间无进展时检查画面是否出现 TAP TO NEXT，
         // 命中则点击进入下一场景，本轮不再匹配原目标，由下一次轮询重新截图确认
         var globalResult = checkTapToNext && wait.AllowGlobalContinuation
-            ? await GlobalScreens.HandleContinuationAsync(serial, png, ct, waitingMessage)
+            ? await GlobalScreens.HandleContinuationAsync(serial, screen, ct, waitingMessage)
             : GlobalScreenResult.None;
         if (globalResult == GlobalScreenResult.Blocked)
             return new TryMatchResult(null, true);
         if (globalResult is GlobalScreenResult.ActionSent or GlobalScreenResult.SkipActionSent)
         {
             // 点击后只读复查遮罩；仍存在时继续等待，失败时终止，绝不沿用旧坐标。
-            var (freshPng, freshScreen) = await CaptureValidatedAsync(serial, ct);
+            var freshScreen = await CaptureScreenAsync(serial, ct);
             if (stopWhen is not null && await stopWhen(freshScreen, ct))
                 return new TryMatchResult(null, false, Stopped: true);
-            var remaining = await GlobalScreens.IsContinuationVisibleAsync(freshPng, ct, waitingMessage);
+            var remaining = await GlobalScreens.IsContinuationVisibleAsync(freshScreen, ct);
             return new TryMatchResult(null, true, globalResult == GlobalScreenResult.ActionSent && !remaining, ContinuationActionSent: true);
         }
 
@@ -467,12 +477,12 @@ public sealed partial class AutomationService : IDisposable
 
     /// <summary>恢复入口只处理已识别遮罩；true 仅表示动作已发送，调用方必须重新观察页面。</summary>
     public async Task<bool> HandleTapToNextAsync(string serial, CancellationToken ct = default)
-        => await GlobalScreens.HandleContinuationAsync(serial, await ScreenshotAsync(serial, ct), ct, allowSkip: false)
+        => await GlobalScreens.HandleContinuationAsync(serial, await CaptureScreenAsync(serial, ct), ct, allowSkip: false)
             == GlobalScreenResult.ActionSent;
 
     /// <summary>显式授权恢复时的全局继续处理；阻塞和发送动作均要求重新观察，不得继续旧页面操作。</summary>
     public async Task<GlobalScreenResult> HandleGlobalContinuationAsync(string serial, CancellationToken ct = default)
-        => await GlobalScreens.HandleContinuationAsync(serial, await ScreenshotAsync(serial, ct), ct);
+        => await GlobalScreens.HandleContinuationAsync(serial, await CaptureScreenAsync(serial, ct), ct);
 
     /// <summary>共享区域优先，旧调用方仍可提供独立 ROI。</summary>
     private static Roi? ResolveRoi(WaitOptions wait, ScreenImage screen) => wait.Region is { } region

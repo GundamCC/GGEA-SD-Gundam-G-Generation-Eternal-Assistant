@@ -32,13 +32,19 @@ public sealed class WorkLogoVisionTests
         var (vision, works, _) = CreateVision();
         var pixels = TestImageFactory.CreateBgra(1920, 1080, 20);
         Paste(pixels, Fixture(fixture), 1080, 450);
-        var observation = vision.Inspect(ImageCodec.EncodePng(pixels, 1920, 1080), works.Single(w => w.Id == 20), works);
+        var png = ImageCodec.EncodePng(pixels, 1920, 1080);
+        var target = works.Single(w => w.Id == 20);
+        // 首次扫描允许创建模板缓存。原先 21 部作品的粗搜评分副本就会分配近 100 MiB。
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        var observation = vision.Inspect(png, target, works);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
         var match = Assert.Single(observation.Works, w => w.WorkId == 20);
         Assert.True(match.Confidence >= .80, observation.Diagnostic);
         Assert.InRange(match.X, expectedX - 3, expectedX + 3);
         Assert.InRange(match.Y, 531, 537);
         Assert.False(observation.TargetTitleVisible);
         Assert.Null(observation.SelectButton);
+        Assert.True(allocated < 48 * 1024 * 1024, $"画布扫描在调用线程分配了 {allocated} 字节");
     }
 
     /// <summary>V 的不透明主体只用于画布；详情页仍以原光晕标题及选择按钮共同确认。</summary>

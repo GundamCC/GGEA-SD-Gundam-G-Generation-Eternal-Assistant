@@ -484,7 +484,10 @@ public sealed partial class SortieFlowService
                     continue;
                 }
             }
-            await Task.Delay(Math.Max(1, pollIntervalMs), ct);
+            // 开场曾点击 SKIP 不能影响后续战斗。只有本帧已确认全部自动且没有待处理操作时降频。
+            var idle = auto?.State == AutoButtonState.All && menu is null && !waitingForStageReturn && !watch.AwaitingConfirmation;
+            await Task.Delay(idle ? _automation.IdleBattleInterval(serial, pollIntervalMs, deadline - ProgressRoundTick())
+                : Math.Max(1, pollIntervalMs), ct);
         }
         _log.Warn(requireSeriesCompleteClose && seriesCloseAttempts == 0
             ? "最后一个 NORMAL 尚未识别并关闭系列完成奖励包，等待超时，停止当前队列，不计为关卡完成。"

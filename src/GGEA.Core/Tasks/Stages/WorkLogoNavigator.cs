@@ -118,7 +118,7 @@ public sealed class WorkLogoNavigator : IWorkLogoNavigator
                 token.ThrowIfCancellationRequested();
                 // 半透明解锁弹层后仍可能识别出 Logo 和按钮；继续提示必须先于所有导航动作。
                 var frame = state.ScreenshotPng ?? await _automation.ScreenshotAsync(serial, token);
-                var screen = ImageCodec.DecodePng(frame);
+                var screen = state.Screen ?? ImageCodec.DecodePng(frame);
                 await capacity.CheckAsync(serial, screen, token);
                 var download = _downloadDialog?.RecognizeForNavigation(screen);
                 // 下载弹窗优先于背景作品与全局继续；只点一次，直到真实目标详情出现才恢复导航。
@@ -159,7 +159,7 @@ public sealed class WorkLogoNavigator : IWorkLogoNavigator
                     waitingReported = false;
                     _log.Info("下载后已确认目标作品页面，恢复主要关卡导航。");
                 }
-                var continuation = await _automation.GlobalScreens.HandleContinuationAsync(serial, frame, token,
+                var continuation = await _automation.GlobalScreens.HandleContinuationAsync(serial, screen, token,
                     allowSkip: !challenge && state.Works.Count == 0,
                     tapRegion: challenge ? RecognitionRegion.ProgressTapToNext : RecognitionRegion.BottomButtons,
                     allowRewardIcon: !challenge);

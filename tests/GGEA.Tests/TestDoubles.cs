@@ -261,6 +261,10 @@ public static class TestImageFactory
 {
     // 用相同回放模拟设备物理像素，再走实际截图归一化入口。
     internal static byte[] ThroughResolution(byte[] png, int width)
+        => new GameResolution(width, width * 9 / 16).Normalize(DevicePng(png, width));
+
+    // 走 AutomationDevice 的回放须保留设备分辨率，交由生产代码归一化。
+    internal static byte[] DevicePng(byte[] png, int width)
     {
         if (width == 1920) return png;
         using var image = OpenCvSharp.Cv2.ImDecode(png, OpenCvSharp.ImreadModes.Color);
@@ -268,7 +272,7 @@ public static class TestImageFactory
         var size = new GameResolution(width, width * 9 / 16);
         OpenCvSharp.Cv2.Resize(image, device, new OpenCvSharp.Size(width, size.Height), interpolation:
             width < 1920 ? OpenCvSharp.InterpolationFlags.Area : OpenCvSharp.InterpolationFlags.Linear);
-        return size.Normalize(device.ToBytes(".png"));
+        return device.ToBytes(".png");
     }
 
     /// <summary>生成带真实关卡菜单标题的合成截图，供入口与后续流程验证使用。</summary>

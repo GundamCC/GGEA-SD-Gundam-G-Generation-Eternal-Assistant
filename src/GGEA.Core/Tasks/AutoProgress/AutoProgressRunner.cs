@@ -1,4 +1,5 @@
 using GGEA.App.Automation;
+using GGEA.App.Device;
 using GGEA.App.Localization;
 using GGEA.App.Config;
 using GGEA.App.Vision;
@@ -48,9 +49,9 @@ public sealed class AutoProgressRunner
         {
             return await RunCoreAsync(works, report, progress, ct);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or GameProcessExitedException)
         {
-            // 仅接住队列原本按目标失败处理的异常。取消、连接错误及回主页超时仍由上层处理。
+            // 即使游戏被系统结束，也保留本作品已复核的进度。设备的退出状态会阻止队列恢复导航。
             return progress.Failed(ex.Message);
         }
     }

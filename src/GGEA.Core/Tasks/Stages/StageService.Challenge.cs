@@ -51,11 +51,10 @@ public sealed partial class StageService
         var deadline = _automation.ActiveTickCount + Math.Max(0, _options.TitleWaitTimeoutMs);
         do
         {
-            var png = await _automation.ScreenshotAsync(serial, ct);
-            var continuation = await _automation.GlobalScreens.HandleContinuationAsync(serial, png, ct,
+            var frame = await _automation.CaptureScreenAsync(serial, ct);
+            var continuation = await _automation.GlobalScreens.HandleContinuationAsync(serial, frame, ct,
                 allowSkip: false, tapRegion: RecognitionRegion.ProgressTapToNext, allowRewardIcon: false);
             if (continuation != GlobalScreenResult.None) continue;
-            var frame = ImageCodec.DecodePng(png);
             if (track.Match(template => WorkLogoVision.MatchControlTemplate(matcher, frame, template,
                     WorkLogoVision.ChallengeTrackRoi, .90, false, ct), ct) is not null)
                 return StageNavigationResult.Ok($"已确认挑战选关页：{target.Work}");

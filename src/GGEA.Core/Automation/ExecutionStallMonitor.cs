@@ -10,7 +10,8 @@ internal sealed class ExecutionStallMonitor(
     Func<ScreenImage, CancellationToken, Task<bool>> detectError, IGgeaLog log, TimeProvider? time = null,
     Func<string, byte[], ScreenImage, CancellationToken, Task<byte[]>>? handleTutorial = null,
     GlobalScreenHandler? globalScreens = null, Func<string, CancellationToken, Task<byte[]>>? captureFresh = null,
-    Func<ScreenImage, CancellationToken, string?>? readReason = null)
+    Func<ScreenImage, CancellationToken, string?>? readReason = null,
+    Func<string, byte[], ScreenImage, CancellationToken, Task<ObservedScreenshot>>? handleTutorialFrame = null)
     : IAdbExecutionObserver
 {
     internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(2);
@@ -25,13 +26,13 @@ internal sealed class ExecutionStallMonitor(
     private long _generation;
     private long _started;
 
-    /// <summary>每个设备独立保留最后帧和输入前基准；重复输入不能覆盖尚未观察到变化的基准。</summary>
+    /// <summary>每个设备仅保留最后一帧及输入前的稀疏采样。重复输入不能覆盖尚未观察到变化的基准。</summary>
     private sealed class DeviceState(long started)
     {
         internal long LastProgress = started;
         internal long LastInspection = started;
-        internal byte[]? LastFrame;
-        internal byte[]? BeforeInput;
+        internal SceneSample? LastFrame;
+        internal SceneSample? BeforeInput;
         internal string? KnownError;
         internal TapLoopGuard Taps = new();
     }
@@ -90,8 +91,12 @@ internal sealed class ExecutionStallMonitor(
                 state.BeforeInput = state.LastFrame;
     }
 
-    /// <summary>正常帧只检查单调时钟；到期复用当前帧诊断，已知错误才抛出，健康长战斗继续等待。</summary>
+    /// <summary>保留只接收 PNG 的原设备接口，观察与任务取帧使用同一套逻辑。</summary>
     public async Task<byte[]> OnScreenshotAsync(string serial, byte[] png, CancellationToken ct)
+        => (await ObserveFrameAsync(serial, png, ct)).Png;
+
+    /// <summary>本次解码同时供进度采样、停滞诊断、教程和业务识别使用。发送输入后只返回重新取得的画面。</summary>
+    public async Task<ObservedScreenshot> ObserveFrameAsync(string serial, byte[] png, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         // 同一会话的并行取图也必须等待诊断收束，不能抢先交付另一张未确认的帧。
@@ -102,31 +107,30 @@ internal sealed class ExecutionStallMonitor(
             double stalledSeconds;
             bool logCheck, checkNetwork;
             DeviceState state;
-            ScreenImage? decoded = null;
+            ScreenImage decoded;
             lock (_sync)
             {
-                if (!_active) return png;
+                if (!_active) return new(png);
                 generation = _generation;
             }
-            if (handleTutorial is not null)
-            {
-                // 复用教程本来就要解码的画面。损坏的原尺寸 PNG 不应进入输入基准或诊断包。
-                try { decoded = ImageCodec.DecodePng(png); }
-                catch (InvalidOperationException ex) { throw new InvalidFrameException(ex); }
-            }
+            // 只有尚未交给任何处理器的坏图才允许重取。换页后的取帧异常仍由原流程收束。
+            try { decoded = ImageCodec.DecodePng(png); }
+            catch (InvalidOperationException ex) { throw new InvalidFrameException(ex); }
+            ct.ThrowIfCancellationRequested();
+            var sample = SampleScene(decoded);
             lock (_sync)
             {
-                if (!_active || generation != _generation) return png;
+                if (!_active || generation != _generation) return new(png, decoded);
                 RecognitionEvidence.Observe(serial, png);
                 var now = _time.GetTimestamp();
                 if (!_devices.TryGetValue(serial, out state!))
                     _devices.Add(serial, state = new DeviceState(_devices.Count == 0 ? _started : now));
-                if (state.BeforeInput is { } before && HasSceneChange(ImageCodec.DecodePng(before), decoded ??= ImageCodec.DecodePng(png)))
+                if (state.BeforeInput is { } before && HasSceneChange(before, sample))
                 {
                     state.LastProgress = now;
                     state.BeforeInput = null;
                 }
-                state.LastFrame = png;
+                state.LastFrame = sample;
                 stalledSeconds = _time.GetElapsedTime(state.LastProgress, now).TotalSeconds;
                 checkNetwork = (state.KnownError is not null || stalledSeconds >= Interval.TotalSeconds) &&
                     _time.GetElapsedTime(state.LastInspection, now) >= Interval;
@@ -138,13 +142,12 @@ internal sealed class ExecutionStallMonitor(
             {
                 ct.ThrowIfCancellationRequested();
                 if (logCheck) log.Info($"全局异常检测：连续 {stalledSeconds:F0} 秒未观察到输入后的页面推进，检查网络、更新弹窗及 TAP TO NEXT。");
-                var screen = decoded ??= ImageCodec.DecodePng(png);
-                var reason = readReason is not null ? await Task.Run(() => readReason(screen, ct), ct)
-                    : await detectError(screen, ct) ? ConnectionErrorException.Unclassified : null;
+                var reason = readReason is not null ? await Task.Run(() => readReason(decoded, ct), ct)
+                    : await detectError(decoded, ct) ? ConnectionErrorException.Unclassified : null;
                 ct.ThrowIfCancellationRequested();
                 lock (_sync)
                 {
-                    if (!_active || generation != _generation) return png;
+                    if (!_active || generation != _generation) return new(png, decoded);
                     state.KnownError = reason;
                     if (reason is not null) throw new ConnectionErrorException(reason);
                 }
@@ -154,7 +157,7 @@ internal sealed class ExecutionStallMonitor(
                     if (logCheck) log.Info("未发现异常弹窗，本帧继续提示交由出击流程判断。");
                 }
                 else if (globalScreens is not null && captureFresh is not null &&
-                    await globalScreens.HandleContinuationAsync(serial, png, ct, allowSkip: false,
+                    await globalScreens.HandleContinuationAsync(serial, decoded, ct, allowSkip: false,
                         tapRegion: RecognitionRegion.ProgressTapToNext, allowRewardIcon: false, sessionActive: SessionActive) != GlobalScreenResult.None)
                 {
                     // 使用设备的归一化取帧入口，避免重新进入持有检测锁的观察器。
@@ -164,29 +167,55 @@ internal sealed class ExecutionStallMonitor(
                 }
                 else if (logCheck) log.Info("全局异常检测未发现异常弹窗或继续提示，继续等待。");
             }
-            return handleTutorial is null ? png : await handleTutorial(serial, png, decoded!, ct);
+            if (handleTutorialFrame is not null) return await handleTutorialFrame(serial, png, decoded, ct);
+            // 旧回调只能返回 PNG。返回新数组时不能把进入教程前的像素配给新画面。
+            if (handleTutorial is not null)
+            {
+                var final = await handleTutorial(serial, png, decoded, ct);
+                if (!ReferenceEquals(final, png)) return new(final);
+            }
+            return new(png, decoded);
         }
         finally { _inspectionGate.Release(); }
     }
 
     /// <summary>稀疏采样只用于诊断节流；小范围转圈、闪烁不能替代页面推进，更不能授权业务动作。</summary>
     internal static bool HasSceneChange(ScreenImage a, ScreenImage b)
+        => HasSceneChange(SampleScene(a), SampleScene(b));
+
+    private sealed record SceneSample(int Width, int Height, byte[] Colors);
+
+    /// <summary>以原来相同的 32×18 个中心点代替整张 PNG，保留三个颜色分量，忽略透明度。</summary>
+    private static SceneSample SampleScene(ScreenImage frame)
     {
-        // 尺寸突变是兼容性问题，不能据此延后异常检查。
-        if (a.Width != b.Width || a.Height != b.Height) return false;
         const int columns = 32, rows = 18;
-        var changed = 0;
+        var colors = new byte[columns * rows * 3];
+        var index = 0;
         for (var row = 0; row < rows; row++)
         for (var column = 0; column < columns; column++)
         {
-            var x = (2 * column + 1) * a.Width / (2 * columns);
-            var y = (2 * row + 1) * a.Height / (2 * rows);
-            var offset = (y * a.Width + x) * 4;
-            var difference = Math.Abs(a.Bgra[offset] - b.Bgra[offset]) +
-                Math.Abs(a.Bgra[offset + 1] - b.Bgra[offset + 1]) +
-                Math.Abs(a.Bgra[offset + 2] - b.Bgra[offset + 2]);
+            var x = (2 * column + 1) * frame.Width / (2 * columns);
+            var y = (2 * row + 1) * frame.Height / (2 * rows);
+            var offset = (y * frame.Width + x) * 4;
+            colors[index++] = frame.Bgra[offset];
+            colors[index++] = frame.Bgra[offset + 1];
+            colors[index++] = frame.Bgra[offset + 2];
+        }
+        return new(frame.Width, frame.Height, colors);
+    }
+
+    private static bool HasSceneChange(SceneSample a, SceneSample b)
+    {
+        // 尺寸突变是兼容性问题，不能据此延后异常检查。
+        if (a.Width != b.Width || a.Height != b.Height) return false;
+        var changed = 0;
+        for (var i = 0; i < a.Colors.Length; i += 3)
+        {
+            var difference = Math.Abs(a.Colors[i] - b.Colors[i]) +
+                Math.Abs(a.Colors[i + 1] - b.Colors[i + 1]) +
+                Math.Abs(a.Colors[i + 2] - b.Colors[i + 2]);
             if (difference > 45) changed++;
         }
-        return changed > columns * rows / 10;
+        return changed > a.Colors.Length / 3 / 10;
     }
 }

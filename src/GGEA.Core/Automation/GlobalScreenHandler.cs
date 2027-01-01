@@ -99,27 +99,35 @@ public sealed class GlobalScreenHandler : IDisposable
         string? waitingMessage = null)
         => await TapToNext.RecognizeAsync(png, ct) is not null;
 
-    /// <summary>动作后的只读确认同时排除继续和略过，仍有演出控件时不能报告继续流程完成。</summary>
+    /// <summary>兼容只持有 PNG 的观察入口，解码后统一执行只读确认。</summary>
     internal async Task<bool> IsContinuationVisibleAsync(byte[] png, CancellationToken ct, string? waitingMessage)
-        => await IsTapToNextVisibleAsync(png, ct, waitingMessage) || await RecognizeSkipAsync(png, ct) is not null;
+        => await IsContinuationVisibleAsync(await Task.Run(() => ImageCodec.DecodePng(png), ct), ct);
 
-    /// <summary>复用当前 PNG 在工作线程识别略过，避免阻塞界面。</summary>
-    private Task<TemplateMatchResult?> RecognizeSkipAsync(byte[] png, CancellationToken ct)
-        => Task.Run(() => _skipRecognizer.Recognize(ImageCodec.DecodePng(png), ct), ct);
+    /// <summary>动作后的只读确认同时排除继续和略过，仍有演出控件时不能报告继续流程完成。</summary>
+    internal Task<bool> IsContinuationVisibleAsync(ScreenImage screen, CancellationToken ct)
+        => Task.Run(() => TapToNext.Recognize(screen, ct) is not null || _skipRecognizer.Recognize(screen, ct) is not null, ct);
+
+    /// <summary>仅持有 PNG 的入口先解码一次，继续和略过共用该帧像素。</summary>
+    internal async Task<GlobalScreenResult> HandleContinuationAsync(string serial, byte[] png,
+        CancellationToken ct, string? waitingMessage = null, bool allowSkip = true,
+        RecognitionRegion tapRegion = RecognitionRegion.BottomButtons, bool sortieOpening = false, bool allowRewardIcon = true,
+        Func<bool>? sessionActive = null)
+        => await HandleContinuationAsync(serial, await Task.Run(() => ImageCodec.DecodePng(png), ct),
+            ct, waitingMessage, allowSkip, tapRegion, sortieOpening, allowRewardIcon, sessionActive);
 
     /// <summary>
     /// 处理已经过任务终止检查的帧；异常恢复须先显式诊断。只允许一个继续动作，冷却从发送成功时计时。
     /// 调用方持有设备执行权，负责总超时、取消与下一帧确认。
     /// </summary>
-    internal async Task<GlobalScreenResult> HandleContinuationAsync(string serial, byte[] png,
+    internal async Task<GlobalScreenResult> HandleContinuationAsync(string serial, ScreenImage screen,
         CancellationToken ct, string? waitingMessage = null, bool allowSkip = true,
         RecognitionRegion tapRegion = RecognitionRegion.BottomButtons, bool sortieOpening = false, bool allowRewardIcon = true,
         Func<bool>? sessionActive = null)
     {
-        var match = await TapToNext.RecognizeAsync(png, ct, tapRegion, sortieOpening, allowRewardIcon);
+        var match = await Task.Run(() => TapToNext.Recognize(screen, ct, tapRegion, sortieOpening, allowRewardIcon), ct);
         ct.ThrowIfCancellationRequested();
         // 登录奖励/继续目标优先于略过；一帧最多一个动作，不能把略过误报为继续目标完成。
-        var skip = match is null && allowSkip ? await RecognizeSkipAsync(png, ct) : null;
+        var skip = match is null && allowSkip ? await Task.Run(() => _skipRecognizer.Recognize(screen, ct), ct) : null;
         if (match is null && skip is null) return GlobalScreenResult.None;
         return await SendContinuationAsync(serial, match ?? skip!, match is not null, ct, sessionActive);
     }

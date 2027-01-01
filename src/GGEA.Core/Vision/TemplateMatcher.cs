@@ -487,24 +487,11 @@ public sealed partial class TemplateMatcher
     private static (int X, int Y, double Ssd)? SearchWithinThreshold(byte[] screen, int width, int height,
         byte[] template, int templateWidth, int templateHeight, byte[]? mask, double maximumSsd, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        // 每个方向按向上取整切为至多八块。只保存完整有效块，保留原先的遍历与剪枝顺序。
+        Span<SumBlock> blocks = stackalloc SumBlock[8 * 8];
+        var blockCount = 0;
         var stride = width + 1;
-        var integral = new long[stride * (height + 1)];
-        var squaredIntegral = new long[integral.Length];
-        for (var y = 0; y < height; y++)
-        {
-            ct.ThrowIfCancellationRequested();
-            long row = 0;
-            long squaredRow = 0;
-            for (var x = 0; x < width; x++)
-            {
-                var value = screen[y * width + x];
-                row += value;
-                squaredRow += value * value;
-                integral[(y + 1) * stride + x + 1] = integral[y * stride + x + 1] + row;
-                squaredIntegral[(y + 1) * stride + x + 1] = squaredIntegral[y * stride + x + 1] + squaredRow;
-            }
-        }
-        var blocks = new List<SumBlock>();
         var blockWidth = Math.Max(1, (templateWidth + 7) / 8);
         var blockHeight = Math.Max(1, (templateHeight + 7) / 8);
         for (var y = 0; y < templateHeight; y += blockHeight)
@@ -524,33 +511,59 @@ public sealed partial class TemplateMatcher
                         squaredSum += template[index] * template[index];
                     }
                 var count = (right - x) * (bottom - y);
-                if (allValid) blocks.Add(new SumBlock(x, y, right, bottom, sum, count,
-                    Math.Sqrt(Math.Max(0, squaredSum - (double)sum * sum / count))));
+                if (allValid) blocks[blockCount++] = new SumBlock(x, y * stride, right, bottom * stride, sum, count,
+                    Math.Sqrt(Math.Max(0, squaredSum - (double)sum * sum / count)));
             }
 
+        blocks = blocks[..blockCount];
+        // 候选只访问从顶边到下边界的前缀和。窗口滚过一行即可覆盖最旧的行，长截图也不必保留整幅积分图。
+        var length = checked(stride * (templateHeight + 1));
+        using var workspace = IntegralWorkspace.Rent(length);
+        var integral = workspace.Integral;
+        var squaredIntegral = workspace.Squared;
+        // 复用时首行与每行首列必须重置，其余元素均先写后读，提前命中或取消都不会污染下一次匹配。
+        Array.Clear(integral, 0, stride);
+        Array.Clear(squaredIntegral, 0, stride);
+        var previous = 0;
         (int X, int Y, double Ssd)? best = null;
         // 极小容差仅防止浮点边界误剪枝；返回前仍执行原始阈值比较，不放宽业务阈值。
         var bound = maximumSsd + 1e-6;
-        for (var y = 0; y <= height - templateHeight; y++)
+        for (var sourceY = 0; sourceY < height; sourceY++)
         {
             ct.ThrowIfCancellationRequested();
+            var next = previous + stride;
+            if (next == length) next = 0;
+            integral[next] = squaredIntegral[next] = 0;
+            long row = 0;
+            long squaredRow = 0;
+            for (var x = 0; x < width; x++)
+            {
+                var value = screen[sourceY * width + x];
+                row += value;
+                squaredRow += value * value;
+                integral[next + x + 1] = integral[previous + x + 1] + row;
+                squaredIntegral[next + x + 1] = squaredIntegral[previous + x + 1] + squaredRow;
+            }
+            previous = next;
+            var y = sourceY + 1 - templateHeight;
+            if (y < 0) continue;
             for (var x = 0; x <= width - templateWidth; x++)
             {
                 double lowerBound = 0;
-                foreach (var block in blocks)
+                foreach (ref readonly var block in blocks)
                 {
                     var left = x + block.Left;
                     var right = x + block.Right;
-                    var top = y + block.Top;
-                    var bottom = y + block.Bottom;
-                    var sum = integral[bottom * stride + right] - integral[top * stride + right]
-                        - integral[bottom * stride + left] + integral[top * stride + left];
+                    var top = block.TopOffset;
+                    var bottom = block.BottomOffset;
+                    var sum = integral[bottom + right] - integral[top + right]
+                        - integral[bottom + left] + integral[top + left];
                     var difference = (double)sum - block.Sum;
                     lowerBound += difference * difference / block.Count;
                     if (lowerBound > bound) break;
                     // 均值相同的纯色背景和高频纹理也能安全排除，避免逐位置扫描大量原始像素。
-                    var squaredSum = squaredIntegral[bottom * stride + right] - squaredIntegral[top * stride + right]
-                        - squaredIntegral[bottom * stride + left] + squaredIntegral[top * stride + left];
+                    var squaredSum = squaredIntegral[bottom + right] - squaredIntegral[top + right]
+                        - squaredIntegral[bottom + left] + squaredIntegral[top + left];
                     var norm = Math.Sqrt(Math.Max(0, squaredSum - (double)sum * sum / block.Count));
                     var normDifference = norm - block.CenteredNorm;
                     lowerBound += normDifference * normDifference;
@@ -565,12 +578,43 @@ public sealed partial class TemplateMatcher
                     if (ssd == 0) return best;
                 }
             }
+            foreach (ref var block in blocks) block.AdvanceRow(stride, length);
         }
         return best;
     }
 
-    /// <summary>互不重叠的有效像素块，用于计算可证明安全的 SSD 下界。</summary>
-    private readonly record struct SumBlock(int Left, int Top, int Right, int Bottom, long Sum, int Count, double CenteredNorm);
+    /// <summary>上下边界保存循环窗口内的行首偏移，每行只更新一次，避免在每个候选位置取模。</summary>
+    private record struct SumBlock(int Left, int TopOffset, int Right, int BottomOffset, long Sum, int Count, double CenteredNorm)
+    {
+        internal void AdvanceRow(int stride, int length)
+        {
+            TopOffset += stride;
+            BottomOffset += stride;
+            if (TopOffset == length) TopOffset = 0;
+            if (BottomOffset == length) BottomOffset = 0;
+        }
+    }
+
+    /// <summary>整个进程只保留一对空闲数组，合计最多 4 MiB。并发匹配独占各自窗口，超大窗口用后交还 GC。</summary>
+    private sealed class IntegralWorkspace(int length) : IDisposable
+    {
+        private const int MaxCachedLength = 256 * 1024;
+        private static IntegralWorkspace? _idle;
+        internal readonly long[] Integral = new long[length];
+        internal readonly long[] Squared = new long[length];
+
+        internal static IntegralWorkspace Rent(int length)
+        {
+            if (length > MaxCachedLength) return new(length);
+            var workspace = Interlocked.Exchange(ref _idle, null);
+            return workspace is not null && workspace.Integral.Length >= length ? workspace : new(length);
+        }
+
+        public void Dispose()
+        {
+            if (Integral.Length <= MaxCachedLength) Interlocked.CompareExchange(ref _idle, this, null);
+        }
+    }
 
     /// <summary>金字塔中的一层图像。</summary>
     private sealed record ImageLevel(byte[] Data, int Width, int Height);

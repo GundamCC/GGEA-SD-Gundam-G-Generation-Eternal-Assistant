@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using GGEA.App.Config;
+using GGEA.App.Device;
 using GGEA.App.Tasks;
 using GGEA.App.Vision;
 
@@ -187,6 +188,7 @@ public partial class MainWindow
         var stageService = _stageService!;
         var sortieFlow = _sortieFlowService!;
         var log = _logger!;
+        using var runtime = _adb!.MonitorProgress(serial, _config.GamePackage, log);
         var progressTemplates = AutoProgressFlowTemplates.FromDefaults();
         sortieFlow.ValidateAutoProgressFlow(progressTemplates);
         // 只观察当前截图的选中节点，复用既有 OCR 与几何，不在返回确认时导航或修改作品进度。
@@ -256,6 +258,12 @@ public partial class MainWindow
             AutoProgressResult current;
             var name = target.IsChallenge ? $"{L.Text("主线挑战")} · {target.Work}" : target.Work;
             try { current = await RunTargetAsync(target); }
+            catch (GameProcessExitedException ex)
+            {
+                // 游戏已退出，桌面上不执行回主页、重试出击或下一作品。保留已完成目标计数。
+                failures.Add($"{name}：{ex.Message}");
+                break;
+            }
             catch (HomeNavigationTimeoutException ex)
             {
                 RecognitionEvidence.MarkFailure(serial);
@@ -278,6 +286,7 @@ public partial class MainWindow
             var reason = $"{name}：{current.Message}";
             failures.Add(reason);
             report(reason);
+            if (runtime.HasExited) break;
             var recovery = await RecoverQueueHomeAsync(serial, ct, networkError);
             if (recovery.Error is { } error) throw new ConnectionErrorException(error);
             if (!recovery.Home)

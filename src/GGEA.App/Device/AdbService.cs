@@ -11,7 +11,7 @@ namespace GGEA.App.Device;
 /// <summary>
 /// ADB 服务：直接调用 adb.exe 完成设备检测、截图、点击、滑动与按键。
 /// </summary>
-public sealed class AdbService : IAdbService
+public sealed partial class AdbService : IAdbService
 {
     private readonly Func<MuMuScreenshotService?> _mumuScreenshot;
     private readonly MuMuScreenshotChannel _mumuScreenshotChannel;

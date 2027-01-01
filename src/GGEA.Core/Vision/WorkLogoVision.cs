@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.Runtime.InteropServices;
 using GGEA.App.Config;
@@ -24,8 +25,8 @@ public sealed class WorkLogoVision : IWorkLogoVision
     private readonly StageNavigationOptions _options;
     private readonly TemplateMatcher _matcher;
     // 仅缓存托管像素，短生命周期 Mat 均使用 using 释放，不将原生内存留给终结器。
-    private readonly Dictionary<(string Path, int Width, int Height, bool Overview, byte Background, bool Smooth), LogoPixels> _logos = new();
-    private readonly Dictionary<string, ScreenImage> _buttons = new();
+    private readonly ConcurrentDictionary<(string Path, int Width, int Height, bool Overview, byte Background, bool Smooth), LogoPixels> _logos = new();
+    private readonly ConcurrentDictionary<string, ScreenImage> _buttons = new();
 
     /// <summary>路径由组合根传入；截图与 CPU 匹配在后台执行，不阻塞 WPF。</summary>
     public WorkLogoVision(IAdbService adb, TemplateMatcher matcher, string directory,
@@ -50,15 +51,24 @@ public sealed class WorkLogoVision : IWorkLogoVision
     private async Task<WorkLogoObservation> ObserveMapAsync(string serial, HardStageEntry target,
         IReadOnlyList<HardStageEntry> works, StageMapMode mode, CancellationToken ct)
     {
-        var png = await _adb.ScreenshotAsync(serial, ct);
-        return (await Task.Run(() => Inspect(png, target, works, ct, mode), ct)) with { ScreenshotPng = png };
+        var frame = _adb is IObservedScreenshotSource device
+            ? await device.CaptureObservedAsync(serial, ct, retry: false, alternateChannel: false)
+            : new ObservedScreenshot(await _adb.ScreenshotAsync(serial, ct));
+        return await Task.Run(() =>
+        {
+            var screen = frame.Screen ?? ImageCodec.DecodePng(frame.Png);
+            return InspectFrame(frame.Png, screen, target, works, ct, mode) with { ScreenshotPng = frame.Png, Screen = screen };
+        }, ct);
     }
 
     /// <summary>可对已采集的真实截图执行相同识别流程，供离线回归验证使用。</summary>
     public WorkLogoObservation Inspect(byte[] png, HardStageEntry target,
         IReadOnlyList<HardStageEntry> works, CancellationToken ct = default, StageMapMode mode = StageMapMode.Main)
+        => InspectFrame(png, ImageCodec.DecodePng(png), target, works, ct, mode);
+
+    private WorkLogoObservation InspectFrame(byte[] png, ScreenImage screen, HardStageEntry target,
+        IReadOnlyList<HardStageEntry> works, CancellationToken ct, StageMapMode mode)
     {
-        var screen = ImageCodec.DecodePng(png);
         if (screen.Width != 1920 || screen.Height != 1080)
             throw new InvalidOperationException("作品 Logo 导航仅支持已校准的 1920×1080 截图");
         // 两个模式共用标题和作品 Logo，依据左下反向入口区分地图，详情则另看作品名上方的红色标记。
@@ -180,8 +190,7 @@ public sealed class WorkLogoVision : IWorkLogoVision
     private TemplateMatchResult? MatchControlSingle(ScreenImage screen, string path, Roi roi, bool closed)
     {
         if (!File.Exists(path)) return null;
-        if (!_buttons.TryGetValue(path, out var template))
-            _buttons[path] = template = ImageCodec.DecodePng(File.ReadAllBytes(path));
+        var template = _buttons.GetOrAdd(path, static file => ImageCodec.DecodePng(File.ReadAllBytes(file)));
         return MatchControlTemplate(_matcher, screen, template, roi, _options.WorkSelectThreshold, closed);
     }
 
@@ -330,20 +339,23 @@ public sealed class WorkLogoVision : IWorkLogoVision
         using var alpha = new Mat();
         Cv2.CvtColor(source, sourceGray, ColorConversionCodes.BGRA2GRAY);
         Cv2.ExtractChannel(source, sourceAlpha, 3);
-        var originalPixels = new byte[source.Width * source.Height];
-        var originalAlpha = new byte[originalPixels.Length];
-        Marshal.Copy(sourceGray.Data, originalPixels, 0, originalPixels.Length);
-        Marshal.Copy(sourceAlpha.Data, originalAlpha, 0, originalAlpha.Length);
-        // 必须先合成再缩放；直接对直通 RGBA 插值会让透明像素的 RGB 污染边缘。
-        for (var i = 0; i < originalPixels.Length; i++)
-            originalPixels[i] = (byte)((originalPixels[i] * originalAlpha[i] +
-                (overview ? 0 : background) * (255 - originalAlpha[i]) + 127) / 255);
-        using var composited = Mat.FromPixelData(source.Height, source.Width, MatType.CV_8UC1, originalPixels);
-        Cv2.Resize(composited, gray, new Size(width, height), 0, 0, InterpolationFlags.Lanczos4);
+        // 只在本次转换拥有的灰度 Mat 上合成，先合成再缩放。初代浅色 G 画布沿用未合成的原前景。
+        if (overview || background != 255)
+        {
+            var grayRows = sourceGray.AsRows<byte>();
+            var alphaRows = sourceAlpha.AsRows<byte>();
+            var fill = overview ? 0 : background;
+            var rows = sourceGray.Rows;
+            for (var y = 0; y < rows; y++)
+            {
+                var row = grayRows[y];
+                var opacity = alphaRows[y];
+                for (var x = 0; x < row.Length; x++)
+                    row[x] = (byte)((row[x] * opacity[x] + fill * (255 - opacity[x]) + 127) / 255);
+            }
+        }
+        Cv2.Resize(sourceGray, gray, new Size(width, height), 0, 0, InterpolationFlags.Lanczos4);
         Cv2.Resize(sourceAlpha, alpha, new Size(width, height), 0, 0, InterpolationFlags.Lanczos4);
-        // 浅色 G 使用严格不透明区域，沿用原前景颜色以保留微弱的主体色差。
-        if (!overview && background == 255)
-            Cv2.Resize(sourceGray, gray, new Size(width, height), 0, 0, InterpolationFlags.Lanczos4);
         // 0.8 像素对应本次实机边缘的平滑宽度；半分辨率搜索使用等比例核，避免粗搜与精搜不一致。
         if (smooth) Cv2.GaussianBlur(gray, gray, new Size(0, 0), 0.8 * scale / 0.417);
         var pixels = new byte[width * height]; var maskBytes = new byte[pixels.Length];
@@ -367,7 +379,7 @@ public sealed class WorkLogoVision : IWorkLogoVision
             // 粗搜只负责定位，原尺寸精搜再次以一像素内缩主体复核，不能以粗层分数授权。
             Cv2.Erode(mask, mask, kernel);
         }
-        return _logos[key] = new(width, height, pixels, maskBytes);
+        return _logos.GetOrAdd(key, new LogoPixels(width, height, pixels, maskBytes));
     }
 
     /// <summary>过滤零方差引起的 NaN/Infinity，再取互不重叠候选，避免数值异常成为高分命中。</summary>
@@ -379,21 +391,26 @@ public sealed class WorkLogoVision : IWorkLogoVision
         using var result = new Mat();
         Cv2.MatchTemplate(screen, template, result, TemplateMatchModes.CCoeffNormed, mask);
         var rows = result.Rows; var cols = result.Cols;
-        var scores = new float[rows * cols];
-        Marshal.Copy(result.Data, scores, 0, scores.Length);
+        // 评分矩阵只在本次搜索内使用。按行原地排除已选峰值，不复制各作品、各尺度的整张评分图。
+        var scores = result.AsRows<float>();
         var peaks = new List<LogoPeak>();
         for (var i = 0; i < count; i++)
         {
-            var best = -1f; var at = -1;
-            for (var j = 0; j < scores.Length; j++)
-                if (float.IsFinite(scores[j]) && scores[j] <= 1.001f && scores[j] > best)
-                { best = scores[j]; at = j; }
-            if (at < 0) break;
-            var x = at % cols; var y = at / cols;
+            var best = -1f;
+            var x = -1; var y = -1;
+            for (var yy = 0; yy < rows; yy++)
+            {
+                var row = scores[yy];
+                for (var xx = 0; xx < row.Length; xx++)
+                    if (float.IsFinite(row[xx]) && row[xx] <= 1.001f && row[xx] > best)
+                    { best = row[xx]; x = xx; y = yy; }
+            }
+            if (x < 0) break;
             peaks.Add(new(Math.Min(1, best), x, y));
+            var left = Math.Max(0, x - pixels.Width + 1);
+            var right = Math.Min(cols, x + pixels.Width);
             for (var yy = Math.Max(0, y - pixels.Height + 1); yy < Math.Min(rows, y + pixels.Height); yy++)
-                Array.Fill(scores, -1f, yy * cols + Math.Max(0, x - pixels.Width + 1),
-                    Math.Min(cols, x + pixels.Width) - Math.Max(0, x - pixels.Width + 1));
+                scores[yy][left..right].Fill(-1f);
         }
         return peaks;
     }

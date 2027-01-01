@@ -39,13 +39,16 @@ public sealed class ScreenshotCapture(IAdbService adb, IGgeaLog log)
             ct.ThrowIfCancellationRequested();
             try
             {
-                var png = attempt > 1 && adb is IRecoverableScreenshotSource source
-                    ? await source.RetryScreenshotAsync(serial, attempt == maxAttempts, ct)
-                    : await adb.ScreenshotAsync(serial, ct);
+                // 设备层可能刚处理了教程或继续弹窗，只复用其返回的同一张最终画面。
+                var frame = adb is IObservedScreenshotSource observed
+                    ? await observed.CaptureObservedAsync(serial, ct, retry: attempt > 1, alternateChannel: attempt > 1 && attempt == maxAttempts)
+                    : new ObservedScreenshot(attempt > 1 && adb is IRecoverableScreenshotSource source
+                        ? await source.RetryScreenshotAsync(serial, attempt == maxAttempts, ct)
+                        : await adb.ScreenshotAsync(serial, ct));
                 ct.ThrowIfCancellationRequested();
-                var screen = ImageCodec.DecodePng(png);
+                var screen = frame.Screen ?? ImageCodec.DecodePng(frame.Png);
                 ct.ThrowIfCancellationRequested();
-                return (png, screen);
+                return (frame.Png, screen);
             }
             catch (Exception ex) when (ex is AdbException or InvalidOperationException)
             {

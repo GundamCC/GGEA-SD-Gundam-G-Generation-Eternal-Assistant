@@ -1,4 +1,5 @@
 using GGEA.App.Config;
+using GGEA.App.Device;
 using GGEA.App.Localization;
 using GGEA.App.Logging;
 using GGEA.App.Vision;
@@ -40,9 +41,13 @@ internal sealed class TutorialScreenHandler(
     }
 
     internal async Task<byte[]> HandleAsync(string serial, byte[] png, ScreenImage screen, CancellationToken ct)
+        => (await HandleFrameAsync(serial, png, screen, ct)).Png;
+
+    /// <summary>确认教程结束后，将最后核对的像素与其原始 PNG 成对返回，不沿用点击前的画面。</summary>
+    internal async Task<ObservedScreenshot> HandleFrameAsync(string serial, byte[] png, ScreenImage screen, CancellationToken ct)
     {
         var candidate = Identify(screen, ct);
-        if (candidate is null) return png;
+        if (candidate is null) return new(png, screen);
         var deadline = Environment.TickCount64 + 120000;
         bool clickedOk = false;
         int misses = 0;
@@ -54,7 +59,7 @@ internal sealed class TutorialScreenHandler(
             {
                 // 翻页过渡会短暂隐藏底栏；结束后交付重新截取的业务画面。
                 if (HasTutorialFooter(screen)) misses = 0;
-                else if (++misses >= (clickedOk ? 2 : 5)) return png;
+                else if (++misses >= (clickedOk ? 2 : 5)) return new(png, screen);
             }
             else
             {

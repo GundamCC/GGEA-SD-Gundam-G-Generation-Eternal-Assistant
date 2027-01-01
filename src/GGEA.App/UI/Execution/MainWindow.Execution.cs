@@ -64,7 +64,7 @@ public partial class MainWindow
         var device = _adb!;
         var tutorial = new TutorialScreenHandler(device.CaptureNormalizedAsync, device.TapAsync, detector.ReadReason, _logger!);
         _executionMonitor = new ExecutionStallMonitor(
-            (screen, ct) => Task.Run(() => detector.IsVisible(screen, ct), ct), _logger!, handleTutorial: tutorial.HandleAsync,
+            (screen, ct) => Task.Run(() => detector.IsVisible(screen, ct), ct), _logger!, handleTutorialFrame: tutorial.HandleFrameAsync,
             globalScreens: _automation!.GlobalScreens, captureFresh: device.CaptureNormalizedAsync, readReason: detector.ReadReason);
         _adb!.ExecutionObserver = _executionMonitor;
         // 初始化或设置重建可能发生在已持有的租约中，新服务必须继承当前执行范围。

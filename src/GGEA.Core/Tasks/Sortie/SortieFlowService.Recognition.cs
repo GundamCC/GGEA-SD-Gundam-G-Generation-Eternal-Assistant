@@ -159,8 +159,7 @@ public sealed partial class SortieFlowService
     /// <summary>结算等待复用会话级全局继续策略；终止检查后调用，遮罩命中或冷却中均丢弃旧帧。</summary>
     private async Task<bool> HandleSettlementContinuationAsync(string serial, ScreenImage screen, CancellationToken ct,
         bool forAutoProgress = false, bool sortieOpening = false)
-        => await _automation.GlobalScreens.HandleContinuationAsync(serial,
-            ImageCodec.EncodePng(screen.Bgra, screen.Width, screen.Height), ct, allowSkip: false,
+        => await _automation.GlobalScreens.HandleContinuationAsync(serial, screen, ct, allowSkip: false,
             tapRegion: forAutoProgress ? RecognitionRegion.ProgressTapToNext : RecognitionRegion.BottomButtons,
             sortieOpening: sortieOpening)
             != GlobalScreenResult.None;

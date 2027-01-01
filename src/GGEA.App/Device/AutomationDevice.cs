@@ -7,7 +7,7 @@ using GGEA.App.Vision;
 namespace GGEA.App.Device;
 
 /// <summary>自动化组合根唯一的截图和输入边界。一次执行内每个 serial 绑定自己的游戏屏及分辨率。</summary>
-internal sealed class AutomationDevice(AdbService transport) : IAdbService, IRecoverableScreenshotSource, INavigationTapGuard
+internal sealed partial class AutomationDevice(AdbService transport) : IAdbService, IObservedScreenshotSource, INavigationTapGuard
 {
     internal readonly record struct Target(string Serial, int Display, ulong? Physical, GameResolution Resolution);
     private readonly ConcurrentDictionary<string, Target> _targets = new(StringComparer.Ordinal);
@@ -43,9 +43,10 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService, IRec
         await target.VerifyAsync(transport, serial, ct);
     }
 
-    private async Task<(Target Target, byte[] Png)> CaptureAsync(string serial, CancellationToken ct,
+    private async Task<(Target Target, byte[] Png)> CaptureAsync(string serial, CancellationToken ct, bool beforeInput,
         AdbService.ScreenshotRecovery? recovery = null)
     {
+        await CheckProgressRuntimeAsync(serial, ct, beforeInput);
         var (png, display, physical) = await transport.CaptureScreenshotAsync(serial, ct, recovery);
         var size = GameResolution.ReadPng(png);
         if (!size.IsSupported) throw AdbException.Terminal(size.UnsupportedMessage);
@@ -56,16 +57,10 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService, IRec
     }
 
     public async Task<byte[]> ScreenshotAsync(string serial, CancellationToken ct = default)
-    {
-        var png = await CaptureNormalizedAsync(serial, ct);
-        return await ObserveAsync(serial, png, ct);
-    }
+        => (await CaptureObservedAsync(serial, ct, retry: false, alternateChannel: false)).Png;
 
     async Task<byte[]> IRecoverableScreenshotSource.RetryScreenshotAsync(string serial, bool alternateChannel, CancellationToken ct)
-    {
-        var png = await CaptureRecoveryFrameAsync(serial, ct, alternateChannel);
-        return await ObserveAsync(serial, png, ct);
-    }
+        => (await CaptureObservedAsync(serial, ct, retry: true, alternateChannel)).Png;
 
     /// <summary>连线异常处理期间只读核对新帧，不重新进入持有观察锁的执行监测器。</summary>
     internal Task<byte[]> CaptureRecoveryFrameAsync(string serial, CancellationToken ct) =>
@@ -81,11 +76,13 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService, IRec
         return ReadNormalizedAsync(serial, ct, recovery);
     }
 
-    private async Task<byte[]> ObserveAsync(string serial, byte[] png, CancellationToken ct)
+    /// <summary>重取必须沿用已绑定的启动身份和屏幕。仅返回本次观察后的画面，禁止复用前一次结果。</summary>
+    public async Task<ObservedScreenshot> CaptureObservedAsync(string serial, CancellationToken ct, bool retry, bool alternateChannel)
     {
-        if (ExecutionObserver is not { } observer) return png;
+        var png = retry ? await CaptureRecoveryFrameAsync(serial, ct, alternateChannel) : await CaptureNormalizedAsync(serial, ct);
+        if (ExecutionObserver is not { } observer) return new(png);
         // 观察器可能已经处理弹窗并发送输入，不能将其异常当作传输失败再次执行。
-        try { return await observer.OnScreenshotAsync(serial, png, ct); }
+        try { return await observer.ObserveFrameAsync(serial, png, ct); }
         catch (ExecutionStallMonitor.InvalidFrameException) { throw; }
         catch (Exception ex) when (ex is AdbException or InvalidOperationException)
         {
@@ -98,7 +95,7 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService, IRec
     private async Task<byte[]> ReadNormalizedAsync(string serial, CancellationToken ct, AdbService.ScreenshotRecovery? recovery)
     {
         using var operation = await PauseGate.EnterAsync(ct);
-        var (target, raw) = await CaptureAsync(serial, ct, recovery);
+        var (target, raw) = await CaptureAsync(serial, ct, beforeInput: false, recovery);
         return await Task.Run(() => target.Resolution.Normalize(raw), ct);
     }
 
@@ -132,7 +129,7 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService, IRec
         using var operation = await PauseGate.EnterAsync(ct);
         // 暂停不延长消费授权。重新检查分辨率、显示屏之后还要在命令下发前检查一次。
         if (Environment.TickCount64 > expiresAt) return false;
-        var (target, raw) = await CaptureAsync(serial, ct);
+        var (target, raw) = await CaptureAsync(serial, ct, beforeInput: true);
         var point = target.Resolution.ToDevice(x, y);
         ct.ThrowIfCancellationRequested();
         // 设备预检期间游戏可能已切换到主页，同一位置会打开玩家资料。只用这张图撤销旧操作。
@@ -150,7 +147,7 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService, IRec
     public async Task SwipeAsync(string serial, int x1, int y1, int x2, int y2, int durationMs, CancellationToken ct = default)
     {
         using var operation = await PauseGate.EnterAsync(ct);
-        var (target, _) = await CaptureAsync(serial, ct);
+        var (target, _) = await CaptureAsync(serial, ct, beforeInput: true);
         var first = target.Resolution.ToDevice(x1, y1);
         var last = target.Resolution.ToDevice(x2, y2);
         await transport.FrameInputAsync(serial, target.Display, target.Physical,
@@ -161,7 +158,7 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService, IRec
     public async Task DragAsync(string serial, int x1, int y1, int x2, int y2, int durationMs, CancellationToken ct = default)
     {
         using var operation = await PauseGate.EnterAsync(ct);
-        var (target, _) = await CaptureAsync(serial, ct);
+        var (target, _) = await CaptureAsync(serial, ct, beforeInput: true);
         var first = target.Resolution.ToDevice(x1, y1);
         var last = target.Resolution.ToDevice(x2, y2);
         await transport.DragFrameAsync(serial, target.Display, target.Physical, first.X, first.Y, last.X, last.Y, durationMs, ct);
@@ -171,7 +168,7 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService, IRec
     public async Task PinchInAsync(string serial, int durationMs = 500, CancellationToken ct = default)
     {
         using var operation = await PauseGate.EnterAsync(ct);
-        var (target, _) = await CaptureAsync(serial, ct);
+        var (target, _) = await CaptureAsync(serial, ct, beforeInput: true);
         if (target.Display != 0) throw new AdbException("独立显示屏不支持原始双指事件");
         // 原始触摸轴本身以设备量程生成两指轨迹，不再换算为基准像素。
         await transport.PinchInAsync(serial, durationMs, ct);
@@ -198,6 +195,7 @@ internal sealed class AutomationDevice(AdbService transport) : IAdbService, IRec
     public async Task KeyEventAsync(string serial, string keyCode, CancellationToken ct = default)
     {
         using var operation = await PauseGate.EnterAsync(ct);
+        await CheckProgressRuntimeAsync(serial, ct, beforeInput: true);
         await transport.KeyEventAsync(serial, keyCode, ct);
         ExecutionObserver?.OnInputCompleted(serial, "key", 0, 0);
     }

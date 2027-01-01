@@ -7,6 +7,48 @@ namespace GGEA.Tests;
 /// </summary>
 public class TemplateMatcherTests
 {
+    /// <summary>实际下载提示的搜索范围。预热后允许灰度图分配，重复搜索不得每帧再建积分图。</summary>
+    [Fact]
+    public void Match_WideHintReusesIntegralWindow()
+    {
+        const int width = 1080, height = 420, tw = 480, th = 38;
+        var screen = TestImageFactory.CreateBgra(width, height, 20);
+        var template = TestImageFactory.CreateBgra(tw, th, 240);
+        var matcher = new TemplateMatcher();
+        Assert.Null(matcher.Match(screen, width, height, template, tw, th, .9));
+
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        var match = matcher.Match(screen, width, height, template, tw, th, .9);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Null(match);
+        Assert.True(allocated < 2 * width * height, $"单次搜索分配了 {allocated} 字节");
+    }
+
+    /// <summary>同时匹配不同尺寸与亮度，首行提前返回和跨多轮窗口的右下角命中必须相互独立。</summary>
+    [Fact]
+    public void Match_ParallelIntegralWindows_PreserveFirstAndLastPositions()
+    {
+        var matcher = new TemplateMatcher();
+        Parallel.For(0, 16, index =>
+        {
+            var width = 213 + index;
+            var height = 173 - index;
+            var th = 1 + index;
+            var tw = 4 * th + 1;
+            var ink = (byte)(180 + index);
+            var screen = TestImageFactory.CreateBgra(width, height, (byte)index);
+            var template = TestImageFactory.CreateBgra(tw, th, ink);
+            TestImageFactory.PasteBlock(screen, width, tw, th, width - tw, height - th, ink);
+            var last = matcher.Match(screen, width, height, template, tw, th, 1);
+            Assert.NotNull(last);
+            Assert.Equal((width - tw, height - th), (last.X, last.Y));
+            TestImageFactory.PasteBlock(screen, width, tw, th, 0, 0, ink);
+            var first = matcher.Match(screen, width, height, template, tw, th, 1);
+            Assert.NotNull(first);
+            Assert.Equal((0, 0), (first.X, first.Y));
+        });
+    }
+
     /// <summary>宽文字条的精确剪枝保留像素偏移、ROI 坐标及原始阈值，不能把近似目标升级为满分。</summary>
     [Theory]
     [InlineData(31, 11)]

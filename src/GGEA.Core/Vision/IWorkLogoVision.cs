@@ -19,6 +19,8 @@ public sealed record WorkLogoObservation(
 {
     /// <summary>本次观察的原始截图，供同帧继续提示识别与失败取证；不跨轮复用。</summary>
     public byte[]? ScreenshotPng { get; init; }
+    // 只在本次画布观察内交给导航层，不缓存到下一次扫描。
+    internal ScreenImage? Screen { get; init; }
     /// <summary>仅用于本帧诊断的候选分数和素材状态，不参与导航点击授权。</summary>
     public string? Diagnostic { get; init; }
     /// <summary>普通地图左下角切换到挑战的入口；不得当作已进入挑战的凭证。</summary>
