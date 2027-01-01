@@ -12,9 +12,14 @@ public sealed partial class StageService
         ChallengeStageCatalog.Load().CreatePositions().Positions.Select(point => point.Id).ToArray();
 
     /// <summary>从主页或已打开的主要关卡地图进入挑战轨道。始终清除 AP 导航上下文，由挑战流程读取关卡。</summary>
-    public async Task<StageNavigationResult> OpenChallengeTrackAsync(string serial, UiLayout mainLayout,
+    public Task<StageNavigationResult> OpenChallengeTrackAsync(string serial, UiLayout mainLayout,
         UiLayout stageLayout, IReadOnlyList<HardStageEntry> works, HardStageEntry work,
         CancellationToken ct = default, bool fromMap = false)
+        => OpenChallengeTrackAsync(serial, mainLayout, stageLayout, works, work, ct, fromMap, null);
+
+    internal async Task<StageNavigationResult> OpenChallengeTrackAsync(string serial, UiLayout mainLayout,
+        UiLayout stageLayout, IReadOnlyList<HardStageEntry> works, HardStageEntry work,
+        CancellationToken ct, bool fromMap, Func<CancellationToken, Task>? recoverHome)
     {
         ct.ThrowIfCancellationRequested();
         Context.Invalidate();
@@ -31,7 +36,7 @@ public sealed partial class StageService
         var track = new TemplateImages("resources/templates/stage/challenge_track.png");
         if (!fromMap)
         {
-            var entry = await _menuEntry.OpenFromHomeAsync(serial, mainLayout, _options.PageSettleMs, ct);
+            var entry = await _menuEntry.OpenFromHomeAsync(serial, mainLayout, _options.PageSettleMs, ct, recoverHome);
             if (!entry.Success) return entry;
             var main = stageLayout.Require("mainStage", "关卡布局缺少 mainStage");
             await _automation.TapAsync(serial, main.CenterX, main.CenterY, ct);

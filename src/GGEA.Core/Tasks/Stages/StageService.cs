@@ -63,10 +63,10 @@ public sealed partial class StageService
 
     /// <summary>调用方已确认主界面。经关卡菜单进入主要关卡后，才交接给历史作品列表导航。</summary>
     internal async Task OpenMainStageForHistoryAsync(string serial, UiLayout mainLayout, UiLayout stageLayout,
-        CancellationToken ct)
+        CancellationToken ct, Func<CancellationToken, Task>? recoverHome = null)
     {
         var main = stageLayout.Require("mainStage", L.Text("关卡布局缺少主要关卡入口。"));
-        var menu = await _menuEntry.OpenFromHomeAsync(serial, mainLayout, _options.PageSettleMs, ct);
+        var menu = await _menuEntry.OpenFromHomeAsync(serial, mainLayout, _options.PageSettleMs, ct, recoverHome);
         if (!menu.Success) throw new InvalidOperationException(menu.Message);
         await _automation.TapAsync(serial, main.CenterX, main.CenterY, ct);
         var title = await _automation.WaitForImageAsync(serial, ConfigService.ResolvePath("resources/templates/stage/main_stage.png"),
@@ -88,13 +88,14 @@ public sealed partial class StageService
     }
 
     internal async Task OpenWorkTrackAsync(string serial, UiLayout mainLayout, UiLayout stageLayout,
-        StageWorkPositionsData positions, IReadOnlyList<HardStageEntry> works, HardStageEntry work, CancellationToken ct)
+        StageWorkPositionsData positions, IReadOnlyList<HardStageEntry> works, HardStageEntry work, CancellationToken ct,
+        Func<CancellationToken, Task>? recoverHome = null)
     {
         Context.Invalidate();
         if (_logoNavigator is null || _nodeRecognizer is null || positions.Find(work.Id) is null)
             throw new InvalidOperationException("推图作品导航、节点识别或作品坐标未配置完整。");
         if (_nodeRecognizer is StageNodeRecognizer recognizer) recognizer.ValidateForProgress();
-        var entry = await _menuEntry.OpenFromHomeAsync(serial, mainLayout, _options.PageSettleMs, ct);
+        var entry = await _menuEntry.OpenFromHomeAsync(serial, mainLayout, _options.PageSettleMs, ct, recoverHome);
         if (!entry.Success) throw new InvalidOperationException(entry.Message);
         var main = stageLayout.Require("mainStage", "关卡布局缺少 mainStage");
         await _automation.TapAsync(serial, main.CenterX, main.CenterY, ct);

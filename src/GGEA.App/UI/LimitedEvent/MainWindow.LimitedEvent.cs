@@ -94,12 +94,12 @@ public partial class MainWindow
         new(_automation!, serial, activity, _downloadDialogService ?? CreateDownloadDialogService(), _config.AllowGgeaDownload);
 
     private Task NavigateLimitedAsync(string serial, LimitedEventDefinition activity, EventStagesService.Destination destination,
-        CancellationToken ct, bool allowAnnouncement = true)
+        CancellationToken ct, bool allowAnnouncement = true, Func<CancellationToken, Task>? recoverMenuHome = null)
         => CreateEventStages(serial, activity).NavigateAsync(destination, async token =>
         {
             await RequireQueueHomeAsync(serial, token, L.Text("未能确认主界面，任务中止"), allowAnnouncement);
             var menu = await new StageMenuEntryService(_automation!, _logger!).OpenFromHomeAsync(serial, _mainLayout,
-                _config.StagePageSettleMs, token);
+                _config.StagePageSettleMs, token, Interlocked.Exchange(ref recoverMenuHome, null));
             if (!menu.Success) throw new InvalidOperationException(menu.Message);
         }, ct, _limitedActivities.Length > 1);
 
@@ -134,7 +134,8 @@ public partial class MainWindow
     private async Task<AutoProgressResult> RunEventProgressAsync(string serial, LimitedEventDefinition activity,
         AutoProgressSettings settings, Action<string> report, CancellationToken ct)
     {
-        await NavigateLimitedAsync(serial, activity, EventStagesService.Destination.Stages, ct);
+        await NavigateLimitedAsync(serial, activity, EventStagesService.Destination.Stages, ct,
+            recoverMenuHome: token => RecoverProgressMenuHomeAsync(serial, token));
         var stages = CreateEventStages(serial, activity);
         if (!await stages.EnterAsync(true, ct)) return new(true, 1, 0, L.Text("事件关卡攻略度已达 100%。"));
         var work = activity.CreateWork();

@@ -201,13 +201,6 @@ public partial class MainWindow
             => CreateProgressBattle(serial, templates, requireSeriesReward, confirmStageNodes ?? returnMainNodes.HasSelectedNode);
         var battle = CreateBattle(progressTemplates, true);
         battle.Validate(settings);
-        var runner = new StageProgressSession(serial, stageService.ProgressReader, async (work, token) =>
-            {
-                await RequireQueueHomeAsync(serial, token, L.Text("未确认主界面，停止作品导航。"));
-                await stageService.OpenWorkTrackAsync(serial, _mainLayout, _stageLayout,
-                    _stagePositions, _hardStages, work, token);
-            },
-            (node, token) => battle.RunAsync(serial, settings, node.Kind, report, token));
         async Task<AutoProgressResult> RunTargetAsync(AutoProgressTarget target)
         {
             if (target.Activity is { } activity)
@@ -227,6 +220,13 @@ public partial class MainWindow
             {
                 if (target.IsChallenge)
                     return await RunChallengeProgressAsync(serial, mainWork, settings, report, ct);
+                var menu = FirstProgressMenuRecovery(serial);
+                var runner = new StageProgressSession(serial, stageService.ProgressReader, async (work, token) =>
+                {
+                    await RequireQueueHomeAsync(serial, token, L.Text("未确认主界面，停止作品导航。"));
+                    await stageService.OpenWorkTrackAsync(serial, _mainLayout, _stageLayout,
+                        _stagePositions, _hardStages, work, token, menu());
+                }, (node, token) => battle.RunAsync(serial, settings, node.Kind, report, token));
                 return await runner.RunAsync(new[] { mainWork }, report, ct);
             }
             else
@@ -238,6 +238,7 @@ public partial class MainWindow
                 var enemyBattle = CreateBattle(progressTemplates, false, enemyReturnTitle.Recognize);
                 enemyBattle.Validate(settings);
                 return await new FierceEnemyProgressService(automation, log, GetTextOcr(), GetRecognitionEvidence())
+                    { RecoverMenuHome = token => RecoverProgressMenuHomeAsync(serial, token) }
                     .RunAsync(serial, _mainLayout, target.Enemy!,
                         token => enemyBattle.RunAsync(serial, settings, WorkStageKind.Unknown, report, token,
                             preparationAlreadyOpened: true), report, ct);
@@ -286,6 +287,20 @@ public partial class MainWindow
             }
         }
         return new(failures.Count == 0, works, stages, string.Join("；", failures));
+    }
+
+    // 每个目标只有首次进菜单可恢复。战后再次导航、切换篇章和战斗失败都不能重跑整个目标。
+    private Func<Func<CancellationToken, Task>?> FirstProgressMenuRecovery(string serial)
+    {
+        Func<CancellationToken, Task>? recover = token => RecoverProgressMenuHomeAsync(serial, token);
+        return () => Interlocked.Exchange(ref recover, null);
+    }
+
+    private async Task RecoverProgressMenuHomeAsync(string serial, CancellationToken ct)
+    {
+        var recovery = await RecoverQueueHomeAsync(serial, ct);
+        if (recovery.Error is { } error) throw new ConnectionErrorException(error);
+        if (!recovery.Home) throw new HomeNavigationTimeoutException(L.Text("未确认返回主界面。"));
     }
 
     /// <summary>切换目录不改变已添加目标的类型或队列顺序。</summary>
@@ -419,11 +434,13 @@ public partial class MainWindow
         };
         var battle = CreateProgressBattle(serial, templates, false, nodes.HasSelectedNode);
         battle.Validate(settings);
+        var menu = FirstProgressMenuRecovery(serial);
         var runner = new StageProgressSession(serial, stage.CreateProgressReader(nodes),
             async (work, token) =>
             {
                 await RequireQueueHomeAsync(serial, token, L.Text("未确认主界面，停止作品导航。"));
-                var opened = await stage.OpenChallengeTrackAsync(serial, _mainLayout, _stageLayout, _hardStages, work, token);
+                var opened = await stage.OpenChallengeTrackAsync(serial, _mainLayout, _stageLayout, _hardStages, work,
+                    token, fromMap: false, recoverHome: menu());
                 if (!opened.Success) throw new InvalidOperationException(opened.Message);
             },
             // 普通与挑战共用出击入口。身份不明时禁止沿用普通主线的盲进准备页回退。

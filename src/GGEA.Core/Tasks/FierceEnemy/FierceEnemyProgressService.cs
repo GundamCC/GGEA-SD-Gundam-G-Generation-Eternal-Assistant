@@ -12,6 +12,7 @@ public sealed class FierceEnemyProgressService(AutomationService automation, IGg
     RecognitionEvidence? evidence = null)
 {
     private readonly FierceEnemyProgressRecognizer _recognizer = new(ocr);
+    internal Func<CancellationToken, Task>? RecoverMenuHome { get; init; }
 
     /// <summary>已确认主界面后导航至指定单位；单位识别器的生命周期覆盖整轮战斗。</summary>
     public async Task<AutoProgressResult> RunAsync(string serial, UiLayout mainLayout, FierceEnemyUnit target,
@@ -20,7 +21,8 @@ public sealed class FierceEnemyProgressService(AutomationService automation, IGg
         _recognizer.Validate();
         using var unit = target.IsLatest ? null : new FierceEnemyUnitRecognizer(target.TemplatePath);
         var navigation = new FierceEnemyNavigationService(automation, log, ocr, evidence);
-        var opened = await new FierceEnemyAssaultService(automation, log).OpenFromHomeAsync(serial, mainLayout, ct: ct);
+        var entryService = new FierceEnemyAssaultService(automation, log) { RecoverMenuHome = RecoverMenuHome };
+        var opened = await entryService.OpenFromHomeAsync(serial, mainLayout, ct: ct);
         if (!opened.Success) return new(false, 0, 0, opened.Message);
         var entry = new FierceEnemyAssaultEntryService(automation, log, new FierceEnemyAssaultSkipCountRecognizer(ocr));
         if (!await entry.EnterAsync(serial, ct))

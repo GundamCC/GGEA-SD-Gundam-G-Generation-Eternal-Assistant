@@ -250,7 +250,9 @@ public partial class MainWindow
     /// <summary>根据配置创建主界面检测器（模板路径与固定 ROI 解析为运行时参数）。</summary>
     private MainScreenNavigator CreateMainScreenNavigator()
     {
-        return new MainScreenNavigator(CreateMainScreenDetector(), _adb!, _logger!, GetRecognitionEvidence());
+        var detector = CreateMainScreenDetector();
+        _automation!.NavigationHome = detector;
+        return new MainScreenNavigator(detector, _adb!, _logger!, GetRecognitionEvidence());
     }
 
     /// <summary>略过与主界面恢复共享本地取证限频和轮转槽位，重建服务也不清空状态。</summary>

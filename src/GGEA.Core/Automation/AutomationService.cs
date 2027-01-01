@@ -29,6 +29,13 @@ public sealed partial class AutomationService : IDisposable
     internal RecognitionEvidence RecognitionEvidence => new(Path.Combine(ConfigService.UserDirectory, "logs", "recognition"), _log);
     /// <summary>会话共享的全局策略；异常入口复用弹窗诊断，所有任务共享继续动作状态。</summary>
     public GlobalScreenHandler GlobalScreens { get; }
+    // 底栏导航的输入预检复用宿主确认主页时的同一识别器，独立调用沿用默认配置。
+    private MainScreenDetector? _navigationHome;
+    internal MainScreenDetector NavigationHome
+    {
+        get => _navigationHome ??= new(_adb, _matcher, _log, globalScreens: GlobalScreens);
+        set => _navigationHome = value;
+    }
     private readonly int _tapToNextCheckDelayMs;
     private readonly ScreenshotCapture _capture;
 
@@ -242,7 +249,7 @@ public sealed partial class AutomationService : IDisposable
         => Task.Run(() => MatchTemplates(screen, templatePath, wait, ct), ct);
 
     /// <summary>缓存按物理路径隔离，命中结果保留实际素材尺寸，避免通用素材中心偏移。</summary>
-    private TemplateMatchResult? MatchTemplates(ScreenImage screen, string path, WaitOptions wait, CancellationToken ct)
+    internal TemplateMatchResult? MatchTemplates(ScreenImage screen, string path, WaitOptions wait, CancellationToken ct)
         => TemplateFallback.Match(path, candidate => MatchSingle(screen, LoadTemplate(candidate), wait, ct), ct, _resources);
 
     /// <summary>单个素材始终使用原匹配器，不降低阈值或改变区域。</summary>

@@ -23,6 +23,7 @@ public sealed class FierceEnemyAssaultService
     private readonly string _titlePath;
     private readonly string _entryPath;
     private FierceEnemyAssaultRecognizer? _recognizer;
+    internal Func<CancellationToken, Task>? RecoverMenuHome { get; init; }
 
     /// <summary>素材和等待预算可替换，便于验证超时与缺失资源的安全边界。</summary>
     public FierceEnemyAssaultService(AutomationService automation, IGgeaLog log,
@@ -50,7 +51,7 @@ public sealed class FierceEnemyAssaultService
         ct.ThrowIfCancellationRequested();
         Validate();
         var menu = await new StageMenuEntryService(_automation, _log, timeoutMs: _timeoutMs,
-            pollIntervalMs: _pollIntervalMs).OpenFromHomeAsync(serial, mainLayout, settleDelayMs, ct);
+            pollIntervalMs: _pollIntervalMs).OpenFromHomeAsync(serial, mainLayout, settleDelayMs, ct, RecoverMenuHome);
         if (!menu.Success) return new(false, menu.Message);
         await OpenEventListAsync(_automation, serial, ct);
         return await SelectFromEventAsync(serial, ct);

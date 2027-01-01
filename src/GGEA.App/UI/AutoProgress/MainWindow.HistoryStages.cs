@@ -38,10 +38,11 @@ public partial class MainWindow
         var bossBattle = attackBoss ? createBossBattle((screen, token) =>
             bossRecognizer.ConfirmReturn(screen, vision, work.Id, token)) : null;
         bossBattle?.Validate(settings);
+        var menu = FirstProgressMenuRecovery(serial);
         var navigation = new HistoryProgressNavigator(automation, vision, catalog, work, serial, log, async token =>
         {
             await RequireQueueHomeAsync(serial, token, L.Text("未确认主界面，停止历史导航。"));
-            await stageService.OpenMainStageForHistoryAsync(serial, _mainLayout, _stageLayout, token);
+            await stageService.OpenMainStageForHistoryAsync(serial, _mainLayout, _stageLayout, token, menu());
         }, _downloadDialogService ?? throw new InvalidOperationException(L.Text("下载识别服务尚未初始化。")), _config.AllowGgeaDownload);
         var reader = stageService.CreateProgressReader(new HistoryStageNodeRecognizer(automation, nodes, navigation));
         // 每个作品的关卡与 BOSS 分别拥有首关记录，重入导航时沿用，不能彼此抵消。

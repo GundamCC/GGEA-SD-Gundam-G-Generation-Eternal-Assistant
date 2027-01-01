@@ -23,7 +23,7 @@ public sealed class TestLog : IGgeaLog
 /// <summary>
 /// 测试用假 ADB 服务：总是返回预设截图，并记录点击坐标。
 /// </summary>
-public sealed class FakeAdbService : IAdbService
+public class FakeAdbService : IAdbService
 {
     private readonly List<byte[]> _screenshotSequence;
     private readonly List<string> _serials;

@@ -14,7 +14,7 @@
     { "name": "navHome", "x": 74, "y": 900, "width": 220, "height": 155 },
     { "name": "navEnhance", "x": 346, "y": 900, "width": 220, "height": 155 },
     { "name": "navDevelop", "x": 604, "y": 900, "width": 220, "height": 155 },
-    { "name": "navStage", "x": 892, "y": 900, "width": 220, "height": 155 },
+    { "name": "navStage", "x": 892, "y": 990, "width": 220, "height": 90 },
     { "name": "navBase", "x": 1150, "y": 990, "width": 220, "height": 90 },
     { "name": "navSupply", "x": 1439, "y": 900, "width": 220, "height": 155 },
     { "name": "navMenu", "x": 1697, "y": 900, "width": 220, "height": 155 },
