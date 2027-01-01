@@ -18,6 +18,10 @@ public enum AutoFormationResult { NoTarget, Adjusted }
 /// <summary>出击前编制检查结果；允许出击仅表示获准部队符合当前策略，不表示战斗已完成。</summary>
 public enum FormationPreflightResult { Ready, NoUnits }
 
+/// <summary>限时奖励包吞掉了准备入口。仅出击前的推图调用方可以交回选关流程重新定位。</summary>
+internal sealed class PreparationReturnedToStageException() : InvalidOperationException(
+    L.Text("关闭系列完成奖励包后仍在选关页，需重新确认当前关卡。"));
+
 /// <summary>本关卡的部队选择与编制记录；历史首关由作品流程持有，跨导航恢复保留确认记录。</summary>
 public sealed class AutoFormationSession
 {
@@ -115,7 +119,8 @@ public sealed class AutoFormationService
 
     internal Task<(ScreenImage Screen, TemplateMatchResult Match)> WaitForPreparationAsync(string serial, CancellationToken ct,
         string target = "出击准备页的出击按钮", int timeoutMs = GameTiming.RecognitionTimeoutMs) =>
-        WaitForAsync(serial, target, frame => Match(frame, _paths.Sortie, SortieRoi, ct), ct, timeoutMs);
+        WaitForAsync(serial, target, frame => Match(frame, _paths.Sortie, SortieRoi, ct), ct, timeoutMs,
+            offer: new SeriesCompleteOffer());
 
     /// <summary>恢复只读复核准备页的带 AP 出击按钮与自动编制按钮；单个相似橙框不能授权重新编制。</summary>
     public Task<bool> IsPreparationPageAsync(ScreenImage screen, CancellationToken ct)
@@ -324,7 +329,7 @@ public sealed class AutoFormationService
     /// <summary>已有新帧时优先使用；首次落空后原地复拍，最后一次等待也有对应的观察。</summary>
     private async Task<(ScreenImage Screen, TemplateMatchResult Match)> WaitForAsync(
         string serial, string name, Func<ScreenImage, TemplateMatchResult?> find, CancellationToken ct,
-        int timeoutMs, ScreenImage? first = null)
+        int timeoutMs, ScreenImage? first = null, SeriesCompleteOffer? offer = null)
     {
         var deadline = Environment.TickCount64 + timeoutMs;
         var polls = Math.Min(_maxPolls, 1 + timeoutMs / GameTiming.RecognitionIntervalMs);
@@ -332,15 +337,41 @@ public sealed class AutoFormationService
         {
             ct.ThrowIfCancellationRequested();
             var screen = poll == 0 && first is not null ? first : await CaptureAsync(serial, ct);
-            var match = find(screen);
-            ct.ThrowIfCancellationRequested();
-            if (match is not null) return (screen, match);
+            // 仅准备页等待接管商品遮罩。编制确认等其他步骤不能借用本分支操作。
+            var closed = offer?.CloseSent == true;
+            if (offer is not null && await offer.HandleAsync(serial, screen, _automation, ct))
+            {
+                if (!closed && offer.CloseSent)
+                {
+                    // 即使最后一帧才出现也要留出新画面的观察时间。旧弹窗残留不得续期或连点。
+                    deadline = Environment.TickCount64 + timeoutMs;
+                    poll = -1;
+                    await _delay(GameTiming.ConfirmationIntervalMs, ct);
+                    continue;
+                }
+            }
+            else
+            {
+                var match = find(screen);
+                ct.ThrowIfCancellationRequested();
+                if (match is not null) return (screen, match);
+                // 关窗后可能仍在 HARD 选关页。只交回主线重新读关，不复用原入口坐标或重发出击。
+                if (closed && await Task.Run(() => IsStageEntry(screen, ct), ct))
+                    throw new PreparationReturnedToStageException();
+            }
             var remaining = deadline - Environment.TickCount64;
             if (poll + 1 == polls || remaining <= 0) break;
             await _delay((int)Math.Min(GameTiming.RecognitionIntervalMs, remaining), ct);
         }
         throw new InvalidOperationException($"等待{name}超时，最后一帧未命中，已停止。");
     }
+
+    private static bool IsStageEntry(ScreenImage screen, CancellationToken ct) =>
+        new SelectStageTitleRecognizer(ConfigService.ResolvePath("resources/templates/stage/sortie/title_select_stage.png"))
+            .Recognize(screen, ct) &&
+        new StageEntryButtonRecognizer().MatchBlueLabel(screen,
+            ConfigService.ResolvePath("resources/templates/stage/sortie/button_sortie_preparations.png"),
+            new Roi(1470, 754, 450, 326), Threshold, ct) is not null;
 
     /// <summary>日志与界面共用部队显示名称。</summary>
     private string TeamName(FormationTeam team) => _paths.Challenge

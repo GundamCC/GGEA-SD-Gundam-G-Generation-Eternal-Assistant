@@ -72,8 +72,6 @@ public sealed partial class SortieFlowService
             new Roi(1660, 365, 255, 130), StageSortieTemplateThreshold, ct);
     }
 
-    // 系列完成奖励包正文标题位于画面上部居中，不使用普通页面的左上角标题区域。
-    private static readonly Roi SeriesCompleteTitleRoi = new(536, 100, 850, 150);
 
     /// <summary>在任何导航或出击之前验证新增素材，缺失、尺寸越界或全透明图均不能静默跳过。</summary>
     public void ValidateAutoProgressFlow(AutoProgressFlowTemplates templates)

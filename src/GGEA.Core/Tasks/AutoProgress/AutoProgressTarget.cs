@@ -1,5 +1,6 @@
 using GGEA.App.Localization;
 using GGEA.App.Config;
+using GGEA.App.Vision;
 
 namespace GGEA.App.Tasks;
 
@@ -8,6 +9,16 @@ public sealed record AutoProgressTarget(HardStageEntry? MainWork, FierceEnemyUni
 {
     internal LimitedEventDefinition? Activity { get; init; }
     public bool IsChallenge { get; init; }
+
+    // 部分主线末关仍显示 NORMAL。用本轮确认的实际节点区分末关，不把它改成 BOSS，
+    // 也不能把未知编号的上限、历史或挑战轨道当作系列完成依据。
+    internal bool WaitForDelayedSeriesReward(StageNodeRecognition node) =>
+        !IsChallenge && MainWork is { InferFinalBoss: false, NormalCount: > 0 } work &&
+        node is { Kind: WorkStageKind.Normal, State: WorkStageNodeState.Incomplete, Position: not null } &&
+        node.Number == work.NormalCount &&
+        WorkStageSequencePlanner.TryGetPosition(work, node.Kind, work.NormalCount, out var expected) &&
+        node.Position == expected;
+
     public string Key => IsChallenge && MainWork is { } challenge ? $"challenge:{challenge.Id}"
         : Activity is { } activity ? $"event:{activity.Id}" : HistoryWork is { AnotherCount: > 0 } split
         ? L.Format($"历史 · NORMAL {split.NormalCount} 关 → ANOTHER {split.AnotherCount} 关") : HistoryWork is { } history ? $"history:{history.Id}" : MainWork is { } work ? $"main:{work.Id}" : $"enemy:{Enemy!.Id}";

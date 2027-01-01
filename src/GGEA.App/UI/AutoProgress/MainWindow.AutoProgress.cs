@@ -228,7 +228,14 @@ public partial class MainWindow
                     await RequireQueueHomeAsync(serial, token, L.Text("未确认主界面，停止作品导航。"));
                     await stageService.OpenWorkTrackAsync(serial, _mainLayout, _stageLayout,
                         _stagePositions, _hardStages, work, token, menu());
-                }, (node, token) => battle.RunAsync(serial, settings, node.Kind, report, token));
+                }, (node, token) =>
+                {
+                    // 末关的延迟奖励只影响这次出击，不能沿用到随后选中的 HARD 1。
+                    var currentBattle = target.WaitForDelayedSeriesReward(node)
+                        ? CreateBattle(progressTemplates with { WaitForDelayedSeriesReward = true }, true)
+                        : battle;
+                    return currentBattle.RunAsync(serial, settings, node.Kind, report, token);
+                });
                 return await runner.RunAsync(new[] { mainWork }, report, ct);
             }
             else

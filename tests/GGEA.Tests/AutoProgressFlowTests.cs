@@ -964,8 +964,9 @@ public sealed partial class AutoProgressFlowTests
             TimeProvider? recoveryTime = null,
             Func<ScreenImage, CancellationToken, Task<bool>>? confirmPreparation = null,
             Func<ScreenImage, CancellationToken, bool>? confirmSelectedNode = null, bool watchEntry = false,
-            bool detectHome = true, ScreenImage? initialPreparation = null)
-            => _service.ExecuteForProgressAsync("test", allowDownload, allowFormation, allowFormation, _templates,
+            bool detectHome = true, ScreenImage? initialPreparation = null, bool waitForDelayedSeriesReward = false)
+            => _service.ExecuteForProgressAsync("test", allowDownload, allowFormation, allowFormation,
+                _templates with { WaitForDelayedSeriesReward = waitForDelayedSeriesReward },
                 timeoutMs: timeout, pollIntervalMs: 1, actionDelayMs: 1, skipWaitTimeoutMs: skipTimeout,
                 confirmHome: detectHome ? token => _homeDetector.IsMainScreenAsync("test", token) : null, ct: ct,
                 requireSeriesCompleteClose: requireSeriesCompleteClose,

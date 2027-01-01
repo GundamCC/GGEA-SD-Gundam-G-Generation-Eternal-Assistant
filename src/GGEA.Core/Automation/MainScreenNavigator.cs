@@ -53,6 +53,7 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         var clock = screens?.Clock ?? TimeProvider.System;
         var gift = activation is null ? null : new GiftResultDialogRecognizer();
         var itemDetail = activation is null ? null : new ItemDetailDialogRecognizer();
+        var seriesOffer = activation is null ? null : new SeriesCompleteOffer();
         var pendingSkip = activation is null ? null : new SkipDialogRecovery();
         var development = activation is null ? null : new DevelopmentDialogRecovery(
             ConfigService.ResolvePath(new AppConfig().DevelopExecuteConfirmTemplate));
@@ -118,6 +119,8 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
             }
             var dialog = await Task.Run<(Roi? Button, string Message)?>(() =>
             {
+                if (seriesOffer?.Observe(frame.Screen, token) is { } offer)
+                    return (offer.Close?.Region, L.Text("恢复主界面时发现系列完成奖励包，点击关闭后重新确认当前页面。"));
                 if (gift?.ObserveRecovery(frame.Screen, token) is { } reward)
                     return (reward.Button?.Region, reward.IsList
                         ? L.Text("已确认礼物页底栏，点击关闭后重新检查主界面。")

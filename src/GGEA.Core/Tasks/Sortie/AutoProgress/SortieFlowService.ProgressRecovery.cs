@@ -1,3 +1,4 @@
+using GGEA.App.Automation;
 using GGEA.App.Vision;
 
 namespace GGEA.App.Tasks;
@@ -28,8 +29,8 @@ public sealed partial class SortieFlowService
             return new(SortiePage.EmptySlots);
         if (MatchIfConfigured(screen, _sortieDownloadTemplatePath, DownloadHintRoi(screen), StageSortieTemplateThreshold) is not null)
             return new(SortiePage.Download);
-        if (_progressClose.Match(screen, templates.SeriesCompleteClose, RecognitionRegions.Resolve(RecognitionRegion.BottomButtons, screen.Width, screen.Height), StageSortieTemplateThreshold, ct) is not null &&
-            (hasReturnEvidence || Find(templates.SeriesCompleteTitle, SeriesCompleteTitleRoi) is not null))
+        if (_progressClose.Match(screen, templates.SeriesCompleteClose, SeriesCompleteOffer.CloseArea, StageSortieTemplateThreshold, ct) is not null &&
+            (hasReturnEvidence && !templates.WaitForDelayedSeriesReward || Find(templates.SeriesCompleteTitle, SeriesCompleteOffer.TitleArea) is not null))
             return new(SortiePage.Reward);
         if (FindProgressOk(screen, ct) is not null) return new(SortiePage.StoryOk);
         // 准备页的两项专属证据优先于导航标题和通用按钮，不能再交回选关节点读取。

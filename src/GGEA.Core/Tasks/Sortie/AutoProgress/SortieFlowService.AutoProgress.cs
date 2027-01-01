@@ -61,6 +61,7 @@ public sealed partial class SortieFlowService
         var seriesCloseAttempts = 0;
         var seriesCloseRetryLimit = 3;
         var seriesCloseWaitReported = false;
+        long? delayedSeriesRewardUntil = null;
         var downloadAccepted = false;
         // 连续可见的 MENU 只尝试打开一次；SKIP 未出现只能结束局部观察，不能结束关卡或阻塞其他识别。
         var menuAttempted = false;
@@ -88,6 +89,18 @@ public sealed partial class SortieFlowService
             await _automation.TapAsync(serial, match.CenterX, match.CenterY, ct);
             _log.Info($"自动推图识别到{label}，点击 ({match.CenterX},{match.CenterY})");
             await Task.Delay(Math.Max(1, actionDelayMs), ct);
+        }
+
+        // G 复国最后一个 NORMAL 会短暂露出 HARD 1 再显示奖励包。仅在已看到返回页后
+        // 留出一次观察时间；若没有弹包，仍须从新帧确认选关页，不能凭等待结束计为完成。
+        async Task<bool> WaitForDelayedRewardAsync()
+        {
+            if (!templates.WaitForDelayedSeriesReward || seriesCloseAttempts > 0) return false;
+            var now = ProgressRoundTick();
+            delayedSeriesRewardUntil ??= Math.Min(deadline, now + GameTiming.RecognitionIntervalMs);
+            if (now >= delayedSeriesRewardUntil.Value) return false;
+            await Task.Delay(Math.Clamp(pollIntervalMs, 1, GameTiming.ConfirmationIntervalMs), ct);
+            return true;
         }
 
         ScreenImage? pendingFrame = null;
@@ -178,6 +191,8 @@ public sealed partial class SortieFlowService
 
                 if (observed.Page is SortiePage.Stage or SortiePage.MainStage or SortiePage.Home or SortiePage.Preparation)
                 {
+                    if (observed.Page == SortiePage.Stage && (returnEvidence || skippedEndingStory) &&
+                        await WaitForDelayedRewardAsync()) continue;
                     // 最后 NORMAL 的奖励包不能被恢复跳过；准备页则仍可返回原编制会话重试未生效的出击。
                     if (observed.Page != SortiePage.Preparation && requireSeriesCompleteClose && seriesCloseAttempts == 0)
                         _log.Info("恢复仍须等待并关闭最后 NORMAL 的系列奖励包，不能直接略过此步骤。");
@@ -229,9 +244,9 @@ public sealed partial class SortieFlowService
 
             // 游戏可跳过故事/选择关卡按钮直接展示系列奖励包；同帧专属标题与关闭按钮授权该返回分支。
             var close = _progressClose.Match(screen, templates.SeriesCompleteClose,
-                RecognitionRegions.Resolve(RecognitionRegion.BottomButtons, screen.Width, screen.Height), StageSortieTemplateThreshold, ct);
-            if (close is not null && (returnEvidence ||
-                Find(screen, templates.SeriesCompleteTitle, SeriesCompleteTitleRoi) is not null))
+                SeriesCompleteOffer.CloseArea, StageSortieTemplateThreshold, ct);
+            if (close is not null && (returnEvidence && !templates.WaitForDelayedSeriesReward ||
+                Find(screen, templates.SeriesCompleteTitle, SeriesCompleteOffer.TitleArea) is not null))
             {
                 watchdog.Observe(SortiePage.Reward);
                 if (seriesCloseAttempts >= seriesCloseRetryLimit)
@@ -327,6 +342,7 @@ public sealed partial class SortieFlowService
 
             if (canConfirmReturn && (returnEvidence || skippedEndingStory) && IsProgressStageReady(screen, ct, confirmSelectedNode))
             {
+                if (await WaitForDelayedRewardAsync()) continue;
                 _log.Info(stageTitle.Recognize(screen, ct)
                     ? "自动推图已返回选择关卡页面，读取游戏当前选中的关卡。"
                     : "选关标题暂未识别，已通过实际入口或选中关卡确认返回。");

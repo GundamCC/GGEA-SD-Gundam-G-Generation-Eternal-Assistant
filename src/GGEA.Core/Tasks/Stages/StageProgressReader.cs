@@ -251,8 +251,11 @@ public sealed class StageProgressReader(AutomationService automation, IStageNode
         if (nodes is not StageNodeRecognizer { IsMainTrack: true }) return null;
         var sent = false;
         var clear = new SeriesClearReward();
+        var offer = new SeriesCompleteOffer();
         return async screen =>
         {
+            // 结算交回选关后仍可能补弹限时奖励包，不能隔着弹窗拼接前后两帧的关卡证据。
+            if (await offer.HandleAsync(serial, screen, automation, ct)) return true;
             var reward = await clear.HandleAsync(serial, screen, automation.GlobalScreens, ct);
             if (reward != GlobalScreenResult.None)
             {

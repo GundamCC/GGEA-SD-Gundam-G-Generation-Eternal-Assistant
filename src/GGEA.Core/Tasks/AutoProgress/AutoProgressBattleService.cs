@@ -99,12 +99,14 @@ public sealed class AutoProgressBattleService
         if (!preparationAlreadyOpened)
         {
             var hardPreparation = kind is WorkStageKind.Hard or WorkStageKind.Expert && _watchTemplate is not null;
+            var offer = hardPreparation && !_formation.IsChallenge ? new SeriesCompleteOffer() : null;
             report(L.Text("正在确认本关入口…"));
             var entry = await _automation.WaitForImageAsync(serial, L.Text("出击准备、出击或观看入口"), wait, ct,
                 matchTarget: async (screen, token) =>
                 {
                     directEntry = false;
                     watchEntry = false;
+                    if (offer is not null && await offer.HandleAsync(serial, screen, _automation, token)) return null;
                     var preparation = hardPreparation
                         ? await Task.Run(() => _entryButtons.MatchBlueLabel(screen, _preparationTemplate, EntryRoi, wait.Threshold, token), token)
                         : await MatchEntryAsync(screen, _preparationTemplate, wait, token);
@@ -129,6 +131,8 @@ public sealed class AutoProgressBattleService
                     return watch;
                 });
             if (entry is null) return new(false, L.Text("关卡入口尚未就绪或画面仍在变化，已停止本关，请检查游戏画面。"));
+            if (offer?.CloseSent == true)
+                return new(false, L.Text("关闭系列完成奖励包后仍在选关页，需重新确认当前关卡。"), ResumeRequested: true);
             report(watchEntry ? L.Text("已识别观看入口，点击观看并等待底部执行按钮…")
                 : directEntry ? L.Text("已识别关卡直接出击入口，点击出击并检查执行确认…") : L.Text("已识别出击准备入口，进入准备页检查部队…"));
             await _automation.TapAsync(serial, entry.CenterX, entry.CenterY, ct);
@@ -165,7 +169,17 @@ public sealed class AutoProgressBattleService
         {
             ct.ThrowIfCancellationRequested();
             // 两队皆空时游戏不一定弹出空位警告；检查与编制必须发生在出击点击之前。
-            var preflight = await _formation.PrepareForSortieAsync(serial, settings, session, report, ct);
+            FormationPreflightResult preflight;
+            try
+            {
+                preflight = await _formation.PrepareForSortieAsync(serial, settings, session, report, ct);
+            }
+            catch (PreparationReturnedToStageException ex) when (attempt == 0 && !preparationAlreadyOpened && !_formation.IsChallenge)
+            {
+                // 只有这次尚未发出实际出击。沿用作品恢复次数上限，不计战斗，也不重放入口。
+                report(ex.Message);
+                return new(false, ex.Message, ResumeRequested: true);
+            }
             if (preflight == FormationPreflightResult.NoUnits)
                 return new(false, _formation.RosterFailure(session));
             var (screen, sortie) = await _formation.WaitForPreparationAsync(serial, ct);

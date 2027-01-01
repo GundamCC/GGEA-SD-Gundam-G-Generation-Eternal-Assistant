@@ -11,6 +11,8 @@ public sealed record AutoProgressFlowTemplates(
     public string? EventAttemptHint { get; init; }
     public bool Challenge { get; init; }
     public bool ChallengeHiddenBattle { get; init; } = true;
+    // 仅本场普通主线末关使用。BOSS 仍须实际关闭奖励包才能交回队列。
+    internal bool WaitForDelayedSeriesReward { get; init; }
 
     /// <summary>统一解析随包资源路径，测试可注入隔离素材。</summary>
     public static AutoProgressFlowTemplates FromDefaults()
