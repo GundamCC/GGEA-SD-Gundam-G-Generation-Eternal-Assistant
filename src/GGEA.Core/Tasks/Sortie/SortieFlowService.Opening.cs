@@ -172,7 +172,7 @@ public sealed partial class SortieFlowService
         else
             _log.Info("当前画面未识别到二倍速双箭头，暂不切换速度");
 
-        // 返回最新截图尺寸，供未命中 TAP TO NEXT 的分支精确点击画面中央。
+        // 交给调用方检查是否已转入结算，不在未知画面补点。
         return (speedScreen, null);
     }
 

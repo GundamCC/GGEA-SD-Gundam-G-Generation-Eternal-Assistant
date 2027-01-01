@@ -8,7 +8,12 @@ namespace GGEA.App.Tasks;
 
 /// <summary>完成仅表示已走完结算；返回主界面/主要关卡时明确要求重入作品，选关页则原地继续。</summary>
 public sealed record AutoProgressBattleResult(bool Completed, string Message, bool NeedsWorkNavigation = false,
-    bool ResumeRequested = false);
+    bool ResumeRequested = false)
+{
+    // 送出出击后的重新选关必须核对原关，不能与尚未点击时的导航重试共享消费权限。
+    internal bool VerifyAfterSortie { get; init; }
+    internal bool KeepScreen { get; init; }
+}
 
 /// <summary>推图准备、出击前空槽检查与编制恢复桥接；复用原流程处理弹窗、取消、下载及战斗。</summary>
 public sealed class AutoProgressBattleService
@@ -85,7 +90,7 @@ public sealed class AutoProgressBattleService
         Action<string> report, CancellationToken ct, bool preparationAlreadyOpened = false, AutoFormationSession? initialFormation = null)
     {
         settings = settings.Snapshot();
-        // EXPERT 只有系列部队。仅限制当前关的快照，空位、地形和恢复重试共用相同权限。
+        // 主线 EXPERT 的两个系列栏共用系列部队权限。仅限制当前关的快照，保留普通关和挑战的独立权限。
         if (kind == WorkStageKind.Expert)
         {
             settings.AdjustFreeTeam = false;
@@ -161,7 +166,7 @@ public sealed class AutoProgressBattleService
         // 历史首关会话由作品流程持有，跨导航恢复保留两队确认记录；当前选择须重新确认。
         var session = kind == WorkStageKind.Expert ? new AutoFormationSession { SeriesOnly = true }
             : initialFormation ?? new AutoFormationSession();
-        session.CurrentTeam = session.SeriesOnly ? FormationTeam.Series : null;
+        session.CurrentTeam = null;
         if (initialFormation is not null && !session.SeriesOnly)
             await _formation.InitializeBothTeamsAsync(serial, settings, session, report, ct);
         // 每个问题每支部队至多编制一次，最多四次修复及第五次出击，不会无限重试。
@@ -170,6 +175,7 @@ public sealed class AutoProgressBattleService
             ct.ThrowIfCancellationRequested();
             // 两队皆空时游戏不一定弹出空位警告；检查与编制必须发生在出击点击之前。
             FormationPreflightResult preflight;
+            ProgressTrace.Stage("formation", kind.ToString());
             try
             {
                 preflight = await _formation.PrepareForSortieAsync(serial, settings, session, report, ct);
@@ -187,6 +193,7 @@ public sealed class AutoProgressBattleService
                 initialFormation is null && kind is WorkStageKind.Normal or WorkStageKind.Boss;
             report(L.Text("已确认出击前编制检查与准备页，点击出击并按设置处理后续提示…"));
             await _automation.TapAsync(serial, sortie.CenterX, sortie.CenterY, ct);
+            ProgressTrace.Stage("opening", kind.ToString());
             // 只在本关确认过自动编制后回退为允许空位出击；不改写保存设置，也不改变地形策略。
             var allowEmptySlots = settings.EmptySlotAction == FormationIssueAction.ContinueSortie || session.Adjusted.Count > 0;
             var result = await _executeSortie(
@@ -227,11 +234,16 @@ public sealed class AutoProgressBattleService
             : Task.Run(() => _entryButtons.Match(screen, path, wait.Roi!.Value, wait.Threshold, ct), ct);
 
     /// <summary>各类入口复用原结算规则；点击按钮或跳过编制都不能代表本关已完成。</summary>
-    private static AutoProgressBattleResult? ObservedResult(SortieFlowResult result)
+    internal static AutoProgressBattleResult? ObservedResult(SortieFlowResult result)
         => result switch
         {
-            SortieFlowResult.ProgressResumePreparation =>
+            SortieFlowResult.ProgressExitUnconfirmed =>
+                new(false, L.Text("已点击出击准备页的返回按钮，仍未确认选关页。已停止推图并保留画面，未再次点击。"))
+                { KeepScreen = true },
+            SortieFlowResult.ProgressResumePreparation or SortieFlowResult.ProgressPreparationStalled =>
                 new(false, L.Text("游戏仍在出击准备页，未能确认本关结果，已停止本关。请检查部队和出击条件。")),
+            SortieFlowResult.TapToNextTimeout =>
+                new(false, L.Text("出击后未确认开场、战斗或结算，已停止本关，未重复出击。")),
             SortieFlowResult.Stalled =>
                 new(false, L.Text("连续两次 2 分钟检查仍无正常流程进展，已停止自动推图并保留当前画面。")),
             SortieFlowResult.ProgressStageCompleted =>
@@ -240,7 +252,8 @@ public sealed class AutoProgressBattleService
                 new(true, L.Text("已返回主界面或主要关卡，需要重入当前作品核对进度。"), NeedsWorkNavigation: true),
             SortieFlowResult.ProgressResumeStage or SortieFlowResult.ProgressResumeWork =>
                 new(false, L.Text("已回到导航页，本次出击的结果未确认。"),
-                    NeedsWorkNavigation: result == SortieFlowResult.ProgressResumeWork),
+                    NeedsWorkNavigation: result == SortieFlowResult.ProgressResumeWork, ResumeRequested: true)
+                { VerifyAfterSortie = true },
             _ => null
         };
 }

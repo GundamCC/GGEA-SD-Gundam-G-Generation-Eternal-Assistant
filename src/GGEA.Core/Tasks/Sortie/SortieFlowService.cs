@@ -156,6 +156,7 @@ public sealed partial class SortieFlowService
         if (!forAutoProgress) _log.Info("已点击首轮出击，开始检查编制、下载、开场、战斗和结算页面。");
         // 首轮刷本和 HARD 推图共用一次加载预算，处理弹窗或重复看到准备页都不重新计时。
         var startedAt = recovery.Clock.GetTimestamp();
+        var preparation = forAutoProgress && !challenge ? new ProgressPreparationWatch(_automation, recoveryTimeProvider) : null;
         long ElapsedMs() => (long)recovery.Clock.GetElapsedTime(startedAt).TotalMilliseconds;
         long nextProgressMs = 15_000;
         ScreenImage? last = null;
@@ -177,6 +178,7 @@ public sealed partial class SortieFlowService
             // 同一帧先检查失败/AP 不足，再识别地形、空位、下载与 TAP TO NEXT。
             // 下载按钮仅在下载提示命中后匹配，避免其它页面的相似按钮触发下载流程。
             var screen = await _automation.CaptureSortieScreenAsync(serial, ct);
+            preparation?.BeginFrame();
             // 卡顿时新截图可能与上一张战斗画面逐像素相同。只复用无开场提示的观察，
             // 任何像素变化都重新识别，不能漏掉仅出现一帧的 TAP TO NEXT。
             var unchangedBattle = controls && openingFrames > 0 && last is not null &&
@@ -201,6 +203,7 @@ public sealed partial class SortieFlowService
             // 弹窗可能在设备卡顿时残留。地形和空位可依次出现，本次出击每种只确认一次。
             if (terrainHint is not null)
             {
+                ProgressTrace.Stage("dialog", "terrain");
                 pendingDialog = "地形适性提示";
                 openingFrames = 0;
                 if (terrainConfirmed) continue;
@@ -222,6 +225,7 @@ public sealed partial class SortieFlowService
             // 空位出击提示：按设置点击对话框的出击或取消。
             if (emptySlotHint is not null)
             {
+                ProgressTrace.Stage("dialog", "empty-slots");
                 pendingDialog = "编制空位提示";
                 openingFrames = 0;
                 if (emptySlotConfirmed) continue;
@@ -243,6 +247,7 @@ public sealed partial class SortieFlowService
             // 下载提示命中后才识别下载/取消按钮，并按设置处理。
             if (downloadHint is not null)
             {
+                ProgressTrace.Stage("download");
                 pendingDialog = "下载提示";
                 var dialog = _downloadDialogService.Recognize(screen);
                 if (!allowDownload)
@@ -290,13 +295,21 @@ public sealed partial class SortieFlowService
             // 卡顿可能跳过开场帧。已看到结算时，HARD 也不能再等待或走画面中央的回退点击。
             if (!unchangedBattle && tapToNext is null && IsSettlementPage(screen, forAutoProgress))
             {
-                _log.Info(forAutoProgress ? "HARD 出击后已识别到结算页面，开始处理本轮结算。" : "首轮出击后已识别到结算页面，开始处理本轮结算。");
+                ProgressTrace.Stage("settlement");
+                _log.Info(forAutoProgress ? "推图出击后已识别到结算页面，开始处理本轮结算。" : "首轮出击后已识别到结算页面，开始处理本轮结算。");
                 return await CompleteRound(settlementReady: true);
+            }
+            if (tapToNext is null && preparation?.Observe(screen, ct) == true)
+            {
+                controls = false;
+                openingFrames = 0;
+                if (preparation.Stalled) return await PreparationStalledAsync(serial, screen);
+                continue;
             }
             var elapsed = ElapsedMs();
             if (tapToNext is null && elapsed >= nextProgressMs && elapsed < downloadDetectTimeoutMs)
             {
-                var action = forAutoProgress ? "HARD 推图" : "自动刷本首轮";
+                var action = forAutoProgress ? "自动推图" : "自动刷本首轮";
                 var current = IsFarmPreparation(screen, recovery, ct) ? "仍在出击准备页，不重复出击" : "等待开场";
                 _log.Info($"{action}已发送出击，{current}（已等待 {elapsed / 1000}s，上限 {downloadDetectTimeoutMs / 1000}s）。");
                 nextProgressMs = elapsed + 15_000;
@@ -304,68 +317,40 @@ public sealed partial class SortieFlowService
             // HARD 等待开场提示时也可能先看到已开启的图标，后续灰帧不能覆盖这次观察。
             if (tapToNext is null)
                 controls = unchangedBattle || ObserveBattleControls(screen, recovery, allowClosedAuto: true);
-            if (!forAutoProgress)
+            // 复用首轮战斗控件判断。开场可能只出现一次，也可能已进入战斗或结算。
+            // 等待的是开场遮罩，不会在确认已战斗后继续等满两分钟或点击地图中央。
+            if (tapToNext is null)
             {
-                if (tapToNext is null)
+                if (controls || openingFrames > 0) openingFrames++;
+                if (openingFrames < OpeningObservationFrames || !controls)
                 {
-                    if (controls || openingFrames > 0) openingFrames++;
-                    if (openingFrames < OpeningObservationFrames || !controls)
-                    {
-                        if (openingFrames is > 0 and < OpeningObservationFrames)
-                            delay = Math.Min(delay, GameTiming.ConfirmationIntervalMs);
-                        continue;
-                    }
-                    recovery.Watchdog.Observe(SortiePage.Battle);
-                    _log.Info("首轮出击后已确认 AUTO 和速度控件，开始配置战斗并等待结算。");
+                    if (openingFrames is > 0 and < OpeningObservationFrames)
+                        delay = Math.Min(delay, GameTiming.ConfirmationIntervalMs);
+                    continue;
                 }
-                var configured = await ConfigureAndAdvanceOpeningAsync(serial, tapToNext, iconClickIntervalMs,
-                    battleIconDelayMs, 0, recovery, ct);
-                if (configured.Terminal is { } farmTerminal) return farmTerminal;
-                return await CompleteRound(configured.SettlementReady);
+                recovery.Watchdog.Observe(SortiePage.Battle);
+                _log.Info("出击后已确认 AUTO 和速度控件，开始配置战斗并等待结算。");
             }
-
-            // TAP TO NEXT 先出现：先完成右上角按钮配置，再点击提示开始战斗。
-            if (tapToNext is not null)
-            {
-                var configured = await ConfigureBattleIconsAsync(serial, iconClickIntervalMs, battleIconDelayMs, recovery, ct);
-                if (configured.Terminal is { } configurationTerminal) return configurationTerminal;
-                // 按钮配置完成后等待画面稳定（默认 0.8 秒）再点击，避免点击无效。
-                await Task.Delay(Math.Max(1, tapToNextClickDelayMs), ct);
-                await _automation.TapAsync(serial, tapToNext.CenterX, tapToNext.CenterY, ct);
-                _log.Info($"已点击 TAP TO NEXT: ({tapToNext.CenterX},{tapToNext.CenterY})");
-                return await CompleteRound();
-            }
+            var configured = await ConfigureAndAdvanceOpeningAsync(serial, tapToNext, iconClickIntervalMs,
+                battleIconDelayMs, forAutoProgress ? tapToNextClickDelayMs : 0, recovery, ct);
+            if (configured.Terminal is { } configTerminal) return configTerminal;
+            return await CompleteRound(configured.SettlementReady);
         }
 
         ct.ThrowIfCancellationRequested();
         if (attemptDialog.Visible) pendingDialog = "活动次数确认";
         if (recovery.StoryPlayback is { Deadline: not null, Closed: false }) pendingDialog = "故事播放设定";
-        // 已确认仍在准备页或弹窗时，HARD 也不能用战斗中的中央点击来兜底。
+        // 未知画面不提供任何点击权限。已见明确的准备页也不能靠中央点击或重发出击解决。
         var stillPreparing = pendingDialog is null && !controls && last is not null && IsFarmPreparation(last, recovery, ct);
-        if (!forAutoProgress || pendingDialog is not null || stillPreparing)
+        var task = forAutoProgress ? "自动推图" : "自动刷本首轮";
+        var observation = pendingDialog ?? (stillPreparing ? "仍在出击准备页" : controls ? "战斗控件已出现" : "未确认开场");
+        if (last is not null)
         {
-            var action = forAutoProgress ? "HARD 推图" : "自动刷本首轮";
-            var observation = pendingDialog ?? (stillPreparing ? "仍在出击准备页" : controls ? "战斗控件已出现" : "未确认开场");
-            if (last is not null)
-            {
-                await _automation.RecognitionEvidence.SaveContextAsync(forAutoProgress ? "hard-opening" : "farm-opening", serial, last,
-                    new { step = "等待开场、战斗或结算", observation, timeoutMs = downloadDetectTimeoutMs, sortieSent = true });
-            }
-            _log.Warn($"{action}出击后 {downloadDetectTimeoutMs}ms 内未确认开场、战斗或结算，最后观察到「{observation}」。停止本关，不重复出击。");
-            return SortieFlowResult.TapToNextTimeout;
+            await _automation.RecognitionEvidence.SaveContextAsync(forAutoProgress ? "hard-opening" : "farm-opening", serial, last,
+                new { step = "等待开场、战斗或结算", observation, timeoutMs = downloadDetectTimeoutMs, sortieSent = true });
         }
-        _log.Warn(
-            $"点击出击后 {downloadDetectTimeoutMs}ms 内未识别到地形、空位、AP 不足、下载提示或 TAP TO NEXT，" +
-            "开始配置战斗图标，并点击画面中央进入战斗");
-        var (battleScreen, terminal) = await ConfigureBattleIconsAsync(serial, iconClickIntervalMs, battleIconDelayMs, recovery, ct);
-        if (terminal is { } fallbackTerminal) return fallbackTerminal;
-        var centerX = battleScreen.Width / 2;
-        var centerY = battleScreen.Height / 2;
-        await _automation.TapAsync(serial, centerX, centerY, ct);
-        _log.Info($"未识别到 TAP TO NEXT，已点击画面中央开始战斗: ({centerX},{centerY})");
-
-        // 中央点击与 TAP TO NEXT 点击具有相同语义：从此处统一执行正常战斗收尾流程。
-        return await CompleteRound();
+        _log.Warn($"{task}出击后 {downloadDetectTimeoutMs}ms 内未确认开场、战斗或结算，最后观察到「{observation}」。停止本关，不重复出击。");
+        return SortieFlowResult.TapToNextTimeout;
     }
 
     /// <summary>

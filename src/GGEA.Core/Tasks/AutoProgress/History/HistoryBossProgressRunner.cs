@@ -31,7 +31,7 @@ public sealed class HistoryBossProgressRunner(
             report(L.Format($"历史作品 {work}：推进 BOSS 第 {order}/6 关（由低到高）…"));
             var result = await battle(order, ct);
             ct.ThrowIfCancellationRequested();
-            if (!result.Completed) return new(false, 0, completed, result.Message);
+            if (!result.Completed) return new(false, 0, completed, result.Message) { KeepScreen = result.KeepScreen };
             completed++;
             var (after, _) = await PageObservation.ConfirmAsync(await read(order, ct), () => read(order, ct),
                 (node, _) => Task.FromResult(node.Order == order && node.State == FierceEnemyProgressState.Passed),

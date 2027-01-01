@@ -489,7 +489,8 @@ public sealed partial class AutoProgressFlowTests
     [InlineData(true)]
     public async Task Recovery_UnknownOrPendingReward_StopsAfterTwoIntervals(bool pendingReward)
     {
-        using var scene = new Scene();
+        // 巡查时钟每次跳过两分钟。总预算按回放帧推进，避免 Debug 的全图否定匹配耗掉巡查次数。
+        using var scene = new Scene(replayFrameMs: 500);
         var clock = new ManualProgressTime();
         scene.Steps(pendingReward ? scene.Frame(("title", 200, 20)) : scene.Frame());
         scene.Adb.BeforeScreenshotAsync = (_, _) => { clock.Advance(120); return Task.CompletedTask; };
@@ -504,7 +505,7 @@ public sealed partial class AutoProgressFlowTests
     [Fact]
     public async Task Recovery_HealthyAutoBattle_KeepsWaitingWithoutClicking()
     {
-        using var scene = new Scene();
+        using var scene = new Scene(replayFrameMs: 500);
         var clock = new ManualProgressTime();
         var battle = scene.Frame(("auto_all", 1425, 10));
         var story = scene.Frame(("story", 1500, 930));

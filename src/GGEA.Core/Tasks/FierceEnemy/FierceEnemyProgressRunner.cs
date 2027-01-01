@@ -47,7 +47,7 @@ public sealed class FierceEnemyProgressRunner(
             report(L.Format($"强敌来袭：{name} / {next}，复核挑战按钮后出击…"));
             var result = await battle(next.Value, ct);
             ct.ThrowIfCancellationRequested();
-            if (!result.Completed) return new(false, 0, completed, result.Message);
+            if (!result.Completed) return new(false, 0, completed, result.Message) { KeepScreen = result.KeepScreen };
             last = next;
             completed++;
         }

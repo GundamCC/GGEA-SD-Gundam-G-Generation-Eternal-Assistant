@@ -5,7 +5,7 @@ using OpenCvSharp;
 
 namespace GGEA.App.Automation;
 
-/// <summary>只观察挑战出击准备页。能否补点还须由出击流程独立核实本关 AP 和操作历史。</summary>
+/// <summary>区分零 AP 挑战准备页和带 AP 的出击准备页。只有挑战流程可取得零 AP 的出击坐标。</summary>
 internal sealed class ChallengePreparationPage
 {
     private readonly TemplateMatcher _matcher = new();
@@ -26,40 +26,62 @@ internal sealed class ChallengePreparationPage
     internal bool ShowsCost(ScreenImage frame, CancellationToken ct)
         => Match(frame, _paid.Value, SortieArea, ct) is not null;
 
+    // 异常退出与出击是不同权限。确认带 AP 的页面只返回身份，绝不借此重发出击。
+    internal bool IsApPreparation(ScreenImage frame, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return frame is { Width: 1920, Height: 1080 } &&
+            Match(frame, _paid.Value, SortieArea, ct, requireAp: true) is not null && HasFormation(frame, ct);
+    }
+
     internal TemplateMatchResult? Read(ScreenImage frame, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (frame is not { Width: 1920, Height: 1080 }) return null;
         var sortie = Match(frame, _sortie.Value, SortieArea, ct);
         if (sortie is null || !HasEmptyCostArea(frame, sortie)) return null;
-        var formation = Match(frame, _formation.Value, new(1132, 954, 288, 113), ct);
-        return formation is not null && StageEntryButtonRecognizer.HasEnabledBlueFill(frame, formation) ? sortie : null;
+        return HasFormation(frame, ct) ? sortie : null;
     }
 
-    private TemplateMatchResult? Match(ScreenImage frame, TemplateImages? images, Roi area, CancellationToken ct)
+    private bool HasFormation(ScreenImage frame, CancellationToken ct)
+        => Match(frame, _formation.Value, new(1132, 954, 288, 113), ct) is { } formation &&
+            StageEntryButtonRecognizer.HasEnabledBlueFill(frame, formation);
+
+    private TemplateMatchResult? Match(ScreenImage frame, TemplateImages? images, Roi area, CancellationToken ct,
+        bool requireAp = false)
         => images?.Match(template =>
         {
             if (template.Width < 80 || template.Height < 40) return null;
             var hit = _matcher.Match(frame.Bgra, frame.Width, frame.Height, template.Bgra,
                 template.Width, template.Height, .90, area, ct: ct);
-            return hit is not null && HasBrightLabel(frame, hit, template) ? hit : null;
+            if (hit is null) return null;
+            // 两行按钮的出击文字在中心上方，左下角复核 AP 图标，避开右侧会随活动变化的消耗数。
+            if (requireAp && (template.Width < 166 || template.Height < 88 ||
+                !MatchesPatch(frame, hit, template, new Rect(template.Width / 2 - 83, template.Height / 2 - 6, 44, 50))))
+                return null;
+            return HasBrightLabel(frame, hit, template, requireAp ? -20 : 0) ? hit : null;
         }, ct);
 
-    private static bool HasBrightLabel(ScreenImage frame, TemplateMatchResult hit, ScreenImage template)
+    private static bool HasBrightLabel(ScreenImage frame, TemplateMatchResult hit, ScreenImage template, int offsetY)
     {
         // 按钮外框与底色高度相似，必须在原位置读到居中的文字。相关性不随变暗降低，独立排除遮罩。
         var white = 0;
-        for (var y = hit.CenterY - 20; y < hit.CenterY + 20; y++)
+        for (var y = hit.CenterY + offsetY - 20; y < hit.CenterY + offsetY + 20; y++)
         for (var x = hit.CenterX - 40; x < hit.CenterX + 40; x++)
         {
             var i = (y * frame.Width + x) * 4;
             if (frame.Bgra[i] >= 220 && frame.Bgra[i + 1] >= 220 && frame.Bgra[i + 2] >= 220) white++;
         }
-        if (white < 150) return false;
+        return white >= 150 && MatchesPatch(frame, hit, template,
+            new Rect(template.Width / 2 - 40, template.Height / 2 + offsetY - 20, 80, 40));
+    }
+
+    private static bool MatchesPatch(ScreenImage frame, TemplateMatchResult hit, ScreenImage template, Rect patch)
+    {
         using var source = Mat.FromPixelData(frame.Height, frame.Width, MatType.CV_8UC4, frame.Bgra);
         using var reference = Mat.FromPixelData(template.Height, template.Width, MatType.CV_8UC4, template.Bgra);
-        using var actual = source[new Rect(hit.CenterX - 40, hit.CenterY - 20, 80, 40)];
-        using var label = reference[new Rect(template.Width / 2 - 40, template.Height / 2 - 20, 80, 40)];
+        using var actual = source[new Rect(hit.X + patch.X, hit.Y + patch.Y, patch.Width, patch.Height)];
+        using var label = reference[patch];
         using var gray = actual.CvtColor(ColorConversionCodes.BGRA2GRAY);
         using var expected = label.CvtColor(ColorConversionCodes.BGRA2GRAY);
         return TemplateMatcher.MatchesFixedTexture(gray, expected, .90);

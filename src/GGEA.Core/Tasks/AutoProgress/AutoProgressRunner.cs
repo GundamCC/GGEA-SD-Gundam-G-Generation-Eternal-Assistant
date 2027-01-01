@@ -7,7 +7,10 @@ using GGEA.App.Vision;
 namespace GGEA.App.Tasks;
 
 /// <summary>队列结果同时区分已完成作品和本次成功战斗数，不能把部分完成报告为全部完成。</summary>
-public sealed record AutoProgressResult(bool Completed, int CompletedWorks, int CompletedStages, string Message);
+public sealed record AutoProgressResult(bool Completed, int CompletedWorks, int CompletedStages, string Message)
+{
+    internal bool KeepScreen { get; init; }
+}
 
 /// <summary>跟随游戏当前选择推进作品队列；编号观察用于记录和终点确认，不作为出击入口的前置条件。</summary>
 public sealed class AutoProgressRunner
@@ -17,6 +20,11 @@ public sealed class AutoProgressRunner
     {
         public int CompletedWorks;
         public int CompletedStages;
+        public void Credit()
+        {
+            CompletedStages++;
+            ProgressTrace.Stage("stage-confirmed");
+        }
         public AutoProgressResult Failed(string message) => new(false, CompletedWorks, CompletedStages, message);
     }
 
@@ -91,6 +99,8 @@ public sealed class AutoProgressRunner
         }
     }
 
+    private static string UnconfirmedSortie => L.Text("已返回选关页，但未确认原关已通过或已推进到下一关。为避免重复消耗 AP，已停止本关。");
+
     private static string ProgressTimeout(HardStageEntry work, StageNodeRecognition node)
     {
         if (work.IncludeExpert && node.Kind == WorkStageKind.Hard && node.Number == work.HardCount && node.HasPassed)
@@ -123,6 +133,7 @@ public sealed class AutoProgressRunner
             var lastObservation = StageNodeRecognition.Unidentified;
             // 只记录本作品最近一次成功结算的已知节点；未知编号或失败战斗不提供推进依据。
             WorkStagePosition? lastBattlePosition = null;
+            WorkStagePosition? unconfirmedSortie = null;
             for (var visit = 0; visit <= total + 3;)
             {
                 ct.ThrowIfCancellationRequested();
@@ -131,7 +142,7 @@ public sealed class AutoProgressRunner
                 if (visit > 0 && needsWorkNavigation && _restoreWork is not null && await _restoreWork(work, ct))
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (lastBattlePosition is not null && creditedPositions.Add(lastBattlePosition)) progress.CompletedStages++;
+                    if ((unconfirmedSortie ?? lastBattlePosition) is { } settled && creditedPositions.Add(settled)) progress.Credit();
                     progress.CompletedWorks++; finished = true;
                     report(L.Format($"作品 {work.Work} 恢复后已确认关卡攻略度 100%。"));
                     break;
@@ -145,16 +156,17 @@ public sealed class AutoProgressRunner
                 }
                 // 战斗返回的页面证据决定是否重入；识别失败不能触发每关回主界面的隐式兜底。
                 var readStarted = ActiveTickCount();
+                ProgressTrace.Stage(unconfirmedSortie is null ? "selection" : "verify-sortie", work.Work);
                 var readDeadline = progressDeadline ?? readStarted + ProgressTimeoutMs;
                 var node = needsWorkNavigation ? await _openWork(work, ct) : await ReadUntilAsync(work, readDeadline, ct);
                 ct.ThrowIfCancellationRequested();
                 // 同步识别可能越过截止点才返回。迟到的画面仅供诊断，不能授权出击。
                 if (node is null || !needsWorkNavigation && ActiveTickCount() > readDeadline)
-                    return progress.Failed(ProgressTimeout(work, node ?? lastObservation));
+                    return progress.Failed(unconfirmedSortie is not null ? UnconfirmedSortie : ProgressTimeout(work, node ?? lastObservation));
                 if (work.Track == HistoryTrack.Normal && node.NextTrackUnlocked)
                 {
                     // 解锁可以迟于战斗返回。只结算本轨道，整部作品仍需 ANOTHER 和总览复核。
-                    if (lastBattlePosition is not null && creditedPositions.Add(lastBattlePosition)) progress.CompletedStages++;
+                    if ((unconfirmedSortie ?? lastBattlePosition) is { } unlocked && creditedPositions.Add(unlocked)) progress.Credit();
                     progress.CompletedWorks++;
                     finished = true;
                     report(L.Format($"作品 {work.Work} 已确认 NORMAL 通关，继续 ANOTHER。"));
@@ -169,11 +181,30 @@ public sealed class AutoProgressRunner
                 var known = node.State is WorkStageNodeState.Incomplete or WorkStageNodeState.Completed or WorkStageNodeState.Cleared &&
                     position is not null && node.Number is int value &&
                     WorkStageSequencePlanner.TryGetPosition(work, node.Kind, value, out var expected) && expected == position;
+                // 未见结算就退回选关时，连 NEXT 也不能授权重试原关。只接纳本关已过或已选中相邻下一关。
+                // 回到旧关、跳到末关或编号不清均保留原关，不能借重新导航绕过该保护。
+                if (unconfirmedSortie is { } pending)
+                {
+                    var advanced = known && (position == pending && node.HasPassed ||
+                        position!.OverallIndex == pending.OverallIndex + 1);
+                    if (!advanced)
+                    {
+                        progressDeadline ??= (needsWorkNavigation ? ActiveTickCount() : readStarted) + ProgressTimeoutMs;
+                        needsWorkNavigation = false;
+                        lastObservation = node;
+                        if (!await GameTiming.WaitForNextObservationAsync(progressDeadline.Value, 1000, ct, ActiveTickCount()))
+                            return progress.Failed(UnconfirmedSortie);
+                        continue;
+                    }
+                    lastBattlePosition = pending;
+                    unconfirmedSortie = null;
+                    progressDeadline = null;
+                }
                 // 返回选关页只结束本场流程。游戏已推进，或原节点已有通关标记，才核销上一关。
                 if (lastBattlePosition is { } previous && known &&
                     (position!.OverallIndex > previous.OverallIndex || position == previous && node.HasPassed) &&
                     creditedPositions.Add(previous))
-                    progress.CompletedStages++;
+                    progress.Credit();
                 if (includeExpert && (node.NextExpertLocked ||
                     node is { Kind: WorkStageKind.Expert, State: WorkStageNodeState.Locked }))
                     return progress.Failed(L.Text("EXPERT 1 已锁定，已停止出击。请先将全部 NORMAL 和 HARD 关卡达成 COMPLETE。"));
@@ -242,6 +273,7 @@ public sealed class AutoProgressRunner
                         ? L.Format($"记录本轮：{work.Work} / {stageLabel} {node.Number}，准备出击。")
                         : L.Format($"记录本轮：{work.Work} / {stageLabel} {node.Number}（{position!.OverallIndex}/{total}），准备出击。"));
                 visit++;
+                ProgressTrace.Stage("stage-selected", $"{work.Work} / {stageLabel} {node.Number}");
                 var battle = await _runStage(known ? node : StageNodeRecognition.Unidentified, ct);
                 ct.ThrowIfCancellationRequested();
                 // 恢复返回导航页并不能证明上一场通关。保留队列、去重集合及计数，只重新观察当前作品。
@@ -250,11 +282,17 @@ public sealed class AutoProgressRunner
                 {
                     if (++recoveries > 3)
                         return progress.Failed(L.Text("当前作品连续恢复仍无法确认推进，已停止重复尝试。"));
+                    if (battle.VerifyAfterSortie)
+                    {
+                        if (!known) return progress.Failed(UnconfirmedSortie);
+                        unconfirmedSortie = position;
+                        workBattles++;
+                    }
                     needsWorkNavigation = battle.NeedsWorkNavigation;
                     report(L.Format($"恢复当前作品 {work.Work}（{recoveries}/3），保留本次已完成 {progress.CompletedStages} 场记录，重新读取实际进度…"));
                     continue;
                 }
-                if (!battle.Completed) return progress.Failed(battle.Message);
+                if (!battle.Completed) return progress.Failed(battle.Message) with { KeepScreen = battle.KeepScreen };
                 needsWorkNavigation = battle.NeedsWorkNavigation;
                 lastBattlePosition = known ? position : null;
                 workBattles++;

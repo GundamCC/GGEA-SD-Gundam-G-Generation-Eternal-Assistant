@@ -1,11 +1,15 @@
 ﻿# GGEA 本机控制客户端。指定 PID 和设备才能启动或停止任务。
 [CmdletBinding()]
 param(
-    [ValidateSet('list','status','devices','refresh','select','logs','start','stop','pause','resume')][string]$Action = 'list',
+    [ValidateSet('list','status','devices','refresh','select','logs','start','stop','pause','resume',
+        'progress','progressPause','progressResume','progressStop')][string]$Action = 'list',
     [int]$InstanceId,
     [string]$Serial,
     [long]$After = 0,
-    [string]$Session
+    [string]$Session,
+    [string]$RunId,
+    [switch]$IncludeFrame,
+    [long]$AfterFrame = 0
 )
 $ErrorActionPreference = 'Stop'
 
@@ -36,6 +40,17 @@ if ($Action -eq 'list') {
 }
 if ($InstanceId -le 0) { throw '请用 -InstanceId 指定 list 返回的进程 PID' }
 $request = @{action=$Action}
+if ($Action -like 'progress*') {
+    if (!$Serial -or !$Session -or !$RunId) { throw '开发版推图命令需要 -Serial、-Session 和 -RunId，请先用 status 核对。' }
+    $request.pid = $InstanceId
+    $request.serial = $Serial
+    $request.runId = $RunId
+    if ($Action -eq 'progress') {
+        $request.after = $After
+        $request.includeFrame = $IncludeFrame.IsPresent
+        $request.afterFrame = $AfterFrame
+    }
+}
 if ($Action -in 'start','stop','pause','resume','select') {
     if (!$Serial) { throw '请用 -Serial 指定要操作的已选设备' }
     $request.serial = $Serial

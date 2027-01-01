@@ -16,6 +16,11 @@ internal sealed partial class AutomationDevice(AdbService transport) : IAdbServi
     public long ActiveTickCount => PauseGate.ActiveTickCount;
     internal AdbService Transport => transport;
     internal IAdbExecutionObserver? ExecutionObserver { get; set; }
+#if DEBUG
+    // 开发版复用本轮已校验的原图和已发送输入。监控读取不会占用新的设备操作或改变暂停状态。
+    internal event Action<Target, byte[], bool>? ProgressFrame;
+    internal event Action<string, string, int, int>? ProgressInput;
+#endif
 
     // 主窗口执行租约互斥。新操作可采用用户在上次任务结束后选择的新尺寸。
     internal void BeginOperation()
@@ -53,6 +58,9 @@ internal sealed partial class AutomationDevice(AdbService transport) : IAdbServi
         var target = new Target(serial, display, physical, size);
         if (_targets.GetOrAdd(serial, target) != target)
             throw AdbException.Terminal("游戏显示屏或分辨率已改变，请重新开始操作");
+#if DEBUG
+        ProgressFrame?.Invoke(target, png, beforeInput);
+#endif
         return (target, png);
     }
 
@@ -140,7 +148,7 @@ internal sealed partial class AutomationDevice(AdbService transport) : IAdbServi
         if (trackTap) ExecutionObserver?.BeforeTap(serial, x, y, raw);
         if (!await transport.FrameInputAsync(serial, target.Display, target.Physical,
             ["tap", Number(point.X), Number(point.Y)], ct, expiresAt)) return false;
-        ExecutionObserver?.OnInputCompleted(serial, trackTap ? "tap" : "guardedTap", x, y);
+        NotifyInputCompleted(serial, trackTap ? "tap" : "guardedTap", x, y);
         return true;
     }
 
@@ -152,7 +160,7 @@ internal sealed partial class AutomationDevice(AdbService transport) : IAdbServi
         var last = target.Resolution.ToDevice(x2, y2);
         await transport.FrameInputAsync(serial, target.Display, target.Physical,
             ["swipe", Number(first.X), Number(first.Y), Number(last.X), Number(last.Y), Number(durationMs)], ct);
-        ExecutionObserver?.OnInputCompleted(serial, "swipe", x2, y2);
+        NotifyInputCompleted(serial, "swipe", x2, y2);
     }
 
     public async Task DragAsync(string serial, int x1, int y1, int x2, int y2, int durationMs, CancellationToken ct = default)
@@ -162,7 +170,7 @@ internal sealed partial class AutomationDevice(AdbService transport) : IAdbServi
         var first = target.Resolution.ToDevice(x1, y1);
         var last = target.Resolution.ToDevice(x2, y2);
         await transport.DragFrameAsync(serial, target.Display, target.Physical, first.X, first.Y, last.X, last.Y, durationMs, ct);
-        ExecutionObserver?.OnInputCompleted(serial, "drag", x2, y2);
+        NotifyInputCompleted(serial, "drag", x2, y2);
     }
 
     public async Task PinchInAsync(string serial, int durationMs = 500, CancellationToken ct = default)
@@ -172,7 +180,7 @@ internal sealed partial class AutomationDevice(AdbService transport) : IAdbServi
         if (target.Display != 0) throw new AdbException("独立显示屏不支持原始双指事件");
         // 原始触摸轴本身以设备量程生成两指轨迹，不再换算为基准像素。
         await transport.PinchInAsync(serial, durationMs, ct);
-        ExecutionObserver?.OnInputCompleted(serial, "pinch", 0, 0);
+        NotifyInputCompleted(serial, "pinch", 0, 0);
     }
 
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
@@ -197,6 +205,14 @@ internal sealed partial class AutomationDevice(AdbService transport) : IAdbServi
         using var operation = await PauseGate.EnterAsync(ct);
         await CheckProgressRuntimeAsync(serial, ct, beforeInput: true);
         await transport.KeyEventAsync(serial, keyCode, ct);
-        ExecutionObserver?.OnInputCompleted(serial, "key", 0, 0);
+        NotifyInputCompleted(serial, "key", 0, 0);
+    }
+
+    private void NotifyInputCompleted(string serial, string action, int x, int y)
+    {
+        ExecutionObserver?.OnInputCompleted(serial, action, x, y);
+#if DEBUG
+        ProgressInput?.Invoke(serial, action, x, y);
+#endif
     }
 }

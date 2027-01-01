@@ -19,6 +19,7 @@ public sealed partial class SortieFlowService
         int againWaitTimeoutMs,
         CancellationToken ct, FarmRecoverySession recovery)
     {
+        ProgressTrace.Stage(continueStartDelayMs > 0 ? "battle" : "battle-or-settlement");
         var continueResult = await ClickContinueUntilGoneAsync(
             serial,
             continueStartDelayMs,
@@ -28,6 +29,7 @@ public sealed partial class SortieFlowService
             continueRepeatIntervalMs,
             ct, recovery: recovery);
         if (continueResult is { } terminal) return terminal;
+        ProgressTrace.Stage("settlement");
 
         return await WaitAndHandleAgainAsync(
             serial,

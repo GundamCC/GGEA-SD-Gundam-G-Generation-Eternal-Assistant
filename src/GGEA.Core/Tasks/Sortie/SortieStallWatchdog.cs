@@ -29,6 +29,7 @@ internal sealed class SortieStallWatchdog
     {
         if (page == SortiePage.Unknown || page == _lastPage) return;
         _lastPage = page;
+        ProgressTrace.Stage("sortie", page.ToString());
         ConfirmProgress();
     }
 
@@ -37,6 +38,7 @@ internal sealed class SortieStallWatchdog
     {
         if (page == SortiePage.Unknown || page == _lastPage) return;
         _lastPage = page;
+        ProgressTrace.Stage("inspection", page.ToString());
         _lastProgress = _time.GetTimestamp();
         Attempts = 1;
     }

@@ -5,6 +5,36 @@ namespace GGEA.App.Tasks;
 
 public sealed partial class SortieFlowService
 {
+    private async Task<SortieFlowResult> PreparationStalledAsync(string serial, ScreenImage screen)
+    {
+        ProgressTrace.Stage("preparation-stalled");
+        _log.Warn("出击后持续停留在带 AP 的出击准备页，尝试返回核对原关进度，不重复出击。");
+        await _automation.RecognitionEvidence.SaveContextAsync("progress-preparation", serial, screen,
+            new { step = "确认出击转场", observation = "仍在带 AP 的出击准备页", sortieSent = true,
+                timeoutMs = GameTiming.RecognitionTimeoutMs });
+        return SortieFlowResult.ProgressPreparationStalled;
+    }
+
+    /// <summary>已发送出击却未见开场时，只沿新帧确认的返回箭头离开。选关页仅交回复核，不计通关。</summary>
+    internal async Task<SortieFlowResult> VerifyDepartureAsync(string serial, MainScreenNavigator navigator,
+        Func<ScreenImage, CancellationToken, bool> confirmSelectedNode, CancellationToken ct,
+        int pollIntervalMs = GameTiming.ConfirmationIntervalMs)
+    {
+        if (!await navigator.TryLeaveApPreparationAsync(serial, ct)) return SortieFlowResult.ProgressPreparationStalled;
+        ProgressTrace.Stage("return-to-stage");
+        _log.Info("已从出击准备页点击返回，等待原作品选关页，不计通关。");
+        var deadline = _automation.ActiveTickCount + GameTiming.RecognitionTimeoutMs;
+        var preparation = new ChallengePreparationPage();
+        do
+        {
+            var screen = await CaptureProgressScreenAsync(serial, ct);
+            if (await HandleTerminalStateAsync(serial, screen, ct) is { } terminal) return terminal;
+            if (!preparation.IsApPreparation(screen, ct) && IsProgressStageReady(screen, ct, confirmSelectedNode))
+                return SortieFlowResult.ProgressResumeStage;
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, pollIntervalMs, ct, _automation.ActiveTickCount));
+        return SortieFlowResult.ProgressExitUnconfirmed;
+    }
+
     /// <summary>
     /// HARD 推图借用刷本结算，但退出点击不等于选关页已加载；实际入口或可信选中节点出现后交回队列，标题不是唯一门槛。
     /// 普通刷本仍保留原返回语义；失败结果原样传递，不补点、不猜测下一关，也不提前计为通关。
@@ -17,6 +47,7 @@ public sealed partial class SortieFlowService
     {
         ct.ThrowIfCancellationRequested();
         if (result != SortieFlowResult.AllRoundsCompleted) return result;
+        ProgressTrace.Stage("return-to-stage");
         var title = new SelectStageTitleRecognizer(titleTemplate);
         var clock = timeProvider ?? TimeProvider.System;
         var started = clock.GetTimestamp();

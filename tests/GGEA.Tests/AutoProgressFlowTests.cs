@@ -855,6 +855,7 @@ public sealed partial class AutoProgressFlowTests
         private readonly Dictionary<string, string> _paths = new();
         private readonly Dictionary<string, ScreenImage> _images = new();
         private readonly SortieFlowService _service;
+        internal SortieFlowService Flow => _service;
         private readonly AutoProgressFlowTemplates _templates;
         private readonly MainScreenDetector _homeDetector;
         public FakeAdbService Adb { get; }

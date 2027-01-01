@@ -1,6 +1,5 @@
 using System.IO;
 using System.IO.Pipes;
-using System.Text;
 using System.Text.Json;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -10,7 +9,15 @@ namespace GGEA.App.UI;
 /// <summary>每个进程只接受当前 Windows 用户的本地命名管道连接，一次连接处理一条 UTF-8 JSON 指令。</summary>
 internal static class LocalControlPipe
 {
-    internal sealed record Request(string Action, string? Serial = null, long After = 0, string? Session = null);
+    internal sealed record Request(string Action, string? Serial = null, long After = 0, string? Session = null)
+    {
+#if DEBUG
+        public int Pid { get; init; }
+        public string? RunId { get; init; }
+        public bool IncludeFrame { get; init; }
+        public long AfterFrame { get; init; }
+#endif
+    }
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     internal static async Task ListenAsync(string name, Func<Request, Task<object>> dispatch, CancellationToken shutdown)
@@ -49,8 +56,9 @@ internal static class LocalControlPipe
                     catch (JsonException) { }
                     break;
                 }
-                var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(response, Json) + "\n");
-                await pipe.WriteAsync(bytes, budget.Token).ConfigureAwait(false);
+                // 按原有单行协议直接写入 UTF-8 流，避免大截图经过多个完整 UTF-16 副本。
+                await JsonSerializer.SerializeAsync(pipe, response, Json, budget.Token).ConfigureAwait(false);
+                await pipe.WriteAsync("\n"u8.ToArray(), budget.Token).ConfigureAwait(false);
             }
             catch (IOException) { /* 客户端可以在收到响应前主动断开。 */ }
             catch (OperationCanceledException) when (!shutdown.IsCancellationRequested) { }

@@ -33,7 +33,7 @@ public sealed class HistoryWorkProgressRunner(
             var result = await stages(ct);
             ct.ThrowIfCancellationRequested();
             completed += result.CompletedStages;
-            if (!result.Completed) return new(false, 0, completed, result.Message);
+            if (!result.Completed) return result with { CompletedWorks = 0, CompletedStages = completed };
             progress = await Confirm(await returnOverview(ct), p => p.Stage == HistoryCompletion.Complete && (!attackBoss || p.Boss != HistoryCompletion.Unknown));
         }
         ct.ThrowIfCancellationRequested();
@@ -51,7 +51,7 @@ public sealed class HistoryWorkProgressRunner(
             var result = await bosses(ct);
             ct.ThrowIfCancellationRequested();
             completed += result.CompletedStages;
-            if (!result.Completed) return new(false, 0, completed, result.Message);
+            if (!result.Completed) return result with { CompletedWorks = 0, CompletedStages = completed };
             progress = await Confirm(await returnOverview(ct), p => p.Stage == HistoryCompletion.Complete && p.Boss == HistoryCompletion.Complete);
         }
         ct.ThrowIfCancellationRequested();

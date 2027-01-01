@@ -13,6 +13,39 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
     // 主页左上角与子页返回重叠。计时覆盖取图、识别、暂停及设备预检，过期后只能重新取证。
     private const int BackEvidenceLifetimeMs = 2000;
 
+    /// <summary>出击未推进时只退一层，选关进度交给原作品复核。未核实页面时不使用通用返回。</summary>
+    internal async Task<bool> TryLeaveApPreparationAsync(string serial, CancellationToken ct)
+    {
+        using var path = new HomeRecoveryPath(detector.GlobalScreens?.TextOcr);
+        var deadline = adb.ActiveTickCount + GameTiming.MinimumRecognitionWindowMs;
+        do
+        {
+            var started = Environment.TickCount64;
+            var observation = await detector.ObserveAsync(serial, includeBackButton: true, ct);
+            if (observation.Frame is not { } frame) return false;
+            if (path.Next(observation, true, null, ct) is { Page: HomeRecoveryPath.Page.ApPreparation } exit)
+            {
+                await detector.CheckFailureAsync(frame.Screen, ct);
+                if (adb.ActiveTickCount < deadline && await TryBackAsync(serial, path, exit, started, ct)) return true;
+            }
+            else if (!path.IsApPreparation(frame.Screen, ct)) return false;
+            // 箭头可能晚于准备页出现，过期落点未发送时也需重新截图。发送成功后只观察选关页。
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, GameTiming.ConfirmationIntervalMs, ct, adb.ActiveTickCount));
+        return false;
+    }
+
+    private Task<bool> TryBackAsync(string serial, HomeRecoveryPath path, HomeRecoveryPath.Exit exit,
+        long captureStarted, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var back = exit.Button;
+        var expiresAt = captureStarted + BackEvidenceLifetimeMs;
+        return adb is INavigationTapGuard guard
+            ? guard.TryTapNavigationAsync(serial, back.CenterX, back.CenterY, expiresAt,
+                screen => !detector.IsMainScreen(screen, ct) && path.StillOnPage(exit, screen, ct), ct)
+            : adb.TryTapBeforeAsync(serial, back.CenterX, back.CenterY, expiresAt, ct);
+    }
+
     /// <summary>打开已有游戏标签后只读确认，避免在主界面等待标题画面。</summary>
     public Task<bool> IsMainScreenAsync(string serial, CancellationToken ct) => detector.IsMainScreenAsync(serial, ct);
 
@@ -239,11 +272,7 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
                                 await detector.CheckFailureAsync(lastFrame.Screen, token);
                             token.ThrowIfCancellationRequested();
                             var back = exit.Button;
-                            var expiresAt = captureStarted + BackEvidenceLifetimeMs;
-                            var sent = adb is INavigationTapGuard guard
-                                ? await guard.TryTapNavigationAsync(serial, back.CenterX, back.CenterY, expiresAt,
-                                    screen => !detector.IsMainScreen(screen, token) && path.StillOnPage(exit, screen, token), token)
-                                : await adb.TryTapBeforeAsync(serial, back.CenterX, back.CenterY, expiresAt, token);
+                            var sent = await TryBackAsync(serial, path, exit, captureStarted, token);
                             if (!sent)
                             {
                                 // 已知页面切走后，后续残影不能退化为仅凭通用箭头授权返回。

@@ -143,6 +143,11 @@ public partial class MainWindow
         var endNotification = BeginTaskEndNotification(L.Text("自动推图"), distinguishResult: true);
         try
         {
+#if DEBUG
+            _progressMonitor.Begin(serial, targets.Select(t => t.Work).ToArray(), _logger, _adb!);
+            using var trace = ProgressTrace.Listen(_progressMonitor.Stage);
+            ProgressTrace.Stage("device-check");
+#endif
             if (!await EnsureDeviceCompatibilityAsync(serial, ct))
             { AutoProgressView.AutoProgressStatusText.Text = L.Text("设备画面不兼容，已停止自动推图。"); return; }
             var owner = _autoProgressCts;
@@ -153,6 +158,9 @@ public partial class MainWindow
             });
             void Report(string message) { _logger.Info(message); progress.Report(message); }
             var result = await Task.Run(() => RunAutoProgressQueueAsync(serial, targets, settings, Report, ct), ct);
+#if DEBUG
+            _progressMonitor.Counts(result.CompletedWorks, result.CompletedStages);
+#endif
             if (result.Completed) result = result with { Message = L.Format($"自动推图完成：{result.CompletedWorks} 个目标，本次完成 {result.CompletedStages} 场战斗。") };
             AutoProgressView.AutoProgressStatusText.Text = result.Completed ? result.Message
                 : L.Format($"自动推图有未完成目标：{result.Message} 已完成 {result.CompletedWorks} 个目标、{result.CompletedStages} 场战斗。");
@@ -171,6 +179,9 @@ public partial class MainWindow
         { AutoProgressView.AutoProgressStatusText.Text = L.Format($"自动推图已停止：{ex.Message}"); _logger.Error(AutoProgressView.AutoProgressStatusText.Text); }
         finally
         {
+#if DEBUG
+            _progressMonitor.End(endNotification.Succeeded, endNotification.Canceled, AutoProgressView.AutoProgressStatusText.Text);
+#endif
             _autoProgressRunning = false;
             _autoProgressCts.Dispose();
             _autoProgressCts = null;
@@ -264,6 +275,10 @@ public partial class MainWindow
             string? networkError = null;
             AutoProgressResult current;
             var name = target.IsChallenge ? $"{L.Text("主线挑战")} · {target.Work}" : target.Work;
+#if DEBUG
+            _progressMonitor.Target(name, works, stages);
+            ProgressTrace.Stage("navigation", name);
+#endif
             try { current = await RunTargetAsync(target); }
             catch (GameProcessExitedException ex)
             {
@@ -289,11 +304,15 @@ public partial class MainWindow
             }
             works += current.CompletedWorks;
             stages += current.CompletedStages;
+#if DEBUG
+            _progressMonitor.Counts(works, stages);
+#endif
             if (current.Completed) continue;
             var reason = $"{name}：{current.Message}";
             failures.Add(reason);
             report(reason);
-            if (runtime.HasExited) break;
+            if (runtime.HasExited || current.KeepScreen) break;
+            ProgressTrace.Stage("home-recovery", reason);
             var recovery = await RecoverQueueHomeAsync(serial, ct, networkError);
             if (recovery.Error is { } error) throw new ConnectionErrorException(error);
             if (!recovery.Home)
@@ -480,26 +499,12 @@ public partial class MainWindow
             Challenge = true
         };
         var formation = new AutoFormationService(automation, _matcher, _logger!, paths);
+        var route = new ProgressSortieRoute(serial, sortieFlow, templates, formation,
+            new MainScreenNavigator(homeDetector, _adb!, _logger!, GetRecognitionEvidence()),
+            confirmStageNodes, paths.Sortie, _config.AllowGgeaDownload, requireSeriesReward);
         return new(automation, formation,
                 ConfigService.ResolvePath("resources/templates/stage/sortie/button_sortie_preparations.png"),
-                async (kind, allowEmpty, allowTerrain, watchEntry, initialPreparation, token) => kind is WorkStageKind.Hard or WorkStageKind.Expert && !watchEntry
-                    ? await sortieFlow.ConfirmHardProgressReturnAsync(serial,
-                        await sortieFlow.ExecuteAfterSortieAsync(serial,
-                            allowDownload: _config.AllowGgeaDownload, allowEmptySlotSortie: allowEmpty,
-                            moreRoundsRemaining: false, allowTerrainUnsuitableSortie: allowTerrain, ct: token,
-                            recoverySortieTemplate: paths.Sortie, forAutoProgress: true, eventAttemptHint: templates.EventAttemptHint,
-                            challenge: templates.Challenge, challengeHiddenBattle: templates.ChallengeHiddenBattle),
-                        templates.SelectStageTitle, token, confirmSelectedNode: confirmStageNodes,
-                        confirmPreparation: formation.IsPreparationPageAsync)
-                    // 正常 HARD 仍走原结算流程；两条路径均在两分钟无进展后才启用恢复。
-                    : await sortieFlow.ExecuteForProgressAsync(serial,
-                    allowDownload: _config.AllowGgeaDownload, allowEmptySlotSortie: allowEmpty,
-                    allowTerrainUnsuitableSortie: allowTerrain, templates: templates,
-                    confirmHome: homeToken => homeDetector.IsMainScreenAsync(serial, homeToken), ct: token,
-                    // BOSS 已由队列按作品 NORMAL 数量校验，沿用本轮记录，不重新导航来推断终点。
-                    requireSeriesCompleteClose: requireSeriesReward && kind == WorkStageKind.Boss,
-                    confirmPreparation: formation.IsPreparationPageAsync,
-                    confirmSelectedNode: confirmStageNodes, watchEntry: watchEntry, initialPreparation: initialPreparation),
+                route.ObserveAsync,
                 directSortieTemplate: ConfigService.ResolvePath("resources/templates/stage/sortie/button_sortie.png"),
                 watchTemplate: ConfigService.ResolvePath("resources/templates/stage/sortie/watch.png"),
                 // 观看与直接出击确认统一使用对话框执行素材，沿用当前语言及通用回退。

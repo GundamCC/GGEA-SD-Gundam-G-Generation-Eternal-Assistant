@@ -1092,13 +1092,15 @@ public class SortieFlowServiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ExecuteAfterSortieAsync_HardProgressNoInitialPrompt_PreservesCenterFallback(bool autoVisible)
+    public async Task ExecuteAfterSortieAsync_HardProgressNoPrompt_ResumesBattleWithoutCenterTap(bool autoVisible)
     {
         using var temp = new TempDirectory();
         var dialog = CreateDialogTemplates(temp);
         var sortie = CreateSortieTemplates(temp);
-        var adb = new FakeAdbService(autoVisible ? CreateIconsScreen(AutoGray, 160) : CreatePlainScreen());
-        // 没有开场提示但已显示真实 AUTO；切换后给出蓝色新帧，不能用空白页授权点击。
+        var controls = CreateIconsScreen(autoVisible ? AutoGray : AutoBlue, 160);
+        var adb = new FakeAdbService(CreatePlainScreen());
+        // 等待开场遮罩结束，切换后给出蓝色新帧。未知页和已进入战斗的地图都不能点击中央。
+        adb.EnqueueScreenshots(Enumerable.Repeat(controls, 7).ToArray());
         adb.EnqueueScreenshots(
             CreateIconsScreen(AutoBlue, 160),
             CreateIconsScreen(AutoBlue, 160),
@@ -1111,7 +1113,7 @@ public class SortieFlowServiceTests
 
         var result = await service.ExecuteAfterSortieAsync(
             "serial", allowDownload: true, allowEmptySlotSortie: true, moreRoundsRemaining: true,
-            downloadDetectTimeoutMs: 0, pollIntervalMs: 10,
+            downloadDetectTimeoutMs: 5000, pollIntervalMs: 10,
             iconClickIntervalMs: 1, battleIconDelayMs: 1,
             continueStartDelayMs: 0, continueClickDelayMs: 0, continuePollIntervalMs: 1,
             continueWaitTimeoutMs: 5000, continueRepeatIntervalMs: 1,
@@ -1121,7 +1123,7 @@ public class SortieFlowServiceTests
         Assert.Equal(SortieFlowResult.RoundCompleted, result);
         var expected = new List<(int, int)>();
         if (autoVisible) expected.Add((1508, 50)); // 空白页不能被当作关闭而授权 AUTO 点击。
-        expected.AddRange([(1712, 50), (ScreenWidth / 2, ScreenHeight / 2),
+        expected.AddRange([(1712, 50),
             (1550 + 362 / 2, 950 + 123 / 2), (1550 + 362 / 2, 950 + 123 / 2),
             (1120 + 361 / 2, 930 + 120 / 2)]);
         Assert.Equal(expected, adb.Taps);

@@ -75,4 +75,10 @@ public enum SortieFlowResult
     /// <summary>结算尚未确认却回到出击准备页；不计完成、不再次消费 AP，保留画面停止刷本。</summary>
     UnexpectedPreparation,
 
+    /// <summary>出击后持续确认带 AP 的准备页。只允许退出核对进度，禁止重发出击。</summary>
+    ProgressPreparationStalled,
+
+    /// <summary>已发送准备页返回但落点不明。保留现场，不能由外层再发同一返回。</summary>
+    ProgressExitUnconfirmed,
+
 }

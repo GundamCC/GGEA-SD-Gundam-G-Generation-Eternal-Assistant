@@ -11,6 +11,52 @@ public sealed class AutoProgressRunnerTests
 {
     private static readonly HardStageEntry Work = new() { Id = 1, Work = "测试作品", NormalCount = 2, HardCount = 1 };
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task AfterInput_VerifyOriginalBeforeCountingOrSendingAnotherSortie(bool reopen, bool passed)
+    {
+        var calls = 0;
+        var last = Node(WorkStageKind.Hard, 1);
+        var same = last with { SelectedByNext = true };
+        var next = passed ? last with { State = WorkStageNodeState.Completed } : same;
+        var opened = 0;
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(++opened == 1 ? last : next),
+            (_, _) => Task.FromResult(next), (_, _) =>
+            {
+                Assert.Equal(1, ++calls);
+                return Task.FromResult(AutoProgressBattleService.ObservedResult(reopen
+                    ? SortieFlowResult.ProgressResumeWork : SortieFlowResult.ProgressResumeStage)!);
+            }) { ProgressTimeoutMs = 500 };
+        var result = await runner.RunAsync([Work], _ => { }, default);
+        Assert.Equal(passed, result.Completed);
+        Assert.Equal(passed ? 1 : 0, result.CompletedStages);
+        Assert.Equal(1, calls);
+        Assert.Equal(reopen ? 2 : 1, opened);
+        if (!passed) Assert.Contains("避免重复消耗 AP", result.Message);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    public async Task AfterInput_OnlyAdjacentSelectionCreditsPendingSortie(int original, bool adjacent)
+    {
+        var start = Node(original == Work.NormalCount ? WorkStageKind.Boss : WorkStageKind.Normal, original);
+        var end = Node(WorkStageKind.Hard, 1, WorkStageNodeState.Completed);
+        var calls = 0;
+        var runner = new AutoProgressRunner((_, _) => Task.FromResult(start),
+            (_, _) => Task.FromResult(end), (_, _) =>
+            {
+                Assert.Equal(1, ++calls);
+                return Task.FromResult(AutoProgressBattleService.ObservedResult(SortieFlowResult.ProgressResumeStage)!);
+            }) { ProgressTimeoutMs = 500 };
+        var result = await runner.RunAsync([Work], _ => { }, default);
+        Assert.Equal(adjacent, result.Completed);
+        Assert.Equal(adjacent ? 1 : 0, result.CompletedStages);
+        Assert.Equal(1, calls);
+    }
+
     [Fact]
     public async Task GameExit_OnlyCreditsConfirmedStages()
     {

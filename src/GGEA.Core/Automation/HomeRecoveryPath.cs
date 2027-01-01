@@ -7,7 +7,7 @@ namespace GGEA.App.Automation;
 /// <summary>同帧确认页面身份与返回按钮后沿已知路径退出。每次回主页单独记录，禁止旧页补点或绕圈。</summary>
 internal sealed class HomeRecoveryPath(OnnxTextRecognizer? sharedOcr) : IDisposable
 {
-    internal enum Page { Unit, Upgrade, Develop, Requests, Boss, Hard, Mission, Supply, Story, Events, Stages, ChallengePreparation, Profile, Generic }
+    internal enum Page { Unit, Upgrade, Develop, Requests, Boss, Hard, Mission, Supply, Story, Events, Stages, ChallengePreparation, ApPreparation, Profile, Generic }
     internal sealed record Exit(Page Page, TemplateMatchResult Button);
     private static readonly Roi Header = new(175, 0, 650, 108);
     private const string Limited = "stage/event/limited_time_event/";
@@ -26,6 +26,8 @@ internal sealed class HomeRecoveryPath(OnnxTextRecognizer? sharedOcr) : IDisposa
     private OnnxTextRecognizer? _ownedOcr;
 
     public void Dispose() => _ownedOcr?.Dispose();
+
+    internal bool IsApPreparation(ScreenImage screen, CancellationToken ct) => _preparation.IsApPreparation(screen, ct);
 
     private bool IsProfile(ScreenImage screen, CancellationToken ct) =>
         PlayerProfileRecognizer.IsVisible(screen, sharedOcr ?? (_ownedOcr ??= new()), ct);
@@ -57,6 +59,7 @@ internal sealed class HomeRecoveryPath(OnnxTextRecognizer? sharedOcr) : IDisposa
         if (exit.Page == Page.Profile) return IsProfile(screen, ct);
         if (IsUpgradeStage(screen, ct)) return false;
         if (exit.Page == Page.ChallengePreparation) return _preparation.Read(screen, ct) is not null;
+        if (exit.Page == Page.ApPreparation) return _preparation.IsApPreparation(screen, ct);
         if (exit.Page == Page.Generic) return true;
         return TitleMatches(screen, exit.Page, Titles.First(entry => entry.Page == exit.Page).Key, ct);
     }
@@ -74,9 +77,12 @@ internal sealed class HomeRecoveryPath(OnnxTextRecognizer? sharedOcr) : IDisposa
             // 左上返回落到主页时可能进入玩家资料，允许从这一层单独退出一次。
             if (IsProfile(screen, ct)) return new(Page.Profile, arrow);
             // 从准备页退出后由导航器识别选关页底栏的主画面入口。不再点击残留箭头或猜测下一层。
-            if (_previous is Page.Generic or Page.ChallengePreparation) return null;
-            if (_previous is null && homeOrigin is null && _preparation.Read(screen, ct) is not null)
-                return new(Page.ChallengePreparation, arrow);
+            if (_previous is Page.Generic or Page.ChallengePreparation or Page.ApPreparation) return null;
+            if (_previous is null && homeOrigin is null)
+            {
+                if (_preparation.Read(screen, ct) is not null) return new(Page.ChallengePreparation, arrow);
+                if (_preparation.IsApPreparation(screen, ct)) return new(Page.ApPreparation, arrow);
+            }
             foreach (var (page, key) in Titles)
             {
                 ct.ThrowIfCancellationRequested();

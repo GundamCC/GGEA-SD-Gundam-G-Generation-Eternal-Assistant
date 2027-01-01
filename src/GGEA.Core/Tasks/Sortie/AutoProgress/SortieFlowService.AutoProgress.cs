@@ -73,6 +73,8 @@ public sealed partial class SortieFlowService
         var watchdog = new SortieStallWatchdog(recoveryTimeProvider);
         var clock = recoveryTimeProvider ?? TimeProvider.System;
         var preparationCheckAt = clock.GetTimestamp();
+        var departure = !templates.Challenge && !watchEntry && confirmPreparation is not null
+            ? new ProgressPreparationWatch(_automation, recoveryTimeProvider) : null;
         var retry = templates.Challenge && !watchEntry && confirmPreparation is not null
             ? ChallengeSortieRetry.Create(initialPreparation, ct) : null;
         double? retryUntilMs = null;
@@ -110,6 +112,7 @@ public sealed partial class SortieFlowService
         {
             ct.ThrowIfCancellationRequested();
             controls.BeginFrame();
+            departure?.BeginFrame();
             // 默认作废，只有本帧没有进入任何弹窗、剧情、战斗或恢复分支且编队不变，才可带到下一帧。
             var candidate = retry;
             retry = null;
@@ -485,7 +488,15 @@ public sealed partial class SortieFlowService
                 await Task.Delay(Math.Max(1, pollIntervalMs), ct);
                 continue;
             }
-            // 慢设备发出出击输入后可能仍在准备页。先处理弹窗和剧情，短等待后再交回原编制会话。
+            // 有 AP 的准备页保留同一次出击的弹窗记录和时间预算，不重开出击流程。
+            if (departure is not null && auto is null && menu is null && !returnEvidence && !skipObserved &&
+                departure.Observe(screen, ct))
+            {
+                if (departure.Stalled) return await PreparationStalledAsync(serial, screen);
+                await Task.Delay(Math.Max(1, pollIntervalMs), ct);
+                continue;
+            }
+            // 其他准备页保留原有的有界观察，不能借此获得再次消耗 AP 的权限。
             if (!watchEntry && !returnEvidence && !skippedEndingStory && auto is null && menu is null &&
                 confirmPreparation is not null && clock.GetElapsedTime(preparationCheckAt).TotalMilliseconds >= GameTiming.MinimumRecognitionWindowMs)
             {

@@ -7,6 +7,9 @@ public partial class MainWindow
 {
     private readonly string _controlSession = Guid.NewGuid().ToString("N");
     private long _logSequence;
+#if DEBUG
+    private readonly ProgressMonitor _progressMonitor = new();
+#endif
 
     private object HandleControl(LocalControlPipe.Request request)
     {
@@ -18,11 +21,23 @@ public partial class MainWindow
         {
             case "status":
                 return new { ok = true, pid = Environment.ProcessId, session = _controlSession,
+#if DEBUG
+                    canMonitorProgress = true, progressRunning = _autoProgressRunning,
+                    progressRunId = _progressMonitor.RunId(device?.Serial),
+#endif
                     version = typeof(MainWindow).Assembly.GetName().Version?.ToString(),
                     serial = device?.Serial, device = device?.ToString(), busy = _busy, dailyRunning = _dailyRunning,
                     pauseState = _dailyRunning ? _adb?.PauseGate.State : "idle",
                     stopping = _dailyCts?.IsCancellationRequested == true, status = AccountStatusText.Text,
                     tasks = _dailyTasks.Where(t => t.IsChecked && IsDailyTaskAvailable(t)).Select(t => t.Name).ToArray() };
+#if DEBUG
+            case "progress":
+            case "progressPause":
+            case "progressResume":
+            case "progressStop":
+                return _progressMonitor.Handle(request, _controlSession, device?.Serial, _autoProgressCts,
+                    AutoProgressView.AutoProgressStatusText.Text);
+#endif
             case "devices":
                 return new { ok = true, devices = DeviceCombo.Items.OfType<AdbDevice>()
                     .Select(d => new { d.Serial, d.Brand, d.Model, d.State }).ToArray() };

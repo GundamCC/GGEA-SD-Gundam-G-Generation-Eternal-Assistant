@@ -65,6 +65,11 @@ try {
         if (-not $destinationItem.PSIsContainer) { throw "Development output path is not a directory: $destination" }
         Assert-PublishFilesAvailable -Directory $destination -Exclude @('logs')
         Copy-DirectoryContents -Source $destination -Destination $backup -Exclude @('logs')
+        # 仅更新本机开发版时保留设备选择和用户方案。ZIP 分支已返回，绝不把本机配置带进分发包。
+        $userConfig = Join-Path $backup 'config'
+        if (Test-Path -LiteralPath $userConfig -PathType Container) {
+            Copy-DirectoryContents -Source $userConfig -Destination (Join-Path $staging 'config')
+        }
     }
     Assert-PublishFilesAvailable -Directory $destination -Exclude @('logs')
     try {

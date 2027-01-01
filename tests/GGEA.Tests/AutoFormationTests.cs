@@ -1,4 +1,5 @@
 using System.IO;
+using System.IO.Compression;
 using GGEA.App.Automation;
 using GGEA.App.Config;
 using GGEA.App.Tasks;
@@ -542,6 +543,96 @@ public sealed class AutoFormationTests
         if (!seriesHasUnit) Assert.Contains("EXPERT", result.Message);
     }
 
+    /// <summary>普通关的「自由部队」不能冒充第二支系列部队。实包仅保存了选中一队的画面，
+    /// 当二队一直未切换成功时，只允许点一次标签，不能对一队编制或提交出击。</summary>
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(1600)]
+    [InlineData(1920)]
+    [InlineData(2560)]
+    public async Task ExpertPreparation_ReplaysSelectionAndRejectsStaleTeam(int width)
+    {
+        var regular = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Sortie",
+            "farm-unexpected-preparation-ldplayer.png"));
+        Assert.Null(ExpertTeamTabs.Read(ImageCodec.DecodePng(TestImageFactory.ThroughResolution(regular, width))));
+        var path = Environment.GetEnvironmentVariable("GGEA_TEST_EXPERT_PREPARATION_ZIP");
+        if (string.IsNullOrWhiteSpace(path)) return;
+        using var zip = ZipFile.OpenRead(path);
+        byte[] Replay(string name)
+        {
+            using var input = (zip.GetEntry(name) ?? throw new InvalidDataException(name)).Open();
+            using var buffer = new MemoryStream();
+            input.CopyTo(buffer);
+            var frame = TestImageFactory.ThroughResolution(buffer.ToArray(), width);
+            Assert.Equal<ExpertTeamTabs?>(new ExpertTeamTabs(FormationTeam.Series, true),
+                ExpertTeamTabs.Read(ImageCodec.DecodePng(frame)));
+            return frame;
+        }
+        var original = Replay("before-click.png");
+        var obscured = ImageCodec.DecodePng(original);
+        TestImageFactory.PasteBlock(obscured.Bgra, 1920, 180, 36, 30, 648, 15);
+        Assert.Null(ExpertTeamTabs.Read(obscured));
+        var adb = new FakeAdbService(original);
+        adb.EnqueueScreenshots(Replay("after-click.png"), Replay("frame.png"), Replay("recovery.png"), Replay("final.png"));
+        var log = new TestLog();
+        var matcher = new TemplateMatcher();
+        using var automation = new AutomationService(adb, matcher, log);
+        var service = new AutoFormationService(automation, matcher, log, AutoFormationTemplates.FromConfig(new()),
+            (_, _) => Task.CompletedTask, maxPolls: 2);
+        var battle = new AutoProgressBattleService(automation, service, "not-used.png",
+            (_, _, _, _) => throw new InvalidOperationException("切队未生效时不得出击"));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => battle.RunAsync("test", new(),
+            WorkStageKind.Expert, _ => { }, default, preparationAlreadyOpened: true));
+        Assert.Contains("系列部队二", error.Message);
+        Assert.Equal(new[] { (145, 680) }, adb.Taps);
+    }
+
+    /// <summary>二队切换后再观察真实槽位和地形。权限只取「系列部队」，且只按对应策略执行。</summary>
+    [Theory]
+    [InlineData(1, true, true, false, true)]
+    [InlineData(2, true, true, false, true)]
+    [InlineData(3, true, false, true, true)]
+    [InlineData(3, true, true, false, false)]
+    [InlineData(1, true, false, true, false)]
+    [InlineData(1, false, true, true, false)]
+    public async Task ExpertPreparation_SecondSeriesHonorsPolicy(int marker, bool allowSeries,
+        bool checkEmpty, bool checkTerrain, bool expected)
+    {
+        using var scene = new Scene(marker, freeOnly: true);
+        scene.UseTwoSeriesTabs();
+        var settings = new AutoProgressSettings
+        {
+            AdjustSeriesTeam = allowSeries, AdjustFreeTeam = !allowSeries,
+            EmptySlotAction = checkEmpty ? FormationIssueAction.AutoForm : FormationIssueAction.ContinueSortie,
+            TerrainAction = checkTerrain ? FormationIssueAction.AutoForm : FormationIssueAction.ContinueSortie
+        };
+        var reports = new List<string>();
+        var battle = new AutoProgressBattleService(scene.Automation, scene.Service, scene.Preparation,
+            (_, _, _, _) => Task.FromResult(SortieFlowResult.ProgressStageCompleted));
+        var result = await battle.RunAsync("test", settings, WorkStageKind.Expert, reports.Add, default,
+            preparationAlreadyOpened: true);
+        Assert.True(result.Completed);
+        Assert.Equal(allowSeries, scene.Adb.Taps.Contains((145, 680)));
+        Assert.Equal(expected ? 1 : 0, scene.Adb.Taps.Count(t => t == Scene.AutoButton));
+        Assert.Equal(expected ? 1 : 0, scene.Adb.Taps.Count(t => t == Scene.ConfirmButton));
+        Assert.Single(scene.Adb.Taps, t => t == Scene.SortieButton);
+        Assert.DoesNotContain(reports, text => text.Contains("自由部队"));
+        if (expected) Assert.Contains(reports, text => text.Contains("系列部队二检测到"));
+    }
+
+    [Fact]
+    public async Task ExpertPreparation_ChecksReadOnlySecondRosterBeforeRejectingEmptyFirst()
+    {
+        using var scene = new Scene(1, bothTeamsEmpty: true, freeHasUnit: true);
+        scene.UseTwoSeriesTabs();
+        var battle = new AutoProgressBattleService(scene.Automation, scene.Service, scene.Preparation,
+            (_, _, _, _) => Task.FromResult(SortieFlowResult.ProgressStageCompleted));
+        var result = await battle.RunAsync("test", new() { AdjustSeriesTeam = false, AdjustFreeTeam = true },
+            WorkStageKind.Expert, _ => { }, default, preparationAlreadyOpened: true);
+        Assert.True(result.Completed);
+        Assert.Equal(new[] { (145, 680), (145, 445), Scene.SortieButton }, scene.Adb.Taps);
+    }
+
     /// <summary>系列部队全空但自由部队有单位时，依旧出击仍有效；驾驶员全空不能被误判为单位全空。</summary>
     [Theory]
     [InlineData(true, 1)]
@@ -965,6 +1056,35 @@ public sealed class AutoFormationTests
             Service = new AutoFormationService(Automation, matcher, Log,
                 new(paths[0], paths[1], paths[2], paths[3], paths[4], paths[5], paths[6], paths[8]) { Challenge = challenge },
                 (ms, ct) => { ct.ThrowIfCancellationRequested(); Delays.Add(ms); return Task.CompletedTask; }, maxPolls: 2);
+        }
+
+        /// <summary>复用已有实机系列栏文字模拟两队转换。每次切队先保留一帧原栏位，再移交蓝色选中状态。</summary>
+        public void UseTwoSeriesTabs()
+        {
+            var source = ImageCodec.DecodePng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,
+                "Fixtures", "Sortie", "farm-unexpected-preparation-ldplayer.png")));
+            var original = Adb.ScreenshotProvider!;
+            var switches = 0;
+            var second = false;
+            Adb.ScreenshotProvider = () =>
+            {
+                var pixels = ImageCodec.DecodePng(original()).Bgra;
+                var tabs = Adb.Taps.Where(t => t is (145, 680) or (145, 445)).ToArray();
+                TestImageFactory.PasteColoredBlock(pixels, 1920, 180, 64, 30, second ? 632 : 409, 25, 110, 210);
+                foreach (var y in new[] { 425, 648 })
+                {
+                    var x = (y == 648) == second ? 53 : 42;
+                    for (var row = 0; row < 36; row++)
+                        Buffer.BlockCopy(source.Bgra, ((425 + row) * 1920 + 69) * 4, pixels,
+                            ((y + row) * 1920 + x) * 4, 123 * 4);
+                }
+                if (switches != tabs.Length)
+                {
+                    switches = tabs.Length;
+                    second = tabs[^1].Y == 680;
+                }
+                return ImageCodec.EncodePng(pixels, 1920, 1080);
+            };
         }
 
         /// <summary>把模板精确放在约定区域，区域外不存在其他匹配目标。</summary>
