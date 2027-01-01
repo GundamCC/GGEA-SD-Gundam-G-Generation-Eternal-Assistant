@@ -31,6 +31,20 @@ public partial class MainWindow
                     stopping = _dailyCts?.IsCancellationRequested == true, status = AccountStatusText.Text,
                     tasks = _dailyTasks.Where(t => t.IsChecked && IsDailyTaskAvailable(t)).Select(t => t.Name).ToArray() };
 #if DEBUG
+            case "progressStartMain":
+                if (_busy || _autoProgressRunning || _dailyRunning || _autoProgressQueue.Count != 0)
+                    return new { ok = false, error = "busy_or_queued" };
+                if (device is not { IsAvailable: true } || !_autoProgressUiReady)
+                    return new { ok = false, error = "not_ready" };
+                // 只接续显式授权的空队列。普通启动没有设备参数，不能从管道发起耗 AP 操作。
+                var args = Environment.GetCommandLineArgs();
+                var allowed = args.Length == 3 && args[1] == "--dev-progress-device" ? args[2] : null;
+                var main = _progressMonitor.TakeMainTarget(request, _controlSession, device.Serial, allowed, _hardStages);
+                if (main is null) return new { ok = false, error = "progress_start_rejected" };
+                MainTabControl.SelectedItem = AutoProgressTab;
+                AddAutoProgressTarget(new(main, null));
+                _ = RunWindowTaskAsync(StartAutoProgressAsync);
+                return new { ok = true, state = "submitted", main.Work, main.IncludeExpert };
             case "progress":
             case "progressPause":
             case "progressResume":

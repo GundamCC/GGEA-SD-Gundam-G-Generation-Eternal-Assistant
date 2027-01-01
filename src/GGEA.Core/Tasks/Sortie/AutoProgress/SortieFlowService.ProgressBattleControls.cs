@@ -135,8 +135,7 @@ public sealed partial class SortieFlowService
                     await Task.Delay(Math.Max(1, pollIntervalMs), ct);
                     return true; // 等两分钟恢复检测后才允许新的有限重试，仍不点击未知 AUTO 状态。
                 }
-                flow.SaveAutoToggleEvidence(screen, auto);
-                await flow._automation.TapAsync(serial, AutoButtonCenter.X, AutoButtonCenter.Y, ct);
+                if (!await flow.TryTapAutoAsync(serial, screen, auto, forAutoProgress: true, ct)) return true;
                 watchdog.Observe(SortiePage.Battle);
                 _auto.SetConfirmed(false);
                 _lastAutoInput = auto.State;
@@ -151,7 +150,7 @@ public sealed partial class SortieFlowService
             if (!_speedPending && speed is { State: SpeedButtonState.Off } &&
                 Environment.TickCount64 >= _nextSpeedClick && _speed.CanCorrect(state, _frame))
             {
-                await flow.TapSpeedAsync(serial, screen, speed, ct);
+                if (!await flow.TryTapSpeedAsync(serial, screen, speed, forAutoProgress: true, ct)) return true;
                 _speed.SetConfirmed(false);
                 _speedPending = true;
                 _lastSpeedObservation = null;

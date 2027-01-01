@@ -14,6 +14,8 @@ internal static class LocalControlPipe
 #if DEBUG
         public int Pid { get; init; }
         public string? RunId { get; init; }
+        public string? MainWork { get; init; }
+        public bool? IncludeExpert { get; init; }
         public bool IncludeFrame { get; init; }
         public long AfterFrame { get; init; }
 #endif

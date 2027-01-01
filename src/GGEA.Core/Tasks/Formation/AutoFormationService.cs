@@ -151,9 +151,10 @@ public sealed partial class AutoFormationService
                 _log.Info($"EXPERT 出击准备已确认两支系列部队，当前选中{TeamName(session.CurrentTeam!.Value, session)}。");
         }
         var checkEmpty = settings.EmptySlotAction == FormationIssueAction.AutoForm;
-        // EXPERT 可停留在准备页且没有地形警告弹窗。预先检查卡片上的「不可出击」字形，
-        // 不把队伍标签下方的叹号解释成地形或空槽，也不改变普通关卡和挑战的编制时机。
-        var checkTerrain = session.HasSecondSeriesTeam && settings.TerrainAction == FormationIssueAction.AutoForm;
+        // 双系列 EXPERT 可能不弹警告。其他关卡仅在实际取消地形提示并编制首队后，
+        // 顺带检查尚未处理的另一队，避免为了同一地形问题再次点击出击。
+        var checkTerrain = settings.TerrainAction == FormationIssueAction.AutoForm &&
+            (session.HasSecondSeriesTeam || session.Adjusted.Any(x => x.Issue == FormationIssue.Terrain));
         if (!settings.CanAutoForm || (!checkEmpty && !checkTerrain))
             return await CheckMinimumRosterAsync(serial, session, ct, first);
         var adjusted = false;
@@ -163,7 +164,7 @@ public sealed partial class AutoFormationService
             var screen = await SelectTeamAsync(serial, team, session, ct, first);
             first = null;
             if (checkTerrain && !session.Adjusted.Contains((FormationIssue.Terrain, team)) &&
-                Match(screen, _paths.UnableToSortie, SlotsRoi, ct) is not null)
+                HasTerrainMarker(screen, ct))
             {
                 await AdjustTeamAsync(serial, FormationIssue.Terrain, team, screen, settings, session, report, ct);
                 adjusted = true;
@@ -249,9 +250,15 @@ public sealed partial class AutoFormationService
             if (!IsAllowed(team, settings)) continue;
             if (session.Adjusted.Contains((issue, team))) continue;
             var screen = await SelectTeamAsync(serial, team, session, ct);
-            var found = issue == FormationIssue.Terrain
-                ? Match(screen, _paths.UnableToSortie, SlotsRoi, ct) is not null
-                : HasEmptySlot(screen, ct);
+            var found = issue == FormationIssue.Terrain ? HasTerrainMarker(screen, ct) : HasEmptySlot(screen, ct);
+            // 确认过地形提示后，切队或关窗动画可能暂时盖住机体标签。只在漏读时复查一次，
+            // 不重复点选队伍，也不把移动力减半或队伍感叹号作为编制依据。
+            if (!found && issue == FormationIssue.Terrain && _maxPolls > 1)
+            {
+                await _delay(GameTiming.ConfirmationIntervalMs, ct);
+                screen = await SelectTeamAsync(serial, team, session, ct);
+                found = HasTerrainMarker(screen, ct);
+            }
             if (!found)
             {
                 _log.Info($"{TeamName(team, session)}未命中{IssueName(issue)}，不调整该部队。");

@@ -14,9 +14,15 @@
 
 ### 开发版推图监控
 
+战中剧情 MENU 与二倍速的位置重叠。仅在这些相互替换的区域，设备下发前用已取得的预检图否决切页、图标消失和开关换色的旧操作。未发出的操作不计点击次数，下一帧按当前页面处理。
+
+取消地形提示后，在允许自动编制的部队中检查「不可出击」，再出击前检查尚未处理的另一队。地形回放可设置 `GGEA_TEST_TERRAIN_FRAME` 和 `GGEA_TEST_TERRAIN_ZIP` 分别指定设备原图和诊断包。返回位置过期且设备确认没有下发时，仅对已知页面使用新预检图重新核对页面、主页状态及返回落点，原坐标不续期。回放变量为 `GGEA_TEST_SLOW_BACK_PNG`、`GGEA_TEST_SLOW_BACK_ZIP`。
+
 使用同一 Windows 用户的 `GGEA.Control.v1.<PID>` 管道。运行 `./tools/ggea-control.ps1` 选择 `canMonitorProgress` 为真的实例，再运行 `./tools/watch-progress.ps1 -InstanceId <PID>`。默认每 3 秒拉取当前轮次的阶段、输入和日志。等候用户开始任务，终局自动退出。Ctrl+C 只中止监控。
 
 `-Once -IncludeFrame` 按需读取最近一张已验证设备原图的 PNG 字节，`-After` 和 `-AfterFrame` 分别传上次的 `next` 和 `frame.id`。画面与操作使用同一设备显示屏。输入位置以 1920×1080 为基准，`beforeInput` 标记输入前检查，不能作为动作结果。60 秒没有新帧只告警，失败帧最多保留 60 秒。监控不额外请求截图，不自动上传或保存。
+
+开发版重建后需要接续单个主线作品时，先经用户授权，使用 `GGEA.exe --dev-progress-device <设备序列号>` 启动新的开发进程。该参数只允许接收一次指令，不会自行出击。按 `status` 核对实例、设备和会话后，使用 `./tools/ggea-control.ps1 -Action progressStartMain -InstanceId <PID> -Session <会话> -Serial <设备序列号> -MainWork '<作品全名>'`。仅在原目标包含 EXPERT 时加 `-IncludeExpert`。仅限空队列，使用当前编制权限和设备互斥检查，重新读取游戏进度并可能消耗 AP。返回 submitted 后应读取新的轮次，不能重发旧点击。普通启动和发布版不提供此能力。
 
 推图专用请求 `progress`、`progressPause`、`progressResume`、`progressStop` 必须带 PID、session、serial 和 runId。暂停后读取 `progress.pauseState`，等在途操作完成并显示 `paused` 后再排查。恢复前核对关卡、画面和剩余时限。监控脚本不会自动发控制命令，普通版保留原有每日任务接口。
 

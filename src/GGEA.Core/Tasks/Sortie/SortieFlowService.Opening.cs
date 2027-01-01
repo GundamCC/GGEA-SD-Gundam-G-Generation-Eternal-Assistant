@@ -159,7 +159,8 @@ public sealed partial class SortieFlowService
         var speed = RecognizeSpeed(speedScreen, ct);
         if (speed?.State == SpeedButtonState.Off && !recovery.SpeedConfirmed)
         {
-            await TapSpeedAsync(serial, speedScreen, speed, ct);
+            if (!await TryTapSpeedAsync(serial, speedScreen, speed, recovery.ForAutoProgress, ct))
+                return (speedScreen, null);
             _speedVerificationSerial = serial;
             _log.Info("颜色确认二倍速关闭，已点击，等待后续画面确认开启。");
         }

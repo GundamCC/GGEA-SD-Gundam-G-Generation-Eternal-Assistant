@@ -1,6 +1,7 @@
 #if DEBUG
 using System.IO;
 using System.Text.Json;
+using GGEA.App.Config;
 using GGEA.App.Device;
 using GGEA.App.Logging;
 using GGEA.App.Tasks;
@@ -41,6 +42,29 @@ public sealed class ProgressMonitorTests : IDisposable
 
     private LocalControlPipe.Request Request(string action = "progress") =>
         new(action, Serial, Session: Session) { Pid = Environment.ProcessId, RunId = _monitor.RunId(Serial) };
+
+    [Fact]
+    public void MainContinuationRequiresExplicitDeviceAndFreshInstanceAndFreezesOneTarget()
+    {
+        var fresh = new ProgressMonitor();
+        var work = new HardStageEntry { Id = 21, Work = "Reconguista in G", HasExpert = true };
+        var request = Request("progressStartMain") with { RunId = null, MainWork = work.Work, IncludeExpert = true };
+        Assert.Null(_monitor.TakeMainTarget(request, Session, Serial, Serial, [work]));
+        Assert.Null(fresh.TakeMainTarget(request, Session, Serial, null, [work]));
+        Assert.Null(fresh.TakeMainTarget(request, Session, Serial, "other", [work]));
+        Assert.Null(fresh.TakeMainTarget(request, Session, Serial, Serial, [work, work]));
+        foreach (var bad in new[] { request with { Pid = 0 }, request with { Session = "old" },
+            request with { RunId = "old" }, request with { Serial = null }, request with { IncludeExpert = null },
+            request with { MainWork = "other" }, request with { Action = "start" } })
+            Assert.Null(fresh.TakeMainTarget(bad, Session, Serial, Serial, [work]));
+        work.HasExpert = false;
+        Assert.Null(fresh.TakeMainTarget(request, Session, Serial, Serial, [work]));
+        work.HasExpert = true;
+        var target = Assert.IsType<HardStageEntry>(fresh.TakeMainTarget(request, Session, Serial, Serial, [work]));
+        Assert.True(target.IncludeExpert);
+        Assert.False(work.IncludeExpert);
+        Assert.Null(fresh.TakeMainTarget(request, Session, Serial, Serial, [work]));
+    }
 
     private JsonElement Call(LocalControlPipe.Request request) =>
         JsonSerializer.SerializeToElement(_monitor.Handle(request, Session, Serial, _owner, "推图中"),

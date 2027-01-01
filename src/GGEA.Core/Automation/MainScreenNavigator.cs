@@ -34,16 +34,44 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         return false;
     }
 
-    private Task<bool> TryBackAsync(string serial, HomeRecoveryPath path, HomeRecoveryPath.Exit exit,
+    private async Task<bool> TryBackAsync(string serial, HomeRecoveryPath path, HomeRecoveryPath.Exit exit,
         long captureStarted, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var back = exit.Button;
         var expiresAt = captureStarted + BackEvidenceLifetimeMs;
-        return adb is INavigationTapGuard guard
-            ? guard.TryTapNavigationAsync(serial, back.CenterX, back.CenterY, expiresAt,
-                screen => !detector.IsMainScreen(screen, ct) && path.StillOnPage(exit, screen, ct), ct)
-            : adb.TryTapBeforeAsync(serial, back.CenterX, back.CenterY, expiresAt, ct);
+        var changed = false;
+        var renewing = false;
+        bool CanSend(ScreenImage screen)
+        {
+            changed = detector.IsMainScreen(screen, ct) || !path.StillOnPage(exit, screen, ct);
+            return !changed && (!renewing || path.HasFreshBackAt(exit, screen, detector, ct));
+        }
+
+        if (adb is INavigationTapGuard guard)
+        {
+            if (await guard.TryTapNavigationAsync(serial, back.CenterX, back.CenterY, expiresAt, CanSend, ct))
+                return true;
+            ct.ThrowIfCancellationRequested();
+            // 慢设备完整的弹窗排查和输入预检合计可能每轮都超过两秒。只有确定未发出、
+            // 未发现切页、原授权过期的已知页，才允许用一张全新设备帧独立授权一次。
+            // 禁止给旧坐标续期，新的两秒从请求这张图前开始计，仍包含暂停和最终下发。
+            if (!changed && exit.Page != HomeRecoveryPath.Page.Generic && Environment.TickCount64 > expiresAt)
+            {
+                log.Info(L.Text("返回坐标已过期，使用设备新截图重新检查当前页和返回按钮。"));
+                renewing = true;
+                expiresAt = Environment.TickCount64 + BackEvidenceLifetimeMs;
+                if (await guard.TryTapNavigationAsync(serial, back.CenterX, back.CenterY, expiresAt, CanSend, ct))
+                    return true;
+            }
+        }
+        else if (await adb.TryTapBeforeAsync(serial, back.CenterX, back.CenterY, expiresAt, ct)) return true;
+
+        ct.ThrowIfCancellationRequested();
+        log.Info(changed ? L.Text("返回前页面已变化，取消本次点击并重新识别。")
+            : Environment.TickCount64 > expiresAt ? L.Text("返回坐标已过期，未发送点击。")
+            : L.Text("当前页未确认有效的返回落点，未发送点击。"));
+        return false;
     }
 
     /// <summary>打开已有游戏标签后只读确认，避免在主界面等待标题画面。</summary>
@@ -277,7 +305,6 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
                             {
                                 // 已知页面切走后，后续残影不能退化为仅凭通用箭头授权返回。
                                 if (exit.Page != HomeRecoveryPath.Page.Generic) requireKnownPage = true;
-                                log.Info(L.Text("返回前画面已变化或截图已过期，取消本次点击并重新识别。"));
                                 await Task.Delay(Math.Max(1, pollIntervalMs), token);
                                 continue;
                             }

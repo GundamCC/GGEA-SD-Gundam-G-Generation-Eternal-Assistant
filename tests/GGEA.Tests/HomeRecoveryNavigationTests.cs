@@ -1,3 +1,5 @@
+using System.IO;
+using System.IO.Compression;
 using GGEA.App.Automation;
 using GGEA.App.Device;
 using GGEA.App.Vision;
@@ -189,6 +191,57 @@ public sealed class HomeRecoveryNavigationTests
         Assert.Equal(new[] { 2, 3 }, await Run(adb));
     }
 
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(1600)]
+    [InlineData(1920)]
+    [InlineData(2560)]
+    public async Task SlowBackFromPreparationUsesOneFreshDeviceFrame(int width)
+    {
+        // 从准备页取图到设备预检约 2.2 秒。故障包止于准备页，回到主页后的画面复用已有素材。
+        var path = Environment.GetEnvironmentVariable("GGEA_TEST_SLOW_BACK_ZIP");
+        var original = Environment.GetEnvironmentVariable("GGEA_TEST_SLOW_BACK_PNG");
+        byte[] Raw(byte[] png) => TestImageFactory.DevicePng(png, width);
+        byte[] Preparation(string entry)
+        {
+            if (width == 1280 && !string.IsNullOrWhiteSpace(original)) return File.ReadAllBytes(original);
+            if (string.IsNullOrWhiteSpace(path)) return Raw(Frame(1920, (Back, 40, 14),
+                ("resources/templates/stage/sortie/sortie.png", 1491, 927),
+                ("resources/templates/stage/sortie/button_auto-form.png", 1148, 973)));
+            using var zip = ZipFile.OpenRead(path);
+            using var stream = (zip.GetEntry(entry) ?? throw new InvalidDataException(entry)).Open();
+            using var png = new MemoryStream();
+            stream.CopyTo(png);
+            return Raw(png.ToArray());
+        }
+        var home = Raw(Frame(1920, (Activated, 20, 978)));
+        var inputs = await RunDevice([Preparation("frame.png"), Preparation("recovery.png"),
+            Preparation("final.png"), home, home, home], slowFrame: 2, strict: true);
+        Assert.Equal(new[] { 3, 5 }, inputs.Select(input => input.Frame));
+        var point = new GameResolution(width, width * 9 / 16).ToDevice(122, 51);
+        var command = inputs[0].Command.Split(' ');
+        Assert.InRange(int.Parse(command[^2]), point.X - 2, point.X + 2);
+        Assert.InRange(int.Parse(command[^1]), point.Y - 2, point.Y + 2);
+    }
+
+    [Theory]
+    [InlineData("home")]
+    [InlineData("missing-arrow")]
+    [InlineData("other-page")]
+    public async Task SlowBackDiscardsExpiredInputOnAnUnconfirmedDestination(string destination)
+    {
+        var menu = Frame(1920, (Stage, 219, 12), (Back, 30, 12));
+        var home = Frame(1920, (Activated, 20, 978));
+        var fresh = destination switch
+        {
+            "home" => Frame(1920, (Stage, 219, 12), (Back, 30, 12), (Activated, 20, 978)),
+            "missing-arrow" => Frame(1920, (Stage, 219, 12)),
+            _ => Frame(1920, ("resources/templates/develop/title_develop.png", 219, 19), (Back, 30, 12))
+        };
+        var inputs = await RunDevice([menu, menu, fresh, home, home, home], slowFrame: 2, strict: true);
+        Assert.EndsWith("input tap 165 1032", Assert.Single(inputs).Command);
+    }
+
     [Fact]
     public async Task DeviceVetoesPageChangesWithoutRequiringTwoFramesOfTheArrow()
     {
@@ -227,13 +280,18 @@ public sealed class HomeRecoveryNavigationTests
         Assert.Equal($"-s s shell input tap {x} {y}", inputs[1].Command);
     }
 
-    private static async Task<List<(int Frame, string Command)>> RunDevice(byte[][] frames)
+    private static async Task<List<(int Frame, string Command)>> RunDevice(byte[][] frames,
+        int slowFrame = 0, bool strict = false)
     {
         var i = 0;
         var inputs = new List<(int Frame, string Command)>();
         var transport = new AdbService("adb.exe", new TestLog())
         {
-            DeviceBytesAsync = (_, _, _) => Task.FromResult(frames[i++]),
+            DeviceBytesAsync = async (_, _, ct) =>
+            {
+                if (i + 1 == slowFrame) await Task.Delay(2100, ct);
+                return frames[i++];
+            },
             DeviceTextAsync = (args, _, _) =>
             {
                 if (args.Contains("input")) inputs.Add((i, string.Join(" ", args)));
@@ -241,7 +299,9 @@ public sealed class HomeRecoveryNavigationTests
             }
         };
         var navigator = Navigator(new AutomationDevice(transport));
-        Assert.True(await navigator.RecoverAsync("s", 15000, 0, 165, 1032, pollIntervalMs: 1));
+        Assert.True(strict
+            ? await navigator.RecoverAfterFailureAsync("s", 15000, 0, 165, 1032, default, 1)
+            : await navigator.RecoverAsync("s", 15000, 0, 165, 1032, pollIntervalMs: 1));
         Assert.Equal(frames.Length, i);
         return inputs;
     }

@@ -286,6 +286,105 @@ public sealed class AutoFormationTests
         Assert.Equal(2, scene.Adb.Taps.Count(tap => tap == Scene.SortieButton));
     }
 
+    /// <summary>普通关地形警告取消一次，两队均有不可出击机体时必须处理完获准队伍才可重新出击。</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Battle_TerrainCancellationRepairsBothPermittedTeamsBeforeResubmitting(bool series, bool free)
+    {
+        using var scene = new Scene(3, bothTeamsEmpty: true);
+        var calls = 0;
+        var settings = new AutoProgressSettings { AdjustSeriesTeam = series, AdjustFreeTeam = free,
+            EmptySlotAction = FormationIssueAction.ContinueSortie };
+        var battle = new AutoProgressBattleService(scene.Automation, scene.Service, scene.Preparation,
+            (_, _, allowTerrain, _) =>
+            {
+                Assert.False(allowTerrain);
+                var expected = ++calls == 1 ? 0 : (series ? 1 : 0) + (free ? 1 : 0);
+                Assert.Equal(expected, scene.Adb.Taps.Count(t => t == Scene.AutoButton));
+                Assert.Equal(expected, scene.Adb.Taps.Count(t => t == Scene.ConfirmButton));
+                return Task.FromResult(calls == 1 || !series || !free
+                    ? SortieFlowResult.TerrainCancelled : SortieFlowResult.ProgressStageCompleted);
+            });
+        var result = await battle.RunAsync("test", settings, WorkStageKind.Normal, _ => { }, default,
+            preparationAlreadyOpened: true);
+        Assert.Equal(series && free, result.Completed);
+        Assert.Equal(2, calls);
+        Assert.Equal(2, scene.Adb.Taps.Count(t => t == Scene.SortieButton));
+    }
+
+    /// <summary>地形弹窗消失后的第一帧可能没有标记。仅第二帧出现一次时立即编制，始终不出现则不操作。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Adjust_TerrainAppearsOnceAfterTransition_DoesNotRepeatTeamClick(bool appears)
+    {
+        using var scene = new Scene(3);
+        using var clean = new Scene(0);
+        var marked = scene.Adb.ScreenshotProvider!;
+        var frames = 0;
+        scene.Adb.ScreenshotProvider = () => scene.Adb.Taps.Count == 1 && (++frames != 2 || !appears)
+            ? clean.Adb.ScreenshotProvider!() : marked();
+        var result = await scene.Service.AdjustAsync("test", FormationIssue.Terrain,
+            new() { AdjustFreeTeam = false }, new(), _ => { }, default);
+        Assert.Equal(appears ? AutoFormationResult.Adjusted : AutoFormationResult.NoTarget, result);
+        Assert.Equal(2, frames);
+        Assert.Equal(appears ? new[] { (145, 445), Scene.AutoButton, Scene.ConfirmButton }
+            : new[] { (145, 445) }, scene.Adb.Taps);
+    }
+
+    /// <summary>现场原始 720p 与诊断包中不同光效的帧均须识别第三格。抹除第三格后，第二格移动力减半不能触发编制。</summary>
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(1600)]
+    [InlineData(1920)]
+    [InlineData(2560)]
+    public void TerrainMarker_ReplaysFreeTeamAndRejectsMovementPenalty(int width)
+    {
+        using var scene = new Scene(0);
+        var paths = AutoFormationTemplates.FromConfig(new());
+        // 不依赖本机现场包也要覆盖同一入口。日服标签在第二、三格，外部路径隔离当前游戏语言。
+        using var isolated = new TempDirectory();
+        var label = Path.Combine(isolated.Path, "unable_to_sortie.png");
+        File.Copy(new ResourceResolver(AppContext.BaseDirectory, "ja").Resolve(
+            "resources/templates/stage/sortie/unable_to_sortie.png"), label);
+        var japanese = new AutoFormationService(scene.Automation, new TemplateMatcher(), scene.Log,
+            paths with { UnableToSortie = label });
+        var fixture = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Sortie",
+            "unable-to-sortie-mumu-ja.png"));
+        var cards = ImageCodec.DecodePng(TestImageFactory.ThroughResolution(fixture, width));
+        TestImageFactory.PasteBlock(cards.Bgra, cards.Width, 180, 76, 700, 436, 40);
+        Assert.True(japanese.HasTerrainMarker(cards, default));
+        TestImageFactory.PasteBlock(cards.Bgra, cards.Width, 180, 76, 1016, 436, 40);
+        Assert.False(japanese.HasTerrainMarker(cards, default));
+
+        var service = new AutoFormationService(scene.Automation, new TemplateMatcher(), scene.Log, paths);
+        void Verify(byte[] image)
+        {
+            var screen = ImageCodec.DecodePng(TestImageFactory.ThroughResolution(image, width));
+            Assert.True(service.HasTerrainMarker(screen, default));
+            TestImageFactory.PasteBlock(screen.Bgra, screen.Width, 180, 76, 1016, 436, 40);
+            Assert.False(service.HasTerrainMarker(screen, default));
+        }
+        var raw = Environment.GetEnvironmentVariable("GGEA_TEST_TERRAIN_FRAME");
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            var bytes = File.ReadAllBytes(raw);
+            Verify(GameResolution.ReadPng(bytes).Normalize(bytes));
+        }
+        var archive = Environment.GetEnvironmentVariable("GGEA_TEST_TERRAIN_ZIP");
+        if (string.IsNullOrWhiteSpace(archive)) return;
+        using var zip = ZipFile.OpenRead(archive);
+        foreach (var name in new[] { "frame.png", "recovery.png", "final.png" })
+        {
+            using var input = (zip.GetEntry(name) ?? throw new InvalidDataException(name)).Open();
+            using var buffer = new MemoryStream();
+            input.CopyTo(buffer);
+            Verify(buffer.ToArray());
+        }
+    }
+
     /// <summary>单位/驾驶员仍有部分空位时，在普通和 HARD 出击流程均回退为依旧出击，不重编或改写设置。</summary>
     [Theory]
     [InlineData(1, false, WorkStageKind.Normal)]

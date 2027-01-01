@@ -91,12 +91,12 @@ public sealed partial class SortieFlowService
                 _log.Warn("AUTO 有限切换后仍未确认蓝色全部自动，保留当前画面，等待停滞检查，不继续连点。");
                 return new(screen, false, acted);
             }
+            if (!await TryTapAutoAsync(serial, screen, auto, recovery.ForAutoProgress, ct))
+                return new(screen, false, acted);
             clicks++;
             sawEnemy = false;
             extraFrames = 0;
-            SaveAutoToggleEvidence(screen, auto);
             previous = auto.State;
-            await _automation.TapAsync(serial, AutoButtonCenter.X, AutoButtonCenter.Y, ct);
             recovery.AutoMode.SetConfirmed(false);
             acted = true;
             _log.Info($"确认 AUTO 为 {auto.State}，切换一次，等待新截图复查全部自动。");
@@ -105,16 +105,30 @@ public sealed partial class SortieFlowService
         }
     }
 
-    private void SaveAutoToggleEvidence(ScreenImage screen, AutoButtonMatch auto) =>
+    private async Task<bool> TryTapAutoAsync(string serial, ScreenImage screen, AutoButtonMatch auto,
+        bool forAutoProgress, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
         SaveToggleEvidence(screen, AutoToggleRoi, auto.Match, auto.State.ToString(), "auto", "AUTO", ref _autoEvidenceSlot);
+        if (forAutoProgress)
+            return await TryTapProgressControlAsync(serial, screen, auto.Match.Region, AutoButtonCenter, "AUTO", ct,
+                frame => AutoButtonRecognizer.Classify(frame, auto.Match, auto.State == AutoButtonState.Close) == auto.State);
+        await _automation.TapAsync(serial, AutoButtonCenter.X, AutoButtonCenter.Y, ct);
+        return true;
+    }
 
     // 推图和刷本只在实际要切换时保存。复用判色原帧，整个速度识别区同时包含双箭头和点击点。
-    private Task TapSpeedAsync(string serial, ScreenImage screen, SpeedButtonMatch speed, CancellationToken ct)
+    private async Task<bool> TryTapSpeedAsync(string serial, ScreenImage screen, SpeedButtonMatch speed,
+        bool forAutoProgress, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         SaveToggleEvidence(screen, SpeedButtonRoi(screen), speed.Match, speed.State.ToString(),
             "speed", L.Text("二倍速"), ref _speedEvidenceSlot);
-        return _automation.TapAsync(serial, SpeedButtonCenter.X, SpeedButtonCenter.Y, ct);
+        if (forAutoProgress)
+            return await TryTapProgressControlAsync(serial, screen, speed.Match.Region, SpeedButtonCenter, L.Text("二倍速"), ct,
+                frame => SpeedButtonRecognizer.Classify(frame, speed.Match) == SpeedButtonState.Off);
+        await _automation.TapAsync(serial, SpeedButtonCenter.X, SpeedButtonCenter.Y, ct);
+        return true;
     }
 
     /// <summary>仅保存按钮的原始局部像素；两类证据各轮转六个槽位，磁盘失败不改变操作。</summary>

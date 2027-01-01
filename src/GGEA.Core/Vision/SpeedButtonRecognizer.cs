@@ -53,7 +53,12 @@ public sealed class SpeedButtonRecognizer
             }
         }
         ct.ThrowIfCancellationRequested();
-        if (best is null) return null;
+        return best is null ? null : new(Classify(screen, best), best);
+    }
+
+    /// <summary>只解释已定位箭头内的颜色。输入预检沿用原候选，仅能撤销已失效的切换。</summary>
+    internal static SpeedButtonState Classify(ScreenImage screen, TemplateMatchResult best)
+    {
         var cyan = 0;
         var white = 0;
         var dark = 0;
@@ -71,10 +76,9 @@ public sealed class SpeedButtonRecognizer
             if (high <= 140) dark++;
         }
         var area = best.Width * best.Height;
-        var state = cyan >= area * .45 ? SpeedButtonState.On
+        return cyan >= area * .45 ? SpeedButtonState.On
             : cyan <= area * .05 && white >= area * .15 && dark >= area * .30 ? SpeedButtonState.Off
             : SpeedButtonState.Unknown;
-        return new(state, best);
     }
 
     /// <summary>中央裁剪排除按钮边缘；常量素材不能产生有效归一化字形。</summary>

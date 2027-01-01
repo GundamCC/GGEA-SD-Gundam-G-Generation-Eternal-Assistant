@@ -864,7 +864,8 @@ public sealed partial class AutoProgressFlowTests
 
         /// <summary>新增识别使用原始素材；其余提示使用互不相似的隔离字形，避免单色模板假阳性。</summary>
         public Scene(bool eventAttempts = false, bool realResultButtons = false,
-            bool challenge = false, bool challengeHiddenBattle = true, int? replayFrameMs = null)
+            bool challenge = false, bool challengeHiddenBattle = true, int? replayFrameMs = null,
+            FakeAdbService? device = null)
         {
             Directory.CreateDirectory(_directory);
             foreach (var name in new[] { "menu", "skip", "story", "auto_close", "auto_all", "auto_enemy", "continue",
@@ -906,7 +907,7 @@ public sealed partial class AutoProgressFlowTests
             }
             if (eventAttempts) _paths["confirm"] = ConfigService.ResolvePath("resources/templates/dialog/sortie.png");
             foreach (var (name, path) in _paths) _images[name] = ImageCodec.DecodePng(File.ReadAllBytes(path));
-            Adb = new FakeAdbService(Frame());
+            Adb = device ?? new FakeAdbService(Frame());
             var matcher = new TemplateMatcher();
             var automation = Automation = new AutomationService(Adb, matcher, Log, textOcr: TapToNextOcrSamples.SharedOcr);
             _homeDetector = new MainScreenDetector(Adb, matcher, Log, MainScreenDetector.DefaultOptions with

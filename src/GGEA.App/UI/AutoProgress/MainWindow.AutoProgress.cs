@@ -137,6 +137,7 @@ public partial class MainWindow
         _autoProgressRunning = true;
         _autoProgressCts = CancellationTokenSource.CreateLinkedTokenSource(_windowTasks.Token);
         var ct = _autoProgressCts.Token;
+        AutoProgressView.AutoProgressStatusText.Text = L.Text("正在检查设备画面…");
         AutoProgressView.AutoProgressStartButton.Content = L.Text("中止推图");
         AutoProgressView.AutoProgressTeamsButton.IsChecked = false;
         UpdateBusyState();

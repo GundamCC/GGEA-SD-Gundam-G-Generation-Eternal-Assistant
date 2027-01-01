@@ -81,7 +81,25 @@ public sealed class ProgressTemplateMatcher : IDisposable
         ct.ThrowIfCancellationRequested();
         if (!double.IsFinite(threshold) || threshold < 0 || threshold > 1)
             throw new ArgumentOutOfRangeException(nameof(threshold));
-        var template = Load(path, maskPath);
+        return Search(screen, Load(path, maskPath), roi, threshold, ct);
+    }
+
+    // 导航标题还包含低分辨率模拟图，沿用原候选顺序与透明遮罩，只共享当前帧的灰度图。
+    internal TemplateMatchResult? MatchImages(ScreenImage screen, TemplateImages images, Roi roi,
+        double threshold, CancellationToken ct)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!double.IsFinite(threshold) || threshold < 0 || threshold > 1)
+            throw new ArgumentOutOfRangeException(nameof(threshold));
+        return images.Match(image =>
+        {
+            using var template = CreateTemplate(image, null);
+            return Search(screen, template, roi, threshold, ct);
+        }, ct);
+    }
+
+    private TemplateMatchResult? Search(ScreenImage screen, Template template, Roi roi, double threshold, CancellationToken ct)
+    {
         var left = Math.Max(0, roi.X);
         var top = Math.Max(0, roi.Y);
         var right = Math.Min(screen.Width, roi.X + roi.Width);
@@ -121,6 +139,11 @@ public sealed class ProgressTemplateMatcher : IDisposable
         // 基地可配置独立的白色有效遮罩；未配置时沿用模板自身的透明通道。
         var external = string.IsNullOrWhiteSpace(maskPath) ? null : ImageCodec.DecodePng(
             File.ReadAllBytes(ConfigService.Resources.ResolveTemplateCompanion(path, maskPath)));
+        return _templates[(path, maskPath)] = CreateTemplate(image, external);
+    }
+
+    private static Template CreateTemplate(ScreenImage image, ScreenImage? external)
+    {
         if (external is not null && (external.Width != image.Width || external.Height != image.Height))
             throw new InvalidDataException("模板遮罩尺寸与素材不符。");
         var pixels = ToGray(image.Bgra, default);
@@ -130,7 +153,7 @@ public sealed class ProgressTemplateMatcher : IDisposable
             if (external is null ? image.Bgra[i * 4 + 3] >= 128 : external.Bgra[i * 4 + 2] > 128) { valid[i] = 1; count++; }
         var gray = Mat.FromPixelData(image.Height, image.Width, MatType.CV_8UC1, pixels);
         var mask = count == pixels.Length ? null : Mat.FromPixelData(image.Height, image.Width, MatType.CV_8UC1, valid);
-        return _templates[(path, maskPath)] = new(gray, mask, pixels, mask is null ? null : valid, image.Width, image.Height, count);
+        return new(gray, mask, pixels, mask is null ? null : valid, image.Width, image.Height, count);
     }
 
     /// <summary>沿用原匹配器的整数灰度权重与舍入，不能用另一种颜色转换悄悄改变分数。</summary>

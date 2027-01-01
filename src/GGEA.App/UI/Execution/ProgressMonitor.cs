@@ -1,4 +1,5 @@
 #if DEBUG
+using GGEA.App.Config;
 using GGEA.App.Device;
 using GGEA.App.Logging;
 
@@ -9,6 +10,21 @@ internal sealed class ProgressMonitor(TimeProvider? clock = null)
 {
     private readonly TimeProvider _time = clock ?? TimeProvider.System;
     private Run? _current;
+    private bool _startClaimed;
+
+    /// <summary>重建后仅允许显式指定设备的新开发进程接手一个主线目标。命令不排队，不能重放。</summary>
+    internal HardStageEntry? TakeMainTarget(LocalControlPipe.Request request, string session, string? selected,
+        string? allowedSerial, IEnumerable<HardStageEntry> catalog)
+    {
+        if (_startClaimed || _current is not null || request.Action != "progressStartMain" ||
+            request.Pid != Environment.ProcessId || request.Session != session || request.RunId is not null ||
+            string.IsNullOrWhiteSpace(selected) || request.Serial != selected || selected != allowedSerial ||
+            string.IsNullOrWhiteSpace(request.MainWork) || request.IncludeExpert is not bool expert) return null;
+        var matches = catalog.Where(work => work.Id > 1 && work.Work == request.MainWork).Take(2).ToArray();
+        if (matches.Length != 1 || (expert && !matches[0].HasExpert)) return null;
+        _startClaimed = true;
+        return matches[0].ForProgress(expert);
+    }
 
     private sealed record Frame(long Id, DateTimeOffset At, int Display, int Width, int Height, bool BeforeInput, byte[]? Png);
     private sealed record Input(long Id, DateTimeOffset At, string Action, int X, int Y, long? FrameId);

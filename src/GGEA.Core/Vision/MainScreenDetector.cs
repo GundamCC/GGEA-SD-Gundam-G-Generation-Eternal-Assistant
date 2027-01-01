@@ -122,12 +122,15 @@ public sealed class MainScreenDetector
     public async Task<TemplateMatchResult?> FindBackButtonAsync(string serial, CancellationToken ct = default)
     {
         var (_, screen) = await _capture.CaptureAsync(serial, ct);
-        return await Task.Run(() =>
-        {
-            var match = Accepted(Evaluate(screen, _options.BackTemplatePath, _options.BackRoi, ct));
-            ct.ThrowIfCancellationRequested();
-            return match;
-        }, ct);
+        return await Task.Run(() => FindBackButton(screen, ct), ct);
+    }
+
+    /// <summary>在指定的设备原帧上重新定位，沿用配置中的素材、区域和阈值。</summary>
+    internal TemplateMatchResult? FindBackButton(ScreenImage screen, CancellationToken ct)
+    {
+        var match = Accepted(Evaluate(screen, _options.BackTemplatePath, _options.BackRoi, ct));
+        ct.ThrowIfCancellationRequested();
+        return match;
     }
 
     /// <summary>只读判断当前帧；未命中时由调用方在本阶段的预算内重新观察。</summary>

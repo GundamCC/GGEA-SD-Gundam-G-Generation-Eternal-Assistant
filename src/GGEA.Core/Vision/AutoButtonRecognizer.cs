@@ -98,7 +98,7 @@ public sealed class AutoButtonRecognizer
     }
 
     /// <summary>局部颜色只解释当前模板候选，不能借其他位置的关闭素材为本候选提供证据。</summary>
-    private static AutoButtonState Classify(ScreenImage screen, TemplateMatchResult best, bool isClose)
+    internal static AutoButtonState Classify(ScreenImage screen, TemplateMatchResult best, bool isClose)
     {
         var blue = 0;
         var red = 0;

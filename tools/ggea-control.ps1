@@ -2,14 +2,16 @@
 [CmdletBinding()]
 param(
     [ValidateSet('list','status','devices','refresh','select','logs','start','stop','pause','resume',
-        'progress','progressPause','progressResume','progressStop')][string]$Action = 'list',
+        'progress','progressPause','progressResume','progressStop','progressStartMain')][string]$Action = 'list',
     [int]$InstanceId,
     [string]$Serial,
     [long]$After = 0,
     [string]$Session,
     [string]$RunId,
     [switch]$IncludeFrame,
-    [long]$AfterFrame = 0
+    [long]$AfterFrame = 0,
+    [string]$MainWork,
+    [switch]$IncludeExpert
 )
 $ErrorActionPreference = 'Stop'
 
@@ -40,7 +42,13 @@ if ($Action -eq 'list') {
 }
 if ($InstanceId -le 0) { throw '请用 -InstanceId 指定 list 返回的进程 PID' }
 $request = @{action=$Action}
-if ($Action -like 'progress*') {
+if ($Action -eq 'progressStartMain') {
+    if (!$Serial -or !$Session -or !$MainWork -or $RunId) { throw '仅新开发版可按 PID、Session、Serial 和 MainWork 接续单个主线目标。' }
+    $request.pid = $InstanceId
+    $request.serial = $Serial
+    $request.mainWork = $MainWork
+    $request.includeExpert = $IncludeExpert.IsPresent
+} elseif ($Action -like 'progress*') {
     if (!$Serial -or !$Session -or !$RunId) { throw '开发版推图命令需要 -Serial、-Session 和 -RunId，请先用 status 核对。' }
     $request.pid = $InstanceId
     $request.serial = $Serial

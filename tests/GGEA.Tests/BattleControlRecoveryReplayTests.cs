@@ -1,4 +1,5 @@
 using System.IO;
+using GGEA.App.Device;
 using GGEA.App.Tasks;
 using GGEA.App.Vision;
 using Scene = GGEA.Tests.AutoProgressFlowTests.Scene;
@@ -25,7 +26,7 @@ public sealed class BattleControlRecoveryReplayTests
         var crop = ImageCodec.DecodePng(File.ReadAllBytes(path));
         Assert.Equal((120, 70), (crop.Width, crop.Height));
         var pixels = TestImageFactory.CreateBgra(1920, 1080, 0);
-        // 保持 SaveAutoToggleEvidence 裁图原点，归一化后使用生产 ROI 与字形识别器。
+        // 保持 AUTO 留证裁图原点，归一化后使用生产 ROI 与字形识别器。
         for (var y = 0; y < crop.Height; y++)
             Buffer.BlockCopy(crop.Bgra, y * crop.Width * 4, pixels, ((y + 15) * 1920 + 1448) * 4, crop.Width * 4);
         return TestImageFactory.ThroughResolution(ImageCodec.EncodePng(pixels, 1920, 1080), width);
@@ -53,6 +54,54 @@ public sealed class BattleControlRecoveryReplayTests
         hits.RemoveAt(hits.Count - 1);
         Assert.DoesNotContain(scene.Log.Entries, e => e.Message.Contains("连续 2 分钟"));
         return hits;
+    }
+
+    // 识别和物理输入之间游戏继续运行。设备预检独立于业务轮询，不允许为补点多取一张业务截图。
+    private sealed class GuardedDevice() : FakeAdbService([]), INavigationTapGuard
+    {
+        public Queue<byte[]> BeforeInput { get; } = new();
+
+        public async Task<bool> TryTapNavigationAsync(string serial, int x, int y, long expiresAt,
+            Func<ScreenImage, bool> pageStillVisible, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!pageStillVisible(ImageCodec.DecodePng(BeforeInput.Dequeue()))) return false;
+            await TapAsync(serial, x, y, ct);
+            return true;
+        }
+    }
+
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(1600)]
+    [InlineData(1920)]
+    [InlineData(2560)]
+    public async Task ProgressInput_DialogEndsBeforeMenuOrControlTap_CancelsOnlyStaleActions(int width)
+    {
+        var device = new GuardedDevice();
+        using var scene = new Scene(replayFrameMs: 500, device: device);
+        byte[] Frame(string name, int x, int y) =>
+            TestImageFactory.ThroughResolution(scene.Frame((name, x, y)), width);
+        var menu = Frame("menu", 1603, 12);
+        var on = Frame("speed_on", 1630, 14);
+        var off = Frame("speed_off", 1630, 14);
+        var close = Frame("auto_close", 1425, 10);
+        var auto = Frame("auto_all", 1425, 10);
+        var hidden = scene.Frame();
+        // 前三次 MENU 在点击前已经切到开关或转场。第四次仅菜单外的背景变化，立即执行。
+        var stillMenu = TestImageFactory.ThroughResolution(
+            scene.Frame(("menu", 1603, 12), ("auto_all", 1425, 10)), width);
+        foreach (var preflight in new[] { on, off, hidden, stillMenu, auto, hidden, close, menu, on, hidden, off })
+            device.BeforeInput.Enqueue(preflight);
+        var hits = await Replay(scene, (menu, 0), (menu, 1), (menu, 1), (menu, 1),
+            (close, 1), (close, 1), (close, 1), (off, 1), (off, 1), (off, 1), (off, 1));
+
+        Assert.Empty(device.BeforeInput);
+        Assert.Equal(new[] { 4, 7, 11 }, hits.Select(hit => hit.Frame));
+        Assert.InRange(hits[0].X, 1700, 1705);
+        Assert.InRange(hits[0].Y, 47, 52);
+        Assert.Equal((7, 1508, 50), hits[1]);
+        Assert.Equal((11, 1712, 50), hits[2]);
     }
 
     [ReplayTheory]

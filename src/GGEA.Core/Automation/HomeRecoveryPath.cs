@@ -21,11 +21,16 @@ internal sealed class HomeRecoveryPath(OnnxTextRecognizer? sharedOcr) : IDisposa
     ];
     private readonly Dictionary<string, TemplateImages?> _templates = new();
     private readonly TemplateMatcher _matcher = new();
+    private readonly ProgressTemplateMatcher _headers = new();
     private readonly ChallengePreparationPage _preparation = new();
     private Page? _previous;
     private OnnxTextRecognizer? _ownedOcr;
 
-    public void Dispose() => _ownedOcr?.Dispose();
+    public void Dispose()
+    {
+        _headers.Dispose();
+        _ownedOcr?.Dispose();
+    }
 
     internal bool IsApPreparation(ScreenImage screen, CancellationToken ct) => _preparation.IsApPreparation(screen, ct);
 
@@ -47,22 +52,21 @@ internal sealed class HomeRecoveryPath(OnnxTextRecognizer? sharedOcr) : IDisposa
     internal void Sent(Exit exit) => _previous = exit.Page;
 
     private bool IsUpgradeStage(ScreenImage screen, CancellationToken ct) =>
-        Image("stage/upgrade_stage")?.Match(_matcher, screen, .90, Header, ct) is not null;
+        Image("stage/upgrade_stage") is { } images && _headers.MatchImages(screen, images, Header, .90, ct) is not null;
 
     // 首次判断、主页残影排除和输入前复核使用同一规则，导航仍保留 90% 门槛。
     private TemplateMatchResult? MatchTitle(ScreenImage screen, Page page, string key, CancellationToken ct)
     {
         if (Image(key) is not { } images) return null;
-        return page == Page.Unit
-            ? UnitInfoTitle.Match(images, _matcher, screen, Header, .90, ct)
-            : images.Match(_matcher, screen, .90, Header, ct);
+        return _headers.MatchImages(screen, images, Header, .90, ct)
+            ?? (page == Page.Unit ? UnitInfoTitle.Review(images, screen, .90, ct) : null);
     }
 
     private bool TitleMatches(ScreenImage screen, Page page, string key, CancellationToken ct) =>
         MatchTitle(screen, page, key, ct) is { } hit &&
         (page is not (Page.Upgrade or Page.Stages) || HomeRecoveryTitles.IsStandalone(screen, hit, ct));
 
-    // 设备输入前只看页面身份，返回箭头可以只出现一次。禁止在预检图上改点另一个控件。
+    // 原授权有效时只复查页面身份，返回箭头可以只出现一次。禁止在预检图上改点另一个控件。
     internal bool StillOnPage(Exit exit, ScreenImage screen, CancellationToken ct)
     {
         if (exit.Page == Page.Profile) return IsProfile(screen, ct);
@@ -73,13 +77,23 @@ internal sealed class HomeRecoveryPath(OnnxTextRecognizer? sharedOcr) : IDisposa
         return TitleMatches(screen, exit.Page, Titles.First(entry => entry.Page == exit.Page).Key, ct);
     }
 
+    // 仅当旧授权已过期且确认没有发出输入时使用。新截图上的箭头必须独立覆盖待发落点。
+    internal bool HasFreshBackAt(Exit exit, ScreenImage screen, MainScreenDetector detector, CancellationToken ct)
+    {
+        var arrow = FindArrow(detector.FindBackButton(screen, ct), screen, ct);
+        return arrow is not null && arrow.Region.Contains(exit.Button.CenterX, exit.Button.CenterY);
+    }
+
+    private TemplateMatchResult? FindArrow(TemplateMatchResult? back, ScreenImage screen, CancellationToken ct)
+        => back ?? Image("stage/history_back")?.Match(_matcher, screen, .90, new(0, 0, 225, 112), ct);
+
     internal Exit? Next(MainScreenButtonDetection observation, bool strict, ScreenImage? homeOrigin, CancellationToken ct)
     {
         if (observation.State != MainScreenButtonState.NotFound || _previous == Page.Profile) return null;
         var back = observation.BackMatch;
         if (observation.Frame?.Screen is { Width: 1920, Height: 1080 } screen)
         {
-            var arrow = back ?? Image("stage/history_back")?.Match(_matcher, screen, .90, new(0, 0, 225, 112), ct);
+            var arrow = FindArrow(back, screen, ct);
             if (arrow is null) return null;
             // 强化培育关卡离场时底栏先消失，完整标题的首尾仍能分别命中「强化」与「关卡」。
             if (IsUpgradeStage(screen, ct)) return null;

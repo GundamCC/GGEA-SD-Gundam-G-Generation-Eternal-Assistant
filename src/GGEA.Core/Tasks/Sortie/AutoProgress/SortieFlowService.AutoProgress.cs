@@ -86,9 +86,14 @@ public sealed partial class SortieFlowService
 
         async Task Click(TemplateMatchResult match, string label, SortiePage page)
         {
+            await _automation.TapAsync(serial, match.CenterX, match.CenterY, ct);
+            await AfterClick(match, label, page);
+        }
+
+        async Task AfterClick(TemplateMatchResult match, string label, SortiePage page)
+        {
             // 记录识别到的阶段变化；相同按钮反复点击不会假装任务仍在前进。
             watchdog.Observe(page);
-            await _automation.TapAsync(serial, match.CenterX, match.CenterY, ct);
             _log.Info($"自动推图识别到{label}，点击 ({match.CenterX},{match.CenterY})");
             await Task.Delay(Math.Max(1, actionDelayMs), ct);
         }
@@ -441,7 +446,15 @@ public sealed partial class SortieFlowService
             if (menu is not null && !menuAttempted)
             {
                 controls.ObserveEnabledModes(screen, autoRecognizer.Recognize(screen, AutoToggleRoi, ct)?.State, ct);
-                await Click(menu, "MENU", SortiePage.Menu);
+                if (InBattleButton(menu, SpeedButtonCenter))
+                {
+                    // 避开菜单外框和动态背景，只检查中央 MENU 字样及其右侧的小箭头所在区域。
+                    var label = new Roi(menu.CenterX - 70, menu.CenterY - 18, 140, 36);
+                    if (!await TryTapProgressControlAsync(serial, screen, label,
+                        (menu.CenterX, menu.CenterY), "MENU", ct)) continue;
+                    await AfterClick(menu, "MENU", SortiePage.Menu);
+                }
+                else await Click(menu, "MENU", SortiePage.Menu);
                 menuAttempted = true;
                 skipDeadline = ProgressRoundTick() + Math.Max(0, skipWaitTimeoutMs);
                 continue;
