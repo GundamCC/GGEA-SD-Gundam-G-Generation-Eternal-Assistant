@@ -8,6 +8,14 @@
 | OK 按钮 | `resources/templates/dialog/button_ok.png` | 先确认弹窗标题及操作含义，再匹配 OK |
 | 仅在活动中出现的简体中文标题 | `resources/templates/stage/event/limited_time_event/medal_supply_title.png` | 采集到 `resources/zh-CN/templates/stage/event/limited_time_event/` |
 
+## 铁球工厂自动解体
+
+在「自动解体」弹窗里，以 N 图标定位稀有度和获得来源。通用模板 `upgrade/option/rarity_n.png` 取自仓库日服 1920×1080 原图 `Fixtures/Develop/ja-auto.png` 的 (200,744,120,80)。在 (184,145,155,755) 搜索，阈值 0.90。雷电简中 1080p 的两次中段定位结果为 (260,350)、(260,347)，相似度为 0.972 和 0.967。解体列表与确认解体弹窗均未命中。
+
+以 N 的中心纵坐标为基准，上一排四个稀有度在 −96，来源在 +371。四列中心横坐标为 150、582、1014、1446，来源使用第一、第二、第四列。每个框在 102×96 区域内复用 `develop/button/warning_checked.png` 和 `warning_unchecked.png`，分别检查相似度、纹理和勾选颜色。雷电原帧的正确状态相似度最低 0.946，反向状态最高 0.862。来源首项另用当前语言的 `upgrade/option/option_dev_unit_on.png` 或 `option_dev_unit_off.png` 确认。滑到底会裁掉上排稀有度，需要回到两组同时可见的位置。
+
+本机设置 `GGEA_TEST_DISMANTLE_DIR`，放入 `home.png`（解体列表）、`auto.png`、`reset.png`（重置后）、`mid.png`（滑动后）、`sr-off.png`、`r-off.png`、`dev-on.png`、`selected.png`、`confirm.png`（确认解体弹窗）及 `supply-on.png`（误选机体补给），运行 `Filter_LocalReplayOnlyNAndDevelopment`。原图只用于本地回放。
+
 ## 回主画面
 
 先用 `stage/upgrade_stage` 排除「强化培育关卡」。独立的 `upgrade/title_upgrade` 和 `stage/title_stage` 从左侧标题起点匹配，紧邻的续字会阻止短标题授权返回。玩家资料页复用 `common/back` 和 `stage/history_back`，仅在徽章的两个固定英文区域执行 OCR，不采集玩家信息作为模板。

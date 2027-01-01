@@ -12,12 +12,14 @@ public sealed class DismantleService(AutomationService automation, int timeoutMs
     private const string Upgrade = "resources/templates/upgrade/";
     private const string Empty = "resources/templates/dialog/no_recommended_units.png";
     private const string Ok = "resources/templates/dialog/button_ok.png";
-    private const string Confirm = "resources/templates/common/button_confirm.png";
+    private readonly DismantleFilterRecognizer _filters = new(automation);
 
     /// <summary>开始前一次性检查素材；缺失时不进入任何可能解体的操作。</summary>
     public static void ValidateTemplates()
     {
-        foreach (var path in new[] { Empty, Ok, Confirm }.Concat(new[] { "title_dismantle.png", "auto_dismantle.png",
+        foreach (var path in new[] { Empty, Ok, DismantleFilterRecognizer.Confirm, DismantleFilterRecognizer.Normal,
+                     DismantleFilterRecognizer.Checked, DismantleFilterRecognizer.Unchecked }.Concat(new[] {
+                     "title_dismantle.png", "auto_dismantle.png",
                      "button_auto_dismantle.png", "button_reset.png", "button_dismantle.png", "dismantle_confirm.png",
                      "button_execute_dismantle.png", "option/option_dev_unit_off.png", "option/option_dev_unit_on.png",
                      "filter_on.png", "filter_off.png", "sort.png" }.Select(x => Upgrade + x)))
@@ -53,8 +55,7 @@ public sealed class DismantleService(AutomationService automation, int timeoutMs
             await ClickAsync(serial, Upgrade + "button_auto_dismantle.png", RecognitionRegion.AutoDismantle, ct);
             await RequireAsync(serial, Upgrade + "auto_dismantle.png", RecognitionRegion.SortTitle, ct, .95);
             await ClickAsync(serial, Upgrade + "button_reset.png", RecognitionRegion.SortReset, ct, .90);
-            await SelectDevelopOptionAsync(serial, ct);
-            await ClickAsync(serial, Confirm, RecognitionRegion.BottomButtons, ct);
+            await ApplyFiltersAsync(serial, ct);
 
             var selected = await WaitSelectionAsync(serial, ct);
             if (selected is null)
@@ -91,41 +92,47 @@ public sealed class DismantleService(AutomationService automation, int timeoutMs
         throw new InvalidOperationException(L.Text("未识别到无推荐单位提示或可解体按钮，停止而不推断解体完成。"));
     }
 
-    /// <summary>有界向上滑动内容至已验证的底部选项区域，再通过亮蓝色勾选区确认状态。</summary>
-    private async Task SelectDevelopOptionAsync(string serial, CancellationToken ct)
+    /// <summary>每次重置后独立核对两组条件。点击后等待状态推进，旧帧不能触发第二次切换。</summary>
+    private async Task ApplyFiltersAsync(string serial, CancellationToken ct)
     {
-        for (var attempt = 0; attempt < 4; attempt++)
+        var last = DismantleFilterStep.Start;
+        var swipes = 0;
+        long nextSwipe = 0;
+        var interval = Math.Clamp(settleMs, 1, GameTiming.ConfirmationIntervalMs);
+        var deadline = Environment.TickCount64 + timeoutMs;
+        do
         {
-            await automation.SwipeAsync(serial, 1200, 780, 1200, 220, 600, ct);
-            await Task.Delay(settleMs, ct);
-            var png = await StableObservation.FirstAsync(async () =>
+            var frame = await automation.CaptureScreenAsync(serial, ct);
+            if (await Task.Run(() => _filters.NormalRow(frame, ct), ct) is not { } y) continue;
+            if (!DismantleFilterRecognizer.BothRowsVisible(y))
             {
-                var frame = await automation.ScreenshotAsync(serial, ct);
-                return await MatchAsync(frame, Upgrade + "auto_dismantle.png", RecognitionRegion.SortTitle, ct) is null ? null : frame;
-            }, timeoutMs, ct) ?? throw new InvalidOperationException(L.Text("滚动后自动解体标题未识别，停止选择。"));
-            var off = await MatchAsync(png, Upgrade + "option/option_dev_unit_off.png", RecognitionRegion.DismantleDevelopOption, ct, .90);
-            var on = await MatchAsync(png, Upgrade + "option/option_dev_unit_on.png", RecognitionRegion.DismantleDevelopOption, ct, .90);
-            if (on is not null && CountOptionBluePixels(png, on) >= 100) return;
-            if (off is null) continue;
-            if (CountOptionBluePixels(png, off) > 20) throw new InvalidOperationException(L.Text("开发单位选项处于不确定状态，停止选择。"));
-            await automation.TapAsync(serial, off.X + 38, off.Y + 36, ct);
-            await Task.Delay(settleMs, ct);
-            var checkedOption = await StableObservation.FirstAsync(async () =>
-            {
-                var frame = await automation.ScreenshotAsync(serial, ct);
-                var hit = await MatchAsync(frame, Upgrade + "option/option_dev_unit_on.png", RecognitionRegion.DismantleDevelopOption, ct, .90);
-                return hit is not null && CountOptionBluePixels(frame, hit) >= 100 ? hit : null;
-            }, timeoutMs, ct);
-            if (checkedOption is not null) return;
-            throw new InvalidOperationException(L.Text("未确认开发单位选项已勾选，停止而不点击确定。"));
-        }
-        throw new InvalidOperationException(L.Text("滚动后未找到开发单位选项，停止解体。"));
+                if (last != DismantleFilterStep.Start || swipes >= 4 || Environment.TickCount64 < nextSwipe) continue;
+                // 直接滑到底会裁掉 SR/R。短滑后等惯性滚动结束，再按新的 N 位置修正过冲。
+                var start = y > 490 ? 764 : 320;
+                var delta = Math.Clamp(384 - y, -328, 160);
+                await automation.SwipeAsync(serial, 1250, start, 1250, start + delta, 1350, ct);
+                swipes++;
+                nextSwipe = Environment.TickCount64 + 2000;
+                await Task.Delay(Math.Min(settleMs, 1800), ct);
+                continue;
+            }
+
+            var action = await Task.Run(() => _filters.Read(frame, y, ct), ct);
+            if (action is null || action.Step <= last) continue;
+            await automation.TapAsync(serial, action.Button.CenterX, action.Button.CenterY, ct);
+            if (action.Step == DismantleFilterStep.Confirm) return;
+            last = action.Step;
+            deadline = Environment.TickCount64 + timeoutMs;
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, interval, ct));
+        throw new InvalidOperationException(L.Text("未能确认稀有度仅选 N、获得来源仅选开发单位，已停止解体。"));
     }
 
     /// <summary>只统计左侧复选框内的亮青蓝色，不把蓝色文字或背景计为勾选。</summary>
     public static int CountOptionBluePixels(byte[] png, TemplateMatchResult match)
+        => CountOptionBluePixels(ImageCodec.DecodePng(png), match);
+
+    internal static int CountOptionBluePixels(ScreenImage image, TemplateMatchResult match)
     {
-        var image = ImageCodec.DecodePng(png);
         var count = 0;
         for (var y = Math.Max(0, match.Y + 8); y < Math.Min(image.Height, match.Y + 64); y++)
         for (var x = Math.Max(0, match.X + 8); x < Math.Min(image.Width, match.X + 70); x++)
