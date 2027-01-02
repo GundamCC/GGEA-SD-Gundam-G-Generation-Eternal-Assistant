@@ -88,7 +88,7 @@ public sealed class ProgressSortieSendTests
         public async Task<bool> TryTapNavigationAsync(string serial, int x, int y, long expiresAt,
             Func<ScreenImage, bool> pageStillVisible, CancellationToken ct)
         {
-            Assert.InRange(expiresAt - Environment.TickCount64, 1, 5000);
+            Assert.InRange(expiresAt - Environment.TickCount64, 5001, 10000);
             Attempts.Add(ScreenshotCount);
             if (FirstExpired && Attempts.Count == 1) return false;
             if (!pageStillVisible(Preflight.Dequeue())) return false;

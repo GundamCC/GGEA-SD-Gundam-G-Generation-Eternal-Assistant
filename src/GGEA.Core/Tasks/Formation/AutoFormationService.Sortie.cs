@@ -8,7 +8,7 @@ namespace GGEA.App.Tasks;
 public sealed partial class AutoFormationService
 {
     // 限制已收到的画面能授权输入多久。设备取图占用整个步骤的预算，不消耗尚未产生的坐标。
-    private const int SortiePointLifetimeMs = 5000;
+    private const int SortiePointLifetimeMs = 10000;
     private const int SortieReadyTimeoutMs = 45000;
 
     /// <summary>编制帧只用于否决换队。按钮、消耗栏和发送坐标一律取自本次设备新帧。</summary>

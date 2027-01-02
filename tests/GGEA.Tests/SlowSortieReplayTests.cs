@@ -87,7 +87,7 @@ public sealed class SlowSortieReplayTests
         Assert.InRange(taps[2].Y, y - 2, y + 2);
     }
 
-    public enum Change { Team, Home, MissingCost, LostReceipt, Cancelled, Relocated, PauseThenHome }
+    public enum Change { Team, Home, MissingCost, LostReceipt, Cancelled, SlowRecognition, Relocated, PauseThenHome }
 
     [Theory]
     [InlineData(Change.Team)]
@@ -95,6 +95,7 @@ public sealed class SlowSortieReplayTests
     [InlineData(Change.MissingCost)]
     [InlineData(Change.LostReceipt)]
     [InlineData(Change.Cancelled)]
+    [InlineData(Change.SlowRecognition)]
     [InlineData(Change.Relocated)]
     [InlineData(Change.PauseThenHome)]
     public async Task PreparedRoster_RejectsChangesAndNeverRetriesUncertainInput(Change change)
@@ -143,8 +144,8 @@ public sealed class SlowSortieReplayTests
             }
         };
         var device = new AutomationDevice(transport);
-        if (change is Change.Relocated or Change.PauseThenHome)
-            device.ExecutionObserver = new FirstObservation(change == Change.PauseThenHome ? device.PauseGate : null);
+        if (change is Change.SlowRecognition or Change.Relocated or Change.PauseThenHome)
+            device.ExecutionObserver = new FirstObservation(change, device.PauseGate);
         var matcher = new TemplateMatcher();
         using var automation = new AutomationService(device, matcher, log);
         var service = new AutoFormationService(automation, matcher, log, AutoFormationTemplates.FromConfig(new()),
@@ -157,13 +158,18 @@ public sealed class SlowSortieReplayTests
         else
         {
             var result = await Run();
-            Assert.Equal(change == Change.Relocated, result.Frame is not null);
+            Assert.Equal(change is Change.SlowRecognition or Change.Relocated, result.Frame is not null);
             if (change == Change.Team) Assert.Contains("部队已变化", result.Failure);
             if (change == Change.MissingCost) Assert.Contains("消耗栏", result.Failure);
             if (change is Change.Home or Change.PauseThenHome) Assert.Contains("画面已变化", result.Failure);
             if (change == Change.PauseThenHome) Assert.Equal(2, reads);
         }
-        if (change == Change.Relocated)
+        if (change == Change.SlowRecognition)
+        {
+            Assert.Equal(1, reads);
+            Assert.InRange(Assert.Single(taps), 1672, 1676);
+        }
+        else if (change == Change.Relocated)
         {
             Assert.Equal(2, reads);
             Assert.InRange(Assert.Single(taps), 1680, 1684);
@@ -211,21 +217,21 @@ public sealed class SlowSortieReplayTests
         }
     }
 
-    private sealed class FirstObservation(DevicePauseGate? gate) : IAdbExecutionObserver
+    private sealed class FirstObservation(Change change, DevicePauseGate gate) : IAdbExecutionObserver
     {
         private int _count;
         public async Task<byte[]> OnScreenshotAsync(string serial, byte[] png, CancellationToken ct)
         {
-            // 已收图后卡顿足够久，必须丢掉旧坐标。第二帧仍有一次独立授权的机会。
+            // 收图后卡顿 7.5 秒仍可直接发送，超过 10 秒则必须丢弃旧坐标，用新帧重新定位。
             if (++_count == 1)
             {
-                if (gate is null) await Task.Delay(5100, ct);
-                else
+                if (change == Change.PauseThenHome)
                 {
                     gate.Pause();
                     Assert.Equal("paused", gate.State);
                     gate.Resume();
                 }
+                else await Task.Delay(change == Change.SlowRecognition ? 7500 : 10100, ct);
             }
             return png;
         }
