@@ -362,6 +362,26 @@ public sealed partial class AutomationService : IDisposable
             ? guard.TryTapNavigationAsync(serial, x, y, expiresAt, pageStillVisible, ct)
             : _adb.TryTapBeforeAsync(serial, x, y, expiresAt, ct);
 
+    /// <summary>由设备在输入前的同一帧完成定位和下发。旧设备仍保留其原有的撤销检查。</summary>
+    internal async Task<FrameTapResult> TryTapFreshAsync(string serial, long deadline, int lifetimeMs,
+        Func<ScreenImage, (int X, int Y)?> locate, Func<ScreenImage, bool> stillSafe, CancellationToken ct)
+    {
+        if (_adb is IFreshFrameTapGuard device)
+            return await device.TryTapFreshAsync(serial, deadline, lifetimeMs, locate, ct);
+
+        var screen = await CaptureScreenAsync(serial, ct);
+        var received = Environment.TickCount64;
+        if (received >= deadline) return FrameTapResult.Expired;
+        var point = await Task.Run(() => locate(screen), ct);
+        ct.ThrowIfCancellationRequested();
+        if (point is not { } hit) return FrameTapResult.NotFound;
+        var expiresAt = Math.Min(received + lifetimeMs, deadline);
+        if (Environment.TickCount64 > expiresAt) return FrameTapResult.Expired;
+        if (await TryTapNavigationAsync(serial, hit.X, hit.Y, expiresAt, stillSafe, ct))
+            return FrameTapResult.Sent;
+        return Environment.TickCount64 > expiresAt ? FrameTapResult.Expired : FrameTapResult.Rejected;
+    }
+
     /// <summary>截取并校验一帧 PNG；购买最终授权等要求连续可靠观察的场景可明确禁止重试。</summary>
     public async Task<byte[]> ScreenshotAsync(string serial, CancellationToken ct = default, bool retryOnFailure = true)
     {

@@ -8,6 +8,13 @@ internal sealed class DevicePauseGate
     private int _inFlight;
     private long _pausedAt;
     private long _totalPaused;
+    private long _pauseGeneration;
+
+    // 即使在定位期间很快恢复，暂停前的截图也不能继续授权消费。
+    internal long PauseGeneration
+    {
+        get { lock (_sync) return _pauseGeneration; }
+    }
 
     internal long ActiveTickCount
     {
@@ -24,6 +31,7 @@ internal sealed class DevicePauseGate
         lock (_sync)
         {
             if (_resume is not null) return;
+            _pauseGeneration++;
             _pausedAt = Environment.TickCount64;
             _resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }

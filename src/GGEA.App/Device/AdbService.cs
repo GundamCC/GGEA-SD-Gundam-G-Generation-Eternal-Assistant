@@ -35,6 +35,7 @@ public sealed partial class AdbService : IAdbService
     private readonly string _emulatorPath;
     private readonly string _adbPath;
     private readonly IGgeaLog _log;
+    internal IGgeaLog Log => _log;
     private readonly int _commandTimeoutMs;
     private readonly int _screenshotTimeoutMs;
 

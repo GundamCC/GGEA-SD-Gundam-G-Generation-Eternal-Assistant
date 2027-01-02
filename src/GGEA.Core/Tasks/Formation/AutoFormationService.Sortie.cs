@@ -1,4 +1,5 @@
 using GGEA.App.Automation;
+using GGEA.App.Device;
 using GGEA.App.Localization;
 using GGEA.App.Vision;
 
@@ -6,80 +7,125 @@ namespace GGEA.App.Tasks;
 
 public sealed partial class AutoFormationService
 {
-    // 使用墙钟限制旧坐标，涵盖截图、识别、暂停和设备输入排队。暂停不能为一次消费延长授权。
-    private const int SortiePointLifetimeMs = 2000;
+    // 限制已收到的画面能授权输入多久。设备取图占用整个步骤的预算，不消耗尚未产生的坐标。
+    private const int SortiePointLifetimeMs = 5000;
+    private const int SortieReadyTimeoutMs = 45000;
 
-    /// <summary>编制已通过。仅未下发的输入可重新定位一次，返回的原帧只属于真正发出的那次点击。</summary>
-    internal async Task<ScreenImage?> TrySendSortieAsync(string serial, AutoFormationSession session,
-        Action<string> report, CancellationToken ct)
+    /// <summary>编制帧只用于否决换队。按钮、消耗栏和发送坐标一律取自本次设备新帧。</summary>
+    internal async Task<(ScreenImage? Frame, string Failure)> TrySendSortieAsync(string serial,
+        AutoFormationSession session, ScreenImage roster, Action<string> report, CancellationToken ct)
     {
-        var deadline = _automation.ActiveTickCount + GameTiming.RecognitionTimeoutMs;
+        var deadline = _automation.ActiveTickCount + SortieReadyTimeoutMs;
         var offer = new SeriesCompleteOffer();
-        ScreenImage? rejected = null;
         ScreenImage? last = null;
+        var relocated = false;
+        var timedOut = false;
         var observation = "未见可用的出击按钮";
-        var polls = Math.Min(_maxPolls, GameTiming.RecognitionTimeoutMs / GameTiming.ConfirmationIntervalMs);
+        var polls = Math.Min(_maxPolls, SortieReadyTimeoutMs / GameTiming.ConfirmationIntervalMs);
         for (var poll = 0; poll < polls; poll++)
         {
-            // 首次在编制/切队结束后给游戏一次刷新输入状态的机会。延时放在取图之前，命中即使用当帧坐标。
             var remaining = deadline - _automation.ActiveTickCount;
-            if (remaining <= 0) break;
+            if (remaining <= 0) { timedOut = true; break; }
+            // 编制或切队刚结束时等待一次输入刷新。识别命中之后不再等下一帧。
             await _delay((int)Math.Min(remaining, GameTiming.ConfirmationIntervalMs), ct);
             ct.ThrowIfCancellationRequested();
             remaining = deadline - _automation.ActiveTickCount;
-            if (remaining <= 0) break;
+            if (remaining <= 0) { timedOut = true; break; }
+
             var started = Environment.TickCount64;
-            var frame = last = await CaptureAsync(serial, ct);
-            if (await offer.HandleAsync(serial, frame, _automation, ct))
+            long received = started, located = 0;
+            var teamChanged = false;
+            SeriesCompleteOffer.Observation? overlay = null;
+            TemplateMatchResult? hit = null;
+            ExpertTeamTabs? tabs = null;
+            ScreenImage? candidate = null;
+            (int X, int Y)? Locate(ScreenImage frame)
             {
-                observation = "仍有系列完成奖励包遮挡";
-                continue;
+                received = Environment.TickCount64;
+                last = frame;
+                overlay = offer.Observe(frame, ct);
+                if (overlay is not null)
+                {
+                    observation = "仍有系列完成奖励包遮挡";
+                    return null;
+                }
+                hit = TemplateFallback.Match(_paths.Sortie, path =>
+                    ChallengePreparationPage.LocateForSend(_matcher, frame, Load(path), IsChallenge, ct), ct);
+                if (hit is null)
+                {
+                    observation = SameUnitCards(roster, frame)
+                        ? "出击按钮、亮度或消耗栏未就绪" : "出击准备画面已变化或被遮挡";
+                    return null;
+                }
+                tabs = session.SeriesOnly ? ExpertTeamTabs.Read(frame) : null;
+                if (session.SeriesOnly && tabs is null)
+                {
+                    observation = "EXPERT 部队选中标记暂时不可读";
+                    return null;
+                }
+                if ((tabs is { } selected && (selected.Selected != session.CurrentTeam || selected.Dual != session.HasSecondSeriesTeam))
+                    || !SameUnitCards(roster, frame))
+                {
+                    teamChanged = true;
+                    return null;
+                }
+                candidate = frame;
+                located = Environment.TickCount64;
+                return (hit.CenterX, hit.CenterY);
             }
-            var hit = await Task.Run(() => TemplateFallback.Match(_paths.Sortie, path =>
-                ChallengePreparationPage.LocateForSend(_matcher, frame, Load(path), IsChallenge, ct), ct), ct);
-            if (hit is null)
+
+            // 仅旧设备接口另有预检图，允许它否决操作，不要求流光中的文字再次命中。
+            bool StillSafe(ScreenImage current)
             {
-                observation = "出击按钮、亮度或消耗栏未就绪";
-                continue;
+                last = current;
+                if (hit is null || !ChallengePreparationPage.CanSendAt(current, hit, IsChallenge)) return false;
+                teamChanged = !SameUnitCards(roster, current) ||
+                    (tabs is not null && ExpertTeamTabs.Read(current) is { } now && now != tabs);
+                return !teamChanged;
             }
-            var tabs = session.SeriesOnly ? ExpertTeamTabs.Read(frame) : null;
-            if (session.SeriesOnly && tabs is null)
+
+            var result = await _automation.TryTapFreshAsync(serial, started + remaining, SortiePointLifetimeMs,
+                Locate, StillSafe, ct);
+            var finished = Environment.TickCount64;
+            if (result == FrameTapResult.Sent)
             {
-                observation = "EXPERT 部队选中标记暂时不可读";
-                continue;
+                _log.Info($"自动推图出击已发送 ({hit!.CenterX},{hit.CenterY})，取帧至下发耗时 {finished - started} ms。" +
+                    $"取图及预检 {received - started} ms，定位 {located - received} ms，输入 {finished - located} ms。");
+                return (candidate!, "");
             }
-            if ((tabs is { } selected && (selected.Selected != session.CurrentTeam || selected.Dual != session.HasSecondSeriesTeam))
-                || (rejected is not null && !SameUnitCards(rejected, frame)))
+            ct.ThrowIfCancellationRequested();
+            if (teamChanged)
             {
                 observation = "部队已变化，原编制检查失效";
                 break;
             }
+            if (finished >= started + remaining)
+            {
+                timedOut = true;
+                if (candidate is not null) observation = "落点已过期";
+                break;
+            }
+            if (result == FrameTapResult.NotFound)
+            {
+                if (overlay is not null) await SeriesCompleteOffer.CloseAsync(serial, overlay, _automation, ct);
+                continue;
+            }
 
-            var expiresAt = started + Math.Min(SortiePointLifetimeMs, remaining);
-            // false 才能证明输入未发出。发送异常、回执丢失和成功下发都不得回到此循环补点。
-            bool StillSafe(ScreenImage current)
-            {
-                last = current;
-                return ChallengePreparationPage.CanSendAt(current, hit, IsChallenge) && SameUnitCards(frame, current)
-                    && (tabs is null || ExpertTeamTabs.Read(current) is not { } now || now == tabs);
-            }
-            if (await _automation.TryTapNavigationAsync(serial, hit.CenterX, hit.CenterY, expiresAt, StillSafe, ct))
-            {
-                _log.Info($"自动推图出击已发送 ({hit.CenterX},{hit.CenterY})，取帧至下发耗时 {Environment.TickCount64 - started} ms。");
-                return frame;
-            }
-            observation = Environment.TickCount64 > expiresAt ? "落点已过期" : "输入前落点或部队已变化";
-            if (rejected is not null) break;
-            rejected = frame;
-            _log.Info($"出击前复核：{observation}，已放弃坐标 ({hit.CenterX},{hit.CenterY})。");
+            // 只有设备明确未发出时才能再定位一次。发送异常直接向上传播，不能当作未点击。
+            observation = result == FrameTapResult.Expired ? "落点已过期" : "输入前画面已变化";
+            if (located == 0) located = finished;
+            _log.Info($"出击前复核：{observation}，取图及预检 {received - started} ms，定位 {located - received} ms，输入 {finished - located} ms。");
+            if (relocated) break;
+            relocated = true;
             report(L.Text("尚未发送出击指令，正在重新定位按钮。"));
         }
         ct.ThrowIfCancellationRequested();
-        _log.Warn($"出击前检查未通过，最后观察：{observation}，未发送出击。");
+        var reason = timedOut ? L.Format($"出击前检查超时，最后观察为{L.Text(observation)}") : L.Text(observation);
+        _log.Warn($"出击前检查{(timedOut ? "超时" : "未通过")}，最后观察：{observation}，未发送出击。");
         if (last is not null)
             await _automation.RecognitionEvidence.SaveContextAsync("progress-sortie-ready", serial, last,
-                new { step = "出击前检查", observation, sortieSent = false, relocated = rejected is not null });
-        return null;
+                new { step = "出击前检查", observation, sortieSent = false, relocated, timedOut });
+        return (null, L.Format($"未发送「出击」，{reason}。"));
     }
 
     // 仅否决换队、切页和大面积遮挡。避开卡框流光、滚动标题和交替显示的战力数值。

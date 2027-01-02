@@ -174,11 +174,11 @@ public sealed class AutoProgressBattleService
         {
             ct.ThrowIfCancellationRequested();
             // 两队皆空时游戏不一定弹出空位警告；检查与编制必须发生在出击点击之前。
-            FormationPreflightResult preflight;
+            ScreenImage? roster;
             ProgressTrace.Stage("formation", kind.ToString());
             try
             {
-                preflight = await _formation.PrepareForSortieAsync(serial, settings, session, report, ct);
+                roster = await _formation.PrepareRosterAsync(serial, settings, session, report, ct);
             }
             catch (PreparationReturnedToStageException ex) when (attempt == 0 && !preparationAlreadyOpened && !_formation.IsChallenge)
             {
@@ -186,13 +186,13 @@ public sealed class AutoProgressBattleService
                 report(ex.Message);
                 return new(false, ex.Message, ResumeRequested: true);
             }
-            if (preflight == FormationPreflightResult.NoUnits)
+            if (roster is null)
                 return new(false, _formation.RosterFailure(session));
             ProgressTrace.Stage("sortie-ready", kind.ToString());
             report(L.Text("编制检查完成，正在确认出击按钮和消耗栏。"));
-            var screen = await _formation.TrySendSortieAsync(serial, session, report, ct);
-            if (screen is null)
-                return new(false, L.Text("未能安全点击「出击」，本次未发送。请检查准备页、部队和按钮状态。"));
+            var (screen, failure) = await _formation.TrySendSortieAsync(serial, session, roster, report, ct);
+            roster = null;
+            if (screen is null) return new(false, failure);
             var firstChallenge = attempt == 0 && _formation.IsChallenge && !preparationAlreadyOpened &&
                 initialFormation is null && kind is WorkStageKind.Normal or WorkStageKind.Boss;
             ProgressTrace.Stage("opening", kind.ToString());

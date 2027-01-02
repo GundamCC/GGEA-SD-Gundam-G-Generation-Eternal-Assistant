@@ -46,7 +46,8 @@ public sealed class ProgressSortieSendTests
         TestImageFactory.PasteBlock(hidden.Bgra, 1920, 180, 36, 30, 648, 15);
         TestImageFactory.PasteColoredBlock(hidden.Bgra, 1920, 130, 22, 55, 695, 200, 20, 20);
         var covered = TestImageFactory.DevicePng(ImageCodec.EncodePng(hidden.Bgra, 1920, 1080), width);
-        var frames = new Queue<byte[]>([before, covered, before, before]);
+        // 首帧确认编制，遮挡时等待，最后一帧恢复后直接下发，不再为已确认的按钮额外取图。
+        var frames = new Queue<byte[]>([before, covered, before]);
         var inputs = new List<string>();
         var log = new TestLog();
         var transport = new AdbService("adb.exe", log)
@@ -87,7 +88,7 @@ public sealed class ProgressSortieSendTests
         public async Task<bool> TryTapNavigationAsync(string serial, int x, int y, long expiresAt,
             Func<ScreenImage, bool> pageStillVisible, CancellationToken ct)
         {
-            Assert.True(expiresAt <= Environment.TickCount64 + 2000);
+            Assert.InRange(expiresAt - Environment.TickCount64, 1, 5000);
             Attempts.Add(ScreenshotCount);
             if (FirstExpired && Attempts.Count == 1) return false;
             if (!pageStillVisible(Preflight.Dequeue())) return false;

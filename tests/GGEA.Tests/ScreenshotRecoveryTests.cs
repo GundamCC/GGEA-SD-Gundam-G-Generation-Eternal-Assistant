@@ -65,6 +65,30 @@ public sealed class ScreenshotRecoveryTests
     }
 
     [Fact]
+    public async Task FreshInput_RetriesOnlyScreenshotAndNeverRetriesLocatorErrors()
+    {
+        var fixture = new Fixture();
+        await fixture.BindAsync();
+        fixture.Read = index => index == 1 ? Png[..40] : Png;
+        var guard = (IFreshFrameTapGuard)fixture.Device;
+        var calls = 0;
+        var result = await guard.TryTapFreshAsync(Serial, Environment.TickCount64 + 45000, 5000, screen =>
+        {
+            calls++;
+            Assert.Equal(1920, screen.Width);
+            return null;
+        }, default);
+        Assert.Equal(FrameTapResult.NotFound, result);
+        Assert.Equal(2, fixture.Commands.Count);
+        Assert.Equal(1, calls);
+        fixture.Commands.Clear();
+        fixture.Read = _ => Png;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => guard.TryTapFreshAsync(Serial,
+            Environment.TickCount64 + 45000, 5000, _ => throw new InvalidOperationException("识别错误"), default));
+        Assert.Single(fixture.Commands);
+    }
+
+    [Fact]
     public async Task Truncated1080pFrame_RetriesBeforeRunningObserver()
     {
         var fixture = new Fixture();

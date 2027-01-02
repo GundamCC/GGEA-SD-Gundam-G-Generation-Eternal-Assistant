@@ -28,8 +28,25 @@ public sealed class ScreenshotCapture(IAdbService adb, IGgeaLog log)
     }
 
     /// <summary>重试仅覆盖传输与解码；识别回调的代码或资源错误不能被误报成截图失败而重新执行。</summary>
-    private async Task<(byte[] Png, ScreenImage Screen)> CaptureImageAsync(string serial, CancellationToken ct,
+    private Task<(byte[] Png, ScreenImage Screen)> CaptureImageAsync(string serial, CancellationToken ct,
         bool retryOnFailure)
+        => ReadWithRetryAsync(log, async (retry, alternate) =>
+        {
+            // 设备层可能刚处理了教程或继续弹窗，只复用其返回的同一张最终画面。
+            var frame = adb is IObservedScreenshotSource observed
+                ? await observed.CaptureObservedAsync(serial, ct, retry, alternate)
+                : new ObservedScreenshot(retry && adb is IRecoverableScreenshotSource source
+                    ? await source.RetryScreenshotAsync(serial, alternate, ct)
+                    : await adb.ScreenshotAsync(serial, ct));
+            ct.ThrowIfCancellationRequested();
+            var screen = frame.Screen ?? ImageCodec.DecodePng(frame.Png);
+            ct.ThrowIfCancellationRequested();
+            return (frame.Png, screen);
+        }, ct, retryOnFailure);
+
+    // 只包住取图和解码。定位、输入和发送回执始终留在重试范围之外。
+    internal static async Task<T> ReadWithRetryAsync<T>(IGgeaLog log, Func<bool, bool, Task<T>> read,
+        CancellationToken ct, bool retryOnFailure = true)
     {
         // 普通等待允许只读重试；购买最终授权要求任一截图异常立即撤销，不能静默续接授权链。
         var maxAttempts = retryOnFailure ? 3 : 1;
@@ -39,16 +56,7 @@ public sealed class ScreenshotCapture(IAdbService adb, IGgeaLog log)
             ct.ThrowIfCancellationRequested();
             try
             {
-                // 设备层可能刚处理了教程或继续弹窗，只复用其返回的同一张最终画面。
-                var frame = adb is IObservedScreenshotSource observed
-                    ? await observed.CaptureObservedAsync(serial, ct, retry: attempt > 1, alternateChannel: attempt > 1 && attempt == maxAttempts)
-                    : new ObservedScreenshot(attempt > 1 && adb is IRecoverableScreenshotSource source
-                        ? await source.RetryScreenshotAsync(serial, attempt == maxAttempts, ct)
-                        : await adb.ScreenshotAsync(serial, ct));
-                ct.ThrowIfCancellationRequested();
-                var screen = frame.Screen ?? ImageCodec.DecodePng(frame.Png);
-                ct.ThrowIfCancellationRequested();
-                return (frame.Png, screen);
+                return await read(attempt > 1, attempt > 1 && attempt == maxAttempts);
             }
             catch (Exception ex) when (ex is AdbException or InvalidOperationException)
             {

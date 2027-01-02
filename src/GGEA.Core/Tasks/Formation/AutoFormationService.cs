@@ -140,6 +140,12 @@ public sealed partial class AutoFormationService
     /// <summary>出击前按权限尝试编制；剩余空位允许依旧出击，但两队均无单位仍不可出击。</summary>
     public async Task<FormationPreflightResult> PrepareForSortieAsync(string serial, AutoProgressSettings settings,
         AutoFormationSession session, Action<string> report, CancellationToken ct)
+        => await PrepareRosterAsync(serial, settings, session, report, ct) is null
+            ? FormationPreflightResult.NoUnits : FormationPreflightResult.Ready;
+
+    // 只把最后确认的部队画面交给紧接着的出击步骤，不在跨关卡的会话里缓存截图或按钮位置。
+    internal async Task<ScreenImage?> PrepareRosterAsync(string serial, AutoProgressSettings settings,
+        AutoFormationSession session, Action<string> report, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         settings = settings.Snapshot();
@@ -214,22 +220,26 @@ public sealed partial class AutoFormationService
     }
 
     /// <summary>最低出击条件独立于调整策略；只读检查可提前结束，结束后恢复原部队，不扩大编制权限。</summary>
-    private async Task<FormationPreflightResult> CheckMinimumRosterAsync(string serial,
+    private async Task<ScreenImage?> CheckMinimumRosterAsync(string serial,
         AutoFormationSession session, CancellationToken ct, ScreenImage? first = null)
     {
         var originalTeam = session.CurrentTeam ?? FormationTeam.Series;
-        var result = FormationPreflightResult.NoUnits;
+        ScreenImage? ready = null;
         foreach (var team in session.Teams.OrderByDescending(team => team == originalTeam))
         {
             var screen = await SelectTeamAsync(serial, team, session, ct, first);
             first = null;
             if (HasNoUnits(screen, ct)) continue;
-            result = FormationPreflightResult.Ready;
+            ready = screen;
             break;
         }
-        if (session.CurrentTeam != originalTeam) await SelectTeamAsync(serial, originalTeam, session, ct);
-        if (result == FormationPreflightResult.NoUnits) _log.Warn(RosterFailure(session));
-        return result;
+        if (session.CurrentTeam != originalTeam)
+        {
+            var restored = await SelectTeamAsync(serial, originalTeam, session, ct);
+            if (ready is not null) ready = restored;
+        }
+        if (ready is null) _log.Warn(RosterFailure(session));
+        return ready;
     }
 
     /// <summary>整队无单位必须由五个栏位均为空或禁用共同证明；一个空槽、驾驶员空槽均不能判定整队为空。</summary>

@@ -34,12 +34,18 @@ internal sealed class SeriesCompleteOffer
     {
         var offer = await Task.Run(() => Observe(frame, ct), ct);
         if (offer is null) return false;
+        await CloseAsync(serial, offer, automation, ct);
+        return true;
+    }
+
+    // 输入预检发现遮罩时，先退出本次出击授权，再由原有关闭路径处理，避免在设备锁内嵌套输入。
+    internal static async Task CloseAsync(string serial, Observation offer, AutomationService automation, CancellationToken ct)
+    {
         if (offer.Close is { } close)
         {
             ct.ThrowIfCancellationRequested();
             await automation.TapAsync(serial, close.CenterX, close.CenterY, ct);
             automation.Log.Info(L.Text("已点击系列完成奖励包的关闭按钮，重新确认当前页面。"));
         }
-        return true;
     }
 }

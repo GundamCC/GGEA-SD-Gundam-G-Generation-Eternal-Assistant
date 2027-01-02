@@ -7,7 +7,8 @@ using GGEA.App.Vision;
 namespace GGEA.App.Device;
 
 /// <summary>自动化组合根唯一的截图和输入边界。一次执行内每个 serial 绑定自己的游戏屏及分辨率。</summary>
-internal sealed partial class AutomationDevice(AdbService transport) : IAdbService, IObservedScreenshotSource, INavigationTapGuard
+internal sealed partial class AutomationDevice(AdbService transport) : IAdbService, IObservedScreenshotSource,
+    INavigationTapGuard, IFreshFrameTapGuard
 {
     internal readonly record struct Target(string Serial, int Display, ulong? Physical, GameResolution Resolution);
     private readonly ConcurrentDictionary<string, Target> _targets = new(StringComparer.Ordinal);
@@ -77,17 +78,26 @@ internal sealed partial class AutomationDevice(AdbService transport) : IAdbServi
     private Task<byte[]> CaptureRecoveryFrameAsync(string serial, CancellationToken ct, bool alternateChannel)
     {
         ct.ThrowIfCancellationRequested();
+        return ReadNormalizedAsync(serial, ct, RecoveryTarget(serial, alternateChannel));
+    }
+
+    private AdbService.ScreenshotRecovery RecoveryTarget(string serial, bool alternateChannel)
+    {
         // 只能复用本次任务启动核验和成功截图已绑定的目标，不能在出错后就地认领一个新实例。
         if (!_bootIds.TryGetValue(serial, out var boot) || !_targets.TryGetValue(serial, out var target))
             throw AdbException.Terminal(L.Text("缺少本次任务的设备启动身份或截图目标，已停止截图恢复"));
-        var recovery = new AdbService.ScreenshotRecovery(boot, target.Display, target.Physical, alternateChannel);
-        return ReadNormalizedAsync(serial, ct, recovery);
+        return new AdbService.ScreenshotRecovery(boot, target.Display, target.Physical, alternateChannel);
     }
 
     /// <summary>重取必须沿用已绑定的启动身份和屏幕。仅返回本次观察后的画面，禁止复用前一次结果。</summary>
     public async Task<ObservedScreenshot> CaptureObservedAsync(string serial, CancellationToken ct, bool retry, bool alternateChannel)
     {
         var png = retry ? await CaptureRecoveryFrameAsync(serial, ct, alternateChannel) : await CaptureNormalizedAsync(serial, ct);
+        return await ObserveAsync(serial, png, ct);
+    }
+
+    private async Task<ObservedScreenshot> ObserveAsync(string serial, byte[] png, CancellationToken ct)
+    {
         if (ExecutionObserver is not { } observer) return new(png);
         // 观察器可能已经处理弹窗并发送输入，不能将其异常当作传输失败再次执行。
         try { return await observer.ObserveFrameAsync(serial, png, ct); }
@@ -138,13 +148,65 @@ internal sealed partial class AutomationDevice(AdbService transport) : IAdbServi
         // 暂停不延长消费授权。重新检查分辨率、显示屏之后还要在命令下发前检查一次。
         if (Environment.TickCount64 > expiresAt) return false;
         var (target, raw) = await CaptureAsync(serial, ct, beforeInput: true);
-        var point = target.Resolution.ToDevice(x, y);
         ct.ThrowIfCancellationRequested();
         // 设备预检期间游戏可能已切换到主页，同一位置会打开玩家资料。只用这张图撤销旧操作。
         if (pageStillVisible is not null && (Environment.TickCount64 > expiresAt ||
             !await Task.Run(() => pageStillVisible(ImageCodec.DecodePng(target.Resolution.Normalize(raw))), ct)))
             return false;
-        var trackTap = expiresAt == long.MaxValue || pageStillVisible is not null;
+        return await SendTapAsync(target, raw, x, y, expiresAt, expiresAt == long.MaxValue || pageStillVisible is not null, ct);
+    }
+
+    // 直接在设备预检图上独立决定一次输入。取图仍计入阶段预算，
+    // 收到原图后再为新位置计时，解码、识别和最终显示屏复核均不能延长授权。
+    async Task<FrameTapResult> IFreshFrameTapGuard.TryTapFreshAsync(string serial, long deadline, int lifetimeMs,
+        Func<ScreenImage, (int X, int Y)?> locate, CancellationToken ct)
+    {
+        var frame = await ScreenshotCapture.ReadWithRetryAsync(transport.Log,
+            (retry, alternate) => ReadInputFrameAsync(serial, deadline, retry, alternate, ct), ct);
+        ct.ThrowIfCancellationRequested();
+        if (frame is null)
+            return Environment.TickCount64 >= deadline ? FrameTapResult.Expired : FrameTapResult.NotFound;
+        var expiresAt = Math.Min(deadline, frame.Received + lifetimeMs);
+        var hit = await Task.Run(() => locate(frame.Screen), ct);
+        ct.ThrowIfCancellationRequested();
+        using var operation = await PauseGate.EnterAsync(ct);
+        if (frame.Generation != PauseGate.PauseGeneration) return FrameTapResult.Rejected;
+        if (hit is not { } point) return FrameTapResult.NotFound;
+        return await SendTapAsync(frame.Target, frame.Raw, point.X, point.Y, expiresAt, true, ct)
+            ? FrameTapResult.Sent : FrameTapResult.Expired;
+    }
+
+    private sealed record InputFrame(Target Target, byte[] Raw, ScreenImage Screen, long Received, long Generation);
+
+    private async Task<InputFrame?> ReadInputFrameAsync(string serial, long deadline, bool retry, bool alternate,
+        CancellationToken ct)
+    {
+        Target target;
+        byte[] raw;
+        long received, generation;
+        using (await PauseGate.EnterAsync(ct))
+        {
+            if (Environment.TickCount64 >= deadline) return null;
+            generation = PauseGate.PauseGeneration;
+            (target, raw) = await CaptureAsync(serial, ct, beforeInput: true,
+                recovery: retry ? RecoveryTarget(serial, alternate) : null);
+            received = Environment.TickCount64;
+        }
+        // 全局观察器可能处理教程并换帧，不能拿旧原图给新页面下发输入，也不能持有暂停闸门嵌套观察。
+        var png = await Task.Run(() => target.Resolution.Normalize(raw), ct);
+        var observed = await ObserveAsync(serial, png, ct);
+        if (observed.TutorialCompleted || !ReferenceEquals(png, observed.Png)) return null;
+        var screen = observed.Screen ?? await Task.Run(() => ImageCodec.DecodePng(png), ct);
+        return new(target, raw, screen, received, generation);
+    }
+
+    private async Task<bool> SendTapAsync(Target target, byte[] raw, int x, int y, long expiresAt,
+        bool trackTap, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (Environment.TickCount64 > expiresAt) return false;
+        var serial = target.Serial;
+        var point = target.Resolution.ToDevice(x, y);
         if (trackTap) ExecutionObserver?.BeforeTap(serial, x, y, raw);
         if (!await transport.FrameInputAsync(serial, target.Display, target.Physical,
             ["tap", Number(point.X), Number(point.Y)], ct, expiresAt)) return false;

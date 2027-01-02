@@ -13,6 +13,16 @@ internal interface INavigationTapGuard
         Func<Vision.ScreenImage, bool> pageStillVisible, CancellationToken ct);
 }
 
+/// <summary>除 Sent 外都表示确定未下发。下发异常不能转换成可重试结果。</summary>
+internal enum FrameTapResult { NotFound, Expired, Rejected, Sent }
+
+/// <summary>在输入预检的新帧上独立定位。调用者不传旧坐标，识别和输入排队共用收图后的有效期。</summary>
+internal interface IFreshFrameTapGuard
+{
+    Task<FrameTapResult> TryTapFreshAsync(string serial, long deadline, int lifetimeMs,
+        Func<Vision.ScreenImage, (int X, int Y)?> locate, CancellationToken ct);
+}
+
 /// <summary>
 /// ADB 操作接口，方便测试时用假实现替换。
 /// </summary>
