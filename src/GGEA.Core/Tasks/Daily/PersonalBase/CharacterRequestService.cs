@@ -228,12 +228,11 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     log.Info(L.Format($"第 {slot + 1} 栏特殊委托 {special.Number}：交付{special.Unit}（机体 ID {special.UnitId}，最低 LV{special.MinimumLevel}）。"));
                 if (detail.Action == Control.Accept)
                 {
+                    var original = detail.Title;
                     await TapAsync(serial, detail.Button, ct);
-                    var arrival = await FollowDialogueAsync(serial, reporting: false, ct, isCurrent: IsCurrent);
+                    var arrival = await FollowDialogueAsync(serial, original, ct, isCurrent: IsCurrent);
                     RequireCurrent();
                     accepted++;
-                    var initialKind = detail.Title.Kind;
-                    var initialSpecial = detail.Title.SpecialDelivery;
                     if (arrival.Kind == ArrivalKind.List)
                     {
                         if (_catalog is null) return;
@@ -244,18 +243,10 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                             return;
                         }
                         await automation.TapAsync(serial, 427 + 535 * slot, 410, ct);
-                        detail = await WaitForRequestDataAsync(serial, f => ReadDetail(f, ct), HasResolvedTitle, ct) ?? throw Unknown();
+                        detail = await WaitForRequestDataAsync(serial, f => ReadAcceptedDetail(f, original, ct),
+                            HasResolvedTitle, ct) ?? throw Unknown();
                     }
-                    else
-                    {
-                        detail = arrival.Detail!;
-                        if (!HasResolvedTitle(detail))
-                            detail = await WaitForRequestDataAsync(serial, f => ReadDetail(f, ct), HasResolvedTitle, ct) ?? throw Unknown();
-                    }
-                    if (initialSpecial != detail.Title.SpecialDelivery) throw Unknown();
-                    if (initialKind is (RequestKind.Development or RequestKind.UnitDelivery or RequestKind.Sortie or RequestKind.Capture or RequestKind.Strength) && detail.Title.Kind != initialKind) throw Unknown();
-                    if (initialKind == RequestKind.Funding &&
-                        (detail.Title.Kind != initialKind || detail.Action != Control.Deliver)) throw Unknown();
+                    else detail = arrival.Detail ?? throw Unknown();
                 }
 
                 if (_catalog is null)
@@ -657,6 +648,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         var methods = new ObtainMethodsNavigator(automation);
         var develop = development is null ? null : new RequestDevelopmentExit(automation, log, development);
         var pendingSkip = allowStageBack ? new SkipDialogRecovery() : null;
+        var dialogue = new CharacterRequestDialogue();
         bool methodsClosed = false, canceled = false, returned = false;
         bool materialCancelSent = false, unitBackSent = false, upgradeListBackSent = false;
         bool stageBackSent = false;
@@ -670,7 +662,13 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             frame = await automation.CaptureScreenAsync(serial, ct);
             await automation.GlobalScreens.CheckAbnormalScreenAsync(frame, ct);
             Roi? exit = null;
-            if (!stageBackSent && !returned && !canceled && pendingSkip?.Observe(frame, ct) is { } skip)
+            if (dialogue.Observe(frame, ct) is { } communication)
+            {
+                page = "角色通讯";
+                exit = communication.Skip;
+                if (exit is not null) log.Info(L.Text("已确认角色通讯，点击略过后重新核对页面。"));
+            }
+            else if (!stageBackSent && !returned && !canceled && pendingSkip?.Observe(frame, ct) is { } skip)
             {
                 page = "略过确认窗口";
                 if (skip.Cancel is { } skipCancel)
@@ -778,7 +776,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         log.Warn(L.Format($"恢复角色要求列表超时，最后画面：{L.Text(page)}；已取消库存：{canceled}，已点击详情返回：{returned}。"));
         await automation.RecognitionEvidence.SaveContextAsync("character-request-recovery", serial, frame,
             new { step = "恢复角色要求列表", page, methodsClosed, canceled, returned, materialCancelSent, unitBackSent, upgradeListBackSent,
-                skipCancelSent = pendingSkip?.CancelSent ?? false, stageBackSent, unlockDismissed });
+                skipCancelSent = pendingSkip?.CancelSent ?? false, stageBackSent, unlockDismissed, dialogue.SkipIssued });
         return false;
     }
 
@@ -794,7 +792,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
 
     private async Task<bool> FinishReportAsync(string serial, int slot, Func<bool> isCurrent, CancellationToken ct, bool delivering = false)
     {
-        var arrival = await FollowDialogueAsync(serial, reporting: true, ct, delivering, isCurrent, slot);
+        var arrival = await FollowDialogueAsync(serial, accepting: null, ct, delivering, isCurrent, slot);
         // 当期领奖已在处理奖励时核对原栏。跨点后新卡可能已经可承接，只凭旧委托的结算计数。
         if (arrival.Settled || !isCurrent()) return arrival.Settled;
         // 整个等待窗口没看到领取结果，保留第二次独立的原栏核对。
@@ -808,19 +806,24 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         slot < list.Count && (list.ActiveMask & (1 << slot)) == 0;
 
     private TemplateMatchResult? MatchClaimTitle(ScreenImage frame, CancellationToken ct) =>
-        MatchRewardTitle(_reward, frame, new(823, 29, 275, 122), ct);
+        MatchLabel(_reward, frame, new(823, 29, 275, 122), ct);
 
-    // 两类奖励页的大面积浅色背景很相似，必须在同一候选位置确认文字纹理。
-    private TemplateMatchResult? MatchRewardTitle(TemplateImages titles, ScreenImage frame, Roi area, CancellationToken ct) =>
-        titles.Match(image =>
-        {
-            var hit = _matcher.Match(frame.Bgra, frame.Width, frame.Height, image.Bgra, image.Width, image.Height, .90, area, ct: ct);
-            return hit is not null && TemplateMatcher.MatchesFixedTexture(frame, image, hit.Region, .85) ? hit : null;
-        }, ct);
+    private TemplateMatchResult? MatchLabel(TemplateImages labels, ScreenImage frame, Roi area, CancellationToken ct) =>
+        labels.Match(image => MatchLabel(image, frame, area, ct), ct);
+
+    // 浅色领奖标题和发光的「承接」都容易仅凭亮度误命中。先过原门槛，再在同一落点核对字形。
+    private TemplateMatchResult? MatchLabel(ScreenImage image, ScreenImage frame, Roi area, CancellationToken ct)
+    {
+        var hit = _matcher.Match(frame.Bgra, frame.Width, frame.Height, image.Bgra, image.Width, image.Height,
+            RecognitionRegions.MaximumButtonThreshold, area, ct: ct);
+        return hit is not null && TemplateMatcher.MatchesFixedTexture(frame, image, hit.Region, .85) ? hit : null;
+    }
 
     // 只在已确认的承接、报告或交付之后推进。角色页优先停止，奖励按钮优先于背景台词。
-    private async Task<Arrival> FollowDialogueAsync(string serial, bool reporting, CancellationToken ct, bool delivering = false, Func<bool>? isCurrent = null, int? reportedSlot = null)
+    private async Task<Arrival> FollowDialogueAsync(string serial, Title? accepting, CancellationToken ct, bool delivering = false, Func<bool>? isCurrent = null, int? reportedSlot = null)
     {
+        var reporting = accepting is null;
+        var dialogue = new CharacterRequestDialogue();
         bool settled = false;
         var deadline = Environment.TickCount64 + 2 * GameTiming.RecognitionTimeoutMs;
         var closedReward = false;
@@ -836,7 +839,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 if (reporting)
                 {
                     var claimTitle = MatchClaimTitle(frame, ct);
-                    var weeklyTitle = MatchRewardTitle(_weeklyReward, frame, new(801, 329, 314, 103), ct);
+                    var weeklyTitle = MatchLabel(_weeklyReward, frame, new(801, 329, 314, 103), ct);
                     if (claimTitle is not null || weeklyTitle is not null)
                     {
                         var ok = claimTitle is null ? null : _ok.Match(_matcher, frame, .87, DialogOkArea, ct);
@@ -878,9 +881,10 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                         }
                         return new Arrival(ArrivalKind.List);
                     }
-                    var detail = ReadDetail(frame, ct);
+                    var current = isCurrent?.Invoke() != false;
+                    var detail = current && accepting is { } original ? ReadAcceptedDetail(frame, original, ct) : ReadDetail(frame, ct);
                     if (detail is null) return null;
-                    if (isCurrent?.Invoke() == false || (!reporting && detail.Action != Control.Accept))
+                    if (!current || !reporting)
                         return new Arrival(ArrivalKind.Detail, detail);
                     // 领奖后若落回详情，只能返回一次。旧详情不能授权再次报告或交付。
                     if (closedReward && !detailReturned)
@@ -889,10 +893,10 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                 }
                 // 完成依据是已核实的原栏，标题短暂消失无需重验。打开下一栏前会独立确认列表。
                 if (slotConfirmed) return new Arrival(ArrivalKind.ReportConfirmed, Settled: true);
-                if (waitingForSlot || detailReturned) return null;
+                if (waitingForSlot || detailReturned || dialogue.SkipIssued) return null;
                 // 已进入台词或预告阶段；领奖转场时中央可能已出现可点击的道具。
                 return new Arrival(ArrivalKind.Advance);
-            }, ct, budget);
+            }, ct, budget, dialogue);
             if (state is null) continue;
             settled |= state.Settled || state.Kind is ArrivalKind.Reward or ArrivalKind.WeeklyReward;
             if (state.Kind is ArrivalKind.List or ArrivalKind.Detail or ArrivalKind.ReportConfirmed)
@@ -926,11 +930,28 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
             var frame = await automation.CaptureScreenAsync(serial, ct);
             await automation.GlobalScreens.CheckAbnormalScreenAsync(frame, ct);
             if (MatchClaimTitle(frame, ct) is null &&
-                MatchRewardTitle(_weeklyReward, frame, new(801, 329, 314, 103), ct) is null &&
+                MatchLabel(_weeklyReward, frame, new(801, 329, 314, 103), ct) is null &&
                 _page.ReadList(frame, ct) is { } list && SlotCleared(list, slot) && isCurrent())
                 return new Arrival(ArrivalKind.List, Settled: closedReward);
         }
         throw Unknown();
+    }
+
+    // 详情可能先于通讯短暂出现。只有原委托真正可执行的后续动作才能结束承接等待。
+    private Detail? ReadAcceptedDetail(ScreenImage frame, Title original, CancellationToken ct)
+    {
+        var detail = ReadDetail(frame, ct);
+        if (detail is null || detail.Title.Kind != original.Kind || detail.Title.SpecialDelivery != original.SpecialDelivery)
+            return null;
+        var ready = original.Kind switch
+        {
+            RequestKind.Funding => detail.Action == Control.Deliver,
+            RequestKind.UnitDelivery => detail.Action is Control.Deliver or Control.Obtain,
+            RequestKind.Development or RequestKind.Strength or RequestKind.Sortie or RequestKind.Capture =>
+                detail.Action is Control.Challenge or Control.Report,
+            _ => false
+        };
+        return ready ? detail : null;
     }
 
     private Detail? ReadDetail(ScreenImage frame, CancellationToken ct)
@@ -943,12 +964,11 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         var title = ReadTitle(frame, ct);
         if (title.Kind == RequestKind.ManualSpecialFive)
             return new(Control.None, back.Region, default, title);
-        var report = _report.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, ActionLabelArea, ct);
-        var challenge = _challenge.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, ActionLabelArea, ct);
-        var deliver = _deliver.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, ActionLabelArea, ct);
-        var accept = _matcher.Match(frame.Bgra, frame.Width, frame.Height, _acceptLabel.Bgra,
-            _acceptLabel.Width, _acceptLabel.Height, RecognitionRegions.MaximumButtonThreshold, ActionLabelArea, ct: ct);
-        var obtain = _obtain.Match(_matcher, frame, RecognitionRegions.MaximumButtonThreshold, ActionLabelArea, ct);
+        var report = MatchLabel(_report, frame, ActionLabelArea, ct);
+        var challenge = MatchLabel(_challenge, frame, ActionLabelArea, ct);
+        var deliver = MatchLabel(_deliver, frame, ActionLabelArea, ct);
+        var accept = MatchLabel(_acceptLabel, frame, ActionLabelArea, ct);
+        var obtain = MatchLabel(_obtain, frame, ActionLabelArea, ct);
         // 活动与未核对的特殊条目只允许返回，不依赖它们是否具有普通委托的动作按钮。
         var actionCount = (obtain is null ? 0 : 1) + (accept is null ? 0 : 1) + (report is null ? 0 : 1) +
             (challenge is null ? 0 : 1) + (deliver is null ? 0 : 1);
@@ -1005,8 +1025,9 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
 
     // 首次进入列表或返回时，解放提示可能覆盖角色卡。在同帧核对弹窗标题与 OK，关闭后用新截图恢复原来的等待。
     private async Task<T?> WaitThroughUnlockAsync<T>(string serial, Func<ScreenImage, T?> observe, CancellationToken ct,
-        int timeoutMs = GameTiming.RecognitionTimeoutMs) where T : class
+        int timeoutMs = GameTiming.RecognitionTimeoutMs, CharacterRequestDialogue? dialogue = null) where T : class
     {
+        dialogue ??= new CharacterRequestDialogue();
         var deadline = Environment.TickCount64 + timeoutMs;
         var dismissed = false;
         while (true)
@@ -1022,7 +1043,7 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
                     return ok is null ? null : new(ok.Region, null);
                 }
                 return observe(frame) is { } page ? new(null, page) : null;
-            }, ct, remaining);
+            }, ct, remaining, dialogue);
             if (state?.Ok is not { } button) return state?.Page;
             await TapAsync(serial, button, ct);
             log.Info(L.Text("已点击新角色解放提示的 OK，继续检查角色要求。"));
@@ -1042,12 +1063,23 @@ public sealed class CharacterRequestService(AutomationService automation, IGgeaL
         {
             last = read(frame);
             return last is not null && ready(last) ? last : null;
-        }, ct, 30_000);
+        }, ct, 30_000, new CharacterRequestDialogue());
         return complete ?? last;
     }
 
     private Task<T?> FirstAsync<T>(string serial, Func<ScreenImage, T?> observe, CancellationToken ct,
-        int timeoutMs = GameTiming.RecognitionTimeoutMs) where T : class =>
-        StableObservation.FirstAsync(async () => observe(await automation.CaptureScreenAsync(serial, ct)), timeoutMs, ct);
+        int timeoutMs = GameTiming.RecognitionTimeoutMs, CharacterRequestDialogue? dialogue = null) where T : class =>
+        StableObservation.FirstAsync<T>(async () =>
+        {
+            var frame = await automation.CaptureScreenAsync(serial, ct);
+            // 承接后详情可能先露出一帧，随后通讯才出现。读委托资料和等列表时同样需要拦住遮罩。
+            if (dialogue?.Observe(frame, ct) is not { } panel) return observe(frame);
+            if (panel.Skip is { } button)
+            {
+                await TapAsync(serial, button, ct);
+                log.Info(L.Text("已确认角色通讯，点击略过后重新核对页面。"));
+            }
+            return null;
+        }, timeoutMs, ct);
     private static InvalidOperationException Unknown() => new(L.Text("未能核对角色要求或报告后的页面，已停止本轮。"));
 }

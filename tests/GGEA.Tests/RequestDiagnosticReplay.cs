@@ -13,6 +13,9 @@ internal static class RequestDiagnosticReplay
     internal static byte[]? SkipFrame(string entry, int width, int height)
         => Read("GGEA_TEST_REQUEST_SKIP_ZIP", entry, width, height);
 
+    internal static byte[]? DialogueFrame(string entry, int width)
+        => Read("GGEA_TEST_REQUEST_DIALOGUE_ZIP", entry, width, width * 9 / 16);
+
     internal static byte[]? MultiPrototypeFrame(string entry, int width, int height)
         => Read("GGEA_TEST_MULTI_PROTOTYPE_ZIP", entry, width, height);
 

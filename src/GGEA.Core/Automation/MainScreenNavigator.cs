@@ -113,6 +113,7 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         var clearReward = new SeriesClearReward();
         var clock = screens?.Clock ?? TimeProvider.System;
         var gift = activation is null ? null : new GiftResultDialogRecognizer();
+        var dialogue = activation is null ? null : new CharacterRequestDialogue();
         var itemDetail = activation is null ? null : new ItemDetailDialogRecognizer();
         var seriesOffer = activation is null ? null : new SeriesCompleteOffer();
         var pendingSkip = activation is null ? null : new SkipDialogRecovery();
@@ -180,6 +181,9 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
             }
             var dialog = await Task.Run<(Roi? Button, string Message)?>(() =>
             {
+                // 通讯期间底栏仍显示「主画面」，此时点底栏只会推进一句台词。
+                if (dialogue?.Observe(frame.Screen, token) is { } communication)
+                    return (communication.Skip, L.Text("已确认角色通讯，点击略过后重新核对页面。"));
                 if (seriesOffer?.Observe(frame.Screen, token) is { } offer)
                     return (offer.Close?.Region, L.Text("恢复主界面时发现系列完成奖励包，点击关闭后重新确认当前页面。"));
                 if (gift?.ObserveRecovery(frame.Screen, token) is { } reward)

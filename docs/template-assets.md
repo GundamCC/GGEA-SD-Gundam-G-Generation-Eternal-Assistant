@@ -230,6 +230,8 @@ ANOTHER 沿用普通关的编号顺序。识别已选节点与 NEXT 时，共用
 | `button_previous_character.png` | 0, 463, 90, 157 | 详情左侧切换角色 |
 | `button_next_character.png` | 1830, 463, 90, 157 | 详情右侧切换角色 |
 | `button_accept.png` | 1540, 800, 170, 110 | 取原按钮中心 78×41 的「承接」文字 |
+| `dialog_com_frame.png`、`dialog_panel_corner.png` | 240, 120, 186, 103 和 230, 868, 74, 88 | 角色通讯大框左上角和左下角，均按 0.90 匹配，避免把详情页的小立绘框当成通讯 |
+| `dialog_skip.png` | 1620, 12, 300, 110 | 角色通讯右上角的「略过」，阈值 0.90。确认通讯后可在 CAM 暂时消失时凭左下角定位，按钮只取当帧坐标。设置 `GGEA_TEST_REQUEST_DIALOGUE_ZIP` 后运行 `CharacterRequestPageTests.DialogueReplay` 回放承接、恢复列表和回主页 |
 | `title_request_info.png` | 820, 47, 280, 93 | 要求信息弹窗顶部标题 |
 | `button_deliver.png` | 1540, 800, 170, 110 | 已承接的交付委托详情右下角「交付」文字，MuMu 两帧均为 1.000，承接、挑战、报告画面均低于 0.93 |
 | `title_deliver_unit.png`、`title_confirm_delivery.png` | 详情标题、弹窗顶部 | 编号用数字 OCR，普通单机交付从 `resources/common/data/delivery_requests.json` 读取角色、编号、目标机体 ID 和最低等级。使用 `tools/export-delivery-requests.py 工作簿 输出文件` 再生成 |
