@@ -185,140 +185,57 @@ public partial class MainWindow
             tapToNextLoginRewardTemplatePath: ConfigService.ResolvePath(_config.TapToNextLoginRewardTemplate),
             loginRewardSkipTemplatePath: ConfigService.ResolvePath(_config.LoginRewardSkipTemplate),
             loginRewardFallbackDelayMs: _config.LoginRewardFallbackDelayMs,
-            loginRewardAnnouncementTemplatePath: ConfigService.ResolvePath(_config.LoginRewardAnnouncementTemplate),
-            loginRewardAnnouncementCloseTemplatePath: ConfigService.ResolvePath(_config.LoginRewardAnnouncementCloseTemplate),
-            loginRewardAnnouncementWaitMs: _config.LoginRewardAnnouncementWaitMs,
+            // 登录公告与后续主画面共用一次等待，避免中间露出的 Connecting 结束公告处理。
             loginRewardPageWaitMs: _config.LoginRewardPageWaitMs,
             ct: ct);
 
-        if (await IsHumanVerificationVisibleAsync(serial, ct))
+        // 三类登录拦截、公告和主页共用同一截图。先处理拦截，不能让另一轮探测耗掉唯一可点的公告帧。
+        string? blocked = null;
+        async Task<bool> StopOnFrameAsync(ScreenImage screen, CancellationToken token)
         {
-            ConnectionStateText.Text = L.Text("检测到人机验证，请检查网络状况");
-            _logger?.Warn(L.Text("检测到人机验证，请检查网络状况"));
-            return;
-        }
-
-        if (await IsDataSyncConfirmVisibleAsync(serial, ct))
-        {
-            ConnectionStateText.Text = L.Text("检测到确认解除数据同步，请检查当前状况");
-            _logger?.Warn(L.Text("检测到确认解除数据同步，请检查当前状况"));
-            return;
-        }
-
-        if (await IsDownloadPromptVisibleAsync(serial, ct, confirmButton: alreadyHome))
-        {
-            ConnectionStateText.Text = L.Text("检测到下载确认，请检查当前状况");
-            _logger?.Warn(L.Text("检测到下载确认，请检查当前状况"));
-            return;
-        }
-
-        if (alreadyHome)
-        {
-            _logger?.Info(L.Text("已进入主界面"));
-            ConnectionStateText.Text = L.Text("已进入主界面");
-            return;
+            blocked = await Task.Run(() =>
+            {
+                if (IsEntryDialogVisible(screen, _config.HumanVerificationTemplate, token))
+                    return L.Text("检测到人机验证，请检查网络状况");
+                if (IsEntryDialogVisible(screen, _config.DataSyncConfirmTemplate, token))
+                    return L.Text("检测到确认解除数据同步，请检查当前状况");
+                return IsEntryDialogVisible(screen, _config.DownloadPromptTemplate, token, confirmButton: alreadyHome)
+                    ? L.Text("检测到下载确认，请检查当前状况") : null;
+            }, token);
+            if (blocked is null) return false;
+            _logger?.Warn(blocked);
+            return true;
         }
 
         if (entered && _mainScreenNavigator is not null)
         {
-            var (isMain, humanVerification, dataSyncConfirm, downloadPrompt) =
-                await WaitForMainScreenOrVerificationAsync(serial, ct);
-            if (humanVerification)
-            {
-                ConnectionStateText.Text = L.Text("检测到人机验证，请检查网络状况");
-                return;
-            }
-
-            if (dataSyncConfirm)
-            {
-                ConnectionStateText.Text = L.Text("检测到确认解除数据同步，请检查当前状况");
-                return;
-            }
-
-            if (downloadPrompt)
-            {
-                ConnectionStateText.Text = L.Text("检测到下载确认，请检查当前状况");
-                return;
-            }
-
-            ConnectionStateText.Text = isMain
-                ? L.Text("已进入主界面")
-                : L.Text("已进入游戏，但未确认主界面");
+            var notices = _config.LoginRewardAnnouncementWaitMs > 0 ? CreateEntryAnnouncements() : null;
+            var isMain = await _mainScreenNavigator.EnterHomeAsync(serial, _config.MainScreenWaitMs,
+                _config.MainScreenBackSettleDelayMs, null, notices, ct, StopOnFrameAsync);
+            ConnectionStateText.Text = blocked ?? (isMain ? L.Text("已进入主界面") : L.Text("已进入游戏，但未确认主界面"));
+            return;
         }
-        else
+
+        if (_automation is not null && await StopOnFrameAsync(await _automation.CaptureScreenAsync(serial, ct), ct))
         {
-            ConnectionStateText.Text = entered
-                ? L.Text("已进入游戏")
-                : L.Text("已打开游戏，但未完成 tap to start");
+            ConnectionStateText.Text = blocked;
+            return;
         }
+        ConnectionStateText.Text = entered ? L.Text("已进入游戏") : L.Text("已打开游戏，但未完成 tap to start");
     }
-
-    /// <summary>等待主界面，同时轮询人机验证；命中验证时立即中止。</summary>
-    private async Task<(bool IsMain, bool HumanVerification, bool DataSyncConfirm, bool DownloadPrompt)> WaitForMainScreenOrVerificationAsync(
-        string serial,
-        CancellationToken ct)
-    {
-        if (_mainScreenNavigator is null)
-        {
-            return (false, false, false, false);
-        }
-
-        var humanVerification = false;
-        var dataSyncConfirm = false;
-        var downloadPrompt = false;
-        // 特殊状态由 UI 呈现；等待预算、连续帧与超时诊断归统一流程服务所有。
-        async Task<bool> StopWhenAsync(CancellationToken token)
-        {
-            if (await IsHumanVerificationVisibleAsync(serial, token))
-            {
-                humanVerification = true;
-                _logger?.Warn(L.Text("检测到人机验证，请检查网络状况"));
-                return true;
-            }
-            if (await IsDataSyncConfirmVisibleAsync(serial, token))
-            {
-                dataSyncConfirm = true;
-                _logger?.Warn(L.Text("检测到确认解除数据同步，请检查当前状况"));
-                return true;
-            }
-            if (await IsDownloadPromptVisibleAsync(serial, token))
-            {
-                downloadPrompt = true;
-                _logger?.Warn(L.Text("检测到下载确认，请检查当前状况"));
-                return true;
-            }
-            return false;
-        }
-        var isMain = await _mainScreenNavigator.WaitForMainScreenAsync(serial,
-            _config.MainScreenWaitMs, ct: ct, stopWhen: StopWhenAsync);
-        return (isMain, humanVerification, dataSyncConfirm, downloadPrompt);
-    }
-
-    private Task<bool> IsHumanVerificationVisibleAsync(string serial, CancellationToken ct)
-        => IsEntryDialogVisibleAsync(serial, _config.HumanVerificationTemplate, ct);
-
-    private Task<bool> IsDataSyncConfirmVisibleAsync(string serial, CancellationToken ct)
-        => IsEntryDialogVisibleAsync(serial, _config.DataSyncConfirmTemplate, ct);
-
-    private Task<bool> IsDownloadPromptVisibleAsync(string serial, CancellationToken ct, bool confirmButton = false)
-        => IsEntryDialogVisibleAsync(serial, _config.DownloadPromptTemplate, ct, confirmButton);
 
     /// <summary>亮色横幅与浅色弹窗的平均灰度相似；同帧复核具体文字笔画后才能报告入口受阻。</summary>
-    private async Task<bool> IsEntryDialogVisibleAsync(string serial, string path, CancellationToken ct, bool confirmButton = false)
+    private bool IsEntryDialogVisible(ScreenImage screen, string path, CancellationToken ct, bool confirmButton = false)
     {
-        if (_automation is null || _matcher is null) return false;
-        var screen = await _automation.CaptureScreenAsync(serial, ct);
-        return await Task.Run(() =>
+        if (_matcher is null) return false;
+        var title = TemplateFallback.Any(ConfigService.ResolvePath(path), candidate =>
         {
-            var title = TemplateFallback.Any(ConfigService.ResolvePath(path), candidate =>
-            {
-                var template = ImageCodec.DecodePng(File.ReadAllBytes(candidate));
-                var match = _matcher.Match(screen.Bgra, screen.Width, screen.Height, template.Bgra,
-                    template.Width, template.Height, .80, ct: ct);
-                return match is not null && new AlphaMaskedTemplateMatcher(template).Match(screen, match.Region, .80, ct) is not null;
-            }, ct);
-            return title && (!confirmButton || _downloadDialogService?.RecognizeForNavigation(screen).Download is not null);
+            var template = ImageCodec.DecodePng(File.ReadAllBytes(candidate));
+            var match = _matcher.Match(screen.Bgra, screen.Width, screen.Height, template.Bgra,
+                template.Width, template.Height, .80, ct: ct);
+            return match is not null && new AlphaMaskedTemplateMatcher(template).Match(screen, match.Region, .80, ct) is not null;
         }, ct);
+        return title && (!confirmButton || _downloadDialogService?.RecognizeForNavigation(screen).Download is not null);
     }
 
     /// <summary>只在已失败的任务边界恢复，不重做该任务；异常切页和短暂断线各自都有一次总预算。</summary>
@@ -383,17 +300,19 @@ public partial class MainWindow
     private Task<bool> EnsureMainScreenAsync(string serial, CancellationToken ct = default)
         => EnsureMainScreenAsync(serial, ct, allowAnnouncement: false);
 
+    private AnnouncementSequence? CreateEntryAnnouncements() => _gameEntry?.CreateAnnouncements(
+        ConfigService.ResolvePath(_config.LoginRewardAnnouncementCloseTemplate),
+        ConfigService.ResolvePath(_config.LoginRewardAnnouncementTemplate), _config.LoginRewardAnnouncementWaitMs);
+
     /// <summary>仅开始任务的首次主界面恢复允许公告检测；子任务和后续导航默认禁用。</summary>
     private Task<bool> EnsureMainScreenAsync(string serial, CancellationToken ct, bool allowAnnouncement)
     {
         if (_mainScreenNavigator is null)
             throw new InvalidOperationException(L.Text("主界面恢复服务尚未初始化"));
-        Func<CancellationToken, Task<bool>>? closeAnnouncement = allowAnnouncement && _gameEntry is not null
-            ? token => _gameEntry.TryClickAnnouncementCloseIfVisibleAsync(serial,
-                ConfigService.ResolvePath(_config.LoginRewardAnnouncementCloseTemplate),
-                ConfigService.ResolvePath(_config.LoginRewardAnnouncementTemplate), token)
-            : null;
+        if (allowAnnouncement && CreateEntryAnnouncements() is { } notices)
+            return _mainScreenNavigator.EnterHomeAsync(serial, _config.MainScreenWaitMs,
+                _config.MainScreenBackSettleDelayMs, (MainScreenActivationTapX, MainScreenActivationTapY), notices, ct);
         return _mainScreenNavigator.RecoverAsync(serial, _config.MainScreenWaitMs,
-            _config.MainScreenBackSettleDelayMs, MainScreenActivationTapX, MainScreenActivationTapY, ct, closeAnnouncement);
+            _config.MainScreenBackSettleDelayMs, MainScreenActivationTapX, MainScreenActivationTapY, ct);
     }
 }

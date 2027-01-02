@@ -22,6 +22,14 @@
 
 本机将 `GGEA_TEST_HOME_RECOVERY_ZIP` 指向包含 `before-click.png`、`after-click.png`、`frame.png` 和 `final.png` 的回主页诊断包后，运行 `HomeRecoveryNavigationTests`、`HomeRecoveryTitleTests` 和 `PlayerProfileRecognizerTests`。回放保留 1080p 原帧，另模拟 720p、900p、1440p 截图及输入坐标。诊断包和玩家截图不入库。
 
+## 登录公告和活动宣传页
+
+普通公告在 (860,0,200,128) 使用 `home/announcement.png`，同一位置的灰度匹配和标题笔画都须达到 0.85。中央「关闭」在 (700,880,520,200) 使用 `common/close.png`，阈值 0.90。登录时允许标题先出现，在本次公告等待期内补认中央按钮。活动宣传页对左侧「关闭」独立核验，不沿用标题授权。
+
+活动按钮在 (500,880,460,200) 复用原「关闭」及其 720p 采样复核，完整按钮和文字都须达到 0.90。以左侧按钮中心向右 376 像素核对蓝底与 `base/character_requests/source_move.png` 的「移动」字形，文字相关系数至少 0.90。此位置不用于输入。素材缺失、另一侧内容不符或无法识别时不点击。设备预检只用正文变化撤销已经切页的操作，不要求按钮再次出现。
+
+将 `GGEA_TEST_ANNOUNCEMENT_ZIP` 指向含两张不同宣传图和中间 Connecting 画面的本机诊断包，运行 `AnnouncementReplayTests`。四种设备尺寸由同一组截图转换，第二次关闭后的主页用已有激活按钮补足。未指定诊断包时使用仓库已有控件验证流程。
+
 ## 单位资料标题
 
 复用 `upgrade/title_unit_info.png`。强化与委托恢复保留整图门槛 0.85，主页导航及输入前复核保留 0.90。整图未命中时，在基准区域 (175, 0, 390, 108) 中定位白色标题，只在同一位置检查实笔画亮度和分段边缘。字形相关分数及四段中最低的边缘方向相似度均需达到 0.90，笔画灰度分数还需满足各自的业务门槛。

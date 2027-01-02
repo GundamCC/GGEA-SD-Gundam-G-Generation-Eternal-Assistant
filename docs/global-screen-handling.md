@@ -4,6 +4,10 @@
 
 ## 任务阶段恢复
 
+登录后等待主画面和任务首次主动回主页时，`AnnouncementSequence` 使用本轮导航取得的同一帧。人机验证、解除数据同步和下载提示优先于登录公告。每日任务先检查已有的专属弹窗。普通公告看顶部标题和中央关闭，活动宣传页须同时确认左侧关闭和右侧蓝底移动，只点左侧。按钮首次满足条件就按当帧中心点击。子任务间导航、只读等待和失败恢复均不启用这项处理。
+
+关闭后记录弹窗正文的小样，忽略按钮流光。旧帧不重发，另一张内容不同的宣传页即使位置相同也可以直接关闭。登录入口及每次关窗后在 `LoginRewardAnnouncementWaitMs`（默认 4 秒）内继续观察，短暂露出的主页不结束等待。随后仍须确认主画面激活。截图、识别、关窗与主页确认共用 `MainScreenWaitMs`，超时留存最后有效帧，取消立即停止。主程序以外单独调用登录服务时，查找公告与处理后续弹窗合计最多使用两段公告等待时间。
+
 推图出击由 `ProgressSortieRoute` 分发。NORMAL 和观看关卡保留剧情处理，HARD 和 EXPERT 复用开场与结算识别。缺少开场提示时，战斗控件可以接续战斗，结算页可以接续结算。未知帧不授权点击中央。
 
 经过编制的关卡由 `TrySendSortieAsync` 发送首次出击。编制检查结束后，最多用 45 秒等待可操作的出击按钮。设备输入预检只取一张新图，在这张图上核对按钮字形、可用状态、消耗栏和部队。编制检查的画面只用来排除换队，不提供坐标。命中后立即下发，不要求下一张图也出现文字。
@@ -142,12 +146,12 @@
 | 普通 TAP TO NEXT | `OnnxTapToNextRecognizer` | 等待兜底或显式恢复；首帧命中就点击，冷却期间只观察 | 共用继续提示识别器与当帧点击位置 |
 | 右上角略过 | `SkipButtonRecognizer`、配置 `LoginRewardSkipTemplate`（默认 `common/skip.png`） | 右上角 280×140、0.85 阈值；沿用全局等待延迟、冷却和安全检查 | 已接入全局等待与恢复；启动专属恢复共用识别器，仍保留原时序 |
 | 截图失败/损坏/设备断连 | `ScreenshotCapture`、`ScreenshotCaptureException` | 普通取图最多三次，重读核验同一启动与显示屏，最后一次可切换同屏只读通道。未绑定设备、身份变化或购买最终取证时不重试 | ScreenshotRecoveryTests、MuMuScreenshotChannelTests |
-| 人机验证 | `MainWindow.IsHumanVerificationVisibleAsync`、配置 `HumanVerificationTemplate` | 用户已确认只在启动阶段出现；禁止自动解题或继续点击 | 启动阶段专属，不加入全局规则 |
-| 确认解除数据同步 | `MainWindow.IsDataSyncConfirmVisibleAsync`、`entry/confirm_disable_data_sync.png` | 用户已确认只在启动阶段出现；交由用户处理 | 启动阶段专属，不加入全局规则 |
-| 启动下载确认 | `MainWindow.IsDownloadPromptVisibleAsync`、`entry/download_prompt.png` | 启动阶段中止提示；不能和出击数据下载直接合并 | 保留启动专属处理 |
+| 人机验证 | `MainWindow.IsEntryDialogVisible`、配置 `HumanVerificationTemplate` | 用户已确认只在启动阶段出现；禁止自动解题或继续点击 | 启动阶段专属，不加入全局规则 |
+| 确认解除数据同步 | `MainWindow.IsEntryDialogVisible`、`entry/confirm_disable_data_sync.png` | 用户已确认只在启动阶段出现；交由用户处理 | 启动阶段专属，不加入全局规则 |
+| 启动下载确认 | `MainWindow.IsEntryDialogVisible`、`entry/download_prompt.png` | 启动阶段中止提示；不能和出击数据下载直接合并 | 保留启动专属处理 |
 | 出击数据下载 | `DownloadDialogService`、`SortieFlowService` | 先同帧确认下载说明，再按允许下载设置识别下载/取消按钮；重新观察后续页 | 已有跨流程服务，保留场景授权；不注册为无条件全局动作 |
 | 玩家升级 | `StageSkipService` 的 PLAYER RANK UP；`SortieFlowService` 的 player_level_up | 属于跨任务弹窗候选，但两套模板、ROI 和动作不同：略过需等动画后确认继续，战斗结算点击升级提示 | 保留两种策略，未强行共用点击或放宽阈值 |
-| 公告 | `GameEntryService`、主界面恢复回调；`home/announcement.png` | 登录/回主界面范围内关闭；必须识别公告身份，不能仅看到通用 OK 就点击 | 保留现有复用入口；不在购买/战斗任意阶段关闭 |
+| 公告和活动宣传页 | `GameEntryService`、`MainScreenNavigator`、`AnnouncementSequence` | 只在登录和任务首次回主页时处理，见[识别区域及回放](template-assets.md#登录公告和活动宣传页) | 未确认身份不点击，不在购买或战斗中处理 |
 | AP 不足/回复 AP | `StageSkipService`、`SortieFlowService`、`ApConsumptionService` | 跨任务终止状态；取消/关闭后返回明确 AP 不足结果，不自动补充或购买 | 保留业务归属，不作为通用继续 |
 | 战斗失败/再次出击禁用 | `SortieFlowService.HandleTerminalStateAsync` | 战斗流程最高优先级终止；先于奖励、继续与再次出击 | 保留已有同帧终止保护 |
 | 钻石风险/购买确认 | `DiamondSafetyChecker`、`ShopService`、`ShopConfirmationRecognizer` | 资源消耗入口的共同安全原则；风险命中否决，未命中不等于免费，购买仍需独立免费证据 | 保留购买专属授权，不全屏扫描后擅自接受通用确认 |

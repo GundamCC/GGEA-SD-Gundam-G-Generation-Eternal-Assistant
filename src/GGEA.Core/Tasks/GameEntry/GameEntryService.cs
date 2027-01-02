@@ -121,13 +121,6 @@ public sealed class GameEntryService
         return true;
     }
 
-    /// <summary>公告与关闭按钮使用稳定背景模板，阈值与常规业务模板保持一致。</summary>
-    private const double AnnouncementThreshold = 0.85;
-
-    /// <summary>公告标题位于画面顶部中央的固定搜索区域。</summary>
-    private const int AnnouncementRoiWidth = 200;
-    private const int AnnouncementRoiHeight = 128;
-
     /// <summary>等待 TAP TO NEXT 出现并点击跳过；超时视为页面不存在，直接继续。</summary>
     private async Task TrySkipTapToNextAsync(
         string serial,
@@ -264,146 +257,49 @@ public sealed class GameEntryService
         _log.Info($"登录奖励恢复阶段未检测到 TAP TO NEXT（{recoveryTimeoutMs}ms），继续进入游戏");
     }
 
-    /// <summary>加载可选模板；素材不可用时记录配置问题并返回空。</summary>
-    private TemplateImages? LoadOptionalTemplate(string? path, string label)
+    /// <summary>每次入口新建状态，不在设备、账号或下次任务间共享已关闭的公告。</summary>
+    internal AnnouncementSequence? CreateAnnouncements(string? closePath, string? titlePath, int waitMs)
     {
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return null;
-        }
-
+        if (string.IsNullOrWhiteSpace(closePath) || string.IsNullOrWhiteSpace(titlePath)) return null;
         try
         {
-            return new TemplateImages(path);
+            return new(_automation, new TemplateImages(titlePath),
+                new TemplateImages(closePath, includeLowResolution: true), waitMs);
         }
         catch (Exception ex)
         {
-            _log.Warn($"{label}模板加载失败: {ex.Message}");
+            _log.Warn($"公告模板加载失败: {ex.Message}");
             return null;
         }
     }
 
-    /// <summary>
-    /// 登录奖励后静默等待公告；只有命中公告才继续等待并点击底部关闭按钮。
-    /// 公告未出现属于正常分支，不写未命中日志；返回值表示是否实际点击了关闭按钮。
-    /// </summary>
-    private async Task<bool> TryCloseAnnouncementAsync(
-        string serial,
-        string? announcementTemplatePath,
-        string? closeTemplatePath,
-        int waitMs,
-        int pollIntervalMs,
-        CancellationToken ct)
+    /// <summary>独立调用登录流程时处理公告。桌面端把同一识别交给登录后的主画面等待，避免两段轮询交错用图。</summary>
+    private async Task TryCloseAnnouncementAsync(string serial, string? titlePath, string? closePath,
+        int waitMs, int pollIntervalMs, CancellationToken ct)
     {
-        var announcementDeadline = Environment.TickCount64 + Math.Max(0, waitMs);
-        var announcementTemplate = LoadOptionalTemplate(announcementTemplatePath, "公告");
-        if (announcementTemplate is null)
-        {
-            return false;
-        }
-
-        while (Environment.TickCount64 < announcementDeadline)
+        if (waitMs <= 0 || CreateAnnouncements(closePath, titlePath, waitMs) is not { } notices) return;
+        var deadline = Environment.TickCount64 + waitMs;
+        var latest = deadline + waitMs;
+        var interval = Math.Clamp(pollIntervalMs, 1, GameTiming.ConfirmationIntervalMs);
+        do
         {
             ct.ThrowIfCancellationRequested();
             var screen = await TakeScreenshotAsync(serial, ct);
-            if (screen is null)
-            {
-                return false;
-            }
-
-            var announcement = announcementTemplate.Match(_matcher, screen,
-                AnnouncementThreshold, AnnouncementRoi(screen), ct);
-            if (announcement is not null)
-            {
-                _log.Info($"检测到公告，置信度 {announcement.Confidence:P1}");
-                return await TryClickAnnouncementCloseAsync(
-                    serial,
-                    closeTemplatePath,
-                    waitMs,
-                    pollIntervalMs,
-                    ct);
-            }
-
-            await Task.Delay(Math.Max(0, pollIntervalMs), ct);
-        }
-
-        return false;
+            if (screen is null) return;
+            var result = await notices.HandleAsync(serial, screen, login: true, ct);
+            // 标题先到或已关一张时保留原有的第二阶段预算，残帧和连续弹窗都不能无限续期。
+            if (result != GlobalScreenResult.None)
+                deadline = Math.Min(latest, Environment.TickCount64 + waitMs);
+        } while (await GameTiming.WaitForNextObservationAsync(deadline, interval, ct));
     }
 
-    /// <summary>任务开始时同帧确认公告标题与关闭按钮，避免将奖励 OK 当成公告。</summary>
+    /// <summary>单次探测只使用一次截图，连续处理由导航在自己的观察帧上完成。</summary>
     public async Task<bool> TryClickAnnouncementCloseIfVisibleAsync(
-        string serial,
-        string? closeTemplatePath,
-        string? announcementTemplatePath,
-        CancellationToken ct)
+        string serial, string? closeTemplatePath, string? announcementTemplatePath, CancellationToken ct)
     {
-        var closeTemplate = LoadOptionalTemplate(closeTemplatePath, "公告关闭");
-        if (closeTemplate is null)
-        {
-            return false;
-        }
-
-        var title = LoadOptionalTemplate(announcementTemplatePath, "公告标题");
-        if (title is null) return false;
-        var screen = await TakeScreenshotAsync(serial, ct);
-        if (screen is null || title.Match(_matcher, screen, AnnouncementThreshold, AnnouncementRoi(screen), ct) is null)
-            return false;
-        return await TryTapAnnouncementCloseAsync(serial, screen, closeTemplate, ct);
-    }
-
-    /// <summary>命中公告后，在画面底部中央等待并点击关闭按钮。</summary>
-    private async Task<bool> TryClickAnnouncementCloseAsync(
-        string serial,
-        string? closeTemplatePath,
-        int waitMs,
-        int pollIntervalMs,
-        CancellationToken ct)
-    {
-        var closeTemplate = LoadOptionalTemplate(closeTemplatePath, "公告关闭");
-        if (closeTemplate is null)
-        {
-            return false;
-        }
-
-        var deadline = Environment.TickCount64 + Math.Max(0, waitMs);
-        while (Environment.TickCount64 < deadline)
-        {
-            ct.ThrowIfCancellationRequested();
-            var screen = await TakeScreenshotAsync(serial, ct);
-            if (screen is null)
-            {
-                return false;
-            }
-
-            if (await TryTapAnnouncementCloseAsync(serial, screen, closeTemplate, ct))
-            {
-                return true;
-            }
-
-            await Task.Delay(Math.Max(0, pollIntervalMs), ct);
-        }
-
-        _log.Warn("已识别公告，但未在等待时间内找到关闭按钮");
-        return false;
-    }
-
-    /// <summary>在底部中央匹配并点击关闭按钮，供登录等待与每日任务单帧检查共用。</summary>
-    private async Task<bool> TryTapAnnouncementCloseAsync(
-        string serial,
-        ScreenImage screen,
-        TemplateImages closeTemplate,
-        CancellationToken ct)
-    {
-        var close = closeTemplate.Match(_matcher, screen,
-            RecognitionRegions.BottomButtonThreshold, AnnouncementCloseRoi(screen), ct);
-        if (close is null)
-        {
-            return false;
-        }
-
-        await _automation.TapAsync(serial, close.CenterX, close.CenterY, ct);
-        _log.Info($"检测到公告关闭按钮，已点击（{close.CenterX},{close.CenterY}）");
-        return true;
+        var notices = CreateAnnouncements(closeTemplatePath, announcementTemplatePath, 0);
+        if (notices is null || await TakeScreenshotAsync(serial, ct) is not { } frame) return false;
+        return await notices.HandleAsync(serial, frame, login: false, ct) == GlobalScreenResult.ActionSent;
     }
 
     /// <summary>截取并解码当前画面；ADB 截图失败时结束公告处理。</summary>
@@ -419,16 +315,4 @@ public sealed class GameEntryService
             return null;
         }
     }
-
-    /// <summary>计算画面顶部居中的 200×128 公告搜索区域。</summary>
-    private static Roi AnnouncementRoi(ScreenImage screen)
-    {
-        var width = Math.Min(AnnouncementRoiWidth, screen.Width);
-        var height = Math.Min(AnnouncementRoiHeight, screen.Height);
-        return new Roi(Math.Max(0, (screen.Width - width) / 2), 0, width, height);
-    }
-
-    /// <summary>公告关闭按钮与开发确认按钮共用底部按钮区域。</summary>
-    private static Roi AnnouncementCloseRoi(ScreenImage screen) =>
-        RecognitionRegions.Resolve(RecognitionRegion.BottomButtons, screen.Width, screen.Height);
 }

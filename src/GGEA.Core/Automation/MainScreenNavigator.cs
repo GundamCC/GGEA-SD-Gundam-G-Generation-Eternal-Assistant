@@ -88,6 +88,13 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
         int pollIntervalMs = GameTiming.ConfirmationIntervalMs)
         => RunAsync(serial, timeoutMs, pollIntervalMs, settleDelayMs, (activationX, activationY), closeAnnouncement, null, ct);
 
+    /// <summary>仅登录和任务入口允许处理公告。登录不导航，先检查人机验证、解除同步和下载提示。</summary>
+    internal Task<bool> EnterHomeAsync(string serial, int timeoutMs, int settleDelayMs, (int X, int Y)? activation,
+        AnnouncementSequence? notices, CancellationToken ct, Func<ScreenImage, CancellationToken, Task<bool>>? stopOnFrame = null,
+        int pollIntervalMs = GameTiming.ConfirmationIntervalMs)
+        => RunAsync(serial, timeoutMs, pollIntervalMs, settleDelayMs, activation, null, null, ct,
+            notices: notices, stopOnFrame: stopOnFrame);
+
     /// <summary>任务失败后只允许已确认的返回路径，不处理公告或通用确认弹窗。</summary>
     internal Task<bool> RecoverAfterFailureAsync(string serial, int timeoutMs, int settleDelayMs, int activationX,
         int activationY, CancellationToken ct, int pollIntervalMs = GameTiming.ConfirmationIntervalMs)
@@ -96,12 +103,14 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
     /// <summary>状态只属于本次调用，成功、取消、捕获异常与已知弹窗都不会提交中间帧作为识图故障。</summary>
     private async Task<bool> RunAsync(string serial, int timeoutMs, int pollIntervalMs, int settleDelayMs,
         (int X, int Y)? activation, Func<CancellationToken, Task<bool>>? closeAnnouncement,
-        Func<CancellationToken, Task<bool>>? stopWhen, CancellationToken ct, bool strict = false)
+        Func<CancellationToken, Task<bool>>? stopWhen, CancellationToken ct, bool strict = false,
+        AnnouncementSequence? notices = null, Func<ScreenImage, CancellationToken, Task<bool>>? stopOnFrame = null)
     {
         ct.ThrowIfCancellationRequested();
         var start = Environment.TickCount64;
         var timeout = Math.Max(0, timeoutMs);
         var deadline = start + timeout;
+        if (activation is null) notices?.BeginLogin();
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(timeout);
         var token = budget.Token;
@@ -228,7 +237,26 @@ public sealed class MainScreenNavigator(MainScreenDetector detector, IAdbService
                 lastFrame = observation.Frame;
                 lastState = observation.State;
                 token.ThrowIfCancellationRequested();
+                if (stopOnFrame is not null && lastFrame is not null && await stopOnFrame(lastFrame.Screen, token))
+                    return false;
                 if (await HandleDialogAsync(lastFrame)) continue;
+                // 直接消费导航观察帧。关闭后即使主画面入口已点过，也要先处理迟到的下一张广告。
+                if (notices is not null && lastFrame is not null)
+                {
+                    var result = await notices.HandleAsync(serial, lastFrame.Screen, activation is null, token);
+                    if (result == GlobalScreenResult.ActionSent)
+                    {
+                        lastFrame = null;
+                        homeOrigin = null;
+                        await Task.Delay(Math.Max(0, settleDelayMs), token);
+                        continue;
+                    }
+                    if (result == GlobalScreenResult.Blocked || notices.WaitingForNext)
+                    {
+                        await Task.Delay(Math.Max(1, pollIntervalMs), token);
+                        continue;
+                    }
+                }
                 if (strict && lastFrame is not null && observation.State != MainScreenButtonState.NotFound)
                     await detector.CheckFailureAsync(lastFrame.Screen, token);
                 if (observation.State == MainScreenButtonState.Activated)
